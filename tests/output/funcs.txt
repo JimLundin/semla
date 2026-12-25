@@ -1,0 +1,10 @@
+11 15
+hello Jim
+read 7
+line 3: "x" is not a whole number
+8
+nobody to share with
+not enough for 11
+trying
+trying
+error 404

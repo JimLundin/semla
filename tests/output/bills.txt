@@ -1,0 +1,9 @@
+Ann: 2201/60 or 36.68 kr
+Bo: -41/12 or -3.42 kr
+Cia: -499/15 or -33.27 kr
+sum 0
+Cia pays Ann 33.27 kr
+Bo pays Ann 3.42 kr
+ten is not an amount
+nobody shares Ann;10;
+a line needs payer;amount;sharers: Ann;10

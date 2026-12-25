@@ -1,0 +1,3 @@
+World(turn = 2, ["Ann"] = Player(gold = 10, ["Lund"] = City(people = 40, work = Building(crew = 3, left = 2, what = "wall"), ["grain"] = 12), ["Ystad"] = City(people = 12, work = Idle)), ["Bo"] = Player(gold = 3))
+Ann has no city Malmo
+there is no player Cia

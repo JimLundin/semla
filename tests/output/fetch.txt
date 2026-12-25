@@ -1,0 +1,4 @@
+<cache.txt: page a>
+page a
+b.com: no answer
+done

@@ -1,0 +1,7 @@
+tea: 40.00 kr
+coffee: 27.50 kr
+total: 67.50 kr
+still on the shelf: coffee, tea
+only 2 coffee left
+can't read this line: two tea
+there is no dan.txt

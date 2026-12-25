@@ -1,0 +1,5 @@
+hello from up
+x: down
+[1, 2]
+"two" is not a whole number
+12 [(a = 2, b = 3), (a = 3, b = 3)] [0, 1, 4, 9, 16, 25, 36, 49] 6 [1, 0, 3, 0] ["\"two\" is not a whole number", "\"four\" is not a whole number"]

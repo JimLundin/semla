@@ -2,6 +2,18 @@
 name = "rostfri"
 version = "0.1.0"
 edition = "2024"
-description = "The Rostfri language: parser and formatter"
+description = "The Rostfri language: parser, formatter and interpreter"
 
 [dependencies]
+# Exact numbers of any size.
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = "0.4"
+num-traits = "0.2"
+# Only for the program itself: `net.get!` and `server.next!`.
+tiny_http = "0.12"
+ureq = "3"
+
+# The interpreter is slow without it.
+[profile.dev]
+opt-level = 1

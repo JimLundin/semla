@@ -1,0 +1,17 @@
+// The part of the math module that is written in Rostfri itself. `divide`, `remainder`, `round` and
+// `abs` are built in.
+
+// decimals(12.5, 2) is "12.50"
+export decimals = (amount, places) =>
+    range = 0..places
+    scale = range.fold(1, (so_far, _) => so_far * 10)
+    scaled = amount * scale
+    rounded = scaled.round()
+    size = rounded.abs()
+    digits = "{size}".chars()
+    padded = [...for i in 0..places + 1 - digits.len() then "0", ...digits]
+    cut = padded.len() - places
+    whole = padded.keep(cut).join("")
+    rest = padded.skip(cut).join("")
+    sign = if rounded < 0 then "-" else ""
+    if places == 0 then "{sign}{whole}" else "{sign}{whole}.{rest}"

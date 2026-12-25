@@ -1,0 +1,11 @@
+small 1
+large 3
+odd 2
+none
+one
+many
+zero
+5
+the key
+lamp
+yes

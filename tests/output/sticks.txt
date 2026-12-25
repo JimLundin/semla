@@ -1,0 +1,2 @@
+7 sticks: leave 4, score 1
+8 sticks: leave 7, score -1

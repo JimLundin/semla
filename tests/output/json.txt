@@ -1,0 +1,6 @@
+{"name": "bolt", "note": null, "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}}
+["a \"quoted\" word", [], {}]
+problem: expected , or ] but found the end
+problem: expected : but found 1
+problem: expected true
+problem: there is something after the end
