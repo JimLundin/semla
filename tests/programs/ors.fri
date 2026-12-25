@@ -1,0 +1,16 @@
+NetError: { Down, Status: int }
+FileError: { Full }
+load = (n) =>
+    n != 0 or Down?
+    n != 1 or Full?
+    n != 2 or Status(500)?
+    "ok"
+day = { "sat" | "sun" => "weekend", else => "weekday" }
+small = { 0 | 1 | 2 => (), else => ()? }
+export main = () =>
+    for n in [0, 1, 2, 3] then
+        load(n) |> { page => print!(page), Down? | Full? => print!("try later"), else ? => print!("broken") }
+    for d in ["sat", "mon"] then print!(day(d))
+    a = if small(1) then "true" else "false"
+    b = if small(7) then "true" else "false"
+    print!("{a} {b}")

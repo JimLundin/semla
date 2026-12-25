@@ -1,0 +1,78 @@
+// Reads expenses from a file, turns them into kronor and writes a summary.
+import file
+import net
+
+Expense: (
+    day     : string
+    kind    : string
+    amount  : int
+    currency: string
+)
+
+LineError: { Fields: int, Amount: int }
+
+RateError: { Offline, Unknown: string }
+
+SaveError: { NoFile: string, Full }
+
+read_line = (line, number) => line.split(",") |> {
+    [day, kind, written, currency] =>
+        amount = written.to_int() or Amount(number)?
+        Expense(day = day, kind = kind, amount = amount, currency = currency)
+    else => Fields(number)?
+}
+
+read_expenses = (content) =>
+    for [at] = line in content.split("\n") and line != "" then read_line(line, at + 1)?
+
+fetch_rate = (currency) =>
+    page = net.get!("rates/{currency}") or Offline?
+    page.to_int() or Unknown(currency)?
+
+fetch_rates = (expenses) =>
+    currencies = expenses.fold([], (seen, e) =>
+        if seen.contains(e.currency) then seen else [...seen, e.currency]
+    )
+    for currency in currencies then [currency] = fetch_rate!(currency)?
+
+totals = (expenses, rates) => expenses.fold((), (found, expense) =>
+    rate = rates[expense.currency] or 0
+    before = found[expense.kind] or 0
+    ([expense.kind] = before + expense.amount * rate, ...found)
+)
+
+summary = (found) =>
+    kinds = for [kind] = amount in found then (kind = kind, amount = amount)
+    ranked = kinds.sort((a, b) => a.amount > b.amount?)
+    lines = for one in ranked then "{one.kind}: {one.amount} kr"
+    total = [...found].sum()
+    lines.push("total: {total} kr").join("\n")
+
+make_report = (from, to) =>
+    content = file.read!(from) or NoFile(from)?
+    expenses = read_expenses(content)?
+    rates = fetch_rates!(expenses)?
+    report = summary(totals(expenses, rates))
+    file.write!(to, report) |> {
+        _        => report
+        problem? => Full?
+    }
+
+show = (name) =>
+    text = make_report!("{name}.txt", "{name}-report.txt") |> {
+        report => report
+        Fields(line)? => "line {line} needs four parts"
+        Amount(line)? => "line {line} has no whole amount"
+        Offline? => "can't reach the rates"
+        Unknown(currency)? => "no rate for {currency}"
+        NoFile(path)? => "can't find {path}"
+        Full? => "can't save the report"
+    }
+    print!("== {name}\n{text}")
+
+export main = () =>
+    for name in ["january", "february", "march", "april", "may"] then show!(name)
+
+test_reads_a_line = () =>
+    expense = read_line("3 jan,food,12,EUR", 1)?
+    assert(expense.amount == 12)

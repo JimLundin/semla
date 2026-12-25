@@ -1,0 +1,65 @@
+// Shared bills: who paid what, and who owes whom.
+
+Bill: (payer: string, amount: number, sharers: [string]) & (
+    // the payer gets the whole amount back, and everyone who shares owes a part
+    changes = (bill) =>
+        share = bill.amount.divide(bill.sharers.len())?
+        owes = for name in bill.sharers then (name = name, by = -share)
+        [(name = bill.payer, by = bill.amount), ...owes]
+)
+
+LineError: { Shape: string, Amount: string, Nobody: string } & (
+    explain = {
+        Shape(line)     => "a line needs payer;amount;sharers: {line}"
+        Amount(written) => "{written} is not an amount"
+        Nobody(line)    => "nobody shares {line}"
+    }
+)
+
+// what each person is owed; below 0 means that they owe
+Balances: ([string]: number) & (
+    change = (owed, name, by) =>
+        Balances([name] = (owed[name] or 0) + by, ...owed)
+
+    // one payment at a time, from whoever owes most to whoever is owed most
+    settle = (owed) =>
+        people = for [name] = sum in owed then (name = name, sum = sum)
+        people.sort((a, b) => a.sum < b.sum?) |> {
+            [low, ..., high] =>
+                amount = if -low.sum < high.sum then -low.sum else high.sum
+                left = owed.change(low.name, amount).change(high.name, -amount)
+                if high.sum == 0 then
+                    []
+                else
+                    [(from = low.name, to = high.name, amount = amount), ...left.settle()]
+            else => []
+        }
+)
+
+read_bill = (line) => line.split(";") |> {
+    [payer, written, sharers] =>
+        amount = written.to_number() or Amount(written)?
+        sharers != "" or Nobody(line)?
+        Bill(payer = payer, amount = amount, sharers = sharers.split(","))
+    else => Shape(line)?
+}
+
+balances = (bills) =>
+    changes = for bill in bills and part in bill.changes()? then part
+    changes.fold(Balances(), (owed, part) => owed.change(part.name, part.by))
+
+report = (lines) =>
+    bills = for line in lines then read_bill(line)?
+    owed = balances(bills)?
+    sum = [...owed].sum()
+    for [name] = amount in owed then print!("{name}: {amount} or {amount.decimals(2)} kr")
+    print!("sum {sum}")
+    for p in owed.settle() then print!("{p.from} pays {p.to} {p.amount.decimals(2)} kr")
+
+export main = () =>
+    for lines in [["Ann;100;Ann,Bo,Cia", "Bo;59.90;Ann,Bo", "Cia;0.1;Bo,Cia,Ann"], ["Ann;ten;Bo"], ["Ann;10;"], ["Ann;10"]] then
+        report!(lines) |> {
+            _ => ()
+            problem: LineError? => print!(problem.explain())
+            else problem? => print!(problem)
+        }

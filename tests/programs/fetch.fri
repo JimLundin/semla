@@ -1,0 +1,20 @@
+import net
+import file
+
+// tries again until it works; the last error is passed on
+retry = (tries, step) => step!() |> {
+    value    => value
+    problem? => if tries > 1 then retry!(tries - 1, step)? else problem?
+}
+
+load = (url) =>
+    page = retry!(5, () => net.get!(url)?)?
+    file.write!("cache.txt", page)?
+    page
+
+export main = () =>
+    for url in ["a.com", "b.com"] then load!(url) |> {
+        page     => print!(page)
+        problem? => print!("{url}: {problem}")
+    }
+    print!("done")

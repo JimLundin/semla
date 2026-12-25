@@ -1,0 +1,51 @@
+Problem: (line: int, about: string)
+
+apply = (n, change) => change(n)
+
+parse = (line, word) => word.to_int() |> {
+    n      => n
+    about? => Problem(line = line, about = about)?
+}
+
+// two checks before the real work, without nesting
+share = (total, people) =>
+    people != 0 or "nobody to share with"?
+    total >= people or "not enough for {people}"?
+    half = total / 2
+    half + people
+
+try_twice = (step) => step!() |> {
+    n     => n
+    code? => step!()?
+}
+
+busy = (n) => if n > 0 then 404? else n
+
+export main = () =>
+    step = 10
+    add = (x) => x + step
+    a = apply(1, add)
+    b = add(5)
+    print!("{a} {b}")
+
+    say = (name) => print!("hello {name}")
+    say!("Jim")
+
+    for word in ["7", "x"] then parse(3, word) |> {
+        n => print!("read {n}")
+        p? =>
+            line = p.line
+            about = p.about
+            print!("line {line}: {about}")
+    }
+    for people in [3, 0, 11] then
+        share(10, people) |> { each => print!("{each}"), problem? => print!(problem) }
+
+    try_twice!(() =>
+        print!("trying")
+        n = busy(1)?
+        n
+    ) |> {
+        n     => print!("{n}")
+        code? => print!("error {code}")
+    }

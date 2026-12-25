@@ -1,0 +1,80 @@
+// A calculator: turns text into tokens, then works out the value.
+
+Token: { Num: int, Sign: string } & (
+    name = { Num(_) => "number", Sign(s) => s }
+)
+
+read_tokens = {
+    [] => []
+    [" ", ...rest] => read_tokens(rest)
+    else [c, ...rest] => c.to_int() |> {
+        digit => read_number(digit, rest)
+        ?     => [Sign(c), ...read_tokens(rest)]
+    }
+}
+
+// goes on with a number for as long as there are digits
+read_number = (n, chars) =>
+    next = chars.first() or ""
+    next.to_int() |> {
+        digit => read_number(n * 10 + digit, chars.skip(1))
+        ?     => [Num(n), ...read_tokens(chars)]
+    }
+
+next_name = {
+    []           => "end"
+    [token, ...] => token.name()
+}
+
+single = {
+    [] => "something is missing at the end"?
+    [token, ...rest] => token |> {
+        Num(n) => (value = n, rest = rest)
+        Sign("(") =>
+            inside = sums(rest)?
+            if next_name(inside.rest) == ")" then
+                (value = inside.value, rest = inside.rest.skip(1))
+            else
+                "a ) is missing"?
+        else Sign(s) => "did not expect {s}"?
+    }
+}
+
+more_products = (left) => next_name(left.rest) |> {
+    "*" =>
+        right = single(left.rest.skip(1))?
+        more_products((value = left.value * right.value, rest = right.rest))?
+    else => left
+}
+
+products = (tokens) =>
+    left = single(tokens)?
+    more_products(left)?
+
+more_sums = (left) => next_name(left.rest) |> {
+    "+" =>
+        right = products(left.rest.skip(1))?
+        more_sums((value = left.value + right.value, rest = right.rest))?
+    "-" =>
+        right = products(left.rest.skip(1))?
+        more_sums((value = left.value - right.value, rest = right.rest))?
+    else => left
+}
+
+sums = (tokens) =>
+    left = products(tokens)?
+    more_sums(left)?
+
+calculate = (written) =>
+    result = sums(read_tokens(written.chars()))?
+    result.rest |> {
+        []           => result.value
+        [token, ...] => "did not expect {token.name()}"?
+    }
+
+export main = () =>
+    for written in ["2 * (3 + 4) - 5", "10 - 3 - 2", "2 * (3 + 4", "7 +", "2 3"] then
+        calculate(written) |> {
+            value    => print!("{written} = {value}")
+            problem? => print!("{written}: {problem}")
+        }

@@ -1,0 +1,23 @@
+import list
+
+export Item: (name: string, count: int, price: number) & (
+    worth = (item) => item.count * item.price
+)
+
+export StockError: { Unknown, Short: int }
+
+export Stock: [Item] & (
+    take = (stock, name, n) =>
+        found = stock.find(name) or Unknown?
+        if found.count < n then
+            Short(found.count)?
+        else
+            Stock(for item in stock then
+                if item.name == name then Item(count = item.count - n, ...item) else item)
+
+    value = (stock) =>
+        list.sum(for item in stock then item.worth())
+
+    private find = (stock, name) =>
+        list.first(for item in stock and item.name == name then item)?
+)

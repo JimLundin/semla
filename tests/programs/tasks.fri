@@ -1,0 +1,65 @@
+// A task list that takes typed commands.
+
+Progress: { Todo, Done }
+
+Task: (id: int, title: string, progress: Progress = Todo) & (
+    show = (task) =>
+        mark = if task.progress == Done then "x" else " "
+        "[{mark}] {task.id} {task.title}"
+)
+
+State: (tasks: [Task], next: int) & (
+    add = (state, title) =>
+        task = Task(id = state.next, title = title)
+        State(tasks = [...state.tasks, task], next = state.next + 1)
+
+    finish = (state, id) =>
+        known = for task in state.tasks and task.id == id then task
+        known.len() > 0 or "there is no task {id}"?
+        tasks = for task in state.tasks then
+            if task.id == id then Task(progress = Done, ...task) else task
+        State(tasks = tasks, ...state)
+
+    run = (state, command) => command |> {
+        Add(title) => state.add(title)
+        Finish(id) => state.finish(id)?
+        Show =>
+            for task in state.tasks then print!(task.show())
+            state
+    }
+
+    step = (state, line) =>
+        command = read_command(line)?
+        state.run!(command)?
+
+    run_all = (state, lines) => lines |> {
+        [] => ()
+        [line, ...rest] =>
+            next = state.step!(line) |> {
+                changed => changed
+                problem? =>
+                    print!(problem)
+                    state
+            }
+            next.run_all!(rest)
+    }
+)
+
+Command: { Add: string, Finish: int, Show }
+
+read_command = (line) =>
+    words = line.split(" ")
+    rest = words.skip(1).join(" ")
+    name = words.first() or ""
+    name |> {
+        "add" => if rest == "" then "add needs a title"? else Add(rest)
+        "done" =>
+            id = rest.to_int()?
+            Finish(id)
+        "show" => Show
+        else => "I don't know {name}"?
+    }
+
+export main = () =>
+    lines = ["add buy milk", "add call Ann", "done 1", "done 9", "done x", "fly", "add", "show"]
+    State(tasks = [], next = 1).run_all!(lines)

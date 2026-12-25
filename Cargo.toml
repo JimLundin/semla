@@ -1,0 +1,7 @@
+[package]
+name = "rostfri"
+version = "0.1.0"
+edition = "2024"
+description = "The Rostfri language: parser and formatter"
+
+[dependencies]

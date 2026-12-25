@@ -1,0 +1,16 @@
+// The parts of the text module that are written in Rostfri itself.
+import list
+import math
+
+// decimals(12.5, 2) is "12.50"
+export decimals = (amount, places) =>
+    scale = list.fold(0..places, 1, (so_far, _) => so_far * 10)
+    rounded = math.round(amount * scale)
+    size = if rounded < 0 then -rounded else rounded
+    digits = chars("{size}")
+    padded = [...for i in 0..(places + 1 - list.len(digits)) then "0", ...digits]
+    cut = list.len(padded) - places
+    whole = padded.keep(cut).join("")
+    rest = padded.skip(cut).join("")
+    sign = if rounded < 0 then "-" else ""
+    if places == 0 then "{sign}{whole}" else "{sign}{whole}.{rest}"

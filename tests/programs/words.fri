@@ -1,0 +1,10 @@
+count = (words) => words.fold((), (counts, word) =>
+    ([word] = (counts[word] or 0) + 1, ...counts)
+)
+
+export main = () =>
+    text = "the cat and the dog and the bird"
+    counts = count(text.split(" "))
+    words = for [word] = n in counts then (word = word, n = n)
+    ranked = words.sort((a, b) => a.n > b.n?)
+    for one in ranked.keep(2) then print!("{one.word}: {one.n}")

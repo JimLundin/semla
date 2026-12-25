@@ -1,0 +1,129 @@
+// A small text adventure: rooms, things to carry, and a saved game.
+import file
+import input
+import list
+
+Room: (about: string, exits: [Exit]) & (
+    exit = (room, way) =>
+        fits = for exit in room.exits and exit.way == way then exit
+        fits.first() or "you can't go {way}"?
+
+    ways = (room) =>
+        for exit in room.exits then exit.way
+)
+
+Exit: (way: string, to: string)
+
+Gate: { Closed, Open }
+
+Game: (
+    here : string
+    bag  : [string]
+    lying: ([string]: [string])
+    gate : Gate = Closed
+) & (
+    room = (game) =>
+        rooms[game.here] or "there is no such room"?
+
+    things = (game) =>
+        game.lying[game.here] or []
+
+    look = (game) =>
+        room = game.room()?
+        "{room.about} You see {listed(game.things())}. You can go {listed(room.ways())}."
+
+    go = (game, way) =>
+        room = game.room()?
+        exit = room.exit(way)?
+        moved = Game(here = exit.to, ...game)
+        says = moved.look()?
+        (game = moved, says = says)
+
+    take = (game, thing) =>
+        found = game.things()
+        found.contains(thing) or "there is no {thing} here"?
+        left = for t in found and t != thing then t
+        after = Game(bag = [...game.bag, thing], lying = ([game.here] = left, ...game.lying), ...game)
+        (game = after, says = "You take the {thing}.")
+
+    unlock = (game) =>
+        game.here == "garden" or "there is nothing to unlock here"?
+        game.bag.contains("key") or "you need a key"?
+        (game = Game(gate = Open, ...game), says = "The gate opens. You are out!")
+
+    play = (game, line) => line.split(" ") |> {
+        ["look"] =>
+            says = game.look()?
+            (game = game, says = says)
+        ["bag"] =>
+            (game = game, says = "You carry {listed(game.bag)}.")
+        ["unlock"] => game.unlock()?
+        ["go", way] => game.go(way)?
+        ["take", thing] => game.take(thing)?
+        else [word, ...] => "I don't understand {word}"?
+        [] => "say something"?
+    }
+
+    to_text = (game) =>
+        lying = for [room] = found in game.lying then [room, found.join(",")].join("=")
+        [game.here, game.bag.join(","), ...lying].join("\n")
+
+    // one line after another, until the gate is open or there are no more lines
+    play_all = (game) => input.line!() |> {
+        line =>
+            next = game.play(line) |> {
+                turn =>
+                    print!(turn.says)
+                    turn.game
+                problem? =>
+                    print!("Sorry, {problem}.")
+                    game
+            }
+            if next.gate == Open then next else next.play_all!()
+        ? => game
+    }
+)
+
+rooms = (
+    ["hall"] = Room(about = "A cold hall.", exits = [Exit(way = "north", to = "library"), Exit(way = "east", to = "garden")])
+    ["library"] = Room(about = "Dust and books.", exits = [Exit(way = "south", to = "hall")])
+    ["garden"] = Room(about = "A locked gate leads out.", exits = [Exit(way = "west", to = "hall")])
+)
+
+new_game = () =>
+    lying = (["library"] = ["key", "book"], ["hall"] = ["lamp"])
+    Game(here = "hall", bag = [], lying = lying)
+
+listed = {
+    [] => "nothing"
+    [only] => only
+    else [...most, last] =>
+        start = most.join(", ")
+        "{start} and {last}"
+}
+
+names = (written) =>
+    for name in written.split(",") and name != "" then name
+
+from_text = (saved) => saved.split("\n") |> {
+    [here, bag, ...lines] =>
+        lying = for line in lines then line.split("=") |> {
+            [room, written] => [room] = names(written)
+            else            => "bad line in the saved game: {line}"?
+        }
+        Game(here = here, bag = names(bag), lying = lying)
+    else => "the saved game is too short"?
+}
+
+export main = () =>
+    game = new_game().play_all!()
+    file.write!("game.txt", game.to_text()) |> {
+        _        => print!("Saved.")
+        problem? => print!("Couldn't save: {problem}")
+    }
+    from_text(game.to_text()) |> {
+        again =>
+            same = if Game(gate = Open, ...again) == game then "true" else "false"
+            print!("{same}")
+        problem? => print!(problem)
+    }
