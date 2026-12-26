@@ -135,7 +135,19 @@ fn errors_say_what_is_wrong() {
         ("X: { A, B }", "1:4 expected a type, but there is `{`"),
         ("X:\n    A\n    b", "3:5 expected a type, but there is `b`"),
         ("X:\n    A, B", "2:6 a comma can only stand inside brackets"),
-        ("X:\n    A\n    & (b = 1)", "3:5 expected a new line, but there is `&`"),
+        ("X:\n    A\n    & (b = 1)", "3:5 expected a variant, a plain type or a list, but there is `&`"),
+        ("X: (a: int) & (\n    b = 1\n)", "1:15 expected a type, but there is `(`"),
+        ("X:\n    a = 1\n    B", "2:5 expected a variant, a plain type or a list, but there is `a`"),
+        (
+            "X:\n    A\n    a = 1\n    B",
+            "4:5 expected a method, such as `total = (order) => ..`, but there is `B`",
+        ),
+        (
+            "X: (\n    a:\n        B\n        c = 1\n)",
+            "4:9 expected a variant, a plain type or a list, but there is `c`",
+        ),
+        ("X: [int]\n    a = 1\n  b = 2", "3:3 this line doesn't line up with any line above it"),
+        ("x = 1\n    y = 2", "2:5 expected a new line, but there is `y`"),
         ("X:\n    A\n| int", "3:1 expected a type, a value or an import, but there is `|`"),
         ("X:\nA", "2:1 something is missing after `:`"),
         ("x = if a then b else [c] = d", "1:26 expected a new line, but there is `=`"),
@@ -191,8 +203,8 @@ fn formats(source: &str, expected: &str) {
 #[test]
 fn arms_and_variants_have_a_line_each() {
     formats(
-        "X:\n  A   // first\n  // a comment between\n  Long: int\n  // the last\n& (\n  b =\n    A => 1 // one\n    // two\n    Long(n) => n\n  // after\n)\n",
-        "X:\n    A   // first\n    // a comment between\n    Long: int\n    // the last\n& (\n    b =\n        A       => 1 // one\n        // two\n        Long(n) => n\n    // after\n)\n",
+        "X:\n  A   // first\n  // a comment between\n  Long: int\n  // the last\n\n  b =\n    A => 1 // one\n    // two\n    Long(n) => n\n  // after\n",
+        "X:\n    A   // first\n    // a comment between\n    Long: int\n    // the last\n\n    b =\n        A       => 1 // one\n        // two\n        Long(n) => n\n    // after\n",
     );
     formats(
         "X: (\n  a:\n   B\n   C: int\n   int\n  d: int\n)\n\ny = 1\n",
@@ -206,6 +218,16 @@ fn arms_and_variants_have_a_line_each() {
         "x = (a) => a |>\n  // first\n  b => 1\n\n  c => 2\n// after\ny = 1\n",
         "x = (a) => a |>\n    // first\n    b => 1\n\n    c => 2\n// after\ny = 1\n",
     );
+}
+
+#[test]
+fn methods_stand_under_their_type() {
+    formats(
+        "export X: (\n  a: int\n  bc: int\n)\n  // first\n  sum = (x) => x.a\n\n  private b = (x) =>\n   y = x.a\n   y\n// after\nz = 1\n",
+        "export X: (\n    a : int\n    bc: int\n)\n    // first\n    sum = (x) => x.a\n\n    private b = (x) =>\n        y = x.a\n        y\n// after\nz = 1\n",
+    );
+    formats("X: [int]\n  a = 1\n  p.long = 2\n", "X: [int]\n    a      = 1\n    p.long = 2\n");
+    formats("X:\n   A: int\n   Bcd: int\n   a = 1\n", "X:\n    A  : int\n    Bcd: int\n    a = 1\n");
 }
 
 #[test]

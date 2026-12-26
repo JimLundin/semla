@@ -89,7 +89,21 @@ name = (n) => load(n) |>
 
 - Arms stand under `value |>`, `name =` or `value or`. After them, more needs a name first.
 - A line of a type is a new variant, `int`, `number`, `string` or a list. `Id: Name | Code` joins types that have names already.
+- Methods stand on the lines under their type, further in, after everything that the type can be. `name =` starts one, and so do `private name =` and `priced.price =`. Only a type at the top of a file has methods.
 - Braces only stand in texts. Anywhere else they give an error that says what to write.
+
+```
+Cell:
+    Free
+    Cross
+
+    sign =
+        Free  => "."
+        Cross => "x"
+
+Point: (x: number, y: number)
+    sum = (p) => p.x + p.y
+```
 
 `or` belongs to the value right before it, and `and` stands between steps. So `a and b or c` is `a and (b or c)`, also outside an `if`.
 
@@ -141,7 +155,7 @@ These were not in the rules:
 | --- | --- |
 | A function that is made in a function and called there needs its `!`. Only what was sent in needs none. | `Checker::call` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed. After that anything can come out, shown as `..`, so that there is no error where there is no mistake. | `DIFFERENT_OPEN_CALLS` |
-| Methods can't be added to one part of a joined type. In `Json: Text \| number & (..)` they would belong to `number`, where nothing finds them. | `ty` in `src/program.rs` |
+| A type with methods can only be variants. In `Json: Null, number` with a method `show`, a `5` doesn't know that it is a `Json`, so nothing would find `show`. | `Resolver::file` in `src/program.rs` |
 | Open types, `Pair<T>`, are not followed: they fit everywhere. | `Checker::inside` |
 
 ## Answers that the interpreter needed
@@ -172,6 +186,6 @@ These were not in the specification:
 ## Easy to change
 
 - Open types, `Pair<T>`: `Parser::angled`, and the two fields called `open` in the tree.
-- The `& (` before methods: `Parser::with_more`, `Parser::at_methods`, and the two places with `Kind::Ampersand` in `src/layout.rs` and `src/format.rs`.
+- Where methods stand: `Parser::type_definition`, `Parser::choices`, and `starts_method` in `src/layout.rs`.
 - `"{x:?}"`: `Parser::hole`, and `as_data` in the tree.
 - The longest line for a `for` or an `if`: `WIDTH` in `src/format.rs`.

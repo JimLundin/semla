@@ -293,6 +293,7 @@ pub struct TypeInfo<'p> {
     pub module: usize,
     pub definition: &'p Type,
     pub shape: Shape<'p>,
+    written: &'p [Method],
     pub methods: Vec<MethodInfo<'p>>,
     exported: bool,
 }
@@ -423,7 +424,7 @@ impl<'p> Program<'p> {
                     taken(&mut module.names, name, meaning);
                     module.values.push(GlobalValue { name, value, exported: item.exported });
                 }
-                ItemKind::Type { name, definition, .. } => {
+                ItemKind::Type { name, definition, methods, .. } => {
                     let id = TypeId(self.types.len());
                     taken(&mut module.names, name, Meaning::Type(id));
                     self.types.push(TypeInfo {
@@ -431,6 +432,7 @@ impl<'p> Program<'p> {
                         module: place,
                         definition,
                         shape: shape(definition),
+                        written: methods,
                         methods: Vec::new(),
                         exported: item.exported,
                     });
@@ -454,49 +456,39 @@ impl<'p> Program<'p> {
 
         // Methods come last, because they can keep a trait from any imported file.
         for info in self.types.iter_mut().filter(|info| info.module == place) {
-            let TypeKind::Both(parts) = &info.definition.kind else { continue };
-            for part in parts.iter().skip(1) {
-                let Both::Methods(methods) = part else {
-                    errors.push(
-                        Diagnostic::new(info.definition.span, "joining two types with `&` can't be done yet")
-                            .help("write all the fields in one type; `&` only adds methods for now"),
-                    );
-                    continue;
-                };
-                for method in methods {
-                    let mut keeps = None;
-                    if let Some(module) = &method.name.module {
-                        let Some(Meaning::Module(file)) = self.modules[place].names.get(module.name.as_str())
-                        else {
-                            errors.push(not_imported(module));
-                            continue;
-                        };
-                        if self.modules[*file].traits.get(method.name.name.name.as_str()) != Some(&true) {
-                            let message =
-                                format!("`{}` exports no trait `{}`", module.name, method.name.name.name);
-                            errors.push(Diagnostic::new(method.name.name.span, message));
-                        }
-                        keeps = Some(*file);
-                    }
-                    let name = method.name.name.name.as_str();
-                    if info.methods.iter().any(|other| other.name == name && other.keeps == keeps) {
-                        let message = format!("`{}` already has a method `{name}`", info.name);
+            for method in info.written {
+                let mut keeps = None;
+                if let Some(module) = &method.name.module {
+                    let Some(Meaning::Module(file)) = self.modules[place].names.get(module.name.as_str())
+                    else {
+                        errors.push(not_imported(module));
+                        continue;
+                    };
+                    if self.modules[*file].traits.get(method.name.name.name.as_str()) != Some(&true) {
+                        let message =
+                            format!("`{}` exports no trait `{}`", module.name, method.name.name.name);
                         errors.push(Diagnostic::new(method.name.name.span, message));
                     }
-                    if let Shape::Fields(fields) = &info.shape
-                        && fields.named.iter().any(|(field, _)| field.name == name)
-                    {
-                        let message = format!("`{}` already has a field `{name}`", info.name);
-                        errors.push(Diagnostic::new(method.name.name.span, message));
-                    }
-                    info.methods.push(MethodInfo {
-                        name,
-                        span: method.span,
-                        keeps,
-                        private: method.private,
-                        value: &method.value,
-                    });
+                    keeps = Some(*file);
                 }
+                let name = method.name.name.name.as_str();
+                if info.methods.iter().any(|other| other.name == name && other.keeps == keeps) {
+                    let message = format!("`{}` already has a method `{name}`", info.name);
+                    errors.push(Diagnostic::new(method.name.name.span, message));
+                }
+                if let Shape::Fields(fields) = &info.shape
+                    && fields.named.iter().any(|(field, _)| field.name == name)
+                {
+                    let message = format!("`{}` already has a field `{name}`", info.name);
+                    errors.push(Diagnostic::new(method.name.name.span, message));
+                }
+                info.methods.push(MethodInfo {
+                    name,
+                    span: method.span,
+                    keeps,
+                    private: method.private,
+                    value: &method.value,
+                });
             }
         }
     }
@@ -510,7 +502,7 @@ fn not_imported(name: &Ident) -> Diagnostic {
 fn shape(definition: &Type) -> Shape<'_> {
     match &definition.kind {
         TypeKind::Both(parts) => match parts.first() {
-            Some(Both::Type(first)) => shape(first),
+            Some(first) => shape(first),
             _ => Shape::Wraps,
         },
         TypeKind::Variants(_) | TypeKind::Either(_) => Shape::Choice,
@@ -544,13 +536,8 @@ fn collect_variants<'p>(ty: &'p Type, owner: Option<TypeId>, found: &mut Vec<(&'
                 }
             }
         }
-        TypeKind::Either(types) => types.iter().for_each(|ty| collect_variants(ty, owner, found)),
-        TypeKind::Both(parts) => {
-            for part in parts {
-                if let Both::Type(ty) = part {
-                    collect_variants(ty, owner, found);
-                }
-            }
+        TypeKind::Either(types) | TypeKind::Both(types) => {
+            types.iter().for_each(|ty| collect_variants(ty, owner, found))
         }
         TypeKind::List(item) => collect_variants(item, None, found),
         TypeKind::Product(rows) => {
@@ -596,9 +583,21 @@ impl<'p> Resolver<'_, 'p> {
             match &item.kind {
                 ItemKind::Import(_) => {}
                 ItemKind::Value { value, .. } => self.expr(value),
-                ItemKind::Type { open, definition, .. } => {
+                ItemKind::Type { name, open, definition, methods } => {
                     let open: Vec<&str> = open.iter().map(|name| name.name.as_str()).collect();
                     self.ty(definition, &open);
+                    if let TypeKind::Either(types) = &definition.kind
+                        && let Some(other) = types.iter().find(|ty| !matches!(ty.kind, TypeKind::Variants(_)))
+                        && !methods.is_empty()
+                    {
+                        // A variant knows its type, but a `5` doesn't, so it wouldn't find the method.
+                        let message = format!("`{}` has methods, so it can only be variants", name.name);
+                        self.errors.push(
+                            Diagnostic::new(other.span, message)
+                                .help("put this in a variant, such as `Number: number`"),
+                        );
+                    }
+                    methods.iter().for_each(|method| self.expr(&method.value));
                 }
                 ItemKind::Trait { signature, .. } => self.signature(signature, &["This"]),
             }
@@ -669,23 +668,12 @@ impl<'p> Resolver<'_, 'p> {
                     self.ty(ty, open);
                 }
             }
-            TypeKind::Both(parts) => {
-                if !self.program.types.iter().any(|info| std::ptr::eq(info.definition, ty)) {
-                    // In `Json: Text | number & (..)` they would only belong to `number`.
-                    self.errors.push(
-                        Diagnostic::new(
-                            ty.span,
-                            "methods belong to a whole type with a name, and this is a part of one",
-                        )
-                        .help("give this part a name of its own"),
-                    );
-                }
-                for part in parts {
-                    match part {
-                        Both::Type(ty) => self.ty(ty, open),
-                        Both::Methods(methods) => methods.iter().for_each(|method| self.expr(&method.value)),
-                    }
-                }
+            TypeKind::Both(types) => {
+                self.errors.push(
+                    Diagnostic::new(ty.span, "joining two types with `&` can't be done yet")
+                        .help("write all the fields in one type"),
+                );
+                types.iter().for_each(|ty| self.ty(ty, open));
             }
             TypeKind::Function(signature) => self.signature(signature, open),
         }

@@ -39,8 +39,8 @@ pub struct Item {
 pub enum ItemKind {
     /// `import list`
     Import(Ident),
-    /// `Size: { Small, Large }`, or `Pair<T>: ..` with open types
-    Type { name: Ident, open: Vec<Ident>, definition: Type },
+    /// `Point: (x: int)`, or `Pair<T>: ..` with open types. The methods stand in the lines under it.
+    Type { name: Ident, open: Vec<Ident>, definition: Type, methods: Vec<Method> },
     /// `price: (This) => number`
     Trait { name: Ident, signature: Signature },
     /// `total = (things) => ..`
@@ -73,15 +73,9 @@ pub enum TypeKind {
     Variants(Vec<Variant>),
     /// `number | string`
     Either(Vec<Type>),
-    /// `Person & (salary: number)`, or methods after `&`
-    Both(Vec<Both>),
+    /// `Person & (salary: number)`
+    Both(Vec<Type>),
     Function(Box<Signature>),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Both {
-    Type(Type),
-    Methods(Vec<Method>),
 }
 
 #[derive(Clone, Debug, PartialEq)]

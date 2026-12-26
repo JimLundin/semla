@@ -421,14 +421,7 @@ impl<'p> Checker<'p> {
     fn is_private(&self, ty: &Type, field: &str) -> bool {
         let Type::Named(id) = ty else { return false };
         let info = &self.named[*id];
-        let definition = match &info.definition.kind {
-            TypeKind::Both(parts) => match parts.first() {
-                Some(crate::ast::Both::Type(first)) => first,
-                _ => return false,
-            },
-            _ => info.definition,
-        };
-        let TypeKind::Product(rows) = &definition.kind else { return false };
+        let TypeKind::Product(rows) = &info.definition.kind else { return false };
         info.module != self.frame().module
             && rows.iter().any(
                 |row| matches!(row, crate::ast::Row::Field { private: true, name, .. } if name.name == field),
@@ -933,13 +926,7 @@ impl<'p> Checker<'p> {
     fn has_default(&self, ty: &Type, _made: &Type, field: &str) -> bool {
         // A record that is written inside a variant has no name. The names were checked before.
         let Type::Named(id) = ty else { return true };
-        let mut definition = self.named[*id].definition;
-        if let TypeKind::Both(parts) = &definition.kind
-            && let Some(crate::ast::Both::Type(first)) = parts.first()
-        {
-            definition = first;
-        }
-        let TypeKind::Product(rows) = &definition.kind else { return true };
+        let TypeKind::Product(rows) = &self.named[*id].definition.kind else { return true };
         rows.iter().any(
             |row| matches!(row, crate::ast::Row::Field { name, default: Some(_), .. } if name.name == field),
         )

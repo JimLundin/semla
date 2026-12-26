@@ -6,26 +6,24 @@ Size:
     Small
     Large
 
-Drink: (name: string, count: int, size: Size = Small) & (
+Drink: (name: string, count: int, size: Size = Small)
     priced.price = (drink) =>
         each = drink.size |>
             Small => 20
             Large => 27.5
         each * drink.count
-)
 
 OrderError:
     NoFile    : string
     Unreadable: string
     SoldOut   : (name: string, left: int)
-& (
+
     explain =
         NoFile(name)     => "there is no {name}"
         Unreadable(line) => "can't read this line: {line}"
         SoldOut(drink)   => "only {drink.left} {drink.name} left"
-)
 
-Shelf: ([string]: int) & (
+Shelf: ([string]: int)
     // what is left when a drink is sold
     sell = (shelf, drink) =>
         left = shelf[drink.name] or 0
@@ -39,7 +37,6 @@ Shelf: ([string]: int) & (
         [drink, ...rest] =>
             next = shelf.sell(drink)?
             next.sell_all(rest)?
-)
 
 // "2 tea" or "1 large coffee"
 read_drink = (line) => line.split(" ") |>

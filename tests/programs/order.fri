@@ -12,7 +12,7 @@ Order: (
     )
     lines: [Line]
     payment: Payment
-) & (
+)
     // four levels down: order, customer, address, town
     fix_postcode = (order, postcode) =>
         Order(customer.address.town.postcode = postcode, ...order)
@@ -34,20 +34,18 @@ Order: (
 
     total = (order) =>
         list.sum(for line in order.lines then line.cost())
-)
 
-Line: (product: string, price: number, count: int, delivery: Delivery) & (
+Line: (product: string, price: number, count: int, delivery: Delivery)
     cost = (line) =>
         line.price * line.count - line.delivery.refund()
 
     describe = (line) => "{line.product} {line.delivery.describe()}"
-)
 
 Delivery:
     Waiting
     Sent    : (carrier: string, tracking: string, days: int)
     Returned: (reason: string, refund: number)
-& (
+
     delay = (delivery, tracking, days) => delivery |>
         Sent(parcel) =>
             if parcel.tracking == tracking then
@@ -64,18 +62,16 @@ Delivery:
         Waiting        => "is waiting"
         Sent(parcel)   => "comes with {parcel.carrier} in {parcel.days} days"
         Returned(back) => "came back: {back.reason}"
-)
 
 Payment:
     Unpaid
     Card   : (last_digits: string, day: string)
     Invoice: (number: int, days: int, reminders: int = 0)
-& (
+
     describe =
         Unpaid           => "not paid"
         Card(card)       => "paid with card {card.last_digits} on {card.day}"
         Invoice(invoice) => "invoice {invoice.number}, due in {invoice.days} days"
-)
 
 export main = () =>
     town = (name = "Lund", postcode = "22100")

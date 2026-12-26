@@ -45,3 +45,10 @@ fn places_are_in_order_and_a_line_keeps_its_text() {
 fn a_file_that_is_not_rostfri_has_no_colors() {
     assert_eq!(colors("a = \"never closed"), []);
 }
+
+#[test]
+fn methods_under_a_type_are_no_part_of_it() {
+    let source = "X: (a: int)\n    number = 1\n    b =\n        x: int => int\n    c = (x) => x.a";
+    assert_eq!(pieces(source, Color::Type), ["X", "int", "int"]);
+    assert_eq!(pieces(source, Color::Function), ["b", "c"]);
+}

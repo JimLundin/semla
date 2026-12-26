@@ -4,7 +4,7 @@
 
 // fold goes through a list and carries one value along
 export fold = (items, start, step) => [...items] |>
-    []              => start
+    [] => start
     [item, ...rest] => fold(rest, step(start, item), step)
 
 export sum = (numbers) =>

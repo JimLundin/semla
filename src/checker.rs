@@ -20,7 +20,7 @@ mod types;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::ast::{self, Both, Expr, ExprKind, Function, ItemKind, NodeId, Part, Row, Signature, TypeKind};
+use crate::ast::{self, Expr, ExprKind, Function, ItemKind, NodeId, Part, Row, Signature, TypeKind};
 use crate::color;
 use crate::diagnostic::{Diagnostic, Span};
 use crate::interpreter::on_own_stack;
@@ -222,13 +222,11 @@ impl<'p> Checker<'p> {
             depth: 0,
         };
         for info in &program.types {
-            let mut definition = info.definition;
-            if let TypeKind::Both(parts) = &definition.kind
-                && let Some(Both::Type(first)) = parts.first()
-            {
-                definition = first;
-            }
-            checker.named.push(Named { name: info.name.to_string(), module: info.module, definition });
+            checker.named.push(Named {
+                name: info.name.to_string(),
+                module: info.module,
+                definition: info.definition,
+            });
             checker.methods.extend(info.methods.iter().map(|method| method.name));
         }
         let mut variants = HashMap::new();

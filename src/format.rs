@@ -5,7 +5,7 @@
 
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::{Comment, Kind, Token};
-use crate::parser::{BodyKind, Head, Parsed, parse_with_marks};
+use crate::parser::{BodyKind, BodyMark, Head, Parsed, parse_with_marks};
 
 /// The longest line a `for` or an `if` may make.
 pub const WIDTH: usize = 100;
@@ -111,8 +111,6 @@ struct Frame {
     written: usize,
     /// Where the line that opened it starts.
     base: usize,
-    /// It has no brackets.
-    is_body: bool,
 }
 
 struct Word<'a> {
@@ -139,8 +137,8 @@ struct Formatter<'a> {
     first: Vec<bool>,
     /// Which tokens have a comment right before them. They always start a line.
     after_comment: Vec<bool>,
-    /// For each token with a body after it, such as `=>` or `then`, the first token after that body.
-    body_end: Vec<Option<usize>>,
+    /// For each token with a body after it, such as `=>` or `then`: that body.
+    body_after: Vec<Option<BodyMark>>,
     /// For each `and`, `then` and `else` of an `if` or `for`: where that starts, and the extra indent.
     step_of: Vec<Option<(usize, usize)>>,
 }
@@ -154,9 +152,9 @@ impl<'a> Formatter<'a> {
                 *after = true;
             }
         }
-        let mut body_end = vec![None; tokens.len()];
+        let mut body_after = vec![None; tokens.len()];
         for body in &parsed.marks.bodies {
-            body_end[body.opener] = Some(body.end);
+            body_after[body.opener] = Some(*body);
         }
         let mut heads = parsed.marks.heads.clone();
         heads.sort_by_key(|head| head.start);
@@ -171,7 +169,7 @@ impl<'a> Formatter<'a> {
             }
         }
         let first = tokens.iter().map(|token| token.first).collect();
-        Formatter { source, parsed, tokens, heads, first, after_comment, body_end, step_of }
+        Formatter { source, parsed, tokens, heads, first, after_comment, body_after, step_of }
     }
 
     fn kind(&self, token: usize) -> Kind {
@@ -216,7 +214,7 @@ impl<'a> Formatter<'a> {
 
     fn lines(&self) -> Vec<Line<'a>> {
         let mut lines: Vec<Line<'a>> = Vec::new();
-        let mut frames = vec![Frame { end: usize::MAX, column: Some(0), written: 0, base: 0, is_body: true }];
+        let mut frames = vec![Frame { end: usize::MAX, column: Some(0), written: 0, base: 0 }];
         // The indent of the line on which each token stands.
         let mut indents = vec![0; self.tokens.len()];
         let mut comments = self.parsed.lexed.comments.iter().peekable();
@@ -239,7 +237,7 @@ impl<'a> Formatter<'a> {
             };
 
             // The first line of a body or a bracket has no empty line before it.
-            let opened = previous.is_none_or(|p| self.kind(p).opens() || self.body_end[p].is_some());
+            let opened = previous.is_none_or(|p| self.kind(p).opens() || self.body_after[p].is_some());
             match self.tokens.get(token) {
                 Some(next) if next.kind.closes() => {
                     if levels.is_empty() {
@@ -299,7 +297,6 @@ impl<'a> Formatter<'a> {
                     column: None,
                     written: 0,
                     base: indent,
-                    is_body: false,
                 });
             }
             written = here.span.end;
@@ -314,9 +311,8 @@ impl<'a> Formatter<'a> {
 
     /// Where a line that starts with this token starts. `current` is the indent of the line before.
     fn indent(&self, token: usize, current: usize, frames: &mut Vec<Frame>, indents: &[usize]) -> usize {
-        let mut after_body = false;
         while frames.last().is_some_and(|frame| frame.end <= token) {
-            after_body |= frames.pop().is_some_and(|frame| frame.is_body);
+            frames.pop();
         }
         if self.kind(token).closes() {
             return indents[self.parsed.partner[token]];
@@ -325,14 +321,14 @@ impl<'a> Formatter<'a> {
             return indents[head] + extra;
         }
         let Some(previous) = token.checked_sub(1) else { return 0 };
-        if let Some(end) = self.body_end[previous] {
-            let column = current + STEP;
+        if let Some(BodyMark { end, kind, .. }) = self.body_after[previous] {
+            // The methods belong to the type, not to its last line.
+            let column = if kind == BodyKind::Methods { STEP } else { current + STEP };
             frames.push(Frame {
                 end,
                 column: Some(column),
                 written: self.tokens[token].column,
                 base: column,
-                is_body: true,
             });
             return column;
         }
@@ -342,8 +338,7 @@ impl<'a> Formatter<'a> {
             frame.written = self.tokens[token].column;
         }
         let column = frame.column.unwrap_or(frame.base);
-        // The `&` before the methods stands level with the name of the type.
-        let goes_on = !self.parsed.starts_item[token] && !(after_body && self.kind(token) == Kind::Ampersand);
+        let goes_on = !self.parsed.starts_item[token];
         if self.kind(previous).opens() || !goes_on { column } else { column + STEP }
     }
 
@@ -393,8 +388,15 @@ impl<'a> Formatter<'a> {
         }
         let mut blocks: Vec<Block> = Vec::new();
         for body in &self.parsed.marks.bodies {
-            if body.kind != BodyKind::Steps {
-                blocks.push(Block { open: body.opener, end: body.end, arms: body.kind == BodyKind::Arms });
+            match body.kind {
+                BodyKind::Arms => blocks.push(Block { open: body.opener, end: body.end, arms: true }),
+                BodyKind::Choices { end } => {
+                    blocks.push(Block { open: body.opener, end, arms: false });
+                    // The methods have columns of their own.
+                    blocks.push(Block { open: end - 1, end: body.end, arms: false });
+                }
+                BodyKind::Methods => blocks.push(Block { open: body.opener, end: body.end, arms: false }),
+                BodyKind::Steps => {}
             }
         }
         for open in 0..self.tokens.len() {

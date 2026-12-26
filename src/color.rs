@@ -4,7 +4,7 @@
 //! text between the words.
 
 use crate::diagnostic::Span;
-use crate::layout::opens_body;
+use crate::layout::{opens_body, starts_method};
 use crate::lexer::{self, Kind, Token};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,9 +83,13 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
         let previous = index.checked_sub(1).and_then(kind);
         let depth = frames.len();
         let Some(frame) = frames.last_mut() else { return };
-        // At the top of a file a type goes on until a line that isn't indented.
-        let new_row =
-            token.first && if depth == 1 { token.column == 0 } else { previous != Some(Kind::Colon) };
+        // At the top of a file a type goes on until its methods, or until a line that isn't indented.
+        let new_row = token.first
+            && if depth == 1 {
+                token.column == 0 || starts_method(tokens, index)
+            } else {
+                previous != Some(Kind::Colon)
+            };
         if new_row && !matches!(token.kind, Kind::Bar | Kind::Ampersand) {
             frame.in_type = frame.holds_types;
         }
@@ -108,9 +112,7 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
                 None
             }
             Kind::OpenRound | Kind::OpenSquare | Kind::OpenCurly => {
-                let methods = previous == Some(Kind::Ampersand) && !starts_with_field(tokens, index + 1);
-                let holds_types = in_type && !methods;
-                frames.push(Frame { holds_types, in_type: holds_types });
+                frames.push(Frame { holds_types: in_type, in_type });
                 None
             }
             Kind::CloseRound | Kind::CloseSquare | Kind::CloseCurly => {
@@ -157,13 +159,6 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
         };
         found.extend(color.map(|color| (token.span, color)));
     }
-}
-
-/// `(salary: number)` or `([string]: int)`, and not the methods of a type.
-fn starts_with_field(tokens: &[Token], at: usize) -> bool {
-    let kind = |index: usize| tokens.get(index).map(|token| token.kind);
-    let at = if kind(at) == Some(Kind::Private) { at + 1 } else { at };
-    kind(at) == Some(Kind::OpenSquare) || kind(at) == Some(Kind::Name) && kind(at + 1) == Some(Kind::Colon)
 }
 
 fn is_function(tokens: &[Token], index: usize, in_type: bool, at_top: bool) -> bool {

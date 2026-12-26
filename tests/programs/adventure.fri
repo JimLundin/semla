@@ -3,14 +3,13 @@ import file
 import input
 import list
 
-Room: (about: string, exits: [Exit]) & (
+Room: (about: string, exits: [Exit])
     exit = (room, way) =>
         fits = for exit in room.exits and exit.way == way then exit
         fits.first() or "you can't go {way}"?
 
     ways = (room) =>
         for exit in room.exits then exit.way
-)
 
 Exit: (way: string, to: string)
 
@@ -23,7 +22,7 @@ Game: (
     bag  : [string]
     lying: ([string]: [string])
     gate : Gate = Closed
-) & (
+)
     room = (game) =>
         rooms[game.here] or "there is no such room"?
 
@@ -82,7 +81,6 @@ Game: (
         print!(turn.says)
         next = turn.game
         if next.gate == Open then next else next.play_all!()
-)
 
 rooms = (
     ["hall"] = Room(about = "A cold hall.", exits = [Exit(way = "north", to = "library"), Exit(way = "east", to = "garden")])

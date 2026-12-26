@@ -11,6 +11,8 @@ type Result<T> = std::result::Result<T, Diagnostic>;
 /// 2 MB in a thread.
 const MAX_DEPTH: usize = 64;
 
+const METHODS_PLACE: &str = "methods stand on the lines under the type, further in, without `& (`";
+
 /// Reads a file. If anything is wrong, the result is one error for each part of the file that has one.
 pub fn parse(source: &str) -> std::result::Result<File, Vec<Diagnostic>> {
     parse_with_marks(source).map(|parsed| parsed.file)
@@ -63,8 +65,12 @@ pub(crate) enum BodyKind {
     /// Steps, or one expression.
     Steps,
     Arms,
-    /// What a type can be, one per line.
-    Choices,
+    /// What a type can be, one per line. The first token after them can be that of a method.
+    Choices {
+        end: usize,
+    },
+    /// The methods under a type that stands on lines of its own, or on one.
+    Methods,
 }
 
 pub(crate) fn parse_with_marks(source: &str) -> std::result::Result<Parsed, Vec<Diagnostic>> {
@@ -368,6 +374,9 @@ impl<'a> Parser<'a> {
                 self.expect(Kind::Is, "`=` after the name")?;
                 ItemKind::Value { name, value: self.expression()? }
             }
+            (Kind::Ampersand, _) => {
+                return Err(self.unexpected("a type, a value or an import").help(METHODS_PLACE));
+            }
             _ => return Err(self.unexpected("a type, a value or an import")),
         };
         Ok(Item { span: self.since(start), exported, kind })
@@ -381,7 +390,27 @@ impl<'a> Parser<'a> {
             Ok(p.ident_of(piece))
         })?;
         self.expect(Kind::Colon, "`:` after the name of the type")?;
-        Ok(ItemKind::Type { name, open, definition: self.declared()? })
+        if self.is(Kind::Indent) {
+            let mut methods = Vec::new();
+            let definition = self.choices(Some(&mut methods))?;
+            return Ok(ItemKind::Type { name, open, definition, methods });
+        }
+        let definition = self.ty()?;
+        let methods = if self.is(Kind::Indent) { self.methods()? } else { Vec::new() };
+        Ok(ItemKind::Type { name, open, definition, methods })
+    }
+
+    /// The methods on the lines under a type.
+    fn methods(&mut self) -> Result<Vec<Method>> {
+        let opener = self.last;
+        self.advance();
+        let mut methods = vec![self.method()?];
+        while self.eat(Kind::Next) {
+            methods.push(self.method()?);
+        }
+        self.expect(Kind::Outdent, "a new line")?;
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Methods });
+        Ok(methods)
     }
 
     /// `<T, U>` after the name of a type, or nothing. The design may drop these open types.
@@ -403,38 +432,52 @@ impl<'a> Parser<'a> {
 
     // --- types
 
-    /// What stands after the `:` of a type, a field or a variant: a type, or a line for each thing that
-    /// it can be.
+    /// What stands after the `:` of a field or a variant: a type, or a line for each thing that it can
+    /// be.
     fn declared(&mut self) -> Result<Type> {
-        if !self.is(Kind::Indent) {
-            return self.ty();
-        }
-        let start = self.tokens[self.piece().token].span;
-        let lines = self.deeper(Self::choices)?;
-        self.with_more(start, lines)
+        if self.is(Kind::Indent) { self.deeper(|p| p.choices(None)) } else { self.ty() }
     }
 
-    /// `Unpaid`, `Status: int`, `number` and so on, each on a line of its own.
-    fn choices(&mut self) -> Result<Type> {
+    /// `Unpaid`, `Status: int`, `number` and so on, each on a line of its own. The methods of a type
+    /// follow on the lines after them, if it can have any.
+    fn choices(&mut self, mut methods: Option<&mut Vec<Method>>) -> Result<Type> {
         let opener = self.last;
         self.advance();
         let start = self.here();
         let (mut variants, mut others) = (Vec::new(), Vec::new());
+        let mut end = None;
         self.afresh(|p| {
             loop {
-                match p.ahead(0) {
-                    Kind::TypeName => variants.push(p.variant()?),
-                    Kind::Name | Kind::OpenSquare if p.ahead(1) != Kind::Dot => others.push(p.simple_type()?),
+                let is_method = p.at_method();
+                match (p.ahead(0), &mut methods) {
+                    (_, Some(methods)) if is_method && !(variants.is_empty() && others.is_empty()) => {
+                        end.get_or_insert((p.since(start), p.last + 1));
+                        methods.push(p.method()?);
+                    }
+                    (_, Some(_)) if is_method => {
+                        return Err(p
+                            .unexpected("a variant, a plain type or a list")
+                            .help("the methods of a type stand after everything that it can be"));
+                    }
+                    _ if is_method => {
+                        return Err(p
+                            .unexpected("a variant, a plain type or a list")
+                            .help("only a type at the top of a file has methods, so give this one a name"));
+                    }
+                    _ if end.is_some() => {
+                        return Err(p
+                            .unexpected("a method, such as `total = (order) => ..`")
+                            .help("everything that a type can be stands before its methods"));
+                    }
+                    (Kind::TypeName, _) => variants.push(p.variant()?),
+                    (Kind::Name | Kind::OpenSquare, _) if p.ahead(1) != Kind::Dot => {
+                        others.push(p.simple_type()?);
+                    }
                     _ => {
                         return Err(p
                             .unexpected("a variant, a plain type or a list")
                             .help("a line of a type is a new variant, `int`, `number`, `string` or a list"));
                     }
-                }
-                if p.is(Kind::Ampersand) {
-                    return Err(p
-                        .unexpected("a new line")
-                        .help("the `&` before the methods stands level with the name of the type"));
                 }
                 if !p.eat(Kind::Next) {
                     break;
@@ -442,8 +485,9 @@ impl<'a> Parser<'a> {
             }
             p.expect(Kind::Outdent, "a new line")
         })?;
-        let span = self.since(start);
-        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Choices });
+        let (span, rows_end) = end.unwrap_or((self.since(start), self.last + 1));
+        let kind = BodyKind::Choices { end: rows_end };
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind });
         if !variants.is_empty() {
             others.insert(0, Type { span, kind: TypeKind::Variants(variants) });
         }
@@ -471,34 +515,22 @@ impl<'a> Parser<'a> {
     fn both(&mut self) -> Result<Type> {
         let start = self.here();
         let first = self.simple_type()?;
-        self.with_more(start, first)
-    }
-
-    /// A type, with what follows it after `&`.
-    fn with_more(&mut self, start: Span, first: Type) -> Result<Type> {
         if !self.is(Kind::Ampersand) {
             return Ok(first);
         }
-        let mut both = vec![Both::Type(first)];
+        let mut both = vec![first];
         while self.eat(Kind::Ampersand) {
-            both.push(if self.at_methods() {
-                Both::Methods(self.bracketed(Kind::CloseRound, Self::method)?)
-            } else {
-                Both::Type(self.simple_type()?)
-            });
+            if self.is(Kind::OpenRound) && layout::starts_method(self.tokens, self.piece().token + 1) {
+                return Err(self.unexpected("a type").help(METHODS_PLACE));
+            }
+            both.push(self.simple_type()?);
         }
         Ok(Type { span: self.since(start), kind: TypeKind::Both(both) })
     }
 
-    /// Whether `( )` holds methods, `name = ..`, and not fields, `name: ..`.
-    fn at_methods(&self) -> bool {
-        if !self.is(Kind::OpenRound) {
-            return false;
-        }
-        let name = if self.ahead(1) == Kind::Private { 2 } else { 1 };
-        self.ahead(name) == Kind::Name
-            && (self.ahead(name + 1) == Kind::Is
-                || self.ahead(name + 1) == Kind::Dot && self.ahead(name + 3) == Kind::Is)
+    /// Whether a method starts here, `name = ..`.
+    fn at_method(&self) -> bool {
+        layout::starts_method(self.tokens, self.piece().token)
     }
 
     /// Whether `( )` is what a function takes. In an arm, `=>` can also follow the type of a pattern,

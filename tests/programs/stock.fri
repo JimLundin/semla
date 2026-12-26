@@ -1,14 +1,13 @@
 import list
 
-export Item: (name: string, count: int, price: number) & (
+export Item: (name: string, count: int, price: number)
     worth = (item) => item.count * item.price
-)
 
 export StockError:
     Unknown
     Short: int
 
-export Stock: [Item] & (
+export Stock: [Item]
     take = (stock, name, n) =>
         found = stock.find(name) or Unknown?
         if found.count < n then
@@ -22,4 +21,3 @@ export Stock: [Item] & (
 
     private find = (stock, name) =>
         list.first(for item in stock and item.name == name then item)?
-)

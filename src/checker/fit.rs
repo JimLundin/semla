@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use super::Checker;
 use super::types::{Callee, Code, Effect, NamedId, Outcome, Reason, Record, Slot, Type, Unknown};
-use crate::ast::{self, Both, Row, TypeKind};
+use crate::ast::{self, Row, TypeKind};
 use crate::program::Meaning;
 
 /// How deep a type can be before the checker stops following it.
@@ -71,10 +71,8 @@ impl<'p> Checker<'p> {
                 let parts: Vec<Type> = types.iter().map(|ty| self.written(module, ty, this)).collect();
                 Type::joined(parts)
             }
-            TypeKind::Both(parts) => match parts.first() {
-                Some(Both::Type(first)) => self.written(module, first, this),
-                _ => Type::Any,
-            },
+            // An error before the types are worked out.
+            TypeKind::Both(_) => Type::Any,
             TypeKind::Function(signature) => {
                 let place = self.signature(module, signature);
                 Type::function(Code::Signature(place, this.cloned()))

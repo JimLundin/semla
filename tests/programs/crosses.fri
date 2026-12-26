@@ -5,13 +5,12 @@ Cell:
     Free
     Cross
     Nought
-& (
+
     other =
         Cross => Nought
         else  => Cross
-)
 
-Board: (cells: [Cell], turn: Cell) & (
+Board: (cells: [Cell], turn: Cell)
     // has the player who moved last won?
     lost = (board) =>
         last = board.turn.other()
@@ -36,7 +35,6 @@ Board: (cells: [Cell], turn: Cell) & (
             )
 
     solve.result = (board) => if board.lost() then -1 else 0
-)
 
 lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
 

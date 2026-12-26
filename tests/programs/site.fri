@@ -5,7 +5,7 @@ Note: (
     name : string
     title: string
     lines: [string]
-) & (
+)
     // the target of every link in the note
     links = (note) =>
         for line in note.lines and target in targets(line.chars()) then target
@@ -13,7 +13,6 @@ Note: (
     save = (note) =>
         title = html(note.title.chars())
         file.write!("{note.name}.html", "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}") or NotSaved(note.name)?
-)
 
 // where a line stands: in a list or not
 Place:
@@ -25,7 +24,7 @@ Block:
     Item   : [string]
     Words  : [string]
     Empty
-& (
+
     show =
         Heading(words) => tagged("h2", html(words))
         Item(words)    => tagged("li", html(words))
@@ -35,18 +34,16 @@ Block:
     place =
         Item(_) => Inside
         else    => Outside
-)
 
 SiteError:
     NoFile  : string
     NoTitle : string
     NotSaved: string
-& (
+
     explain =
         NoFile(name)   => "there is no note called {name}"
         NoTitle(name)  => "{name} must start with a title"
         NotSaved(name) => "{name} could not be saved"
-)
 
 // splits at the first place where mark stands
 cut = (chars, mark) =>

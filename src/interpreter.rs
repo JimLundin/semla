@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::ast::{
-    Arm, Body, Both, Choice, Expr, ExprKind, HeadStep, Ident, ListPattern, Operator, Outcome, Part, Pattern,
+    Arm, Body, Choice, Expr, ExprKind, HeadStep, Ident, ListPattern, Operator, Outcome, Part, Pattern,
     PatternKind, Row, Step, TextPart, Type, TypeKind,
 };
 use crate::diagnostic::{Diagnostic, Span};
@@ -1011,10 +1011,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 variants.iter().any(|v| std::ptr::eq(v.name.name.as_str(), info.name))
             }
             TypeKind::Either(types) => types.iter().any(|ty| self.is_a(module, ty, value)),
-            TypeKind::Both(parts) => parts.iter().all(|part| match part {
-                Both::Type(ty) => self.is_a(module, ty, value),
-                Both::Methods(_) => true,
-            }),
+            TypeKind::Both(parts) => parts.iter().all(|ty| self.is_a(module, ty, value)),
             TypeKind::Function(_) => value.is_function(),
             TypeKind::Named { name, .. } => {
                 let Some(Meaning::Type(id)) = self.program.constructor(module, name) else { return false };

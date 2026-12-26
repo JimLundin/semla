@@ -300,13 +300,15 @@ main = () => print!("{a(1)}{b(1.5)}{c(1.5)}{d("x")}")
 12: this `{` is never closed
 
 --- grows through methods
-A: (x: int) & ( m = (a, x, other) => other.n([x], a) )
-B: (x: int) & ( n = (b, x, other) => other.m([x], b) )
+A: (x: int)
+    m = (a, x, other) => other.n([x], a)
+B: (x: int)
+    n = (b, x, other) => other.m([x], b)
 main = () => A(x = 1).m(1, B(x = 2))
 >>>
-2: `A.m` calls itself with a new type every time
-   1: because of this call
-   3: because of this call
+4: `A.m` calls itself with a new type every time
+   2: because of this call
+   5: because of this call
 
 --- a function that gives a function
 adder = (n) => (m) => n + m
@@ -629,18 +631,21 @@ main = () => print!("a".to_int()?)
 
 --- trait
 import priced
-Book: (cost: number) & ( priced.price = (b) => b.cost )
-Pen: (cost: string) & ( priced.price = (b) => b.cost )
-Cup: (cost: number) & ( price = (b) => b.cost )
+Book: (cost: number)
+    priced.price = (b) => b.cost
+Pen: (cost: string)
+    priced.price = (b) => b.cost
+Cup: (cost: number)
+    price = (b) => b.cost
 main = () =>
     print!(priced.total([Book(cost = 1)]))
     print!(priced.total([Cup(cost = 1)]))
     print!(priced.total([Book(cost = 1), Pen(cost = "a")]))
 >>>
-3: what the trait `price` gives has to be `number`, but this is `string`
-7: `total` doesn't work with `[Cup]`: `Cup` doesn't keep the trait `price`
+5: what the trait `price` gives has to be `number`, but this is `string`
+10: `total` doesn't work with `[Cup]`: `Cup` doesn't keep the trait `price`
    8: it goes wrong here
-8: `total` doesn't work with `[Book | Pen]`: each side of `+` has to be `number`, but this is `number | string`
+11: `total` doesn't work with `[Book | Pen]`: each side of `+` has to be `number`, but this is `number | string`
 
 --- nothing
 f = (n) => if n > 0 then n else ()
@@ -734,13 +739,15 @@ main = () => print!(f(3).len())
 1: the type of what this gives never ends
 
 --- grows through methods
-A: (x: int) & ( m = (a, x, other) => other.n([x], a) )
-B: (x: int) & ( n = (b, x, other) => other.m([x], b) )
+A: (x: int)
+    m = (a, x, other) => other.n([x], a)
+B: (x: int)
+    n = (b, x, other) => other.m([x], b)
 main = () => A(x = 1).m(1, B(x = 2))
 >>>
-2: `A.m` calls itself with a new type every time
-   1: because of this call
-   3: because of this call
+4: `A.m` calls itself with a new type every time
+   2: because of this call
+   5: because of this call
 
 --- int and number arms
 a =
@@ -775,11 +782,10 @@ main = () =>
 >>>
 
 --- picked by the type
-Point: (x: number, y: number) & (
+Point: (x: number, y: number)
     times =
         (p, n: number) => Point(x = p.x * n, y = p.y * n)
         (p, q: Point)  => p.x * q.x + p.y * q.y
-)
 main = () =>
     p = Point(x = 1, y = 2)
     print!(p.times(p))
@@ -789,11 +795,11 @@ main = () =>
     q = if p.x > 0 then p else 3
     print!(p.times(q))
 >>>
-10: only text and numbers can stand in a text, and this is `Point`
+9: only text and numbers can stand in a text, and this is `Point`
    3: the `Point` is made here
-11: `Point.times` doesn't work with `Point`, `string`: no pattern here is for `string`
+10: `Point.times` doesn't work with `Point`, `string`: no pattern here is for `string`
    3: it goes wrong here
-13: only text and numbers can stand in a text, and this is `Point`
+12: only text and numbers can stand in a text, and this is `Point`
    3: the `Point` is made here
 
 --- tree
@@ -846,7 +852,8 @@ main = () =>
 6: `B` has no field `x`
 
 --- plain does not become a type
-Board: [int] & ( top = (b) => b[0] or 0 )
+Board: [int]
+    top = (b) => b[0] or 0
 f = (b: Board) => b.top()
 g = (xs: [int]) => xs.len()
 main = () =>
@@ -854,8 +861,8 @@ main = () =>
     print!(g(Board([1])))
     print!(f([1]))
 >>>
-7: `f` doesn't work with `[int]`: no pattern here is for `[int]`
-   2: it goes wrong here
+8: `f` doesn't work with `[int]`: no pattern here is for `[int]`
+   3: it goes wrong here
 
 --- failure variants
 Bad:
@@ -902,20 +909,23 @@ main = () =>
 12: `load` doesn't work with `int`: what this function takes has to be `string`, but this is `int`
    6: it goes wrong here
 
---- methods on a part of a type
-Text:
+--- methods on a type with a plain value in it
+Json:
     Null
-Json: Text | number & (
+    number
+
     show =
         Null => "null"
         n: number => "{n}"
-)
-f = (json: Json) => json.show()
-export main = () =>
-    print!(Null.show())
-    print!(f(5))
+Kind: Json | Other
+    show = (k) => "kind"
+Other:
+    Known
+    show = (o) => "other"
+main = () => print!(Null.show())
 >>>
-3: methods belong to a whole type with a name, and this is a part of one
+3: `Json` has methods, so it can only be variants
+8: `Kind` has methods, so it can only be variants
 
 --- no part has the method
 Json:

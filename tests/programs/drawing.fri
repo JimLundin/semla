@@ -4,21 +4,19 @@ import list
 Drawing: (
     title : string
     layers: [Layer]
-) & (
+)
     on_layer = (drawing, name, step) =>
         layers = for layer in drawing.layers then
             if layer.name == name then layer.change(step) else layer
         Drawing(layers = layers, ...drawing)
-)
 
 Sight:
     Shown
     Hidden
 
-Layer: (name: string, sight: Sight = Shown, shapes: [Shape]) & (
+Layer: (name: string, sight: Sight = Shown, shapes: [Shape])
     change = (layer, step) =>
         Layer(shapes = for shape in layer.shapes then step(shape), ...layer)
-)
 
 Shape:
     Circle: (center: Point, radius: number, style: Style)
@@ -30,7 +28,7 @@ Shape:
     )
     Label: (at: Point, says: string, color: Color)
     Group: [Shape]
-& (
+
     // the same change for every kind of shape, also inside groups
     paint = (shape, color) => shape |>
         Circle(circle) => Circle(style.fill = color, ...circle)
@@ -49,16 +47,14 @@ Shape:
         Box(box)       => box.width * box.height
         Label(_)       => 0
         Group(shapes)  => list.sum(for inner in shapes then inner.area())
-)
 
 Point: (x: number, y: number)
 
 Style: (
     fill  : Color
     border: (color: Color, width: number)
-) & (
-    thicken = (style, by) => Style(border.width = style.border.width + by, ...style)
 )
+    thicken = (style, by) => Style(border.width = style.border.width + by, ...style)
 
 Color: (red: int, green: int, blue: int)
 

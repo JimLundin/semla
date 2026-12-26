@@ -12,7 +12,7 @@ Order: (
     )
     lines: [Line]
     payment: Payment
-) & (
+)
     // four levels down: order, customer, address, town
     fix_postcode = (order«: Order», postcode«: string») =>
         Order(customer.address.town.postcode = postcode, ...order)
@@ -39,22 +39,20 @@ Order: (
     total = (order«: Order») =>
         list.sum(for line«: Line» in order.lines«: [Line]» then line.cost()«: number»)«: number»
     «Order.total: (Order) => number»
-)
 
-Line: (product: string, price: number, count: int, delivery: Delivery) & (
+Line: (product: string, price: number, count: int, delivery: Delivery)
     cost = (line«: Line») =>
         line.price«: number» * line.count«: int» - line.delivery«: Delivery».refund()«: number»
     «Line.cost: (Line) => number»
 
     describe = (line«: Line») => "{line.product«: string»} {line.delivery«: Delivery».describe()«: string»}"
     «Line.describe: (Line) => string»
-)
 
 Delivery:
     Waiting
     Sent    : (carrier: string, tracking: string, days: int)
     Returned: (reason: string, refund: number)
-& (
+
     delay = (delivery«: Delivery», tracking«: string», days«: number») => delivery |>
         Sent(parcel«: (carrier, days, tracking)») =>
             if parcel.tracking«: string» == tracking then
@@ -74,19 +72,17 @@ Delivery:
         Sent(parcel«: (carrier, days, tracking)»)   => "comes with {parcel.carrier«: string»} in {parcel.days«: int»} days"
         Returned(back«: (reason: string, refund: number)») => "came back: {back.reason«: string»}"
     «Delivery.describe: (Delivery) => string»
-)
 
 Payment:
     Unpaid
     Card   : (last_digits: string, day: string)
     Invoice: (number: int, days: int, reminders: int = 0)
-& (
+
     describe =
         Unpaid           => "not paid"
         Card(card«: (day, last_digits)»)       => "paid with card {card.last_digits«: string»} on {card.day«: string»}"
         Invoice(invoice«: (days, number, reminders)») => "invoice {invoice.number«: int»}, due in {invoice.days«: int»} days"
     «Payment.describe: (Payment) => string»
-)
 
 export main = () =>
     town«: (name: string, postcode: string)» = (name = "Lund", postcode = "22100")

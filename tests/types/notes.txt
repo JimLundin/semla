@@ -5,7 +5,7 @@ import server
 State: (
     notes: ([int]: string)
     next : int
-) & (
+)
     find = (state«: State», id«: int») =>
         state.notes«: ([int]: string)»[id]«: string ? ()» or Missing(id)?
     «State.find: (State, int) => string ? Problem»
@@ -74,7 +74,6 @@ State: (
         server.answer!(request, reply.status«: int», reply.body«: string»)«: () ! server»
         reply.state«: State».serve!()«: never ! file & server & terminal»
     «State.serve: (State) => never ! file & server & terminal»
-)
 
 Problem:
     Missing   : int
@@ -82,7 +81,7 @@ Problem:
     Empty
     NoPage
     NotAllowed: string
-& (
+
     status =
         Missing(_) | NoPage => 404
         BadId(_) | Empty    => 400
@@ -96,7 +95,6 @@ Problem:
         BadId(written«: string»)   => "{written} is not a note number"
         Empty            => "a note can't be empty"
     «Problem.explain: (Problem) => string»
-)
 
 read_id = (written«: string») =>
     written.to_int()«: int ? string» or BadId(written)?
