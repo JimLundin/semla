@@ -12,6 +12,7 @@
 
 pub mod ast;
 pub mod checker;
+pub mod color;
 pub mod diagnostic;
 pub mod format;
 pub mod interpreter;

@@ -63,6 +63,7 @@ main = () => print!(1)
 >>>
 6: no arm takes the failure `Long(_)`
 7: this can fail with `Problem`, and nothing takes care of it
+8: this can fail with `string`, and a test would drop that reason
 9: this never fails, so the `or` is never used
 
 --- passed on
@@ -75,6 +76,7 @@ main = () =>
     twice(() => print!("hi"))
     twice(() => "3".to_int()?)
 >>>
+4: this can fail with `string`, and nothing takes care of it
 7: this reaches outside the program (terminal)
 8: `twice` doesn't work with a function: this can fail with `string`, and nothing takes care of it
    2: it goes wrong here
@@ -289,7 +291,6 @@ half = (word) => word.to_int() / 2
 main = () => print!(half("3"))
 >>>
 1: this can fail with `string`, and nothing takes care of it
-   2: because of this call
 
 --- failure needless
 f = (n) => n?
@@ -617,6 +618,7 @@ export main = () =>
     print!([1, "x"].to_int())
 >>>
 2: `Json` has no method `to_int`
+3: this can fail with `string`, and nothing takes care of it
 3: `int` has no method `to_int`
    6: because of this call
 7: `[int | string]` has no method `to_int`

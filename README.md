@@ -40,6 +40,7 @@ Run it with `cargo run --release -- run FILE`, and the tests with `cargo test`. 
 | `src/world.rs` | all that a program can reach with `!` |
 | `src/outside.rs` | the same, with the real terminal, files and network |
 | `src/diagnostic.rs` | errors, and how they are shown |
+| `src/color.rs` | the colors of a program in the terminal, the same as in VS Code |
 
 `tests/output` holds what the trial runs printed, with one change: a quote inside a text is written `\"` by `{x:?}`.
 
@@ -49,7 +50,7 @@ Every expression in the tree has a number, a `NodeId`, so that later stages can 
 
 ## How types are shown
 
-`rostfri types FILE` shows the file with a type after each name, call and field. In a terminal they are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
+`rostfri types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
 
 ```text
 cheap = (items«: [A]») => for item«: A» in items and item.price«: number» < 50 then item
@@ -81,6 +82,7 @@ The rules start with a list of open choices. The checker follows the suggestions
 | Different types may mix in a list, an `if` and arms | `Checker::join` |
 | A `?`, `or`, `else` or `!` is only needless if no call needs it | the end of `Checker::problems` |
 | `n: int` takes a whole number that was worked out as a `number` | `Checker::kinds` |
+| A method that only one type in the program has decides an unknown type, such as `split` for texts. Lists and maps count as one here. | `Checker::known_by_methods` |
 | 10 different types when a function calls itself, and results 10 deep | `DIFFERENT_CALLS`, `DEEPEST_RESULT` |
 
 These were not in the rules:
@@ -88,7 +90,7 @@ These were not in the rules:
 | Answer | Where |
 | --- | --- |
 | A function that is made in a function and called there needs its `!`. Only what was sent in needs none. | `Checker::call` |
-| `[..]` doesn't take a map with keys of its own, such as texts. | `Test::OtherKeys` |
+| When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed. The rules stop at the first, but then `items.fold(0, ..)` over prices gives an `int`. | `DIFFERENT_OPEN_CALLS` |
 | Methods can't be added to one part of a joined type. In `Json: { Null } \| number & (..)` they would belong to `number`, where nothing finds them. | `ty` in `src/program.rs` |
 | Open types, `Pair<T>`, are not followed: they fit everywhere. | `Checker::inside` |
 

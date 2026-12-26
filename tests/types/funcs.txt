@@ -3,12 +3,11 @@ Problem: (line: int, about: string)
 apply = (n«: A», change«: (A) => B») => change(n)«: B»
 «apply: (A, (A) => B) => B»
 
-parse = (line«: int», word«: A») => word.to_int()«: B, or fails with E» |> {
-    n«: B»      => n
+parse = (line«: int», word«: string») => word.to_int()«: int, or fails with string» |> {
+    n«: int»      => n
     about«: string»? => Problem(line = line, about = about)?
 }
-«parse: (int, A) => B ? Problem»
-«  where A has to_int: () => B ? E»
+«parse: (int, string) => int ? Problem»
 
 // two checks before the real work, without nesting
 share = (total«: number», people«: number») =>

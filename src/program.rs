@@ -48,9 +48,20 @@ pub struct Note {
 
 impl Problem {
     pub fn render(&self) -> String {
-        let mut text = self.diagnostic.render(&self.path, &self.text);
+        self.render_in(false)
+    }
+
+    /// As it is shown in a terminal, with or without colors.
+    pub fn render_in(&self, color: bool) -> String {
+        let mut text = self.diagnostic.render(&self.path, &self.text, color);
         for note in &self.notes {
-            text.push_str(&crate::diagnostic::show_place(&note.path, &note.text, note.span, &note.message));
+            text.push_str(&crate::diagnostic::show_place(
+                &note.path,
+                &note.text,
+                note.span,
+                &note.message,
+                color,
+            ));
         }
         text
     }

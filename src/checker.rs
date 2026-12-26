@@ -21,6 +21,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::{self, Both, Expr, ExprKind, Function, ItemKind, NodeId, Part, Row, Signature, TypeKind};
+use crate::color;
 use crate::diagnostic::{Diagnostic, Span};
 use crate::interpreter::on_own_stack;
 use crate::program::{Problem, Program};
@@ -32,6 +33,8 @@ use types::{Ask, Callee, Code, Effects, Failures, NamedId, Outcome, Reason, Slot
 
 /// How many different types a function may call itself with, one inside the other.
 const DIFFERENT_CALLS: usize = 10;
+/// The same when the types aren't known. After these, it gives what it gives the first time.
+const DIFFERENT_OPEN_CALLS: usize = 4;
 /// How many lists, maps and records can be inside each other in what a function gives.
 const DEEPEST_RESULT: usize = 10;
 /// How often all of the work is repeated at most.
@@ -46,17 +49,19 @@ pub struct Checked {
 
 /// A file with the types that were worked out written into it.
 pub fn show_types(source: &str, types: &[Insert], color: bool) -> String {
-    let (start, end) = if color { ("\x1b[2;3;36m", "\x1b[0m") } else { ("«", "»") };
+    let (start, end) = if color { ("\x1b[2;3m", "\x1b[22;23m") } else { ("«", "»") };
+    let colors = if color { color::colors(source) } else { Vec::new() };
+    let piece = |from: usize, to: usize| color::paint(source, Span::new(from, to), &colors);
     let mut out = String::new();
     let mut from = 0;
     let mut below: Vec<&Insert> = Vec::new();
     for insert in types {
         if let Some(line) = source[from..insert.at].find('\n') {
-            out.push_str(&source[from..from + line]);
+            out.push_str(&piece(from, from + line));
             from += line;
             show_below(&mut out, source, from, &mut below, start, end);
         }
-        out.push_str(&source[from..insert.at]);
+        out.push_str(&piece(from, insert.at));
         from = insert.at;
         if insert.own_line {
             below.push(insert);
@@ -65,10 +70,10 @@ pub fn show_types(source: &str, types: &[Insert], color: bool) -> String {
         }
     }
     let line = source[from..].find('\n').unwrap_or(source.len() - from);
-    out.push_str(&source[from..from + line]);
+    out.push_str(&piece(from, from + line));
     from += line;
     show_below(&mut out, source, from, &mut below, start, end);
-    out.push_str(&source[from..]);
+    out.push_str(&piece(from, source.len()));
     out
 }
 
@@ -148,6 +153,13 @@ struct Closure<'p> {
     uses: BTreeSet<usize>,
 }
 
+/// The methods of an unknown type that are called, and whether something goes through its items.
+#[derive(Default)]
+struct Uses<'p> {
+    methods: BTreeSet<&'p str>,
+    items: bool,
+}
+
 struct Checker<'p> {
     program: &'p Program<'p>,
     /// First the types of the program, in the same order, then those that are written inside others.
@@ -168,6 +180,8 @@ struct Checker<'p> {
     table: HashMap<Key, Outcome>,
     bound: HashMap<Rc<Unknown>, Type>,
     endless: HashSet<Key>,
+    /// What is done with each unknown type anywhere, to find the types that it can be.
+    uses: HashMap<Rc<Unknown>, Uses<'p>>,
     changed: bool,
 
     // These start again in every round.
@@ -198,6 +212,7 @@ impl<'p> Checker<'p> {
             table: HashMap::new(),
             bound: HashMap::new(),
             endless: HashSet::new(),
+            uses: HashMap::new(),
             changed: false,
             done: HashMap::new(),
             stack: Vec::new(),
@@ -461,6 +476,12 @@ impl<'p> Checker<'p> {
     }
 
     fn ask(&mut self, unknown: &Rc<Unknown>, ask: Ask) {
+        if matches!(ask, Ask::Items | Ask::Keys | Ask::Lookup(_)) {
+            let uses = self.uses.entry(unknown.clone()).or_default();
+            // A method that was called before this may be clear now.
+            self.changed |= !uses.items && !uses.methods.is_empty();
+            uses.items = true;
+        }
         self.asks.entry(unknown.clone()).or_default().insert(ask);
     }
 
@@ -520,8 +541,15 @@ impl<'p> Checker<'p> {
             if let Callee::Closure { around, .. } = &key.callee { around.clone() } else { Rc::from([]) };
         let is_open =
             key.arguments.iter().chain(around.iter().map(|slot| &slot.ty)).any(|ty| self.has_unknown(ty));
-        if is_open && let Some(first) = same.first() {
-            // With unknown types, a function that calls itself gives what it gives the first time.
+        // A few rounds show that what starts as an empty list or as an `int` becomes something else. What
+        // an unknown function gives stays unknown, however often it is called.
+        let from_unknown =
+            |ty: &Type| matches!(ty, Type::Unknown(unknown) if matches!(**unknown, Unknown::Call(..)));
+        let enough = if key.arguments.iter().any(from_unknown) { 2 } else { DIFFERENT_OPEN_CALLS };
+        if is_open
+            && same.len() >= enough
+            && let Some(first) = same.first()
+        {
             return self.table.get(first).cloned().unwrap_or_else(Outcome::never);
         }
         if same.len() >= DIFFERENT_CALLS {

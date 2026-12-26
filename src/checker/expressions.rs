@@ -1224,6 +1224,12 @@ impl<'p> Checker<'p> {
                     if let Some((module, signature)) = self.own_trait(&name.name) {
                         self.ask(unknown, Ask::Trait(Rc::from(name.name.as_str())));
                         self.promised(module, signature, Some(&part))
+                    } else if let Some(first) = self.known_by_methods(unknown, &name.name) {
+                        let (code, own) =
+                            self.find_method(&first, name).expect("it was picked for its methods");
+                        // Lists and maps work the same way, so it stays unknown which of them this is.
+                        let is_items = matches!(first, Type::List(_)) && matches!(code, Code::Written(_));
+                        self.apply(&Type::function(code), with(if is_items { &part } else { &own }))
                     } else if self.methods.contains(name.name.as_str()) {
                         arguments.iter().for_each(|argument| self.try_out(argument));
                         let given: Vec<Type> = arguments.iter().map(|ty| self.deep(ty)).collect();
@@ -1262,6 +1268,48 @@ impl<'p> Checker<'p> {
             return Outcome::broken();
         }
         Outcome { gives: self.join(gives), fails, outside }
+    }
+
+    /// What an unknown type is, if only one type in the program has all the methods that are called on
+    /// it. For lists and maps together, this is a list of its items.
+    fn known_by_methods(&mut self, unknown: &Rc<Unknown>, name: &'p str) -> Option<Type> {
+        let uses = self.uses.entry(unknown.clone()).or_default();
+        self.changed |= uses.methods.insert(name) && (uses.methods.len() > 1 || uses.items);
+        let (called, items) = (uses.methods.clone(), uses.items);
+        let mut fitting = Vec::new();
+        for (library, ty) in [(LIST, Type::list(Type::Any)), (TEXT, Type::Text), (MATH, Type::Number)] {
+            let has_all =
+                called.iter().all(|name| self.program.modules[library].function(library, name).is_some());
+            if has_all && (!items || library == LIST) {
+                fitting.push(ty);
+            }
+        }
+        for (id, info) in self.program.types.iter().enumerate() {
+            let own = |name: &str| info.methods.iter().any(|method| method.name == name);
+            // Without a method of its own, it counts as what it is made from.
+            if !called.iter().any(|name| own(name)) {
+                continue;
+            }
+            let library = match self.base(&Type::Named(id)) {
+                Type::List(_) | Type::Map(_) => Some(LIST),
+                Type::Text => Some(TEXT),
+                Type::Int | Type::Number => Some(MATH),
+                _ => None,
+            };
+            let from_base = |name: &str| {
+                library.is_some_and(|library| self.program.modules[library].function(library, name).is_some())
+            };
+            if called.iter().all(|name| own(name) || from_base(name)) {
+                fitting.push(Type::Named(id));
+            }
+        }
+        let [only] = &fitting[..] else { return None };
+        if let Type::List(_) = only {
+            self.ask(unknown, Ask::Items);
+            return Some(Type::list(self.step_from(Unknown::Item(unknown.clone()))));
+        }
+        self.settle(unknown, only);
+        Some(only.clone())
     }
 
     /// The trait with this name in the file that is worked on.

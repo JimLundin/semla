@@ -40,7 +40,7 @@ State: (
         (state = changed, status = 200, body = "removed: {old}")«: (body, state, status)»
     «State.remove: (State, int) => (body: string, state: State, status: int) ? Problem»
 
-    handle = (state«: State», request«: A») => request.path«: B».split("/")«: [string]» |> {
+    handle = (state«: State», request«: A») => request.path«: string».split("/")«: [string]» |> {
         ["", "notes"] => request.verb«: string» |> {
             "GET"     => state.all()«: (body, state, status)»
             "POST"    => state.add(request.body«: string»)«: (body, state, status), or fails with Problem»?
@@ -57,8 +57,7 @@ State: (
         else => NoPage?
     }
     «State.handle: (State, A) => (body: string, state: State, status: int) ? Problem»
-    «  where A has body: string and path: B and verb: string»
-    «        B has split: (string) => [string]»
+    «  where A has body: string and path: string and verb: string»
 
     save = (state«: State») =>
         lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id} {note}"

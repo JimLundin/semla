@@ -98,6 +98,7 @@ fn mistakes_are_found_where_they_are_made() {
 fn types_are_shown_inside_a_program() {
     for (program, shown) in [
         ("types/shop.fri", "types/shop.txt"),
+        ("types/unknown.fri", "types/unknown.txt"),
         ("programs/order.fri", "types/order.txt"),
         ("programs/loops.fri", "types/loops.txt"),
         ("programs/funcs.fri", "types/funcs.txt"),

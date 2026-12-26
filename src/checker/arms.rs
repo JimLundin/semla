@@ -491,10 +491,13 @@ impl<'p> Checker<'p> {
                 && self.is_listed(&part)
             {
                 let (key, item) = self.items(Span::new(0, 0), &part);
-                for length in 0..longest + 2 {
+                let is_list = matches!(self.base(&part), Type::List(_));
+                // A map is only a list if its keys are 0, 1, 2 and so on. An empty one always is.
+                let lengths = if is_list || self.meets(&key, &Type::Int) { longest + 2 } else { 1 };
+                for length in 0..lengths {
                     kinds.push(kind(Test::Length(length, length > longest), vec![item.clone(); length]));
                 }
-                if key != Type::Never && !self.fits(&key, &Type::Int, false) {
+                if !is_list {
                     kinds.push(kind(Test::OtherKeys, Vec::new()));
                 }
                 continue;
@@ -640,7 +643,7 @@ impl<'p> Checker<'p> {
             Test::Length(1, false) => "a list with 1 item".to_string(),
             Test::Length(length, false) => format!("a list with {length} items"),
             Test::Length(length, true) => format!("a list with {length} or more items"),
-            Test::OtherKeys => format!("{} with keys of its own", self.quoted(&kind.part)),
+            Test::OtherKeys => format!("{} that is no list", self.quoted(&kind.part)),
             Test::Written(text) if self.base(&kind.part) == Type::Text => format!("`\"{text}\"`"),
             Test::Written(text) => format!("`{text}`"),
             Test::Whole => "an `int`".to_string(),

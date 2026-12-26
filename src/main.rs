@@ -1,12 +1,12 @@
 mod outside;
 
 use std::fs;
-use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
 use outside::Outside;
 use rostfri::checker::{self, Checked};
+use rostfri::color;
 use rostfri::interpreter;
 use rostfri::program::{Problem, Program, Source, load};
 
@@ -53,7 +53,7 @@ fn main() -> ExitCode {
         match act(file) {
             Ok(fine) => good &= fine,
             Err(problems) => {
-                eprint!("{}", rendered(&problems));
+                eprint!("{}", rendered(&problems, color::wanted(&std::io::stderr())));
                 good = false;
             }
         }
@@ -64,8 +64,8 @@ fn main() -> ExitCode {
 /// Whether all is as it should be, or what is wrong.
 type Outcome = Result<bool, Vec<Problem>>;
 
-fn rendered(problems: &[Problem]) -> String {
-    problems.iter().map(Problem::render).collect::<Vec<_>>().join("\n")
+fn rendered(problems: &[Problem], color: bool) -> String {
+    problems.iter().map(|problem| problem.render_in(color)).collect::<Vec<_>>().join("\n")
 }
 
 fn sources(file: &str) -> Result<Vec<Source>, Vec<Problem>> {
@@ -89,7 +89,7 @@ fn test(file: &str) -> Outcome {
     for (name, problem) in results {
         println!("{file} {name}: {}", if problem.is_none() { "ok" } else { "failed" });
         if let Some(problem) = problem {
-            print!("{}", problem.render());
+            print!("{}", problem.render_in(color::wanted(&std::io::stdout())));
             good = false;
         }
     }
@@ -112,7 +112,7 @@ fn types(file: &str) -> Outcome {
     let sources = sources(file)?;
     let checked = checker::check(&Program::new(&sources)?);
     let source = sources.last().expect("it was just read");
-    print!("{}", checker::show_types(&source.text, &checked.types, std::io::stdout().is_terminal()));
+    print!("{}", checker::show_types(&source.text, &checked.types, color::wanted(&std::io::stdout())));
     if checked.problems.is_empty() { Ok(true) } else { Err(checked.problems) }
 }
 
