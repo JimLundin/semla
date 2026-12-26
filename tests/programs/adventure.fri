@@ -102,15 +102,13 @@ listed = {
 names = (written) =>
     for name in written.split(",") and name != "" then name
 
-from_text = (saved) => saved.split("\n") |> {
-    [here, bag, ...lines] =>
-        lying = for line in lines then line.split("=") |> {
-            [room, written] => [room] = names(written)
-            else            => "bad line in the saved game: {line}"?
-        }
-        Game(here = here, bag = names(bag), lying = lying)
-    else => "the saved game is too short"?
-}
+from_text = (saved) =>
+    [here, bag, ...lines] = saved.split("\n") or "the saved game is too short"?
+    lying = for line in lines then line.split("=") |> {
+        [room, written] => [room] = names(written)
+        else            => "bad line in the saved game: {line}"?
+    }
+    Game(here = here, bag = names(bag), lying = lying)
 
 export main = () =>
     game = new_game().play_all!()

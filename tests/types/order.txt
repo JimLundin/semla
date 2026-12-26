@@ -30,12 +30,10 @@ Order: (
         Order(lines = lines, ...order)
     «Order.delay: (Order, string, number) => Order»
 
-    remind = (order«: Order») => order.payment«: Payment» |> {
-        Invoice(invoice«: (days, number, reminders)») =>
-            reminded«: Payment» = Invoice(reminders = invoice.reminders«: int» + 1, ...invoice)
-            Order(payment = reminded, ...order)
-        else => "order {order.id«: int»} has no invoice"?
-    }
+    remind = (order«: Order») =>
+        Invoice(invoice«: (days, number, reminders)») = order.payment«: Payment» or "order {order.id«: int»} has no invoice"?
+        reminded«: Payment» = Invoice(reminders = invoice.reminders«: int» + 1, ...invoice)
+        Order(payment = reminded, ...order)
     «Order.remind: (Order) => Order ? string»
 
     total = (order«: Order») =>

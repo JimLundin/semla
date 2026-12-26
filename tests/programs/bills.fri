@@ -36,13 +36,11 @@ Balances: ([string]: number) & (
         }
 )
 
-read_bill = (line) => line.split(";") |> {
-    [payer, written, sharers] =>
-        amount = written.to_number() or Amount(written)?
-        sharers != "" or Nobody(line)?
-        Bill(payer = payer, amount = amount, sharers = sharers.split(","))
-    else => Shape(line)?
-}
+read_bill = (line) =>
+    [payer, written, sharers] = line.split(";") or Shape(line)?
+    amount = written.to_number() or Amount(written)?
+    sharers != "" or Nobody(line)?
+    Bill(payer = payer, amount = amount, sharers = sharers.split(","))
 
 balances = (bills) =>
     changes = for bill in bills and part in bill.changes()? then part

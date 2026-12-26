@@ -79,12 +79,26 @@ Only when the program runs: the same key twice in a map, a text that is split at
 ```
 load(n) or 0                                    // leaves it alone
 load(n) or why then "{why:?}"                   // gives it a name
+load(n) or Down then 0 or why then 1            // takes one reason, and the next `or` gets the rest
 load(n) or { Down => 0, Status(code) => code }  // takes it apart, and must cover every reason
 ```
 
-`else` has the same three forms, after an `if` and after a `for`. A `for` with an `else` has its tests after the last `in`. In the tree the last two forms are the same: a function whose arms take the reason, in `OrReason` and `Otherwise::Takes`. An `else` or `or` where nothing can fail is an error, and so is a name for a reason that is always empty.
+After an `or`, a reason that doesn't fit the pattern stays a failure. It keeps its whole type: after `or Down then ..` the checker still counts with every `Problem`. So the last `or` takes a name, leaves the reason alone or has arms.
 
-A step in an `if` or a `for` can have a pattern, as in `if Sent(parcel) = order.delivery then ..`. A value that doesn't fit is a failure without a reason.
+`else` has the same forms, after an `if` and after a `for`, but there the pattern has to take every reason. A `for` with an `else` has its tests after the last `in`. In the tree, a pattern with a `then` is the same as one arm, in `OrReason` and `Otherwise::Takes`. An `else` or `or` where nothing can fail is an error, and so is a name for a reason that is always empty.
+
+## Patterns
+
+A pattern can stand wherever a name is given, except at the top of a file, and patterns can stand inside each other:
+
+| Place | A value that doesn't fit |
+| --- | --- |
+| `Sent(parcel) = order.delivery`, in the head of an `if` or a `for` | is a failure without a reason |
+| `for [Red] = Good(n) in ..` | is left out, also if there is an `else` |
+| `[a, b] = line.split(",") or Shape(line)?`, in a line of a body | goes on to the next `or`, or leaves the function with `?` |
+| `or Down then ..` | stays a failure |
+
+In a line of a body, the parser puts an `ExprKind::Fits` around each attempt, so the checker and the interpreter need no other rule for it. On the last line of a body, `[key] = value` is a key and a value for a loop, and before that a list pattern.
 
 ## Choices in the type checker
 

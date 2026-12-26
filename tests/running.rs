@@ -1,5 +1,6 @@
 //! Runs the programs in `tests/programs`, and compares what they print with `tests/output`. That
-//! output comes from the trial runs, which translated the programs to Python.
+//! output comes from the trial runs, which translated the programs to Python. `patterns` and `reasons` are
+//! newer, and their output was checked by hand.
 
 mod world;
 
@@ -31,7 +32,7 @@ fn programs_print_the_same_as_in_the_trials() {
         .map(|entry| entry.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names.len(), 29);
+    assert_eq!(names.len(), 31);
     let mut wrong = String::new();
     for name in names {
         let sources = load_program(&name);

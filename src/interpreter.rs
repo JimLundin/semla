@@ -402,6 +402,13 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                     let value = self.eval(scope, value)?;
                     scope.values.push(value);
                 }
+                Step::Match { pattern, value } => {
+                    let value = self.eval(scope, value)?;
+                    if !self.fits(scope, pattern, &value) {
+                        let message = "this value doesn't fit the pattern";
+                        return Err(self.mistake(scope.module, pattern.span, message));
+                    }
+                }
                 Step::Keyed { key, value } => {
                     self.eval(scope, key)?;
                     self.eval(scope, value)?;
@@ -412,7 +419,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             }
         }
         match end {
-            Step::Name { value, .. } => self.run(scope, value, last),
+            Step::Name { value, .. } | Step::Match { value, .. } => self.run(scope, value, last),
             Step::Keyed { key, value } => Ok(Done::Value(self.entry_of(scope, key, value)?)),
             Step::Expr(value) => self.run(scope, value, last),
         }
@@ -505,10 +512,27 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 Ok(value) => value,
                 Err(_) => return self.run(scope, second, last),
             },
-            ExprKind::OrReason { value, function } => match self.test(scope, value)? {
+            ExprKind::OrReason { value, function, passes_rest } => match self.test(scope, value)? {
                 Ok(value) => value,
-                Err(reason) => return self.reason(scope, function, &reason, value.span, last),
+                Err(reason) => match self.reason(scope, function, &reason, value.span, last)? {
+                    Some(done) => return Ok(done),
+                    None if *passes_rest => {
+                        let reason = (!reason.is_nothing()).then_some(reason);
+                        return Err(Stop::Failure { reason, span: value.span });
+                    }
+                    None => return Err(self.no_arm(scope.module, function, &reason)),
+                },
             },
+            ExprKind::Fits { pattern, value } => {
+                let value = self.eval(scope, value)?;
+                let names = scope.values.len();
+                let fits = self.fits(scope, pattern, &value);
+                scope.values.truncate(names);
+                if !fits {
+                    return Err(no(expr.span));
+                }
+                value
+            }
             ExprKind::Question(value) => return self.question(scope, value, last),
             ExprKind::Pipe { value, function } => return self.pipe(scope, expr, value, function, last),
             ExprKind::Function(function) => Value::Function(Function::Written {
@@ -759,7 +783,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
 
     /// `value?` fails with the value, and `f()?` passes on the failure of the call.
     fn question(&mut self, scope: &mut Scope<'p>, expr: &'p Expr, last: bool) -> Result<'p, Done<'p>> {
-        if self.is_reason(scope, expr) {
+        if expr.is_reason() {
             let reason = self.data(scope, expr)?;
             return Err(Stop::Leave { reason: (!reason.is_nothing()).then_some(reason) });
         }
@@ -767,34 +791,6 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             Ok(Done::Call(call)) => Ok(Done::Call(Call { marked: true, ..call })),
             Err(Stop::Failure { reason, .. }) => Err(Stop::Leave { reason }),
             other => other,
-        }
-    }
-
-    /// Whether a `?` after this makes it a reason. After a call, a test or a lookup it doesn't.
-    fn is_reason(&self, scope: &Scope<'p>, expr: &Expr) -> bool {
-        match &expr.kind {
-            ExprKind::Call { function, .. } => {
-                matches!(self.meaning(scope, function), Some(Meaning::Type(_) | Meaning::Variant(_)))
-            }
-            ExprKind::Binary { operator, .. } => matches!(
-                operator,
-                Operator::Range
-                    | Operator::Add
-                    | Operator::Subtract
-                    | Operator::Multiply
-                    | Operator::Divide
-                    | Operator::Remainder
-            ),
-            ExprKind::Lookup { .. }
-            | ExprKind::Not(_)
-            | ExprKind::And(..)
-            | ExprKind::Or(..)
-            | ExprKind::OrReason { .. }
-            | ExprKind::Question(_)
-            | ExprKind::Pipe { .. }
-            | ExprKind::If { .. }
-            | ExprKind::For { .. } => false,
-            _ => true,
         }
     }
 
@@ -868,7 +864,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         Ok(Ok(()))
     }
 
-    /// The arms after an `or` or an `else`, which take the reason.
+    /// The arms after an `or` or an `else`, which take the reason. Gives nothing if no arm fits.
     fn reason(
         &mut self,
         scope: &mut Scope<'p>,
@@ -876,17 +872,21 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         reason: &Value<'p>,
         span: Span,
         last: bool,
-    ) -> Result<'p, Done<'p>> {
+    ) -> Result<'p, Option<Done<'p>>> {
         let names = scope.values.len();
         let module = scope.module;
         let reasons = std::slice::from_ref(reason);
         let Some(body) = self.choose(scope, &function.arms, reasons, true, span, module)? else {
-            let message = format!("no arm fits the failure {}", reason.written(self.program));
-            return Err(self.mistake(module, function.span, message));
+            return Ok(None);
         };
         let result = self.body(scope, body, last)?;
         scope.values.truncate(names);
-        Ok(result)
+        Ok(Some(result))
+    }
+
+    fn no_arm(&self, module: usize, function: &crate::ast::Function, reason: &Value<'p>) -> Stop<'p> {
+        let message = format!("no arm fits the failure {}", reason.written(self.program));
+        self.mistake(module, function.span, message)
     }
 
     fn otherwise(
@@ -902,7 +902,10 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             Otherwise::Gives(Outcome::Keyed { key, value }) => {
                 self.entry_of(scope, key, value).map(Done::Value)
             }
-            Otherwise::Takes(function) => self.reason(scope, function, reason, span, last),
+            Otherwise::Takes(function) => match self.reason(scope, function, reason, span, last)? {
+                Some(done) => Ok(done),
+                None => Err(self.no_arm(scope.module, function, reason)),
+            },
         }
     }
 
@@ -982,10 +985,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             return Err(self.not_items(scope.module, &value, source.span));
         };
         for (at, item) in entries {
-            if key.is_some() {
-                scope.values.push(at);
-            }
-            if self.fits(scope, pattern, &item) {
+            if key.as_ref().is_none_or(|key| self.fits(scope, key, &at)) && self.fits(scope, pattern, &item) {
                 self.steps(scope, &Repeated { steps: rest, ..*repeated }, found)?;
             }
             scope.values.truncate(inside);

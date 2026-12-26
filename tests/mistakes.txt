@@ -360,6 +360,91 @@ main = () => print!(f("1"))
 >>>
 1: nothing takes care of `? string`
 
+--- a pattern for a reason
+Problem: { Down, Status: int }
+Other: { Up }
+load = (n) =>
+    n != 0 or Down?
+    n != 2 or Status(500)?
+    n
+a = (n) => load(n) or Down then 0
+b = (n) => if x = load(n) then x else Down then 0
+c = (n) => load(n) or Up then 0 or 1
+d = (n) => load(n) or why then 0 or 1
+e = (n) => (n > 0) or Down then 0 or 1
+f = (n) => load(n) or Down then 0 or Status(_) then 1 or { Down => 0, else => 2 }
+main = () => print!("{a(1)}")
+>>>
+7: nothing takes care of `? Problem`
+8: nothing takes the failure `Status(_)`
+9: this failure never comes
+10: this never fails, so the `or` is never used
+11: this failure never comes
+
+--- a pattern in a line
+Only: { One: int }
+Many: { Two: int, Three }
+a = (line) =>
+    [x, y] = line.split(",")
+    x.join(y)
+b = (m) =>
+    Two(n) = m or 3?
+    n
+c = (o) =>
+    One(n) = o
+    n
+d = (o) =>
+    One(n) = o or 3?
+    n
+e = (o) =>
+    One(n) = o?
+    n
+f = (m) =>
+    One(n) = Two(m)?
+    n
+g = (map, key) =>
+    [x] = map[key] or [1, 2]
+    x
+h = (m) =>
+    Two(n) = m
+    Three = m or Three
+    n
+main = () => print!(1)
+>>>
+4: this pattern may not fit
+5: `string` has no method `join`
+13: this never fails, so the `or` is never used
+16: this never fails, so it needs no `?`
+19: no pattern here is for `Many`
+22: this pattern may not fit
+25: this pattern may not fit
+26: this pattern may not fit
+
+--- patterns that go deeper
+Color: { Red, Green }
+Reply: { Good: [Color], Bad: int | string }
+a = { Good([Red, ...]) => 1, Good([Green, ...]) => 2, Bad(_) => 3 }
+b = { Good([]) => 0, Good([Red, ...]) => 1, Good([Green, ...]) => 2, Bad(n: int) => 3, Bad(s: string) => 4 }
+c = { Good([Red, ...]) => 1, Good([_, Red]) => 2, else => 3 }
+d = { Good([3]) => 1, else => 3 }
+e = (xs) => for Bad(n: int) in xs then n
+main = () => print!("{b(Good([]))}")
+>>>
+3: no arm takes `Good(_)` with an empty list in it
+5: this arm takes a value that another arm takes too
+6: no pattern here is for `Color`
+
+--- a pattern for a key
+a = (xs) => for ["x"] = n in xs then n
+b = (xs) => for [k: int] = n in xs then k + n
+main = () =>
+    x = a([1, 2])
+    y = b([1, 2])
+    print!("{x:?} {y:?}")
+>>>
+1: no pattern here is for `int`
+   4: because of this call
+
 --- reason not answered
 half = (word) => word.to_int() / 2
 main = () => print!(half("3"))

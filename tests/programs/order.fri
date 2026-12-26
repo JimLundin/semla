@@ -27,12 +27,10 @@ Order: (
             Line(delivery = line.delivery.delay(tracking, days), ...line)
         Order(lines = lines, ...order)
 
-    remind = (order) => order.payment |> {
-        Invoice(invoice) =>
-            reminded = Invoice(reminders = invoice.reminders + 1, ...invoice)
-            Order(payment = reminded, ...order)
-        else => "order {order.id} has no invoice"?
-    }
+    remind = (order) =>
+        Invoice(invoice) = order.payment or "order {order.id} has no invoice"?
+        reminded = Invoice(reminders = invoice.reminders + 1, ...invoice)
+        Order(payment = reminded, ...order)
 
     total = (order) =>
         list.sum(for line in order.lines then line.cost())

@@ -810,7 +810,10 @@ impl<'p> Resolver<'_, 'p> {
                 self.expr(map);
                 self.expr(key);
             }
-            ExprKind::Negate(value) | ExprKind::Not(value) | ExprKind::Question(value) => self.expr(value),
+            ExprKind::Negate(value)
+            | ExprKind::Not(value)
+            | ExprKind::Question(value)
+            | ExprKind::Fits { value, .. } => self.expr(value),
             ExprKind::Binary { operator, left, right } => {
                 self.expr(left);
                 self.expr(right);
@@ -831,7 +834,7 @@ impl<'p> Resolver<'_, 'p> {
                 self.expr(left);
                 self.expr(right);
             }
-            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function } => {
+            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function, .. } => {
                 self.expr(value);
                 self.function(function);
             }
@@ -1043,7 +1046,7 @@ impl<'p> Resolver<'_, 'p> {
                 HeadStep::Loop { key, pattern, source } => {
                     self.expr(source);
                     if let Some(key) = key {
-                        self.bind(key);
+                        self.pattern(key);
                     }
                     self.pattern(pattern);
                 }
@@ -1088,12 +1091,13 @@ impl<'p> Resolver<'_, 'p> {
                 Step::Name { name, value } => {
                     self.expr(value);
                     self.bind(name);
-                    if at + 1 == body.steps.len() {
-                        self.errors.push(
-                            Diagnostic::new(name.span, "the last line of a function has to be what it gives")
-                                .help(format!("leave out `{} =`, or add a line after this one", name.name)),
-                        );
-                    }
+                    let only = format!("leave out `{} =`, or add a line after this one", name.name);
+                    self.not_last(at + 1 == body.steps.len(), name.span, &only);
+                }
+                Step::Match { pattern, value } => {
+                    self.expr(value);
+                    self.pattern(pattern);
+                    self.not_last(at + 1 == body.steps.len(), pattern.span, "add a line after this one");
                 }
                 Step::Keyed { key, value } => {
                     self.expr(key);
@@ -1101,6 +1105,13 @@ impl<'p> Resolver<'_, 'p> {
                 }
                 Step::Expr(value) => self.expr(value),
             }
+        }
+    }
+
+    fn not_last(&mut self, is_last: bool, span: Span, help: &str) {
+        if is_last {
+            let message = "the last line of a function has to be what it gives";
+            self.errors.push(Diagnostic::new(span, message).help(help));
         }
     }
 

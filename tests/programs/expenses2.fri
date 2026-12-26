@@ -15,12 +15,10 @@ RateError: { Offline, Unknown: string }
 
 SaveError: { NoFile: string, Full }
 
-read_line = (line, number) => line.split(",") |> {
-    [day, kind, written, currency] =>
-        amount = written.to_int() or Amount(number)?
-        Expense(day = day, kind = kind, amount = amount, currency = currency)
-    else => Fields(number)?
-}
+read_line = (line, number) =>
+    [day, kind, written, currency] = line.split(",") or Fields(number)?
+    amount = written.to_int() or Amount(number)?
+    Expense(day = day, kind = kind, amount = amount, currency = currency)
 
 read_expenses = (content) =>
     for [at] = line in content.split("\n") and line != "" then read_line(line, at + 1)?

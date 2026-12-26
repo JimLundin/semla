@@ -165,10 +165,18 @@ pub enum ExprKind {
     Not(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
-    /// `value or why then x`, or `value or { arms }`: the arms take the reason.
+    /// `value or Down then x`, or `value or { arms }`: the arms take the reason.
     OrReason {
         value: Box<Expr>,
         function: Function,
+        /// A reason that no arm takes stays a failure, as after `or Down then x`.
+        passes_rest: bool,
+    },
+    /// The value if it fits the pattern, and otherwise a failure. The parser makes it from each attempt
+    /// in a step such as `[a, b] = first or second`.
+    Fits {
+        pattern: Box<Pattern>,
+        value: Box<Expr>,
     },
     /// `Unknown?` or `f()?`. After an `or` it covers only the last attempt, so
     /// `a or b?` is `Or(a, Question(b))`.
@@ -240,11 +248,11 @@ pub enum Part {
 pub enum HeadStep {
     /// `[key] = item in items`, only in a `for`
     Loop {
-        key: Option<Ident>,
+        key: Option<Pattern>,
         pattern: Pattern,
         source: Expr,
     },
-    /// `price = prices[name]`, or `Sent(parcel) = order.delivery` in a `for`
+    /// `price = prices[name]`, or `Sent(parcel) = order.delivery`
     Match {
         pattern: Pattern,
         value: Expr,
@@ -268,7 +276,7 @@ pub enum Outcome {
 pub enum Otherwise {
     /// `else x`. Only a loop gives `[key] = value`.
     Gives(Outcome),
-    /// `else why then x`, or `else { arms }`: the arms take the reason. All their choices are failures.
+    /// `else Down then x`, or `else { arms }`: the arms take the reason. All their choices are failures.
     Takes(Function),
 }
 
@@ -311,6 +319,11 @@ pub enum Step {
     /// `left = shelf[name]`
     Name {
         name: Ident,
+        value: Expr,
+    },
+    /// `[name, price] = line.split(",")?`. Every attempt in the value is an [`ExprKind::Fits`].
+    Match {
+        pattern: Pattern,
         value: Expr,
     },
     Keyed {
@@ -392,7 +405,8 @@ impl Expr {
             ExprKind::Access { value, .. }
             | ExprKind::Negate(value)
             | ExprKind::Not(value)
-            | ExprKind::Question(value) => value.each(visit),
+            | ExprKind::Question(value)
+            | ExprKind::Fits { value, .. } => value.each(visit),
             ExprKind::Lookup { map: left, key: right }
             | ExprKind::Binary { left, right, .. }
             | ExprKind::And(left, right)
@@ -400,7 +414,7 @@ impl Expr {
                 left.each(visit);
                 right.each(visit);
             }
-            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function } => {
+            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function, .. } => {
                 value.each(visit);
                 function.each(visit);
             }
@@ -415,6 +429,39 @@ impl Expr {
                 gives.each(visit);
                 otherwise.iter().for_each(|otherwise| otherwise.each(visit));
             }
+        }
+    }
+}
+
+impl Expr {
+    /// Whether a `?` after this makes it a reason. After a call, a test or a lookup it passes a failure on.
+    pub fn is_reason(&self) -> bool {
+        let is_made = |name: &str| name.starts_with(char::is_uppercase);
+        match &self.kind {
+            ExprKind::Call { function, .. } => match &function.kind {
+                ExprKind::Constructor(_) => true,
+                ExprKind::Access { name, .. } => is_made(&name.name),
+                _ => false,
+            },
+            ExprKind::Binary { operator, .. } => matches!(
+                operator,
+                Operator::Range
+                    | Operator::Add
+                    | Operator::Subtract
+                    | Operator::Multiply
+                    | Operator::Divide
+                    | Operator::Remainder
+            ),
+            ExprKind::Number(_)
+            | ExprKind::Text(_)
+            | ExprKind::Name(_)
+            | ExprKind::Constructor(_)
+            | ExprKind::Record(_)
+            | ExprKind::List(_)
+            | ExprKind::Access { .. }
+            | ExprKind::Negate(_)
+            | ExprKind::Function(_) => true,
+            _ => false,
         }
     }
 }
@@ -451,7 +498,7 @@ impl Function {
     fn each<'a>(&'a self, visit: &mut dyn FnMut(&'a Expr)) {
         for step in self.arms.iter().flat_map(|arm| &arm.body.steps) {
             match step {
-                Step::Name { value, .. } | Step::Expr(value) => value.each(visit),
+                Step::Name { value, .. } | Step::Match { value, .. } | Step::Expr(value) => value.each(visit),
                 Step::Keyed { key, value } => {
                     key.each(visit);
                     value.each(visit);

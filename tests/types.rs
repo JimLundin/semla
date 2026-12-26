@@ -64,7 +64,7 @@ fn the_programs_have_no_mistakes() {
             count += 1;
         }
     }
-    assert_eq!(count, 32);
+    assert_eq!(count, 34);
 }
 
 #[test]
@@ -99,7 +99,8 @@ fn types_are_shown_inside_a_program() {
     for (program, shown) in [
         ("types/shop.fri", "types/shop.txt"),
         ("types/unknown.fri", "types/unknown.txt"),
-        ("types/reasons.fri", "types/reasons.txt"),
+        ("programs/reasons.fri", "types/reasons.txt"),
+        ("programs/patterns.fri", "types/patterns.txt"),
         ("programs/order.fri", "types/order.txt"),
         ("programs/loops.fri", "types/loops.txt"),
         ("programs/funcs.fri", "types/funcs.txt"),

@@ -14,6 +14,14 @@ use crate::program::{Meaning, VariantId};
 /// The patterns for one value after another. An arm that is only `else` has none.
 type Line<'p> = Vec<Option<&'p Pattern>>;
 
+/// The failures that come into arms.
+#[derive(Clone, Copy)]
+pub(super) struct Failing<'a> {
+    pub fails: &'a Failures,
+    /// One that no arm takes stays a failure, so that is no error.
+    pub passes_rest: bool,
+}
+
 /// One kind of value that patterns can tell apart.
 struct Kind {
     /// The part of the type that it belongs to.
@@ -36,14 +44,24 @@ enum Test {
     Other(bool),
 }
 
+/// Which values have to fit one of the patterns.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    All,
+    /// All, but there is also an arm for what is left.
+    AllWithRest,
+    /// Some value, because the rest goes somewhere else.
+    One,
+}
+
 impl<'p> Checker<'p> {
-    /// Works out arms for the values that come in. `fails` is there if some arm takes failures.
+    /// Works out arms for the values that come in. `failing` is there if some arm takes failures.
     pub(super) fn arms(
         &mut self,
         span: Span,
         arms: &'p [Arm],
         types: &[Type],
-        fails: Option<&Failures>,
+        failing: Option<Failing>,
         env: &mut Vec<Slot>,
         whole_function: bool,
     ) -> (Type, Failures) {
@@ -66,13 +84,18 @@ impl<'p> Checker<'p> {
         if !lines.is_empty() {
             self.values_covered(span, &lines, types);
         }
-        if let Some(fails) = fails {
-            self.failures_covered(span, arms, fails);
+        let mut leaves = Failures::new();
+        if let Some(failing) = failing {
+            self.failures_covered(span, arms, failing);
+            if failing.passes_rest {
+                let patterns: Vec<&'p Pattern> =
+                    Self::failure_patterns(arms).map(|(_, pattern)| pattern).collect();
+                leaves.extend(self.not_taken(&patterns, failing.fails));
+            }
         }
 
         let names = env.len();
         let mut gives = Vec::new();
-        let mut leaves = Failures::new();
         for arm in arms {
             let mut found: Option<Vec<Slot>> = None;
             let mut choices: Vec<Option<&'p Choice>> = arm.choices.iter().map(Some).collect();
@@ -95,7 +118,8 @@ impl<'p> Checker<'p> {
                         fits
                     }
                     Some(Choice::Failure(patterns)) => {
-                        let left = self.failures_left(arm, arms, fails.unwrap_or(&Failures::new()));
+                        let left = failing
+                            .map_or(Failures::new(), |failing| self.failures_left(arm, arms, failing.fails));
                         let reasons: Vec<Type> = left
                             .into_iter()
                             .map(|reason| match reason {
@@ -182,11 +206,19 @@ impl<'p> Checker<'p> {
         }
         let others: Vec<&'p Pattern> =
             Self::failure_patterns(arms).filter(|(a, _)| !std::ptr::eq(*a, arm)).map(|(_, p)| p).collect();
+        self.not_taken(&others, fails)
+    }
+
+    /// The failures that these patterns don't take completely.
+    fn not_taken(&mut self, patterns: &[&'p Pattern], fails: &Failures) -> Failures {
+        if patterns.iter().any(|pattern| takes_all(Some(pattern))) {
+            return Failures::new();
+        }
         let mut left = Failures::new();
         for reason in fails {
             let stays = match reason {
                 Reason::Type(ty) => {
-                    let lines = self.lines_for(&others, ty);
+                    let lines = self.lines_for(patterns, ty);
                     self.has_any(ty) || self.missing(&lines, std::slice::from_ref(ty)).is_some()
                 }
                 _ => true,
@@ -212,7 +244,8 @@ impl<'p> Checker<'p> {
         self.type_of_pattern(pattern).is_none_or(|ty| self.meets(&ty, reason))
     }
 
-    fn failures_covered(&mut self, span: Span, arms: &'p [Arm], fails: &Failures) {
+    fn failures_covered(&mut self, span: Span, arms: &'p [Arm], failing: Failing) {
+        let Failing { fails, passes_rest } = failing;
         let patterns: Vec<(&'p Arm, &'p Pattern)> = Self::failure_patterns(arms).collect();
         let reasons: Vec<Type> = fails
             .iter()
@@ -247,11 +280,10 @@ impl<'p> Checker<'p> {
         }
         let all: Vec<&'p Pattern> = patterns.iter().map(|(_, pattern)| *pattern).collect();
         for arm in arms.iter().filter(|arm| arm.is_else && takes_failures(arm)) {
-            let mut others = patterns.iter().filter(|(other, _)| !std::ptr::eq(*other, arm)).peekable();
-            let nothing_left = others.peek().is_some()
+            let mut others = patterns.iter().filter(|(other, _)| !std::ptr::eq(*other, arm));
+            let nothing_left = others.next().is_some()
                 && !fails.is_empty()
-                && (others.any(|(_, pattern)| takes_all(Some(pattern)))
-                    || self.failures_left(arm, arms, fails).is_empty());
+                && self.failures_left(arm, arms, fails).is_empty();
             self.needless(arm.span, nothing_left, "the other arms leave nothing for this `else`");
         }
         for arm in arms {
@@ -262,13 +294,18 @@ impl<'p> Checker<'p> {
                 return;
             }
         }
+        if passes_rest {
+            return;
+        }
+        // `else Down then ..` has no braces, so nobody would call it an arm.
+        let who = if matches!(arms, [arm] if arm.span == span) { "nothing" } else { "no arm" };
         if fails.contains(&Reason::Plain) && !all.iter().any(|pattern| takes_all(Some(pattern))) {
-            self.fault(span, say!("no arm takes `? ()`"));
+            self.fault(span, say!(who, " takes `? ()`"));
         }
         for ty in &reasons {
             let lines = self.lines_for(&all, ty);
             if let Some(missing) = self.missing(&lines, std::slice::from_ref(ty)) {
-                self.fault(span, say!("no arm takes the failure ", missing.join(", ")));
+                self.fault(span, say!(who, " takes the failure ", missing.join(", ")));
             }
         }
     }
@@ -299,9 +336,18 @@ impl<'p> Checker<'p> {
         }
     }
 
+    /// What a pattern says about a value that doesn't have to fit it.
+    pub(super) fn look_at_pattern(&mut self, pattern: &'p Pattern, ty: &Type) {
+        self.look_at(&[pattern], ty, Look::One);
+    }
+
     /// What the patterns in one place say about the value there. `rest` is whether an arm takes
     /// everything that is left.
-    pub(super) fn look_at_patterns(&mut self, patterns: &[&'p Pattern], ty: &Type, rest: bool) {
+    fn look_at_patterns(&mut self, patterns: &[&'p Pattern], ty: &Type, rest: bool) {
+        self.look_at(patterns, ty, if rest { Look::AllWithRest } else { Look::All });
+    }
+
+    fn look_at(&mut self, patterns: &[&'p Pattern], ty: &Type, look: Look) {
         let mut wanted = Vec::new();
         let mut names_type = false;
         for pattern in patterns {
@@ -310,12 +356,16 @@ impl<'p> Checker<'p> {
                 wanted.push(ty);
             }
         }
-        if wanted.is_empty() || names_type && rest {
+        if wanted.is_empty() || names_type && look == Look::AllWithRest {
             return;
         }
+        // With `n: int`, the value can be anything else too.
+        let settles = !(names_type && look == Look::One);
         let whole = self.join(wanted.clone());
         for part in self.parts(ty) {
-            if let Type::Unknown(unknown) = &part {
+            if let Type::Unknown(unknown) = &part
+                && settles
+            {
                 if matches!(whole, Type::List(_)) {
                     self.ask(unknown, Ask::Items);
                 } else {
@@ -323,21 +373,28 @@ impl<'p> Checker<'p> {
                 }
             }
         }
+        let mut others = Vec::new();
         for part in self.parts(ty) {
-            if part.is_open() || part == Type::Never {
+            if part == Type::Never {
                 continue;
             }
-            let fits = wanted.iter().any(|ty| {
-                if *ty == Type::list(Type::Any) {
-                    return self.is_listed(&part);
-                }
-                self.fits(&part, ty, false)
-                    || self.parts(ty).contains(&part)
-                    || part == Type::Number && *ty == Type::Int
-            });
+            let fits = part.is_open()
+                || wanted.iter().any(|ty| {
+                    if *ty == Type::list(Type::Any) {
+                        return self.is_listed(&part);
+                    }
+                    self.fits(&part, ty, false)
+                        || self.parts(ty).contains(&part)
+                        || part == Type::Number && *ty == Type::Int
+                });
             if !fits {
-                self.fault(patterns[0].span, say!("no pattern here is for ", &part));
+                others.push(part);
+            } else if look == Look::One {
+                return;
             }
+        }
+        for part in others {
+            self.fault(patterns[0].span, say!("no pattern here is for ", &part));
         }
     }
 
@@ -417,7 +474,7 @@ impl<'p> Checker<'p> {
                 match (holds, info.holds) {
                     (Some(inside), Some(held)) => {
                         let held = self.written(info.module, held, None);
-                        self.look_at_patterns(&[&**inside], &held, false);
+                        self.look_at_pattern(inside, &held);
                         self.pattern(inside, &held, env, None, false);
                     }
                     (Some(_), None) => {
@@ -446,7 +503,7 @@ impl<'p> Checker<'p> {
                     match part {
                         ListPattern::One(inside) => {
                             if fits {
-                                self.look_at_patterns(&[inside], &item, false);
+                                self.look_at_pattern(inside, &item);
                             }
                             self.pattern(inside, &item, env, None, false);
                         }
@@ -612,6 +669,10 @@ impl<'p> Checker<'p> {
             let types: Vec<Type> = kind.holds.iter().chain(rest).cloned().collect();
             if let Some(mut missing) = self.missing(&left, &types) {
                 let after = missing.split_off(kind.holds.len());
+                let looked = left.iter().any(|line| line[..missing.len()].iter().any(|p| !takes_all(*p)));
+                if !looked {
+                    missing.fill("_".to_string());
+                }
                 let mut shown = vec![self.shown_kind(&kind, &missing)];
                 shown.extend(after);
                 return Some(shown);
@@ -649,6 +710,7 @@ impl<'p> Checker<'p> {
                 let name = self.program.variants[id.0].name;
                 match inside {
                     [] => format!("`{name}`"),
+                    [inside] if inside != "_" => format!("`{name}(_)` with {inside} in it"),
                     _ => format!("`{name}(_)`"),
                 }
             }

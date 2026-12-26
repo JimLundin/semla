@@ -123,10 +123,8 @@ read_note = (name) =>
     written = file.read!("{name}.md") or NoFile(name)?
     lines = written.split("\n")
     first = lines.first() or ""
-    first.chars() |> {
-        ["#", " ", ...title] => Note(name = name, title = title.join(""), lines = lines.skip(1))
-        else => NoTitle(name)?
-    }
+    ["#", " ", ...title] = first.chars() or NoTitle(name)?
+    Note(name = name, title = title.join(""), lines = lines.skip(1))
 
 broken_links = (notes) =>
     names = for note in notes then note.name

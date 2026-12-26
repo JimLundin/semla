@@ -594,59 +594,65 @@ impl<'a> Parser<'a> {
     /// The rest of an operation, after its first attempt: more attempts with `or`, and then either
     /// `?` or `|>` with a function. In a head, a `then` belongs to the `if`.
     fn ending(&mut self, start: Span, first: Expr, in_head: bool) -> Result<Expr> {
-        let mut attempts = vec![first];
+        if self.is(Kind::Question) {
+            return Ok(self.question(first));
+        }
+        let mut whole = first;
         while self.eat(Kind::Or) {
-            let named = !in_head && self.at_named_reason()?;
-            if named || self.is(Kind::OpenCurly) {
-                let function = if named { self.named_reason(false)? } else { self.reasons()? };
-                let value = Box::new(self.any_of(attempts)?);
-                let whole = self.expr(start, ExprKind::OrReason { value, function });
-                if self.is(Kind::Question) {
-                    return Err(Diagnostic::new(self.here(), "a `?` can't stand after these arms")
-                        .help("put it in the arms that should pass a failure on"));
+            let pattern = if in_head { None } else { self.reason_pattern()? };
+            let passes_rest = pattern.is_some();
+            let function = if let Some(pattern) = pattern {
+                self.named_reason(pattern, Self::attempt_after_reason)?
+            } else if self.is(Kind::OpenCurly) {
+                self.reasons()?
+            } else {
+                let next = self.all()?;
+                let passed_on = self.is(Kind::Question);
+                // After an `or`, the `?` covers only the last attempt.
+                let next = if passed_on { self.question(next) } else { next };
+                whole = self.joined(whole, next, ExprKind::Or);
+                if passed_on {
+                    return Ok(whole);
                 }
-                return if named { Ok(whole) } else { self.pipes(start, whole) };
+                continue;
+            };
+            whole = self.expr(start, ExprKind::OrReason { value: Box::new(whole), function, passes_rest });
+            if self.is(Kind::Question) {
+                return Err(Diagnostic::new(self.here(), "a `?` can't stand after these arms")
+                    .help("put it in the arms that should pass a failure on"));
             }
-            attempts.push(self.all()?);
         }
-        // After an `or`, the `?` covers only the last attempt.
-        let passed_on = self.is(Kind::Question);
-        if passed_on && let Some(last) = attempts.pop() {
-            attempts.push(self.question(last));
-        }
-        let whole = self.any_of(attempts)?;
-        if passed_on { Ok(whole) } else { self.pipes(start, whole) }
+        self.pipes(start, whole)
     }
 
-    /// `a or b or c`
-    fn any_of(&mut self, attempts: Vec<Expr>) -> Result<Expr> {
-        let mut attempts = attempts.into_iter();
-        let Some(mut whole) = attempts.next() else { return Err(self.unexpected("a value")) };
-        for next in attempts {
-            whole = self.joined(whole, next, ExprKind::Or);
+    /// The pattern for a reason, if one comes next with a `then` after it.
+    fn reason_pattern(&mut self) -> Result<Option<Pattern>> {
+        let begin = (self.at, self.last);
+        if let Ok(pattern) = self.pattern() {
+            if self.is(Kind::Then) {
+                return Ok(Some(pattern));
+            }
+            if self.is(Kind::Arrow) {
+                let message = "a reason has a `then` after it, and no `=>`";
+                return Err(
+                    Diagnostic::new(pattern.span, message).help("write `why then ..`, or arms in `{ }`")
+                );
+            }
         }
-        Ok(whole)
+        (self.at, self.last) = begin;
+        Ok(None)
     }
 
-    /// Whether `why then` comes next.
-    fn at_named_reason(&self) -> Result<bool> {
-        if self.is(Kind::Name) && self.ahead(1) == Kind::Arrow {
-            return Err(Diagnostic::new(
-                self.here(),
-                "a name for the reason has a `then` after it, and no `=>`",
-            )
-            .help("write `why then ..`, or arms in `{ }`"));
-        }
-        Ok(self.is(Kind::Name) && self.ahead(1) == Kind::Then)
-    }
-
-    /// `why then ..`, after an `or` or an `else`. It is the same as one arm.
-    fn named_reason(&mut self, in_loop: bool) -> Result<Function> {
-        let start = self.here();
-        let pattern = self.pattern(false)?;
+    /// `then ..`, after the pattern for a reason. It is the same as one arm.
+    fn named_reason(
+        &mut self,
+        pattern: Pattern,
+        read: impl FnOnce(&mut Self) -> Result<Outcome>,
+    ) -> Result<Function> {
+        let start = pattern.span;
         self.expect(Kind::Then, "`then`")?;
         let from = self.here();
-        let step = match self.alternative(in_loop)? {
+        let step = match read(self)? {
             Outcome::Value(value) => Step::Expr(value),
             Outcome::Keyed { key, value } => Step::Keyed { key, value },
         };
@@ -654,6 +660,19 @@ impl<'a> Parser<'a> {
         let span = self.since(start);
         let arm = Arm { span, is_else: false, choices: vec![Choice::Failure(vec![pattern])], body };
         Ok(Function { span, arms: vec![arm] })
+    }
+
+    /// What stands after `or why then`. On the same line it ends before the next `or`.
+    fn attempt_after_reason(&mut self) -> Result<Outcome> {
+        let opener = self.last;
+        let value = if self.is(Kind::Indent) {
+            self.indented(Self::expression)?
+        } else {
+            let value = self.all()?;
+            if self.is(Kind::Question) { self.question(value) } else { value }
+        };
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1 });
+        Ok(Outcome::Value(value))
     }
 
     /// What stands after an `else` or after `why then`: one thing, on the same line or further in on
@@ -954,14 +973,19 @@ impl<'a> Parser<'a> {
         self.is(Kind::OpenSquare) && self.after_partner() == Kind::Is
     }
 
-    /// `[key] = value`
-    fn keyed(&mut self) -> Result<(Expr, Expr)> {
+    /// `[key]`
+    fn key(&mut self) -> Result<Expr> {
         self.advance();
-        let key = self.afresh(|p| {
+        self.afresh(|p| {
             let key = p.expression()?;
             p.expect(Kind::CloseSquare, "`]`")?;
             Ok(key)
-        })?;
+        })
+    }
+
+    /// `[key] = value`
+    fn keyed(&mut self) -> Result<(Expr, Expr)> {
+        let key = self.key()?;
         self.expect(Kind::Is, "`=` after the key")?;
         Ok((key, self.expression()?))
     }
@@ -1002,9 +1026,10 @@ impl<'a> Parser<'a> {
             head.otherwise = Some(Else { token, opener: None });
             return Ok(Some(Otherwise::Takes(self.reasons()?)));
         }
-        if self.at_named_reason()? {
-            head.otherwise = Some(Else { token, opener: Some(self.piece().token + 1) });
-            return Ok(Some(Otherwise::Takes(self.named_reason(in_loop)?)));
+        if let Some(pattern) = self.reason_pattern()? {
+            head.otherwise = Some(Else { token, opener: Some(self.piece().token) });
+            let function = self.named_reason(pattern, |p| p.alternative(in_loop))?;
+            return Ok(Some(Otherwise::Takes(function)));
         }
         head.otherwise = Some(Else { token, opener: Some(token) });
         Ok(Some(Otherwise::Gives(self.alternative(in_loop)?)))
@@ -1044,7 +1069,7 @@ impl<'a> Parser<'a> {
     /// A test, or `pattern = value`.
     fn test_step(&mut self) -> Result<HeadStep> {
         let begin = (self.at, self.last);
-        let pattern = self.pattern(false);
+        let pattern = self.pattern();
         if self.is(Kind::Is)
             && let Ok(pattern) = pattern
         {
@@ -1152,25 +1177,20 @@ impl<'a> Parser<'a> {
     fn loop_step(&mut self, first: bool) -> Result<HeadStep> {
         let begin = (self.at, self.last);
 
-        // [key] = pattern in source
-        let has_key = self.at_keyed() && self.ahead(1) == Kind::Name && self.ahead(2) == Kind::CloseSquare;
-        if has_key {
+        if self.at_keyed() {
             self.advance();
-            let key = self.ident("a name for the key")?;
-            self.advance();
-            self.advance();
-            if self.pattern(false).is_ok() && self.is(Kind::In) {
-                (self.at, self.last) = begin;
-                for _ in 0..4 {
-                    self.advance();
-                }
-                let pattern = self.pattern(false)?;
+            if let Ok(key) = self.pattern()
+                && self.eat(Kind::CloseSquare)
+                && self.eat(Kind::Is)
+                && let Ok(pattern) = self.pattern()
+                && self.is(Kind::In)
+            {
                 return self.source(Some(key), pattern);
             }
             (self.at, self.last) = begin;
         }
 
-        let pattern = self.pattern(false);
+        let pattern = self.pattern();
         let failed = match pattern {
             Ok(pattern) if self.is(Kind::In) => return self.source(None, pattern),
             Ok(_) => None,
@@ -1190,7 +1210,7 @@ impl<'a> Parser<'a> {
     }
 
     /// `in` and what the loop goes through.
-    fn source(&mut self, key: Option<Ident>, pattern: Pattern) -> Result<HeadStep> {
+    fn source(&mut self, key: Option<Pattern>, pattern: Pattern) -> Result<HeadStep> {
         self.advance();
         let start = self.here();
         let mut source = self.range()?;
@@ -1213,7 +1233,7 @@ impl<'a> Parser<'a> {
             }
             return Ok(Function { span, arms });
         }
-        let takes = self.bracketed(Kind::CloseRound, |p| p.pattern(false))?;
+        let takes = self.bracketed(Kind::CloseRound, Self::pattern)?;
         self.expect(Kind::Arrow, "`=>`")?;
         let body = self.body()?;
         let span = self.since(start);
@@ -1243,7 +1263,7 @@ impl<'a> Parser<'a> {
         }
         let start = self.here();
         let patterns = if self.is(Kind::OpenRound) {
-            let patterns = self.bracketed(Kind::CloseRound, |p| p.pattern(false))?;
+            let patterns = self.bracketed(Kind::CloseRound, Self::pattern)?;
             if patterns.len() < 2 {
                 return Err(Diagnostic::new(
                     self.since(start),
@@ -1253,7 +1273,7 @@ impl<'a> Parser<'a> {
             }
             patterns
         } else {
-            vec![self.pattern(false)?]
+            vec![self.pattern()?]
         };
         if self.is(Kind::Question) {
             let mark = self.advance();
@@ -1266,50 +1286,102 @@ impl<'a> Parser<'a> {
     /// What stands after `=>`.
     fn body(&mut self) -> Result<Body> {
         let opener = self.last;
-        let steps;
-        let start;
-        if self.eat(Kind::Indent) {
-            start = self.here();
-            steps = self.afresh(|p| {
-                let mut steps = vec![p.step()?];
+        let in_lines = self.eat(Kind::Indent);
+        let start = self.here();
+        let steps = if in_lines {
+            self.afresh(|p| {
+                let mut steps = vec![p.step(true)?];
                 while p.eat(Kind::Next) {
-                    steps.push(p.step()?);
+                    steps.push(p.step(true)?);
                 }
                 p.expect(Kind::Outdent, "the end of the line")?;
                 Ok(steps)
-            })?;
+            })?
         } else {
-            start = self.here();
-            if self.is(Kind::Name) && self.ahead(1) == Kind::Is {
-                return Err(Diagnostic::new(
-                    start,
-                    "a step with a name can't stand on the same line as `=>`",
-                )
-                .help("start a new line further in, and end with what the function gives"));
-            }
-            steps = vec![self.step()?];
-        }
+            vec![self.step(false)?]
+        };
         self.marks.bodies.push(BodyMark { opener, end: self.last + 1 });
         Ok(Body { span: self.since(start), steps })
     }
 
-    fn step(&mut self) -> Result<Step> {
-        if self.is(Kind::Name) && self.ahead(1) == Kind::Is {
-            let name = self.ident("a name")?;
+    fn step(&mut self, on_own_line: bool) -> Result<Step> {
+        let begin = (self.at, self.last);
+        let keyed = self.at_keyed();
+        let pattern = self.pattern();
+        if self.is(Kind::Is)
+            && let Ok(pattern) = &pattern
+        {
+            if !on_own_line && !keyed {
+                let message = "a step with a name can't stand on the same line as `=>`";
+                return Err(Diagnostic::new(pattern.span, message)
+                    .help("start a new line further in, and end with what the function gives"));
+            }
             self.advance();
-            return Ok(Step::Name { name, value: self.expression()? });
+            let value = self.expression()?;
+            if keyed && !(on_own_line && self.is(Kind::Next)) {
+                // On the last line it is a key and a value for a loop.
+                let end = (self.at, self.last);
+                (self.at, self.last) = begin;
+                let key = self.key()?;
+                (self.at, self.last) = end;
+                return Ok(Step::Keyed { key, value });
+            }
+            return Ok(match &pattern.kind {
+                PatternKind::Name { name, ty: None } => Step::Name { name: name.clone(), value },
+                _ => Step::Match { value: self.fitting(pattern, value, true), pattern: pattern.clone() },
+            });
         }
-        if self.at_keyed() {
+        (self.at, self.last) = begin;
+        if keyed {
             let (key, value) = self.keyed()?;
             return Ok(Step::Keyed { key, value });
         }
-        Ok(Step::Expr(self.expression()?))
+        let value = self.expression()?;
+        match pattern {
+            // It was meant as a pattern after all, so say what is wrong with it.
+            Err(error) if self.is(Kind::Is) => Err(error),
+            _ => Ok(Step::Expr(value)),
+        }
+    }
+
+    /// Makes every attempt in the value of a step fit the pattern, so that a value that doesn't goes on
+    /// to the next `or`. In `Short(n)?` after an `or`, the value is a reason and no attempt.
+    fn fitting(&mut self, pattern: &Pattern, value: Expr, is_first: bool) -> Expr {
+        let Expr { id, span, kind } = value;
+        let mut inside = |value: Box<Expr>, is_first| Box::new(self.fitting(pattern, *value, is_first));
+        let kind = match kind {
+            ExprKind::Or(first, second) => ExprKind::Or(inside(first, true), inside(second, false)),
+            ExprKind::OrReason { value, mut function, passes_rest } => {
+                for arm in &mut function.arms {
+                    if let Some(Step::Expr(last)) =
+                        arm.body.steps.pop_if(|step| matches!(step, Step::Expr(_)))
+                    {
+                        arm.body.steps.push(Step::Expr(*inside(Box::new(last), false)));
+                    }
+                }
+                ExprKind::OrReason { value: inside(value, true), function, passes_rest }
+            }
+            ExprKind::Question(value) if is_first || !value.is_reason() => {
+                ExprKind::Question(inside(value, true))
+            }
+            kind @ ExprKind::Question(_) => kind,
+            kind => {
+                let value = Box::new(Expr { id, span, kind });
+                let mut whole = self.expr(span, ExprKind::Fits { pattern: Box::new(pattern.clone()), value });
+                whole.span = span;
+                return whole;
+            }
+        };
+        Expr { id, span, kind }
     }
 
     // --- patterns
 
-    /// `inside` is set in a variant or a list, where a pattern can't go deeper.
-    fn pattern(&mut self, inside: bool) -> Result<Pattern> {
+    fn pattern(&mut self) -> Result<Pattern> {
+        self.deeper(Self::any_pattern)
+    }
+
+    fn any_pattern(&mut self) -> Result<Pattern> {
         let start = self.here();
         let piece = self.piece();
         let kind = match piece.kind {
@@ -1350,10 +1422,7 @@ impl<'a> Parser<'a> {
                 let mut holds = None;
                 if self.is(Kind::OpenRound) {
                     self.tight(self.piece());
-                    if inside {
-                        return Err(too_deep(self.since(start)));
-                    }
-                    let mut patterns = self.bracketed(Kind::CloseRound, |p| p.pattern(true))?;
+                    let mut patterns = self.bracketed(Kind::CloseRound, Self::pattern)?;
                     if patterns.len() != 1 {
                         return Err(Diagnostic::new(self.since(start), "a variant holds one value").help(
                             "give it one name, and use its fields, as in `Sent(parcel)` and `parcel.days`",
@@ -1363,7 +1432,6 @@ impl<'a> Parser<'a> {
                 }
                 PatternKind::Variant { name, holds }
             }
-            Kind::OpenSquare if inside => return Err(too_deep(start)),
             Kind::OpenSquare => PatternKind::List(self.bracketed(Kind::CloseSquare, Self::list_pattern)?),
             _ => return Err(self.unexpected("a pattern")),
         };
@@ -1373,7 +1441,7 @@ impl<'a> Parser<'a> {
     fn list_pattern(&mut self) -> Result<ListPattern> {
         let start = self.here();
         if !self.eat(Kind::Ellipsis) {
-            return Ok(ListPattern::One(self.pattern(true)?));
+            return Ok(ListPattern::One(self.pattern()?));
         }
         let name = if self.is(Kind::Name) { Some(self.ident("a name")?) } else { None };
         Ok(ListPattern::Rest(self.since(start), name))
@@ -1495,9 +1563,4 @@ impl Piece {
     fn span_is_empty(&self) -> bool {
         self.span.start == self.span.end
     }
-}
-
-fn too_deep(span: Span) -> Diagnostic {
-    Diagnostic::new(span, "a pattern goes one level deep")
-        .help("give the inner value a name, and take it apart in arms of its own")
 }

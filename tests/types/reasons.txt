@@ -57,7 +57,7 @@ passed_or = (n«: A», f«: (A) => B ? E») => f(n)«: B ? E» or "none"
 «passed_or: (A, (A) => B ? E) => string | B»
 
 apart = (ns«: [number]») =>
-    if [first«: number», ...] = ns and page«: number» = load(first)«: number ? Problem» then page else why«: Problem» then "{why:?}"
+    if [first«: number», ...] = ns and page«: number» = load(first)«: number ? Problem» then page else why«: () | Problem» then "{why:?}"
 «apart: ([number]) => number | string»
 
 passed_if = (n«: A», f«: (A) => B ? E») => if f(n)«: B ? E» then "a" else "b"

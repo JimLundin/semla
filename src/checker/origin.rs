@@ -43,10 +43,10 @@ impl<'p> Checker<'p> {
                 same(self.only_one(&place.key, [&**then].into_iter().chain(alternatives(otherwise)), bad)?)
             }
             ExprKind::Or(first, second) => same(self.only_one(&place.key, [&**first, &**second], bad)?),
-            ExprKind::OrReason { value, function } => {
+            ExprKind::OrReason { value, function, .. } => {
                 same(self.only_one(&place.key, [&**value].into_iter().chain(results(function)), bad)?)
             }
-            ExprKind::Question(value) => same(value),
+            ExprKind::Question(value) | ExprKind::Fits { value, .. } => same(value),
             ExprKind::Pipe { function, .. } => same(self.only_one(&place.key, results(function), bad)?),
             ExprKind::List(parts) => {
                 let item = item_of(bad)?;
@@ -188,7 +188,10 @@ impl<'p> Checker<'p> {
 /// The last lines of a function.
 fn results(function: &Function) -> impl Iterator<Item = &Expr> {
     function.arms.iter().filter_map(|arm| match arm.body.steps.last()? {
-        Step::Name { value, .. } | Step::Expr(value) | Step::Keyed { value, .. } => Some(value),
+        Step::Name { value, .. }
+        | Step::Match { value, .. }
+        | Step::Expr(value)
+        | Step::Keyed { value, .. } => Some(value),
     })
 }
 

@@ -16,7 +16,7 @@ fn programs() -> Vec<(PathBuf, String)> {
         }
     }
     found.sort();
-    assert_eq!(found.len(), 34);
+    assert_eq!(found.len(), 36);
     found
 }
 

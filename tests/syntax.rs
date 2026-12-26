@@ -97,22 +97,25 @@ fn errors_say_what_is_wrong() {
         ("x = if a then b else if c then d else e", "1:22 there is no `else if`"),
         ("x = if a then if b then c else d", "1:15 an `if` can't stand after a `then` on the same line"),
         ("x = if name in names then 1 else 2", "1:13 expected `and` or `then`, but there is `in`"),
-        ("x = if Some(Num(n)) = y then n else 2", "1:13 a pattern goes one level deep"),
+        ("x = if Some(n, m) = y then n else 2", "1:8 a variant holds one value"),
         ("x = for a in b then c else d", "1:23 this loop has no test, so its `else` is never used"),
         (
             "x = for a in b and c and d in a then c else d",
             "1:31 in a loop with an `else`, the tests come last",
         ),
-        ("x = a or b => c", "1:10 a name for the reason has a `then` after it, and no `=>`"),
-        ("x = if a then b else c => d", "1:22 a name for the reason has a `then` after it, and no `=>`"),
+        ("x = a or b => c", "1:10 a reason has a `then` after it, and no `=>`"),
+        ("x = if a then b else c => d", "1:22 a reason has a `then` after it, and no `=>`"),
         ("x = a or { b? => c }", "1:12 these arms take only the reason, so they need no `?`"),
         ("x = a or { (b, c) => c }", "1:12 there is only one reason to take"),
         ("x = a or { b => c }?", "1:20 a `?` can't stand after these arms"),
         ("x = if a then b else [c] = d", "1:26 expected a new line, but there is `=`"),
         ("x = for a in b and for c in d then c", "1:20 one `for` is enough"),
         ("x = for a > 3 then a", "1:11 expected `in`, but there is `>`"),
-        ("x = { Some(Num(n)) => n }", "1:12 a pattern goes one level deep"),
-        ("x = for [[a]] in b then a", "1:10 a pattern goes one level deep"),
+        ("x = (a) => Some(b) = a", "1:12 a step with a name can't stand on the same line as `=>`"),
+        (
+            "x = (a) =>\n    Some(b.c) = a\n    b",
+            "2:12 expected a name that starts with a capital, but there is `c`",
+        ),
         ("x = { (a) => a }", "1:7 brackets in an arm hold two patterns or more"),
         ("x = (a) => y = a", "1:12 a step with a name can't stand on the same line as `=>`"),
         ("x = (a) =>\ny = 2", "2:1 something is missing after `=>`"),
@@ -144,6 +147,14 @@ fn the_layout_of_loops_is_checked() {
     let formatted = "x =\n    for a in b\n        and a > 1\n        and a < 3\n    then a\n";
     assert_eq!(rostfri::format(source).unwrap(), formatted);
     assert!(rostfri::check_layout(formatted).unwrap().is_empty());
+}
+
+#[test]
+fn an_or_that_takes_a_reason_ends_before_the_next() {
+    let whole = |source: &str| rostfri::parse(source).unwrap().items.len();
+    assert_eq!(whole("x = a or Down then b or Status(c) then c? or why then d |> { e => e }"), 1);
+    // The `?` in the middle belongs to `c`, and a plain one ends the line.
+    assert_eq!(wrong("x = a or b? or c"), "1:13 expected a new line, but there is `or`");
 }
 
 #[test]
