@@ -33,7 +33,7 @@ lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4
 export main = () =>
     // Cross has two in a row, and it is Cross's turn
     cells = [Cross, Cross, Free, Nought, Nought, Free, Free, Free, Free]
-    solve.best(Board(cells = cells, turn = Cross)) |> {
-        next     => print!("{next.cells:?}")
-        problem? => print!(problem)
-    }
+    if next = solve.best(Board(cells = cells, turn = Cross)) then
+        print!("{next.cells:?}")
+    else
+        print!("no move")

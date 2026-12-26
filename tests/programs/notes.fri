@@ -53,22 +53,21 @@ State: (
 
     save = (state) =>
         lines = for [id] = note in state.notes then "{id} {note}"
-        file.write!("notes.txt", lines.join("\n")) |> { _ => "", problem? => "couldn't save: {problem}" }
+        if file.write!("notes.txt", lines.join("\n")) then
+            ""
+        else problem then
+            "couldn't save: {problem}"
 
     // answers one request after another and never ends
     serve = (state) =>
         request = server.next!(8080)
-        next = state.handle(request) |> {
-            reply =>
-                trouble = if reply.state != state then reply.state.save!() else ""
-                if trouble != "" then print!(trouble)
-                server.answer!(request, reply.status, reply.body)
-                reply.state
-            problem? =>
-                server.answer!(request, problem.status(), problem.explain())
-                state
-        }
-        next.serve!()
+        reply =
+            state.handle(request) or problem then
+                (state = state, status = problem.status(), body = problem.explain())
+        trouble = if reply.state != state then reply.state.save!() else ""
+        if trouble != "" then print!(trouble)
+        server.answer!(request, reply.status, reply.body)
+        reply.state.serve!()
 )
 
 Problem: {

@@ -68,7 +68,7 @@ receipt = (shelf, name) =>
 export main = () =>
     shelf = Shelf(["tea"] = 5, ["coffee"] = 2)
     for name in ["ann.txt", "bo.txt", "cia.txt", "dan.txt"] then
-        receipt!(shelf, name) |> {
-            rows     => for row in rows then print!(row)
-            problem? => print!(problem.explain())
-        }
+        if rows = receipt!(shelf, name) then
+            for row in rows then print!(row)
+        else problem then
+            print!(problem.explain())

@@ -2,10 +2,8 @@ Problem: (line: int, about: string)
 
 apply = (n, change) => change(n)
 
-parse = (line, word) => word.to_int() |> {
-    n      => n
-    about? => Problem(line = line, about = about)?
-}
+parse = (line, word) =>
+    word.to_int() or about then Problem(line = line, about = about)?
 
 // two checks before the real work, without nesting
 share = (total, people) =>
@@ -14,10 +12,7 @@ share = (total, people) =>
     half = total / 2
     half + people
 
-try_twice = (step) => step!() |> {
-    n     => n
-    code? => step!()?
-}
+try_twice = (step) => step!() or step!()?
 
 busy = (n) => if n > 0 then 404? else n
 
@@ -31,21 +26,15 @@ export main = () =>
     say = (name) => print!("hello {name}")
     say!("Jim")
 
-    for word in ["7", "x"] then parse(3, word) |> {
-        n => print!("read {n}")
-        p? =>
-            line = p.line
-            about = p.about
-            print!("line {line}: {about}")
-    }
+    for word in ["7", "x"] then
+        if n = parse(3, word) then
+            print!("read {n}")
+        else p then
+            print!("line {p.line}: {p.about}")
     for people in [3, 0, 11] then
-        share(10, people) |> { each => print!("{each}"), problem? => print!(problem) }
-
-    try_twice!(() =>
+        if each = share(10, people) then print!("{each}") else problem then print!(problem)
+    attempt = () =>
         print!("trying")
         n = busy(1)?
         n
-    ) |> {
-        n     => print!("{n}")
-        code? => print!("error {code}")
-    }
+    if n = try_twice!(attempt) then print!("{n}") else code then print!("error {code}")

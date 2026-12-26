@@ -120,10 +120,11 @@ write_json = {
         "{{{inside}}}"
 }
 
-show = (text) => read_json(text) |> {
-    json     => print!(write_json(json))
-    problem? => print!("problem: {problem}")
-}
+show = (text) =>
+    if json = read_json(text) then
+        print!(write_json(json))
+    else problem then
+        print!("problem: {problem}")
 
 export main = () =>
     show!(r#"{ "name": "bolt", "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}, "note": null }"#)

@@ -7,7 +7,8 @@ Sticks: int & (
 )
 
 export main = () =>
-    for left in [7, 8] then solve.best(Sticks(left)) |> {
-        next     => print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
-        problem? => print!(problem)
-    }
+    for left in [7, 8] then
+        if next = solve.best(Sticks(left)) then
+            print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
+        else
+            print!("no move")

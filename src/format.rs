@@ -5,7 +5,7 @@
 
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::{Comment, Kind, Token};
-use crate::parser::{Head, Parsed, parse_with_marks};
+use crate::parser::{Else, Head, Parsed, parse_with_marks};
 
 /// The longest line a `for` or an `if` may make.
 pub const WIDTH: usize = 100;
@@ -164,7 +164,7 @@ impl<'a> Formatter<'a> {
                 step_of[*and] = Some((head.start, STEP));
             }
             step_of[head.then] = Some((head.start, 0));
-            if let Some(otherwise) = head.otherwise {
+            if let Some(otherwise) = head.otherwise_token() {
                 step_of[otherwise] = Some((head.start, 0));
             }
         }
@@ -495,21 +495,21 @@ impl<'a> Formatter<'a> {
             _ => true,
         };
         // A comment before a step puts that step on a line of its own.
-        let broken = steps().chain(head.otherwise).any(|token| self.after_comment[token]);
+        let broken = steps().chain(head.otherwise_token()).any(|token| self.after_comment[token]);
         let on_lines = stacked || broken || below && head.otherwise.is_some();
         if on_lines && !starts {
             return Some(Problem::Start);
         }
         if stacked {
-            let otherwise = head.otherwise.is_none_or(|token| self.starts_line(token));
+            let otherwise = head.otherwise_token().is_none_or(|token| self.starts_line(token));
             if !steps().all(|token| self.starts_line(token)) || !otherwise {
                 return Some(Problem::Stack);
             }
         } else if steps().any(|token| self.first[token] && !self.after_comment[token]) {
             return Some(Problem::Join);
         }
-        if let Some(otherwise) = head.otherwise {
-            if below != self.starts_line(otherwise + 1) {
+        if let Some(Else { token: otherwise, opener }) = head.otherwise {
+            if opener.is_some_and(|opener| below != self.starts_line(opener + 1)) {
                 return Some(Problem::Below);
             }
             if below && !self.starts_line(otherwise) {
@@ -525,7 +525,7 @@ impl<'a> Formatter<'a> {
         if starts
             && (head.ands.iter().any(|token| misplaced(*token, STEP))
                 || misplaced(head.then, 0)
-                || head.otherwise.is_some_and(|token| misplaced(token, 0)))
+                || head.otherwise_token().is_some_and(|token| misplaced(token, 0)))
         {
             return Some(Problem::Column);
         }
@@ -563,7 +563,7 @@ impl<'a> Formatter<'a> {
             }
         }
 
-        let marks = head.ands.iter().copied().chain([head.then]).chain(head.otherwise);
+        let marks = head.ands.iter().copied().chain([head.then]).chain(head.otherwise_token());
         let mut from = head.start;
         for mark in marks {
             line.push_str(text(from, mark - 1));
@@ -581,7 +581,8 @@ impl<'a> Formatter<'a> {
     }
 
     fn solve(&mut self, problem: Problem, head: &Head) {
-        let steps: Vec<usize> = head.ands.iter().copied().chain([head.then]).chain(head.otherwise).collect();
+        let steps: Vec<usize> =
+            head.ands.iter().copied().chain([head.then]).chain(head.otherwise_token()).collect();
         match problem {
             Problem::Start => {
                 self.first[head.start] = true;
@@ -598,14 +599,14 @@ impl<'a> Formatter<'a> {
                 }
             }
             Problem::Stack => {
-                if let Some(otherwise) = head.otherwise {
+                if let Some(otherwise) = head.otherwise_token() {
                     self.first[otherwise] = true;
                 }
             }
             Problem::Join => {
                 let below = self.starts_line(head.then + 1);
                 for token in steps {
-                    if !(below && Some(token) == head.otherwise) {
+                    if !(below && Some(token) == head.otherwise_token()) {
                         self.first[token] = false;
                     }
                 }
@@ -613,9 +614,11 @@ impl<'a> Formatter<'a> {
             Problem::Pull => self.first[head.start] = false,
             Problem::Below => {
                 self.first[head.then + 1] = true;
-                if let Some(otherwise) = head.otherwise {
-                    self.first[otherwise] = true;
-                    self.first[otherwise + 1] = true;
+                if let Some(Else { token, opener }) = head.otherwise {
+                    self.first[token] = true;
+                    if let Some(opener) = opener {
+                        self.first[opener + 1] = true;
+                    }
                 }
             }
             // Writing always gives the right column.

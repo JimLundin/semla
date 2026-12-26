@@ -35,11 +35,11 @@ or_zero = (words«: [string]») => for word«: string» in words then word.to_in
 label = (shelf«: ([K]: number)», name«: K») =>
     if count«: number» = shelf[name]«: number ? ()»
         and count > 0
-        and not name.contains("old")«: A ? ()»
+        and not name.contains("old")«: A ? E»
     then "{count} left"
     else "none"
 «label: (([K]: number), K) => string»
-«  where K has contains: (string) => A ? ()»
+«  where K has contains: (string) => A ? E»
 
 made = [(items = [(name = "x", count = 2)], delivery = Pickup, buyer = "a")]
 «made: [(buyer: string, delivery: Delivery, items: [(count: int, name: string)])]»

@@ -246,9 +246,17 @@ impl<'p> Checker<'p> {
             }
         }
         let all: Vec<&'p Pattern> = patterns.iter().map(|(_, pattern)| *pattern).collect();
+        for arm in arms.iter().filter(|arm| arm.is_else && takes_failures(arm)) {
+            let mut others = patterns.iter().filter(|(other, _)| !std::ptr::eq(*other, arm)).peekable();
+            let nothing_left = others.peek().is_some()
+                && !fails.is_empty()
+                && (others.any(|(_, pattern)| takes_all(Some(pattern)))
+                    || self.failures_left(arm, arms, fails).is_empty());
+            self.needless(arm.span, nothing_left, "the other arms leave nothing for this `else`");
+        }
         for arm in arms {
             if arm.choices.iter().any(|choice| matches!(choice, Choice::AnyFailure(_))) {
-                if all.iter().any(|pattern| takes_all(Some(pattern))) {
+                if !arm.is_else && all.iter().any(|pattern| takes_all(Some(pattern))) {
                     self.fault(arm.span, say!("this arm takes a failure that another arm takes too"));
                 }
                 return;
@@ -682,4 +690,8 @@ fn as_number(written: &str) -> String {
 /// The name of an effect.
 pub(super) fn effect(name: &str) -> super::types::Effect {
     super::types::Effect::Known(Rc::from(name))
+}
+
+fn takes_failures(arm: &Arm) -> bool {
+    arm.choices.iter().any(|choice| !matches!(choice, Choice::Value(_)))
 }

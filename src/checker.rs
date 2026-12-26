@@ -188,8 +188,8 @@ struct Checker<'p> {
     done: HashMap<Key, Work>,
     stack: Vec<Frame>,
     asks: HashMap<Rc<Unknown>, BTreeSet<Ask>>,
-    /// The unknown functions whose failures are taken care of, and whether only a plain “no” is.
-    can_fail: HashMap<Rc<Unknown>, bool>,
+    /// The unknown functions whose failures are taken care of.
+    can_fail: HashSet<Rc<Unknown>>,
     /// The unknown functions that are called with a `!`.
     reaches_outside: HashSet<Rc<Unknown>>,
 
@@ -217,7 +217,7 @@ impl<'p> Checker<'p> {
             done: HashMap::new(),
             stack: Vec::new(),
             asks: HashMap::new(),
-            can_fail: HashMap::new(),
+            can_fail: HashSet::new(),
             reaches_outside: HashSet::new(),
             depth: 0,
         };

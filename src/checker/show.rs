@@ -294,12 +294,8 @@ impl<'p> Checker<'p> {
             let text = match reason {
                 Reason::Plain => "()".to_string(),
                 Reason::Type(ty) => self.show(ty, letters),
-                Reason::Open(Some(unknown)) => match self.can_fail.get(unknown) {
-                    None => continue,
-                    Some(true) => "()".to_string(),
-                    Some(false) => letters.failure(unknown),
-                },
-                Reason::Open(None) => continue,
+                Reason::Open(Some(unknown)) if self.can_fail.contains(unknown) => letters.failure(unknown),
+                Reason::Open(_) => continue,
             };
             if !shown.contains(&text) {
                 shown.push(text);

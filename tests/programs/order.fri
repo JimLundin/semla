@@ -95,7 +95,7 @@ export main = () =>
     changed = order.fix_postcode("22222").send("lamp", parcel).delay("A1", 3)
     for line in changed.lines then print!(line.describe())
     print!("{changed.customer.address.town.postcode}, {changed.total()} to pay")
-    changed.remind() |> {
-        reminded => print!(reminded.payment.describe())
-        problem? => print!(problem)
-    }
+    if reminded = changed.remind() then
+        print!(reminded.payment.describe())
+    else problem then
+        print!(problem)

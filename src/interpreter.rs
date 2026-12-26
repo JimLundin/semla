@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::ast::{
-    Arm, Body, Both, Choice, Expr, ExprKind, HeadStep, Ident, ListPattern, Operator, Outcome, Part, Pattern,
-    PatternKind, Row, Step, TextPart, Type, TypeKind,
+    Arm, Body, Both, Choice, Expr, ExprKind, HeadStep, Ident, ListPattern, Operator, Otherwise, Outcome,
+    Part, Pattern, PatternKind, Row, Step, TextPart, Type, TypeKind,
 };
 use crate::diagnostic::{Diagnostic, Span};
 use crate::number::Number;
@@ -47,11 +47,22 @@ struct Mistake {
 
 type Result<'p, T> = std::result::Result<T, Stop<'p>>;
 
+/// What a test gave, or the reason why it failed.
+type Tested<'p, T> = std::result::Result<T, Value<'p>>;
+
 /// What an expression gave: a value, or a call that is left to do. Such a call is on the last line of
 /// a function, so it can take the place of that function and needs no memory of its own.
 enum Done<'p> {
     Value(Value<'p>),
     Call(Call<'p>),
+}
+
+/// A `for`, or what is left of it after some of its steps.
+#[derive(Clone, Copy)]
+struct Repeated<'p> {
+    steps: &'p [HeadStep],
+    gives: &'p Outcome,
+    otherwise: Option<&'p Otherwise>,
 }
 
 struct Call<'p> {
@@ -421,9 +432,14 @@ impl<'a, 'p> Interpreter<'a, 'p> {
 
     /// As `eval`, but `[key] = value` in an arm stays as it is, for a loop.
     fn eval_or_entry(&mut self, scope: &mut Scope<'p>, expr: &'p Expr) -> Result<'p, Value<'p>> {
-        match self.run(scope, expr, false)? {
+        let done = self.run(scope, expr, false)?;
+        self.finish(scope.module, done)
+    }
+
+    fn finish(&mut self, module: usize, done: Done<'p>) -> Result<'p, Value<'p>> {
+        match done {
             Done::Value(value) => Ok(value),
-            Done::Call(call) => self.call(scope.module, call.function, call.arguments, call.span),
+            Done::Call(call) => self.call(module, call.function, call.arguments, call.span),
         }
     }
 
@@ -478,24 +494,21 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             ExprKind::Negate(value) => Value::Number(self.number(scope, value)?.negate()),
             ExprKind::Binary { operator, left, right } => self.binary(scope, expr, *operator, left, right)?,
             ExprKind::Not(value) => match self.test(scope, value)? {
-                Some(_) => return Err(no(expr.span)),
-                None => Value::nothing(),
+                Ok(_) => return Err(no(expr.span)),
+                Err(_) => Value::nothing(),
             },
             ExprKind::And(left, right) => {
                 self.eval(scope, left)?;
                 self.eval(scope, right)?
             }
-            ExprKind::Or(first, second) => {
-                let names = scope.values.len();
-                match self.eval(scope, first) {
-                    Ok(value) => value,
-                    Err(Stop::Failure { .. }) => {
-                        scope.values.truncate(names);
-                        return self.run(scope, second, last);
-                    }
-                    Err(stop) => return Err(stop),
-                }
-            }
+            ExprKind::Or(first, second) => match self.test(scope, first)? {
+                Ok(value) => value,
+                Err(_) => return self.run(scope, second, last),
+            },
+            ExprKind::OrReason { value, function } => match self.test(scope, value)? {
+                Ok(value) => value,
+                Err(reason) => return self.reason(scope, function, &reason, value.span, last),
+            },
             ExprKind::Question(value) => return self.question(scope, value, last),
             ExprKind::Pipe { value, function } => return self.pipe(scope, expr, value, function, last),
             ExprKind::Function(function) => Value::Function(Function::Written {
@@ -505,25 +518,20 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             }),
             ExprKind::If { test, then, otherwise } => {
                 let names = scope.values.len();
-                let mut passed = true;
-                for step in test {
-                    if !self.step(scope, step)? {
-                        passed = false;
-                        break;
+                let result = match (self.tests(scope, test)?, otherwise) {
+                    (Ok(()), _) => self.run(scope, then, last)?,
+                    (Err(reason), Some(otherwise)) => {
+                        scope.values.truncate(names);
+                        self.otherwise(scope, otherwise, &reason, expr.span, last)?
                     }
-                }
-                if !passed {
-                    scope.values.truncate(names);
-                }
-                let result = match (passed, otherwise) {
-                    (true, _) => self.run(scope, then, last)?,
-                    (false, Some(otherwise)) => self.run(scope, otherwise, last)?,
-                    (false, None) => Done::Value(Value::nothing()),
+                    (Err(_), None) => Done::Value(Value::nothing()),
                 };
                 scope.values.truncate(names);
                 return Ok(result);
             }
-            ExprKind::For { steps, gives } => self.repeat(scope, expr.span, steps, gives)?,
+            ExprKind::For { steps, gives, otherwise } => {
+                self.repeat(scope, expr.span, &Repeated { steps, gives, otherwise: otherwise.as_deref() })?
+            }
         };
         Ok(Done::Value(value))
     }
@@ -781,6 +789,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             | ExprKind::Not(_)
             | ExprKind::And(..)
             | ExprKind::Or(..)
+            | ExprKind::OrReason { .. }
             | ExprKind::Question(_)
             | ExprKind::Pipe { .. }
             | ExprKind::If { .. }
@@ -826,37 +835,74 @@ impl<'a, 'p> Interpreter<'a, 'p> {
 
     // --- if and for
 
-    /// Whether a test succeeds, and what it gives. Only a plain "no" is an answer.
-    fn test(&mut self, scope: &mut Scope<'p>, expr: &'p Expr) -> Result<'p, Option<Value<'p>>> {
+    /// What a test gives, or the reason why it fails. An empty reason is `()`.
+    fn test(&mut self, scope: &mut Scope<'p>, expr: &'p Expr) -> Result<'p, Tested<'p, Value<'p>>> {
         let names = scope.values.len();
         match self.eval(scope, expr) {
-            Ok(value) => Ok(Some(value)),
-            Err(Stop::Failure { reason: None, .. }) => {
-                scope.values.truncate(names);
-                Ok(None)
-            }
+            Ok(value) => Ok(Ok(value)),
             Err(Stop::Failure { reason, .. }) => {
-                let message =
-                    format!("this failed{}, and a test only takes a plain “no”", self.because(&reason));
-                let error = Diagnostic::new(expr.span, message)
-                    .help("take care of the reason with `or` or in arms, or pass it on with `?`");
-                Err(wrong(scope.module, error))
+                scope.values.truncate(names);
+                Ok(Err(reason.unwrap_or_else(Value::nothing)))
             }
             Err(stop) => Err(stop),
         }
     }
 
-    /// A step that isn't a loop. Gives whether it succeeds, and adds its names.
-    fn step(&mut self, scope: &mut Scope<'p>, step: &'p HeadStep) -> Result<'p, bool> {
-        match step {
-            HeadStep::Test(expr) => Ok(self.test(scope, expr)?.is_some()),
-            HeadStep::Match { pattern, value } => match self.test(scope, value)? {
-                Some(value) => Ok(self.fits(scope, pattern, &value)),
-                None => Ok(false),
-            },
-            HeadStep::Loop { source, .. } => {
-                Err(self.mistake(scope.module, source.span, "a loop can only stand in a `for`"))
+    /// Goes through steps that are no loops, until one fails. Adds their names.
+    fn tests(&mut self, scope: &mut Scope<'p>, steps: &'p [HeadStep]) -> Result<'p, Tested<'p, ()>> {
+        for step in steps {
+            let failed = match step {
+                HeadStep::Test(expr) => self.test(scope, expr)?.err(),
+                HeadStep::Match { pattern, value } => match self.test(scope, value)? {
+                    Ok(value) => (!self.fits(scope, pattern, &value)).then(Value::nothing),
+                    Err(reason) => Some(reason),
+                },
+                HeadStep::Loop { source, .. } => {
+                    return Err(self.mistake(scope.module, source.span, "a loop can only stand in a `for`"));
+                }
+            };
+            if let Some(reason) = failed {
+                return Ok(Err(reason));
             }
+        }
+        Ok(Ok(()))
+    }
+
+    /// The arms after an `or` or an `else`, which take the reason.
+    fn reason(
+        &mut self,
+        scope: &mut Scope<'p>,
+        function: &'p crate::ast::Function,
+        reason: &Value<'p>,
+        span: Span,
+        last: bool,
+    ) -> Result<'p, Done<'p>> {
+        let names = scope.values.len();
+        let module = scope.module;
+        let reasons = std::slice::from_ref(reason);
+        let Some(body) = self.choose(scope, &function.arms, reasons, true, span, module)? else {
+            let message = format!("no arm fits the failure {}", reason.written(self.program));
+            return Err(self.mistake(module, function.span, message));
+        };
+        let result = self.body(scope, body, last)?;
+        scope.values.truncate(names);
+        Ok(result)
+    }
+
+    fn otherwise(
+        &mut self,
+        scope: &mut Scope<'p>,
+        otherwise: &'p Otherwise,
+        reason: &Value<'p>,
+        span: Span,
+        last: bool,
+    ) -> Result<'p, Done<'p>> {
+        match otherwise {
+            Otherwise::Gives(Outcome::Value(expr)) => self.run(scope, expr, last),
+            Otherwise::Gives(Outcome::Keyed { key, value }) => {
+                self.entry_of(scope, key, value).map(Done::Value)
+            }
+            Otherwise::Takes(function) => self.reason(scope, function, reason, span, last),
         }
     }
 
@@ -864,11 +910,10 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         &mut self,
         scope: &mut Scope<'p>,
         span: Span,
-        steps: &'p [HeadStep],
-        gives: &'p Outcome,
+        repeated: &Repeated<'p>,
     ) -> Result<'p, Value<'p>> {
         let mut found = Vec::new();
-        self.steps(scope, steps, gives, &mut found)?;
+        self.steps(scope, repeated, &mut found)?;
         if !found.iter().any(|item| matches!(item, Value::Entry(_))) {
             return Ok(Value::list(found));
         }
@@ -891,35 +936,48 @@ impl<'a, 'p> Interpreter<'a, 'p> {
     fn steps(
         &mut self,
         scope: &mut Scope<'p>,
-        steps: &'p [HeadStep],
-        gives: &'p Outcome,
+        repeated: &Repeated<'p>,
         found: &mut Vec<Value<'p>>,
     ) -> Result<'p, ()> {
         let names = scope.values.len();
-        let Some((step, rest)) = steps.split_first() else {
-            let item = match gives {
-                Outcome::Keyed { key, value } => self.entry_of(scope, key, value)?,
-                Outcome::Value(expr) => {
-                    let value = self.eval_or_entry(scope, expr)?;
-                    if value.is_function() {
-                        return Err(self.mistake(scope.module, expr.span, "a loop can't give functions"));
-                    }
-                    value
-                }
-            };
+        let (tests, rest) = repeated.steps.split_at(
+            repeated
+                .steps
+                .iter()
+                .position(|step| matches!(step, HeadStep::Loop { .. }))
+                .unwrap_or(repeated.steps.len()),
+        );
+        let done = match (self.tests(scope, tests)?, repeated.otherwise) {
+            (Err(_), None) => {
+                scope.values.truncate(names);
+                return Ok(());
+            }
+            // Then no loop comes after the tests.
+            (Err(reason), Some(otherwise)) => {
+                scope.values.truncate(names);
+                let span = repeated.steps[0].value().span;
+                Some(self.otherwise(scope, otherwise, &reason, span, false)?)
+            }
+            (Ok(()), _) if rest.is_empty() => Some(match repeated.gives {
+                Outcome::Keyed { key, value } => Done::Value(self.entry_of(scope, key, value)?),
+                Outcome::Value(expr) => self.run(scope, expr, false)?,
+            }),
+            (Ok(()), _) => None,
+        };
+        if let Some(done) = done {
+            let item = self.finish(scope.module, done)?;
             scope.values.truncate(names);
+            if item.is_function() {
+                let span = repeated.gives.span();
+                return Err(self.mistake(scope.module, span, "a loop can't give functions"));
+            }
             found.push(item);
             return Ok(());
-        };
-        let HeadStep::Loop { key, pattern, source } = step else {
-            if self.step(scope, step)? {
-                self.steps(scope, rest, gives, found)?;
-            }
-            scope.values.truncate(names);
-            return Ok(());
-        };
+        }
+        let Some((HeadStep::Loop { key, pattern, source }, rest)) = rest.split_first() else { return Ok(()) };
+        let inside = scope.values.len();
         let value = self.eval(scope, source)?;
-        scope.values.truncate(names);
+        scope.values.truncate(inside);
         let Some(entries) = value.entries() else {
             return Err(self.not_items(scope.module, &value, source.span));
         };
@@ -928,10 +986,11 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 scope.values.push(at);
             }
             if self.fits(scope, pattern, &item) {
-                self.steps(scope, rest, gives, found)?;
+                self.steps(scope, &Repeated { steps: rest, ..*repeated }, found)?;
             }
-            scope.values.truncate(names);
+            scope.values.truncate(inside);
         }
+        scope.values.truncate(names);
         Ok(())
     }
 

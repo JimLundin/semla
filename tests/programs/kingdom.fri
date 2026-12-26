@@ -55,7 +55,7 @@ export main = () =>
         ["Bo"] = Player(gold = 3)
     )
     for [who, where] in [["Ann", "Lund"], ["Ann", "Malmo"], ["Cia", "Lund"]] then
-        world.harvest(who, where, 7) |> {
-            next     => print!("{next.end_turn():?}")
-            problem? => print!(problem)
-        }
+        if next = world.harvest(who, where, 7) then
+            print!("{next.end_turn():?}")
+        else problem then
+            print!(problem)

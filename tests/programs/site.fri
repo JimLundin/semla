@@ -66,22 +66,22 @@ html = {
     [] => ""
     ["`", ...rest] => marked(rest, "`", "code")
     ["*", "*", ...rest] => marked(rest, "**", "b")
-    ["[", ...rest] => read_link(rest) |> {
-        link =>
+    ["[", ...rest] =>
+        if link = read_link(rest) then
             "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
-        ? => plain("[", rest)
-    }
+        else
+            plain("[", rest)
     else [c, ...rest] => plain(escape(c), rest)
 }
 
 plain = (start, rest) =>
     "{start}{html(rest)}"
 
-marked = (rest, mark, tag) => cut(rest, mark) |> {
-    found =>
+marked = (rest, mark, tag) =>
+    if found = cut(rest, mark) then
         "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
-    ? => plain(mark, rest)
-}
+    else
+        plain(mark, rest)
 
 outside = (target) =>
     target.contains("://")?
@@ -91,10 +91,8 @@ address = (target) =>
 
 targets = {
     [] => []
-    ["[", ...rest] => read_link(rest) |> {
-        link => [link.target, ...targets(link.after)]
-        ?    => targets(rest)
-    }
+    ["[", ...rest] =>
+        if link = read_link(rest) then [link.target, ...targets(link.after)] else targets(rest)
     else [_, ...rest] => targets(rest)
 }
 
@@ -148,11 +146,12 @@ build = (names) =>
     for note in [index(notes), ...notes] then note.save!()?
     broken_links(notes)
 
+tell = {
+    [] => print!("Done.")
+    else broken => for link in broken then
+        print!("{link.note} links to {link.target}, which is missing")
+}
+
 export main = () =>
     for names in [["bread", "soup"], ["bread", "cake"], ["shopping"]] then
-        build!(names) |> {
-            [] => print!("Done.")
-            else broken => for link in broken then
-                print!("{link.note} links to {link.target}, which is missing")
-            problem? => print!(problem.explain())
-        }
+        if broken = build!(names) then tell!(broken) else problem then print!(problem.explain())

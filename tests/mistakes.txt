@@ -63,7 +63,6 @@ main = () => print!(1)
 >>>
 6: no arm takes the failure `Long(_)`
 7: nothing takes care of `? Problem`
-8: a test would drop the reason in `? string`
 9: this never fails, so the `or` is never used
 
 --- passed on
@@ -277,14 +276,89 @@ main = () =>
 >>>
 2: a function can't be stored
 
---- reason dropped
+--- a reason may be left alone
 main = () =>
     if "3".to_int() then print!("a")
     xs = for w in ["1"] and n = w.to_int() then n
-    print!(xs.len())
+    print!("{xs:?}")
 >>>
-2: a test would drop the reason in `? string`
-3: a test would drop the reason in `? string`
+
+--- a reason that is always empty
+D: { Sent: int, Lost }
+a = (n) => if n > 0 then n else why then why
+b = (d) => if Sent(n) = d then n else why then why
+c = (map) => map["x"] or why then why
+d = (xs) => for x in xs and x > 0 then x else why then 0
+main = () => print!(1)
+>>>
+2: the reason is always empty here, so there is nothing to take
+3: the reason is always empty here, so there is nothing to take
+4: the reason is always empty here, so there is nothing to take
+5: the reason is always empty here, so there is nothing to take
+
+--- an else that is never used
+One: { Only: int }
+a = (d) => if x = d then x else 0
+b = (xs) => for x in xs and y = x then y else why then 0
+c = (n) => if Only(x) = Only(n) then x else 0
+d = (n) => n or why then 2
+e = (n) => n or { why => 2 }
+main = () => print!(1)
+>>>
+2: nothing here can fail, so this `else` is never used
+3: nothing here can fail, so this `else` is never used
+4: this pattern always fits, so it picks nothing out
+5: this never fails, so the `or` is never used
+6: this never fails, so the `or` is never used
+
+--- arms for the reason
+Problem: { Down, Status: int }
+Other: { Up }
+load = (n) =>
+    n != 0 or Down?
+    n != 2 or Status(500)?
+    n
+a = (n) => load(n) or { Down => 0 }
+b = (n) => if x = load(n) then x else { Down => 0 }
+c = (n) => load(n) or { Down => 0, Status(_) => 1, else => 2 }
+d = (n) => load(n) or { why => 1, else => 2 }
+e = (n) => load(n) or { Down => 0, Up => 1, else => 2 }
+f = (n) => if n > 5 and x = load(n) then x else { Down => 0, Status(c) => c }
+main = () => print!(1)
+>>>
+7: no arm takes the failure `Status(_)`
+8: no arm takes the failure `Status(_)`
+9: the other arms leave nothing for this `else`
+10: the other arms leave nothing for this `else`
+11: this failure never comes
+12: no arm takes `? ()`
+
+--- the wrong type after else
+Problem: { Down, Status: int }
+load = (n) => if n > 1 then n else Down?
+a = (n) => load(n) or why then why
+b = (ns) => for n in ns and x = load(n) then x else why then why
+c = (ns) => for n in ns and x = load(n) then [n] = x else 0
+main = () =>
+    xs = b([1])
+    print!("{a(1) + 1} {xs.sum()}")
+    ys = c([1])
+    print!("{ys:?}")
+>>>
+5: this gives a key for some items, but not for all of them
+8: each side of `+` has to be `number`, but this is `int | Problem`
+   3: the `Problem` is made here
+8: `sum` doesn't work with `[int | Problem]`: each side of `+` has to be `number`, but this is `int | Problem`
+   4: the `[int | Problem]` is made here
+
+--- a failure after then
+f = (w) => w.to_int() or why then why.to_int()
+g = (w) =>
+    f(w) or why then "{why}!"?
+    1
+main = () => print!(f("1"))
+>>>
+1: nothing takes care of `? string`
 
 --- reason not answered
 half = (word) => word.to_int() / 2
@@ -477,7 +551,6 @@ main = () =>
         x < y?)
     print!(ys.len())
 >>>
-3: `sort` doesn't work with `[string]`, a function: a test would drop the reason in `? string`
 
 --- picked by the type
 Point: (x: number, y: number) & (
@@ -641,7 +714,7 @@ main = () =>
     f(1) |> { _ => (), problem? => (), else ? => () }
     f(1) |> { _ => (), Low? => (), Low? => (), High? => () }
 >>>
-4: this arm takes a failure that another arm takes too
+4: the other arms leave nothing for this `else`
 5: this arm takes a failure that another arm takes too
 
 --- where the value was made

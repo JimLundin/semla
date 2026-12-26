@@ -1,10 +1,12 @@
 import stock
 
-report = (shop, name, n) => shop.take(name, n) |> {
-    left => "stock is now worth {left.value()}"
-    stock.Unknown? => "there is no {name}"
-    stock.Short(have)? => "only {have} left"
-}
+report = (shop, name, n) =>
+    if left = shop.take(name, n) then
+        "stock is now worth {left.value()}"
+    else {
+        stock.Unknown     => "there is no {name}"
+        stock.Short(have) => "only {have} left"
+    }
 
 export main = () =>
     shop = stock.Stock([
@@ -15,7 +17,8 @@ export main = () =>
     print!(report(shop, "nut", 5))
     print!(report(shop, "gear", 1))
 
-test_unknown_item = () => stock.Stock([]).take("gear", 1) |> {
-    left   => "there is no gear"?
-    error? => assert(error == stock.Unknown)
-}
+test_unknown_item = () =>
+    if stock.Stock([]).take("gear", 1) then
+        "there is no gear"?
+    else error then
+        assert(error == stock.Unknown)

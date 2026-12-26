@@ -831,7 +831,7 @@ impl<'p> Resolver<'_, 'p> {
                 self.expr(left);
                 self.expr(right);
             }
-            ExprKind::Pipe { value, function } => {
+            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function } => {
                 self.expr(value);
                 self.function(function);
             }
@@ -841,20 +841,36 @@ impl<'p> Resolver<'_, 'p> {
                     r.steps(test);
                     r.expr(then);
                 });
-                if let Some(otherwise) = otherwise {
-                    self.expr(otherwise);
-                }
+                self.otherwise(otherwise.as_deref());
             }
-            ExprKind::For { steps, gives } => self.scoped(|r| {
-                r.steps(steps);
-                match &**gives {
-                    Outcome::Value(value) => r.expr(value),
-                    Outcome::Keyed { key, value } => {
-                        r.expr(key);
-                        r.expr(value);
-                    }
-                }
+            ExprKind::For { steps, gives, otherwise } => self.scoped(|r| {
+                // The names of the tests are only there if all of them succeed.
+                let (loops, tests) = steps.split_at(first_test(steps));
+                r.steps(loops);
+                r.scoped(|r| {
+                    r.steps(tests);
+                    r.outcome(gives);
+                });
+                r.otherwise(otherwise.as_deref());
             }),
+        }
+    }
+
+    fn outcome(&mut self, gives: &'p Outcome) {
+        match gives {
+            Outcome::Value(value) => self.expr(value),
+            Outcome::Keyed { key, value } => {
+                self.expr(key);
+                self.expr(value);
+            }
+        }
+    }
+
+    fn otherwise(&mut self, otherwise: Option<&'p Otherwise>) {
+        match otherwise {
+            None => {}
+            Some(Otherwise::Gives(gives)) => self.outcome(gives),
+            Some(Otherwise::Takes(function)) => self.function(function),
         }
     }
 
@@ -1032,46 +1048,12 @@ impl<'p> Resolver<'_, 'p> {
                     self.pattern(pattern);
                 }
                 HeadStep::Match { pattern, value } => {
-                    self.no_effect(value);
                     self.expr(value);
                     self.pattern(pattern);
                 }
                 HeadStep::Test(value) => {
-                    self.no_effect(value);
                     self.expr(value);
                 }
-            }
-        }
-    }
-
-    /// A test can't reach outside the program. Functions that are only passed on in it can.
-    fn no_effect(&mut self, expr: &'p Expr) {
-        let mut inside: Vec<&'p Expr> = vec![expr];
-        while let Some(expr) = inside.pop() {
-            match &expr.kind {
-                ExprKind::Call { function, effect, arguments } => {
-                    if *effect {
-                        self.errors.push(
-                            Diagnostic::new(expr.span, "a test can't reach outside the program")
-                                .help("call it before the test, and give the result a name"),
-                        );
-                    }
-                    inside.push(function);
-                    inside.extend(arguments.iter().filter_map(|part| match part {
-                        Part::Value(value) => Some(value),
-                        _ => None,
-                    }));
-                }
-                ExprKind::Access { value, .. }
-                | ExprKind::Negate(value)
-                | ExprKind::Not(value)
-                | ExprKind::Question(value)
-                | ExprKind::Pipe { value, .. } => inside.push(value),
-                ExprKind::Lookup { map: left, key: right }
-                | ExprKind::Binary { left, right, .. }
-                | ExprKind::And(left, right)
-                | ExprKind::Or(left, right) => inside.extend([&**left, &**right]),
-                _ => {}
             }
         }
     }

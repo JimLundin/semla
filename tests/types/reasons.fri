@@ -1,0 +1,66 @@
+// Every way to take a reason, or to leave it alone.
+Outer: { Wrapped: Problem }
+Problem: { Down, Status: int }
+
+load = (n) =>
+    n != 0 or Down?
+    n != 2 or Status(500)?
+    n
+
+keyed = (words) =>
+    for word in words and n = word.to_int() then [word] = n else [word] = 0
+
+keyed_why = (words) =>
+    for word in words and n = word.to_int() then
+        [word] = "{n}"
+    else why then
+        [word] = why
+
+keyed_arms = (ns) =>
+    for n in ns and page = load(n) then [n] = page else {
+        Down      => [n] = -1
+        Status(c) => [n] = c
+    }
+
+nested = (rows) =>
+    for row in rows
+        and n in row
+        and n > 1
+    then n
+    else row.len()
+
+line = (n) =>
+    load(n) or why then Wrapped(why)?
+    n
+
+skip = (n) =>
+    page = load(n) or { Down => 7, else other => "{other:?}" }
+    page
+
+deep = (n) => load(n) or load(n + 2) or { Down => 1, Status(c) => c } |> { x => x * 2 }
+
+inside = (n) => if (load(n) or why then 5) > 4 then "yes" else "no"
+
+passed = (n, f) => if x = f(n) then x else why then why
+
+passed_or = (n, f) => f(n) or "none"
+
+apart = (ns) =>
+    if [first, ...] = ns and page = load(first) then page else why then "{why:?}"
+
+passed_if = (n, f) => if f(n) then "a" else "b"
+
+export main = () =>
+    a = keyed(["1", "x"])
+    b = keyed_why(["1", "x"])
+    c = keyed_arms([0, 1, 2])
+    print!("{a:?} {b:?} {c:?}")
+    h = line(0) or why then "{why:?}"
+    print!(h)
+    d = nested([[1, 2], [3]])
+    print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
+    e = passed(0, (n) => load(n)?)
+    f = passed_or(0, (n) => load(n)?)
+    i = apart([2])
+    g = passed_if(0, (n) => load(n)?)
+    print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")

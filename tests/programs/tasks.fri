@@ -35,9 +35,8 @@ State: (tasks: [Task], next: int) & (
     run_all = (state, lines) => lines |> {
         [] => ()
         [line, ...rest] =>
-            next = state.step!(line) |> {
-                changed => changed
-                problem? =>
+            next = state.step!(line) or {
+                problem =>
                     print!(problem)
                     state
             }

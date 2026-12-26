@@ -53,21 +53,19 @@ make_report = (from, to) =>
     expenses = read_expenses(content)?
     rates = fetch_rates!(expenses)?
     report = summary(totals(expenses, rates))
-    file.write!(to, report) |> {
-        _        => report
-        problem? => Full?
-    }
+    file.write!(to, report) or Full?
+    report
 
 show = (name) =>
-    text = make_report!("{name}.txt", "{name}-report.txt") |> {
-        report => report
-        Fields(line)? => "line {line} needs four parts"
-        Amount(line)? => "line {line} has no whole amount"
-        Offline? => "can't reach the rates"
-        Unknown(currency)? => "no rate for {currency}"
-        NoFile(path)? => "can't find {path}"
-        Full? => "can't save the report"
-    }
+    text =
+        make_report!("{name}.txt", "{name}-report.txt") or {
+            Fields(line) => "line {line} needs four parts"
+            Amount(line) => "line {line} has no whole amount"
+            Offline => "can't reach the rates"
+            Unknown(currency) => "no rate for {currency}"
+            NoFile(path) => "can't find {path}"
+            Full => "can't save the report"
+        }
     print!("== {name}\n{text}")
 
 export main = () =>

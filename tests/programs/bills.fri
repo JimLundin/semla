@@ -58,8 +58,7 @@ report = (lines) =>
 
 export main = () =>
     for lines in [["Ann;100;Ann,Bo,Cia", "Bo;59.90;Ann,Bo", "Cia;0.1;Bo,Cia,Ann"], ["Ann;ten;Bo"], ["Ann;10;"], ["Ann;10"]] then
-        report!(lines) |> {
-            _ => ()
-            problem: LineError? => print!(problem.explain())
-            else problem? => print!(problem)
+        if report!(lines) then () else {
+            line: LineError => print!(line.explain())
+            else text       => print!(text)
         }

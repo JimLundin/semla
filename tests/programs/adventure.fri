@@ -69,19 +69,16 @@ Game: (
         [game.here, game.bag.join(","), ...lying].join("\n")
 
     // one line after another, until the gate is open or there are no more lines
-    play_all = (game) => input.line!() |> {
-        line =>
-            next = game.play(line) |> {
-                turn =>
-                    print!(turn.says)
-                    turn.game
-                problem? =>
-                    print!("Sorry, {problem}.")
-                    game
-            }
-            if next.gate == Open then next else next.play_all!()
-        ? => game
-    }
+    play_all = (game) =>
+        if line = input.line!() then game.play_line!(line) else game
+
+    play_line = (game, line) =>
+        turn =
+            game.play(line) or problem then
+                (game = game, says = "Sorry, {problem}.")
+        print!(turn.says)
+        next = turn.game
+        if next.gate == Open then next else next.play_all!()
 )
 
 rooms = (
@@ -117,13 +114,11 @@ from_text = (saved) => saved.split("\n") |> {
 
 export main = () =>
     game = new_game().play_all!()
-    file.write!("game.txt", game.to_text()) |> {
-        _        => print!("Saved.")
-        problem? => print!("Couldn't save: {problem}")
-    }
-    from_text(game.to_text()) |> {
-        again =>
-            same = if Game(gate = Open, ...again) == game then "true" else "false"
-            print!("{same}")
-        problem? => print!(problem)
-    }
+    if file.write!("game.txt", game.to_text()) then
+        print!("Saved.")
+    else problem then
+        print!("Couldn't save: {problem}")
+    if again = from_text(game.to_text()) then
+        print!(if Game(gate = Open, ...again) == game then "true" else "false")
+    else problem then
+        print!(problem)

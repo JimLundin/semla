@@ -72,6 +72,20 @@ An error is shown in the function that is called, together with the call that le
 
 Only when the program runs: the same key twice in a map, a text that is split at nothing, calls without end, and everything about which value something has.
 
+## Failures
+
+`if`, `for`, `or`, `not` and `assert` catch every failure, whatever the reason. `else` and `or` can leave the reason alone or take it:
+
+```
+load(n) or 0                                    // leaves it alone
+load(n) or why then "{why:?}"                   // gives it a name
+load(n) or { Down => 0, Status(code) => code }  // takes it apart, and must cover every reason
+```
+
+`else` has the same three forms, after an `if` and after a `for`. A `for` with an `else` has its tests after the last `in`. In the tree the last two forms are the same: a function whose arms take the reason, in `OrReason` and `Otherwise::Takes`. An `else` or `or` where nothing can fail is an error, and so is a name for a reason that is always empty.
+
+A step in an `if` or a `for` can have a pattern, as in `if Sent(parcel) = order.delivery then ..`. A value that doesn't fit is a failure without a reason.
+
 ## Choices in the type checker
 
 The rules start with a list of open choices. The checker follows the suggestions there. This is where each can be changed:
@@ -112,6 +126,9 @@ These were not in the specification:
 
 | Answer | Where |
 | --- | --- |
+| In a `for` that makes a map, `else [key] = value` and `else why then [key] = value` can stand too. | `Parser::alternative` |
+| After a `then` on the same line, a `for` leaves an `else` to what is around it. | `Parser::repeat` |
+| In the head of an `if`, `a or why then` ends the head, so `why` is a value there. | `Parser::ending` |
 | The same key twice in one loop is an error. | `Interpreter::repeat` |
 | `{x:?}` writes fields in alphabetical order, and `()` as `[]`. | `Value::written` |
 | Half is rounded away from 0. | `Number::round` |

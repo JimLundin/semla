@@ -61,23 +61,22 @@ State: (
 
     save = (state«: State») =>
         lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id} {note}"
-        file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» |> { _ => "", problem«: string»? => "couldn't save: {problem}" }
+        if file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» then
+            ""
+        else problem«: string» then
+            "couldn't save: {problem}"
     «State.save: (State) => string ! file»
 
     // answers one request after another and never ends
     serve = (state«: State») =>
         request«: (body, path, verb)» = server.next!(8080)«: (body, path, verb) ! server»
-        next«: State» = state.handle(request)«: (body, state, status) ? Problem» |> {
-            reply«: (body, state, status)» =>
-                trouble«: string» = if reply.state«: State» != state then reply.state«: State».save!()«: string ! file» else ""
-                if trouble != "" then print!(trouble)
-                server.answer!(request, reply.status«: int», reply.body«: string»)«: () ! server»
-                reply.state«: State»
-            problem«: Problem»? =>
-                server.answer!(request, problem.status()«: int», problem.explain()«: string»)«: () ! server»
-                state
-        }
-        next.serve!()«: never ! file & server & terminal»
+        reply«: (body, state, status)» =
+            state.handle(request)«: (body, state, status) ? Problem» or problem«: Problem» then
+                (state = state, status = problem.status()«: int», body = problem.explain()«: string»)
+        trouble«: string» = if reply.state«: State» != state then reply.state«: State».save!()«: string ! file» else ""
+        if trouble != "" then print!(trouble)
+        server.answer!(request, reply.status«: int», reply.body«: string»)«: () ! server»
+        reply.state«: State».serve!()«: never ! file & server & terminal»
     «State.serve: (State) => never ! file & server & terminal»
 )
 

@@ -11,7 +11,7 @@ get = (url) =>
     net.get!(url) or Down?
 save = (name, page) =>
     name != "" or Missing("no name")?
-    file.write!(name, page) |> { _ => (), problem? => Full? }
+    file.write!(name, page) or Full?
 // passes on both kinds without any wrapping
 load = (url, name) =>
     page = get!(url)?
@@ -21,22 +21,21 @@ load = (url, name) =>
 load_all = (urls, name) =>
     urls.len() > 0 or Empty?
     for url in urls then load!(url, name)?
-retry = (tries, step) => step!() |> {
-    page   => page
-    error? => if tries > 1 then retry!(tries - 1, step)? else error?
-}
-explain = (url, name) => retry!(5, () => load!(url, name)?) |> {
-    page           => page
-    Down?          => "no network"
-    Status(code)?  => "the server said {code}"
-    Missing(file)? => "file: {file}"
-    else ?         => "something else"
-}
+retry = (tries, step) =>
+    step!() or error then
+        if tries > 1 then retry!(tries - 1, step)? else error?
+explain = (url, name) =>
+    retry!(5, () => load!(url, name)?) or {
+        Down          => "no network"
+        Status(code)  => "the server said {code}"
+        Missing(file) => "file: {file}"
+        else          => "something else"
+    }
 export main = () =>
     print!(explain!("a.com", "a.txt"))
     print!(explain!("a.com", ""))
     print!(explain!("old", "a.txt"))
-    load_all!([], "a.txt") |> {
-        pages    => print!("{pages:?}")
-        problem? => print!("stopped: {problem:?}")
-    }
+    if pages = load_all!([], "a.txt") then
+        print!("{pages:?}")
+    else problem then
+        print!("stopped: {problem:?}")

@@ -19,14 +19,16 @@ words = (line) =>
     line != "" or "empty line"?
     line.split(" ")
 
-run = (line) => words(line) |> {
+run = (line) =>
+    if found = words(line) then told(found) else problem then "failed: {problem}"
+
+told = {
     [command] => "only {command}"
     else [command, ...names] =>
         count = names.len()
         joined = names.join("+")
         "{command} with {count}: {joined}"
     [] => "nothing"
-    problem? => "failed: {problem}"
 }
 
 ends = {

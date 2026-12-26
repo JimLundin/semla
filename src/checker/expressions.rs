@@ -9,8 +9,8 @@ use super::types::{
     Ask, Callee, Code, Effect, Effects, Failures, Outcome, Reason, Record, Slot, Type, Unknown,
 };
 use crate::ast::{
-    Body, Choice, Expr, ExprKind, HeadStep, Ident, Operator, Outcome as Gives, Part, Pattern, Step, TextPart,
-    TypeKind,
+    Body, Choice, Expr, ExprKind, Function, HeadStep, Ident, Operator, Otherwise, Outcome as Gives, Part,
+    Pattern, PatternKind, Step, TextPart, TypeKind, first_test,
 };
 use crate::diagnostic::Span;
 use crate::program::{LIST, MATH, Meaning, Native, TEXT, TypeId, VariantId};
@@ -62,32 +62,77 @@ impl<'p> Checker<'p> {
         }
     }
 
-    /// Something takes care of all these failures.
-    fn caught(&mut self, fails: &Failures, only_plain: bool) {
+    /// Something takes care of all these failures, whatever the reason.
+    fn caught(&mut self, fails: &Failures) {
         for reason in fails {
             if let Reason::Open(Some(unknown)) = reason {
-                let known = self.can_fail.entry(unknown.clone()).or_insert(only_plain);
-                *known &= only_plain;
+                self.can_fail.insert(unknown.clone());
             }
         }
     }
 
-    /// The types of the reasons in a test, where only a plain “no” is taken care of.
-    fn test(&mut self, expr: &'p Expr, fails: &Failures, named: bool) {
-        if !named {
-            self.needless(expr.span, fails.is_empty(), "this always succeeds, so it is no test");
+    /// Works out a test, whose failures are taken care of.
+    fn test(&mut self, expr: &'p Expr, env: &mut Env) -> Failures {
+        let names = env.len();
+        let (_, fails) = self.expr(expr, env);
+        env.truncate(names);
+        self.needless(expr.span, fails.is_empty(), "this always succeeds, so it is no test");
+        self.caught(&fails);
+        fails
+    }
+
+    /// The arms after an `or` or an `else`, which take the reason. `fails` is all that can bring one here.
+    fn reason(&mut self, function: &'p Function, fails: &Failures, env: &mut Env) -> (Type, Failures) {
+        let only_empty = !fails.is_empty() && fails.iter().all(|reason| *reason == Reason::Plain);
+        let span = function.arms[0].choices.first().map_or(function.span, |choice| match choice {
+            Choice::Value(patterns) | Choice::Failure(patterns) => patterns[0].span,
+            Choice::AnyFailure(span) => *span,
+        });
+        self.needless(span, only_empty, "the reason is always empty here, so there is nothing to take");
+        self.arms(function.span, &function.arms, &[], Some(fails), env, false)
+    }
+
+    /// What a loop gives for one item, or what an `else` gives.
+    fn outcome(&mut self, gives: &'p Gives, env: &mut Env) -> (Type, Failures) {
+        match gives {
+            Gives::Keyed { key, value } => {
+                let key = self.data(key, env);
+                let (ty, fails) = self.expr(value, env);
+                self.is_data(value.span, &ty);
+                self.hint_end(value, &ty);
+                (Type::Entry(Rc::new((key, ty))), fails)
+            }
+            Gives::Value(value) => {
+                let (ty, fails) = self.expr_or_entry(value, env);
+                self.hint_end(value, &ty);
+                (ty, fails)
+            }
         }
-        self.caught(fails, true);
-        let reasons: Failures =
-            fails.iter().filter(|reason| matches!(reason, Reason::Type(_))).cloned().collect();
-        if !reasons.is_empty() {
-            let message = say!("a test would drop the reason in ", &reasons);
-            self.fault_with(
-                expr.span,
-                message,
-                "take care of the reason with `or` or in arms, or pass it on with `?`",
-            );
-        }
+    }
+
+    /// What stands after the `else` of these tests. `fails` is all that can bring one here.
+    fn otherwise(
+        &mut self,
+        otherwise: &'p Otherwise,
+        tests: &[HeadStep],
+        fails: &Failures,
+        env: &mut Env,
+    ) -> (Type, Failures) {
+        let (span, given) = match otherwise {
+            Otherwise::Gives(gives) => (gives.span(), self.outcome(gives, env)),
+            Otherwise::Takes(function) => (function.span, self.reason(function, fails, env)),
+        };
+        // Any other test that always succeeds already has an error of its own.
+        let only_names = tests.iter().all(|step| match step {
+            HeadStep::Match { pattern, .. } => matches!(pattern.kind, PatternKind::Name { ty: None, .. }),
+            _ => false,
+        });
+        self.needless(
+            span,
+            only_names && fails.is_empty(),
+            "nothing here can fail, so this `else` is never used",
+        );
+        given
     }
 
     /// Whether `ty` fits `wanted`. If it doesn't, that is an error.
@@ -205,9 +250,7 @@ impl<'p> Checker<'p> {
             }
             ExprKind::Binary { operator, left, right } => self.binary(expr, *operator, left, right, env),
             ExprKind::Not(value) => {
-                let (_, fails) = self.expr(value, env);
-                env.truncate(names);
-                self.test(value, &fails, false);
+                self.test(value, env);
                 plain(Type::nothing())
             }
             ExprKind::And(left, right) => {
@@ -219,8 +262,15 @@ impl<'p> Checker<'p> {
             ExprKind::Or(first, second) => {
                 let (a, fails) = self.expr(first, env);
                 self.needless(first.span, fails.is_empty(), "this never fails, so the `or` is never used");
-                self.caught(&fails, false);
+                self.caught(&fails);
                 let (b, left) = self.expr(second, env);
+                (self.join([a, b]), left)
+            }
+            ExprKind::OrReason { value, function } => {
+                let (a, fails) = self.expr(value, env);
+                self.needless(value.span, fails.is_empty(), "this never fails, so the `or` is never used");
+                self.caught(&fails);
+                let (b, left) = self.reason(function, &fails, env);
                 (self.join([a, b]), left)
             }
             ExprKind::Question(value) => sure(self.question(value, env)),
@@ -234,7 +284,7 @@ impl<'p> Checker<'p> {
                 if catches {
                     let message = "this never fails, so the arms for failures are never used";
                     self.needless(value.span, fails.is_empty(), message);
-                    self.caught(&fails, false);
+                    self.caught(&fails);
                 }
                 let types = std::slice::from_ref(&ty);
                 let (ty, mut left) =
@@ -246,7 +296,7 @@ impl<'p> Checker<'p> {
             }
             ExprKind::Function(function) => sure(self.closure(expr, function, env)),
             ExprKind::If { test, then, otherwise } => {
-                self.steps(test, env);
+                let why = self.steps(test, env);
                 let (a, mut fails) = self.expr_or_entry(then, env);
                 env.truncate(names);
                 let Some(otherwise) = otherwise else {
@@ -257,29 +307,24 @@ impl<'p> Checker<'p> {
                     return (Type::nothing(), fails);
                 };
                 self.hint_end(then, &a);
-                let (b, more) = self.expr_or_entry(otherwise, env);
-                self.hint_end(otherwise, &b);
+                let (b, more) = self.otherwise(otherwise, test, &why, env);
                 fails.extend(more);
                 (self.join([a, b]), fails)
             }
-            ExprKind::For { steps, gives } => {
-                self.steps(steps, env);
-                let (ty, fails) = match &**gives {
-                    Gives::Keyed { key, value } => {
-                        let key = self.data(key, env);
-                        let (ty, fails) = self.expr(value, env);
-                        self.is_data(value.span, &ty);
-                        self.hint_end(value, &ty);
-                        (Type::map(key, ty), fails)
-                    }
-                    Gives::Value(value) => {
-                        let (ty, fails) = self.expr_or_entry(value, env);
-                        self.hint_end(value, &ty);
-                        (self.collected(value.span, &ty), fails)
-                    }
-                };
+            ExprKind::For { steps, gives, otherwise } => {
+                let (loops, tests) = steps.split_at(first_test(steps));
+                self.steps(loops, env);
+                let items = env.len();
+                let why = self.steps(tests, env);
+                let (mut ty, mut fails) = self.outcome(gives, env);
+                env.truncate(items);
+                if let Some(otherwise) = otherwise {
+                    let (other, more) = self.otherwise(otherwise, tests, &why, env);
+                    ty = self.join([ty, other]);
+                    fails.extend(more);
+                }
                 env.truncate(names);
-                (ty, fails)
+                (self.collected(gives.span(), &ty), fails)
             }
             ExprKind::Call { function, effect, arguments } => {
                 self.call(expr, function, *effect, arguments, env)
@@ -591,15 +636,16 @@ impl<'p> Checker<'p> {
         }
         let (ty, fails) = self.expr(value, env);
         self.needless(value.span, fails.is_empty(), "this never fails, so it needs no `?`");
-        self.caught(&fails, false);
+        self.caught(&fails);
         self.frame_mut().fails.extend(fails);
         ty
     }
 
     // --- loops, conditions and bodies
 
-    /// The head of an `if` or a `for`. Its names stay in `env`.
-    fn steps(&mut self, steps: &'p [HeadStep], env: &mut Env) {
+    /// The head of an `if` or a `for`. Its names stay in `env`. Gives the ways in which it can fail.
+    fn steps(&mut self, steps: &'p [HeadStep], env: &mut Env) -> Failures {
+        let mut all = Failures::new();
         for step in steps {
             match step {
                 HeadStep::Loop { key, pattern, source } => {
@@ -620,35 +666,34 @@ impl<'p> Checker<'p> {
                     let names = env.len();
                     let (ty, fails) = self.expr(value, env);
                     env.truncate(names);
-                    self.test(value, &fails, true);
-                    self.picked_out(pattern, &ty, env, !fails.is_empty());
+                    self.caught(&fails);
+                    if self.picked_out(pattern, &ty, env, !fails.is_empty()) {
+                        all.insert(Reason::Plain);
+                    }
                     self.same_as_name(value.span);
+                    all.extend(fails);
                 }
                 HeadStep::Test(value) => {
-                    let names = env.len();
-                    let (_, fails) = self.expr(value, env);
-                    env.truncate(names);
-                    self.test(value, &fails, false);
+                    all.extend(self.test(value, env));
                 }
             }
         }
+        all
     }
 
-    fn picked_out(&mut self, pattern: &'p Pattern, ty: &Type, env: &mut Env, can_fail: bool) {
+    /// Adds the names of a pattern in a head. Gives whether some value doesn't fit it.
+    fn picked_out(&mut self, pattern: &'p Pattern, ty: &Type, env: &mut Env, can_fail: bool) -> bool {
         self.look_at_patterns(&[pattern], ty, false);
         self.pattern(pattern, ty, env, None, false);
-        let is_name = matches!(
-            pattern.kind,
-            crate::ast::PatternKind::Name { ty: None, .. } | crate::ast::PatternKind::Any { ty: None }
-        );
-        if !is_name {
-            let always = self.always_fits(pattern, ty);
-            self.needless(
-                pattern.span,
-                always && !can_fail,
-                "this pattern always fits, so it picks nothing out",
-            );
+        let is_name =
+            matches!(pattern.kind, PatternKind::Name { ty: None, .. } | PatternKind::Any { ty: None });
+        if is_name {
+            return false;
         }
+        let always = self.always_fits(pattern, ty);
+        let message = "this pattern always fits, so it picks nothing out";
+        self.needless(pattern.span, always && !can_fail, message);
+        !always
     }
 
     /// Works out the lines of a body. The failures are those of the last line.
@@ -673,6 +718,10 @@ impl<'p> Checker<'p> {
                     let is_attempt = match &value.kind {
                         ExprKind::Question(_) => true,
                         ExprKind::Or(_, second) => matches!(second.kind, ExprKind::Question(_)),
+                        ExprKind::OrReason { function, .. } => function.arms.iter().all(|arm| {
+                            let Some(Step::Expr(last)) = arm.body.steps.last() else { return false };
+                            matches!(last.kind, ExprKind::Question(_))
+                        }),
                         _ => false,
                     };
                     if !is_attempt && !self.gives_nothing(&ty) && !self.settled(&ty).is_open() {
@@ -945,10 +994,7 @@ impl<'p> Checker<'p> {
             Some(Meaning::Variant(id)) => return sure(self.make_variant(expr, id, parts, env)),
             Some(Meaning::Native(Native::Assert)) => {
                 if let [Part::Value(test)] = parts {
-                    let names = env.len();
-                    let (_, fails) = self.expr(test, env);
-                    env.truncate(names);
-                    self.test(test, &fails, false);
+                    self.test(test, env);
                 } else {
                     self.fault(expr.span, say!("`assert` takes one test"));
                 }

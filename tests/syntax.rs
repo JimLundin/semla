@@ -65,6 +65,9 @@ fn steps(source: &str) -> usize {
 fn heads_are_split_into_steps() {
     assert_eq!(steps("if a and b then 1 else 2"), 2);
     assert_eq!(steps("if p = prices[name] and p > 3 then p else 0"), 2);
+    assert_eq!(steps("if Sent(p) = f(k) and [a, ...] = p then a else 0"), 2);
+    // In a head, the `then` belongs to the `if`.
+    assert_eq!(steps("if a or b then 1 else 2"), 1);
     // The `or` and the `?` make it one expression.
     assert_eq!(steps("if a and b or c then 1 else 2"), 1);
     assert_eq!(steps("if a and b? then 1 else 2"), 1);
@@ -94,8 +97,18 @@ fn errors_say_what_is_wrong() {
         ("x = if a then b else if c then d else e", "1:22 there is no `else if`"),
         ("x = if a then if b then c else d", "1:15 an `if` can't stand after a `then` on the same line"),
         ("x = if name in names then 1 else 2", "1:13 expected `and` or `then`, but there is `in`"),
-        ("x = if Some(n) = y then n else 2", "1:8 an `if` can't take a value apart"),
-        ("x = for a in b then c else d", "1:23 a `for` has no `else`"),
+        ("x = if Some(Num(n)) = y then n else 2", "1:13 a pattern goes one level deep"),
+        ("x = for a in b then c else d", "1:23 this loop has no test, so its `else` is never used"),
+        (
+            "x = for a in b and c and d in a then c else d",
+            "1:31 in a loop with an `else`, the tests come last",
+        ),
+        ("x = a or b => c", "1:10 a name for the reason has a `then` after it, and no `=>`"),
+        ("x = if a then b else c => d", "1:22 a name for the reason has a `then` after it, and no `=>`"),
+        ("x = a or { b? => c }", "1:12 these arms take only the reason, so they need no `?`"),
+        ("x = a or { (b, c) => c }", "1:12 there is only one reason to take"),
+        ("x = a or { b => c }?", "1:20 a `?` can't stand after these arms"),
+        ("x = if a then b else [c] = d", "1:26 expected a new line, but there is `=`"),
         ("x = for a in b and for c in d then c", "1:20 one `for` is enough"),
         ("x = for a > 3 then a", "1:11 expected `in`, but there is `>`"),
         ("x = { Some(Num(n)) => n }", "1:12 a pattern goes one level deep"),
@@ -131,6 +144,29 @@ fn the_layout_of_loops_is_checked() {
     let formatted = "x =\n    for a in b\n        and a > 1\n        and a < 3\n    then a\n";
     assert_eq!(rostfri::format(source).unwrap(), formatted);
     assert!(rostfri::check_layout(formatted).unwrap().is_empty());
+}
+
+#[test]
+fn an_else_that_takes_the_reason_has_the_same_layout() {
+    let long = "a".repeat(60);
+    for (source, formatted) in [
+        ("x = if a then b\nelse why then c\n", "x = if a then b else why then c\n"),
+        (
+            "x = for a in b and c then\n    a\nelse why then d\n",
+            "x =\n    for a in b and c then\n        a\n    else why then\n        d\n",
+        ),
+        ("x =\n    if a then\n        b\n    else {\n        C    => d\n        else => e\n    }\n", ""),
+        ("x = if a then b else {\n    C    => d\n    else => e\n}\n", ""),
+        ("x = a or why then\n    b\n", ""),
+        (
+            &format!("x = if {long} then {long} else why then c\n"),
+            &format!("x =\n    if {long} then\n        {long}\n    else why then\n        c\n"),
+        ),
+    ] {
+        let expected = if formatted.is_empty() { source } else { formatted };
+        assert_eq!(rostfri::format(source).unwrap(), expected);
+        assert!(rostfri::check_layout(expected).unwrap().is_empty(), "{expected}");
+    }
 }
 
 #[test]

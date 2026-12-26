@@ -128,16 +128,93 @@ fn failures_that_nothing_takes_care_of() {
     );
     stops(&format!("{half}export main = () =>\n    half(3)\n"), "a.fri 4: this failed with \"odd\"");
     stops(&format!("{half}export main = () =>\n    half(3)?\n"), "`main` failed with \"odd\"");
-    stops(
-        &format!("{half}export main = () =>\n    if half(3) > 1 then print!(\"x\")\n"),
-        "a test only takes a plain",
-    );
     stops("export main = () =>\n    x = [1][4]\n    print!(\"{x}\")\n", "a.fri 2: this failed, and nothing");
     // A failure on the last line, passed on through functions that don't mark it.
     stops(
         &format!("{half}middle = (n) => half(n)\n\nexport main = () => print!(\"{{middle(3) or 0}}\")\n"),
         "a.fri 3: this failed with \"odd\"",
     );
+}
+
+#[test]
+fn a_reason_can_be_left_alone_or_taken() {
+    let output = run("
+Problem: { Down, Status: int }
+
+load = (n) =>
+    n != 0 or Down?
+    n != 2 or Status(500)?
+    n
+
+name = (n) => load(n) or { Down => \"down\", Status(code) => \"status {code}\" }
+
+wrapped = (n) => load(n) or why then (n = n, why = why)?
+
+pages = (ns) => for n in ns and page = load(n) then page else why then why
+
+numbers = (words) => for word in words and n = word.to_int() then [word] = n else [word] = 0
+
+codes = (ns) =>
+    for n in ns and page = load(n) then [n] = page else {
+        Down         => [n] = -1
+        Status(code) => [n] = code
+    }
+
+big = (rows) =>
+    for row in rows
+        and n in row
+        and n > 1
+    then n
+    else 0 - n
+
+export main = () =>
+    ns = [0, 1, 2]
+    names = for n in ns then name(n)
+    skipped = for n in ns and page = load(n) then page
+    not_there = for n in ns and not load(n) then n
+    last = load(0) or load(2) or why then why
+    twice = load(0) or { Down => 4, else => 5 } |> { n => n * 2 }
+    outer = wrapped(0) or why then why
+    empty = if 1 > 2 then \"yes\" else { else => \"no\" }
+    print!(\"{names:?} {skipped:?} {not_there:?} {last:?} {twice} {outer:?} {empty}\")
+    all = pages(ns)
+    found = numbers([\"1\", \"x\"])
+    each = codes(ns)
+    large = big([[1, 2], [3]])
+    print!(\"{all:?} {found:?} {each:?} {large:?}\")
+");
+    let expected = "[\"down\", 1, \"status 500\"] [1] [0, 2] Status(500) 8 (n = 0, why = Down) no
+[Down, 1, Status(500)] ([\"1\"] = 1, [\"x\"] = 0) [-1, 1, 500] [-1, 2, 3]
+";
+    assert_eq!(output.unwrap(), expected);
+}
+
+#[test]
+fn an_if_can_take_a_value_apart() {
+    for (expression, expected) in [
+        ("if [a, ...rest] = [1, 2] then rest else [0]", "[2]"),
+        ("if [a, b] = [1] then b else 0", "0"),
+        ("if \"x\" = [\"x\"][0] then 1 else 2", "1"),
+        ("if [a] = [1][3] then a else 5", "5"),
+    ] {
+        assert_eq!(value(expression), expected, "{expression}");
+    }
+}
+
+#[test]
+fn a_test_can_reach_outside() {
+    let source = "
+load = (n) =>
+    print!(\"loading {n}\")
+    if n > 1 then n else \"{n} is too small\"?
+
+export main = () =>
+    if a = load!(2) and b = load!(1) then
+        print!(\"{a + b}\")
+    else why then
+        print!(why)
+";
+    assert_eq!(run(source).unwrap(), "loading 2\nloading 1\n1 is too small\n");
 }
 
 #[test]

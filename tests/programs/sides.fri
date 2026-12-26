@@ -2,7 +2,10 @@ StockError: { Unknown, Short: int }
 read = (n) => if n == 0 then "nothing there"? else "some text"
 from_code = (code) => if code == 1 then Unknown else "no such code"?
 show = (n) =>
-    read(n) |> { text => print!("text: {text}"), problem? => print!("problem: {problem}") }
-    from_code(n) |> { Unknown => print!("the code means Unknown"), Short(have) => print!("short {have}"), ? => print!("bad code") }
+    if text = read(n) then print!("text: {text}") else problem then print!("problem: {problem}")
+    if code = from_code(n) then
+        code |> { Unknown => print!("the code means Unknown"), Short(have) => print!("short {have}") }
+    else
+        print!("bad code")
 export main = () =>
     for n in [0, 1] then show!(n)

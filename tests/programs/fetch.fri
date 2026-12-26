@@ -2,10 +2,9 @@ import net
 import file
 
 // tries again until it works; the last error is passed on
-retry = (tries, step) => step!() |> {
-    value    => value
-    problem? => if tries > 1 then retry!(tries - 1, step)? else problem?
-}
+retry = (tries, step) =>
+    step!() or problem then
+        if tries > 1 then retry!(tries - 1, step)? else problem?
 
 load = (url) =>
     page = retry!(5, () => net.get!(url)?)?
@@ -13,8 +12,6 @@ load = (url) =>
     page
 
 export main = () =>
-    for url in ["a.com", "b.com"] then load!(url) |> {
-        page     => print!(page)
-        problem? => print!("{url}: {problem}")
-    }
+    for url in ["a.com", "b.com"] then
+        if page = load!(url) then print!(page) else problem then print!("{url}: {problem}")
     print!("done")
