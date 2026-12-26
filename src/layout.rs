@@ -1,9 +1,10 @@
 //! Turns line breaks and indentation into tokens.
 //!
 //! - A new line does what a comma does, if it starts where the one before it started: [`Kind::Next`].
-//! - After `=>`, `then` and `else`, a new line further in opens a body: [`Kind::Indent`] and
-//!   [`Kind::Outdent`].
-//! - Any other line further in goes on with the line above, and so does one that starts with a dot.
+//! - After `=>`, `then`, `else`, `|>` and `:`, a new line further in opens a body: [`Kind::Indent`]
+//!   and [`Kind::Outdent`]. After `=` and `or` it does so if it is an arm.
+//! - Any other line further in goes on with the line above, and so does one that starts with a dot. A
+//!   line that starts with `&` always goes on.
 
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::{Kind, Token};
@@ -127,7 +128,7 @@ impl Arranger<'_> {
         if token.kind.closes() {
             return Ok(());
         }
-        if matches!(previous.kind, Kind::Arrow | Kind::Then | Kind::Else) {
+        if opens_body(self.tokens, index) {
             let top = self.top();
             if column <= top.column.unwrap_or(top.base) {
                 let opener = previous.text(self.source);
@@ -156,7 +157,7 @@ impl Arranger<'_> {
         }
         let top = self.top();
         let (bracket, start) = (top.bracket, top.column);
-        if start == Some(column) && token.kind != Kind::Dot {
+        if start == Some(column) && !matches!(token.kind, Kind::Dot | Kind::Ampersand) {
             self.layout.starts_item[index] = true;
             if previous.kind != Kind::Comma {
                 self.mark(Kind::Next, index);
@@ -172,7 +173,7 @@ impl Arranger<'_> {
             }
         }
         // A line that goes on after a body has to say so.
-        let goes_on = matches!(token.kind, Kind::Then | Kind::Else | Kind::And | Kind::Dot);
+        let goes_on = matches!(token.kind, Kind::Then | Kind::Else | Kind::And | Kind::Dot | Kind::Ampersand);
         if closed && !goes_on {
             return Err(astray(token));
         }
@@ -220,6 +221,35 @@ impl Arranger<'_> {
         self.mark(Kind::End, self.tokens.len());
         Ok(())
     }
+}
+
+/// Whether the line that starts with this token is the first of a body.
+pub(crate) fn opens_body(tokens: &[Token], index: usize) -> bool {
+    let Some(previous) = index.checked_sub(1).map(|previous| tokens[previous].kind) else { return false };
+    match previous {
+        Kind::Arrow | Kind::Then | Kind::Else | Kind::PipeInto | Kind::Colon => true,
+        Kind::Is | Kind::Or => starts_arm(tokens, index),
+        _ => false,
+    }
+}
+
+/// Whether the line that starts with this token is an arm, `pattern => ..`.
+fn starts_arm(tokens: &[Token], index: usize) -> bool {
+    let mut depth = 0;
+    for (at, token) in tokens.iter().enumerate().skip(index) {
+        if depth == 0 && at > index && token.first {
+            return false;
+        }
+        match token.kind {
+            kind if kind.opens() => depth += 1,
+            kind if kind.closes() && depth == 0 => return false,
+            kind if kind.closes() => depth -= 1,
+            Kind::Arrow if depth == 0 => return true,
+            Kind::Or | Kind::PipeInto | Kind::If | Kind::For | Kind::Is if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 fn astray(token: Token) -> Diagnostic {

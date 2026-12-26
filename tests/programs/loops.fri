@@ -4,7 +4,7 @@ Order: (items: [Item])
 Item: (name: string, count: int, price: int)
 fetch = (url) => if url == "up" then (text = "hello from {url}") else "down"?
 fetch_retry = (tries, url) =>
-    fetch(url) or problem then
+    fetch(url) or problem =>
         if tries > 1 then fetch_retry(tries - 1, url)? else problem?
 // a loop that can fail: the first error leaves the function
 read_all = (words) =>
@@ -16,15 +16,20 @@ read_or_zero = (words) =>
 // all the errors, and none of the values
 problems = (words) =>
     for word in words and problem = failed(word) then problem
-failed = (word) => if word.to_int() then ()? else problem then problem
+failed = (word) => word.to_int() |>
+    _        => ()?
+    problem? => problem
 show = (url) =>
-    if page = fetch_retry(5, url) then
-        print!(page.text)
-    else problem then
-        print!("{url}: {problem}")
+    fetch_retry(5, url) |>
+        page     => print!(page.text)
+        problem? => print!("{url}: {problem}")
 show_numbers = (words) =>
-    if numbers = read_all(words) then print!("{numbers:?}") else problem then print!(problem)
-gcd = (a, b) => if rest = a.remainder(b) then gcd(b, rest) else a
+    read_all(words) |>
+        numbers  => print!("{numbers:?}")
+        problem? => print!(problem)
+gcd = (a, b) => a.remainder(b) |>
+    rest => gcd(b, rest)
+    ?    => a
 squares_from = (n) => if n * n >= 50 then [] else [n * n, ...squares_from(n + 1)]
 export main = () =>
     nut = Item(name = "nut", count = 3, price = 2)

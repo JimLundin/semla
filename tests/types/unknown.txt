@@ -1,6 +1,6 @@
 // What the checker finds out about a type when nobody says what it is.
 Drink: (name: string, price: number)
-Name: string & ( shout = (name«: Name») => "{name}!" )
+Name: string & (shout = (name«: Name») => "{name}!")
 «Name.shout: (Name) => string»
 
 command = (line«: string») => line.split(" ")«: [string]».first()«: string ? string» or ""
@@ -24,9 +24,8 @@ small = (word«: A») => word.len()«: number» < 5?
 «small: (A) => number ? ()»
 «  where A has len: () => number»
 
-apply = (items«: [A]», start«: B», step«: C») => items |> {
-    []              => start
+apply = (items«: [A]», start«: B», step«: C») => items |>
+    [] => start
     [item«: A», ...rest«: [A]»] => apply(rest, step(start, item)«: D», step)«: D | ..»
-}
 «apply: ([A], B, C) => B | D | ..»
 «  where C is a function (B, A) => D, and is a function (D, A) => F»

@@ -1,6 +1,6 @@
 //! The shape of the tree, and what is said about programs that are wrong.
 
-use rostfri::ast::{ExprKind, ItemKind};
+use rostfri::ast::{ExprKind, ItemKind, TypeKind};
 
 /// An expression with brackets around every part, to show how it was read.
 fn shape(source: &str) -> String {
@@ -22,6 +22,7 @@ fn show(kind: &ExprKind) -> String {
         ExprKind::Or(left, right) => format!("({} or {})", show(&left.kind), show(&right.kind)),
         ExprKind::Question(value) => format!("{}?", show(&value.kind)),
         ExprKind::Pipe { value, .. } => format!("({} into arms)", show(&value.kind)),
+        ExprKind::OrReason { value, .. } => format!("({} or arms)", show(&value.kind)),
         ExprKind::Record(parts) => format!("record of {}", parts.len()),
         other => panic!("{other:?}"),
     }
@@ -31,7 +32,7 @@ fn show(kind: &ExprKind) -> String {
 fn operators_are_read_in_order() {
     assert_eq!(shape("a + b * -c - d"), "((a Add (b Multiply -c)) Subtract d)");
     assert_eq!(shape("(a + b) * c"), "((a Add b) Multiply c)");
-    assert_eq!(shape("not a == b and c or d"), "(((not (a Equal b)) and c) or d)");
+    assert_eq!(shape("not a == b and c or d"), "((not (a Equal b)) and (c or d))");
     assert_eq!(shape("0..n + 1"), "(0 Range (n Add 1))");
     assert_eq!(shape("a or b or c"), "((a or b) or c)");
 }
@@ -39,23 +40,27 @@ fn operators_are_read_in_order() {
 #[test]
 fn a_question_mark_covers_the_last_attempt() {
     assert_eq!(shape("n > 0?"), "(n Greater 0)?");
-    assert_eq!(shape("a and b?"), "(a and b)?");
+    assert_eq!(shape("a and b?"), "(a and b?)");
     assert_eq!(shape("a or b?"), "(a or b?)");
-    assert_eq!(shape("a or b or c and d?"), "((a or b) or (c and d)?)");
+    assert_eq!(shape("a or b or c and d?"), "(((a or b) or c) and d?)");
     assert_eq!(shape("(a or b)?"), "(a or b)?");
     assert_eq!(shape("()?"), "record of 0?");
 }
 
 #[test]
-fn arms_take_the_whole_operation() {
-    assert_eq!(shape("a or b |> { c => c }"), "((a or b) into arms)");
+fn arms_take_one_step() {
+    assert_eq!(shape("a or b |>\n    c => c"), "((a or b) into arms)");
+    assert_eq!(shape("a and b |>\n    c => c"), "(a and (b into arms))");
+    assert_eq!(shape("a and b or c => c and d"), "(a and (b or arms))");
+    assert_eq!(shape("a or b or\n    c => c"), "((a or b) or arms)");
+    assert_eq!(shape("a |> (b) => b |>\n    c => c"), "(a into arms)");
 }
 
 fn steps(source: &str) -> usize {
     let file = rostfri::parse(&format!("x = {source}\n")).unwrap();
     let ItemKind::Value { value, .. } = &file.items[0].kind else { panic!("not a value") };
     match &value.kind {
-        ExprKind::If { test, .. } => test.len(),
+        ExprKind::If { tests, .. } => tests.len(),
         ExprKind::For { steps, .. } => steps.len(),
         other => panic!("{other:?}"),
     }
@@ -64,13 +69,10 @@ fn steps(source: &str) -> usize {
 #[test]
 fn heads_are_split_into_steps() {
     assert_eq!(steps("if a and b then 1 else 2"), 2);
-    assert_eq!(steps("if p = prices[name] and p > 3 then p else 0"), 2);
-    assert_eq!(steps("if Sent(p) = f(k) and [a, ...] = p then a else 0"), 2);
-    // In a head, the `then` belongs to the `if`.
     assert_eq!(steps("if a or b then 1 else 2"), 1);
-    // The `or` and the `?` make it one expression.
-    assert_eq!(steps("if a and b or c then 1 else 2"), 1);
-    assert_eq!(steps("if a and b? then 1 else 2"), 1);
+    assert_eq!(steps("if a and b or c then 1 else 2"), 2);
+    assert_eq!(steps("if a and b? then 1 else 2"), 2);
+    assert_eq!(steps("for x in xs[n] or [] and p = f(x) or 3 and p > 1 then p"), 3);
     assert_eq!(steps("for [k] = Free in board and Sent(p) = f(k)? and p > 1 then p"), 3);
 }
 
@@ -97,17 +99,45 @@ fn errors_say_what_is_wrong() {
         ("x = if a then b else if c then d else e", "1:22 there is no `else if`"),
         ("x = if a then if b then c else d", "1:15 an `if` can't stand after a `then` on the same line"),
         ("x = if name in names then 1 else 2", "1:13 expected `and` or `then`, but there is `in`"),
-        ("x = if Some(n, m) = y then n else 2", "1:8 a variant holds one value"),
-        ("x = for a in b then c else d", "1:23 this loop has no test, so its `else` is never used"),
+        ("x = if Some(n) = y then n else 2", "1:8 an `if` only asks something, so it gives nothing a name"),
+        ("x = if a and n = y then n else 2", "1:14 an `if` only asks something, so it gives nothing a name"),
+        ("x = for Some(n, m) in y then n", "1:9 a variant holds one value"),
+        ("x = for a in b then c else d", "1:23 a `for` has no `else`"),
+        ("x =\n    for a in b then\n        c\n    else\n        d", "4:5 a `for` has no `else`"),
+        ("x = a or b then c", "1:12 expected a new line, but there is `then`"),
+        ("x = if a then b else c => d", "1:22 the `else` of an `if` takes no reason"),
+        ("x = if a then b else c then d", "1:22 the `else` of an `if` takes no reason"),
+        ("x = a or b? => c", "1:13 expected a new line, but there is `=>`"),
+        ("x = a or\n    b? => c", "2:5 these arms take only the reason, so they need no `?`"),
+        ("x = a or\n    (b, c) => c", "2:5 there is only one reason to take"),
         (
-            "x = for a in b and c and d in a then c else d",
-            "1:31 in a loop with an `else`, the tests come last",
+            "x = if a or b => c then d else e",
+            "1:10 arms can't stand between an `if` or a `for` and its `then`",
         ),
-        ("x = a or b => c", "1:10 a reason has a `then` after it, and no `=>`"),
-        ("x = if a then b else c => d", "1:22 a reason has a `then` after it, and no `=>`"),
-        ("x = a or { b? => c }", "1:12 these arms take only the reason, so they need no `?`"),
-        ("x = a or { (b, c) => c }", "1:12 there is only one reason to take"),
-        ("x = a or { b => c }?", "1:20 a `?` can't stand after these arms"),
+        (
+            "x =\n    for a in b |>\n            c => d\n    then a",
+            "2:16 arms can't stand between an `if` or a `for` and its `then`",
+        ),
+        (
+            "x = a |> { b => c }",
+            "1:10 expected arms on the next lines, or a function such as `(x) => ..`, but there is `{`",
+        ),
+        (
+            "x = a |> b => c",
+            "1:10 expected arms on the next lines, or a function such as `(x) => ..`, but there is `b`",
+        ),
+        ("x = { b => c }", "1:5 expected a value, but there is `{`"),
+        (
+            "x = (a |>\n        b => c\n    and d)",
+            "3:5 expected a comma, a new line or `)`, but there is `and`",
+        ),
+        ("x = a |>\nb => c", "2:1 something is missing after `|>`"),
+        ("X: { A, B }", "1:4 expected a type, but there is `{`"),
+        ("X:\n    A\n    b", "3:5 expected a type, but there is `b`"),
+        ("X:\n    A, B", "2:6 a comma can only stand inside brackets"),
+        ("X:\n    A\n    & (b = 1)", "3:5 expected a new line, but there is `&`"),
+        ("X:\n    A\n| int", "3:1 expected a type, a value or an import, but there is `|`"),
+        ("X:\nA", "2:1 something is missing after `:`"),
         ("x = if a then b else [c] = d", "1:26 expected a new line, but there is `=`"),
         ("x = for a in b and for c in d then c", "1:20 one `for` is enough"),
         ("x = for a > 3 then a", "1:11 expected `in`, but there is `>`"),
@@ -116,14 +146,14 @@ fn errors_say_what_is_wrong() {
             "x = (a) =>\n    Some(b.c) = a\n    b",
             "2:12 expected a name that starts with a capital, but there is `c`",
         ),
-        ("x = { (a) => a }", "1:7 brackets in an arm hold two patterns or more"),
+        ("x =\n    (a) => a", "2:5 brackets in an arm hold two patterns or more"),
         ("x = (a) => y = a", "1:12 a step with a name can't stand on the same line as `=>`"),
         ("x = (a) =>\ny = 2", "2:1 something is missing after `=>`"),
         ("x = (a) =>\n    b = a\n  b", "3:3 this line doesn't line up with any line above it"),
         ("x = if a then\n    b\n    c\nelse d", "3:5 only one expression can stand after `then` or `else`"),
         ("x = f(a\ny = 2", "1:6 this `(` isn't closed before line 2"),
         ("x = [a)", "1:7 `)` can't close `[` from line 1"),
-        ("Size = { Small }", "1:1 only a type starts with a capital"),
+        ("Size =\n    Small", "1:1 only a type starts with a capital"),
         ("x: int", "1:4 a trait needs the type of a function"),
         ("\tx = 1", "1:1 a tab can't be used here"),
         ("x = _", "1:5 `_` has no value"),
@@ -149,35 +179,63 @@ fn the_layout_of_loops_is_checked() {
     assert!(rostfri::check_layout(formatted).unwrap().is_empty());
 }
 
-#[test]
-fn an_or_that_takes_a_reason_ends_before_the_next() {
-    let whole = |source: &str| rostfri::parse(source).unwrap().items.len();
-    assert_eq!(whole("x = a or Down then b or Status(c) then c? or why then d |> { e => e }"), 1);
-    // The `?` in the middle belongs to `c`, and a plain one ends the line.
-    assert_eq!(wrong("x = a or b? or c"), "1:13 expected a new line, but there is `or`");
+/// Formats, and checks that this is how it stays.
+#[track_caller]
+fn formats(source: &str, expected: &str) {
+    let expected = if expected.is_empty() { source } else { expected };
+    assert_eq!(rostfri::format(source).unwrap(), expected);
+    assert!(rostfri::check_layout(expected).unwrap().is_empty(), "{expected}");
+    assert_eq!(rostfri::format(expected).unwrap(), expected);
 }
 
 #[test]
-fn an_else_that_takes_the_reason_has_the_same_layout() {
+fn arms_and_variants_have_a_line_each() {
+    formats(
+        "X:\n  A   // first\n  // a comment between\n  Long: int\n  // the last\n& (\n  b =\n    A => 1 // one\n    // two\n    Long(n) => n\n  // after\n)\n",
+        "X:\n    A   // first\n    // a comment between\n    Long: int\n    // the last\n& (\n    b =\n        A       => 1 // one\n        // two\n        Long(n) => n\n    // after\n)\n",
+    );
+    formats(
+        "X: (\n  a:\n   B\n   C: int\n   int\n  d: int\n)\n\ny = 1\n",
+        "X: (\n    a:\n        B\n        C: int\n        int\n    d: int\n)\n\ny = 1\n",
+    );
+    formats(
+        "x = a or\n  Down => 1\n  else c => 2\ny = a or b => c\n",
+        "x = a or\n    Down   => 1\n    else c => 2\ny = a or b => c\n",
+    );
+    formats(
+        "x = (a) => a |>\n  // first\n  b => 1\n\n  c => 2\n// after\ny = 1\n",
+        "x = (a) => a |>\n    // first\n    b => 1\n\n    c => 2\n// after\ny = 1\n",
+    );
+}
+
+#[test]
+fn arms_in_an_if_or_a_loop_have_a_place() {
+    // An `else` can't go on after the arms, so it has a line of its own.
+    formats(
+        "x =\n    if a then b |>\n        c => d\n    else e\n",
+        "x =\n    if a then\n        b |>\n            c => d\n    else\n        e\n",
+    );
+    formats("x = if a then b else c |>\n    d => e\n", "");
+    formats("x = for a in b then a |>\n    c => d\n    e => f\n", "");
+    formats(
+        "x = for a in b and c in a and c > 1 then a |>\n    c => d\n",
+        "x =\n    for a in b\n        and c in a\n        and c > 1\n    then a |>\n        c => d\n",
+    );
     let long = "a".repeat(60);
-    for (source, formatted) in [
-        ("x = if a then b\nelse why then c\n", "x = if a then b else why then c\n"),
-        (
-            "x = for a in b and c then\n    a\nelse why then d\n",
-            "x =\n    for a in b and c then\n        a\n    else why then\n        d\n",
-        ),
-        ("x =\n    if a then\n        b\n    else {\n        C    => d\n        else => e\n    }\n", ""),
-        ("x = if a then b else {\n    C    => d\n    else => e\n}\n", ""),
-        ("x = a or why then\n    b\n", ""),
-        (
-            &format!("x = if {long} then {long} else why then c\n"),
-            &format!("x =\n    if {long} then\n        {long}\n    else why then\n        c\n"),
-        ),
-    ] {
-        let expected = if formatted.is_empty() { source } else { formatted };
-        assert_eq!(rostfri::format(source).unwrap(), expected);
-        assert!(rostfri::check_layout(expected).unwrap().is_empty(), "{expected}");
-    }
+    formats(
+        &format!("x = if {long} then {long} else c\n"),
+        &format!("x =\n    if {long} then\n        {long}\n    else\n        c\n"),
+    );
+}
+
+#[test]
+fn a_type_can_be_plain_types_and_lists_too() {
+    let source = "X:\n    A\n    B:\n        C\n        D\n    int\n    [X]\n";
+    formats(source, "");
+    let file = rostfri::parse(source).unwrap();
+    let ItemKind::Type { definition, .. } = &file.items[0].kind else { panic!("not a type") };
+    let TypeKind::Either(parts) = &definition.kind else { panic!("{definition:?}") };
+    assert_eq!(parts.len(), 3);
 }
 
 #[test]

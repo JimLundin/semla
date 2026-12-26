@@ -34,35 +34,31 @@ State: (
         changed = State(notes = state.notes.remove(id), ...state)
         (state = changed, status = 200, body = "removed: {old}")
 
-    handle = (state, request) => request.path.split("/") |> {
-        ["", "notes"] => request.verb |> {
+    handle = (state, request) => request.path.split("/") |>
+        ["", "notes"] => request.verb |>
             "GET"     => state.all()
             "POST"    => state.add(request.body)?
             else verb => NotAllowed(verb)?
-        }
         ["", "notes", written] =>
             id = read_id(written)?
-            request.verb |> {
+            request.verb |>
                 "GET"     => state.show(id)?
                 "PUT"     => state.change(id, request.body)?
                 "DELETE"  => state.remove(id)?
                 else verb => NotAllowed(verb)?
-            }
         else => NoPage?
-    }
 
     save = (state) =>
         lines = for [id] = note in state.notes then "{id} {note}"
-        if file.write!("notes.txt", lines.join("\n")) then
-            ""
-        else problem then
-            "couldn't save: {problem}"
+        file.write!("notes.txt", lines.join("\n")) |>
+            _        => ""
+            problem? => "couldn't save: {problem}"
 
     // answers one request after another and never ends
     serve = (state) =>
         request = server.next!(8080)
         reply =
-            state.handle(request) or problem then
+            state.handle(request) or problem =>
                 (state = state, status = problem.status(), body = problem.explain())
         trouble = if reply.state != state then reply.state.save!() else ""
         if trouble != "" then print!(trouble)
@@ -70,26 +66,24 @@ State: (
         reply.state.serve!()
 )
 
-Problem: {
+Problem:
     Missing   : int
     BadId     : string
     Empty
     NoPage
     NotAllowed: string
-} & (
-    status = {
+& (
+    status =
         Missing(_) | NoPage => 404
         BadId(_) | Empty    => 400
         NotAllowed(_)       => 405
-    }
 
-    explain = {
+    explain =
         Missing(id)      => "there is no note {id}"
         NoPage           => "there is no such page"
         NotAllowed(verb) => "{verb} doesn't work here"
         BadId(written)   => "{written} is not a note number"
         Empty            => "a note can't be empty"
-    }
 )
 
 read_id = (written) =>

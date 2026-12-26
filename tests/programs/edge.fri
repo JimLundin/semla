@@ -4,4 +4,6 @@ save = (text) =>
     file.write!("a.txt", text)?
 export main = () =>
     for text in ["hi", ""] then
-        if save!(text) then print!("saved") else problem then print!(problem)
+        save!(text) |>
+            _        => print!("saved")
+            problem? => print!(problem)

@@ -1,19 +1,35 @@
-Maybe: {
+Maybe:
     Some: int
     None
-} & (
-    inside = { Some(0) => "zero", else Some(n) => "{n}", None => "nothing" }
+& (
+    inside =
+        Some(0)      => "zero"
+        else Some(n) => "{n}"
+        None         => "nothing"
 )
-Word: {
+Word:
     Written: string
     Blank
-} & (
-    word = { Written("key") => "the key", else Written(w) => w, Blank => "nothing" }
+& (
+    word =
+        Written("key")  => "the key"
+        else Written(w) => w
+        Blank           => "nothing"
 )
-size = { "small" => 1, "large" => 3, else => 2 }
-many = { 0 => "none", 1 => "one", else => "many" }
-Answer: { Yes, No }
-both = { Yes => "yes", No => "no" }
+size =
+    "small" => 1
+    "large" => 3
+    else    => 2
+many =
+    0    => "none"
+    1    => "one"
+    else => "many"
+Answer:
+    Yes
+    No
+both =
+    Yes => "yes"
+    No  => "no"
 export main = () =>
     for w in ["small", "large", "odd"] then print!("{w} {size(w)}")
     for n in [0, 1, 7] then print!(many(n))

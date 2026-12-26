@@ -14,7 +14,9 @@ Room: (about: string, exits: [Exit]) & (
 
 Exit: (way: string, to: string)
 
-Gate: { Closed, Open }
+Gate:
+    Closed
+    Open
 
 Game: (
     here : string
@@ -51,7 +53,7 @@ Game: (
         game.bag.contains("key") or "you need a key"?
         (game = Game(gate = Open, ...game), says = "The gate opens. You are out!")
 
-    play = (game, line) => line.split(" ") |> {
+    play = (game, line) => line.split(" ") |>
         ["look"] =>
             says = game.look()?
             (game = game, says = says)
@@ -62,7 +64,6 @@ Game: (
         ["take", thing] => game.take(thing)?
         else [word, ...] => "I don't understand {word}"?
         [] => "say something"?
-    }
 
     to_text = (game) =>
         lying = for [room] = found in game.lying then [room, found.join(",")].join("=")
@@ -70,11 +71,13 @@ Game: (
 
     // one line after another, until the gate is open or there are no more lines
     play_all = (game) =>
-        if line = input.line!() then game.play_line!(line) else game
+        input.line!() |>
+            line => game.play_line!(line)
+            ?    => game
 
     play_line = (game, line) =>
         turn =
-            game.play(line) or problem then
+            game.play(line) or problem =>
                 (game = game, says = "Sorry, {problem}.")
         print!(turn.says)
         next = turn.game
@@ -91,32 +94,28 @@ new_game = () =>
     lying = (["library"] = ["key", "book"], ["hall"] = ["lamp"])
     Game(here = "hall", bag = [], lying = lying)
 
-listed = {
+listed =
     [] => "nothing"
     [only] => only
     else [...most, last] =>
         start = most.join(", ")
         "{start} and {last}"
-}
 
 names = (written) =>
     for name in written.split(",") and name != "" then name
 
 from_text = (saved) =>
     [here, bag, ...lines] = saved.split("\n") or "the saved game is too short"?
-    lying = for line in lines then line.split("=") |> {
+    lying = for line in lines then line.split("=") |>
         [room, written] => [room] = names(written)
         else            => "bad line in the saved game: {line}"?
-    }
     Game(here = here, bag = names(bag), lying = lying)
 
 export main = () =>
     game = new_game().play_all!()
-    if file.write!("game.txt", game.to_text()) then
-        print!("Saved.")
-    else problem then
-        print!("Couldn't save: {problem}")
-    if again = from_text(game.to_text()) then
-        print!(if Game(gate = Open, ...again) == game then "true" else "false")
-    else problem then
-        print!(problem)
+    file.write!("game.txt", game.to_text()) |>
+        _        => print!("Saved.")
+        problem? => print!("Couldn't save: {problem}")
+    from_text(game.to_text()) |>
+        again    => print!(if Game(gate = Open, ...again) == game then "true" else "false")
+        problem? => print!(problem)

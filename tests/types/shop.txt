@@ -1,4 +1,6 @@
-Delivery: { Pickup, Sent: string }
+Delivery:
+    Pickup
+    Sent: string
 
 Item: (name: string, price: number)
 
@@ -33,11 +35,8 @@ or_zero = (words«: [string]») => for word«: string» in words then word.to_in
 «or_zero: ([string]) => [int]»
 
 label = (shelf«: ([K]: number)», name«: K») =>
-    if count«: number» = shelf[name]«: number ? ()»
-        and count > 0
-        and not name.contains("old")«: A ? E»
-    then "{count} left"
-    else "none"
+    count«: int» = shelf[name]«: number ? ()» or 0
+    if count > 0 and not name.contains("old")«: A ? E» then "{count} left" else "none"
 «label: (([K]: number), K) => string»
 «  where K has contains: (string) => A ? E»
 

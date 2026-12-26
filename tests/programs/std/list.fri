@@ -2,18 +2,16 @@
 // A list is a map with the keys 0, 1, 2 and so on: [a, b] is ([0] = a, [1] = b).
 
 // fold goes through a list and carries one value along
-export fold = (items, start, step) => items |> {
+export fold = (items, start, step) => items |>
     [] => start
     [item, ...rest] => fold(rest, step(start, item), step)
-}
 
 export sum = (numbers) =>
     fold(numbers, 0, (total, n) => total + n)
 
-export first = {
+export first =
     [item, ...] => item
     []          => "the list is empty"?
-}
 
 export skip = (items, n) =>
     for [at] = item in items and at >= n then item
@@ -25,14 +23,13 @@ export push = (items, item) =>
     [...items, item]
 
 // items that are equal keep their order
-export sort = (items, before) => items |> {
+export sort = (items, before) => items |>
     [] => []
     [only] => [only]
     else [middle, ...rest] =>
         smaller = for item in rest and before(item, middle) then item
         others = for item in rest and not before(item, middle) then item
         [...sort(smaller, before), middle, ...sort(others, before)]
-}
 
 export contains = (items, wanted) =>
     len(for item in items and item == wanted then item) > 0?

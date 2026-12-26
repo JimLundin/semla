@@ -316,6 +316,7 @@ pub struct Fields<'p> {
 
 pub struct MethodInfo<'p> {
     pub name: &'p str,
+    pub span: Span,
     /// The file with the trait that it keeps.
     pub keeps: Option<usize>,
     pub private: bool,
@@ -490,6 +491,7 @@ impl<'p> Program<'p> {
                     }
                     info.methods.push(MethodInfo {
                         name,
+                        span: method.span,
                         keeps,
                         private: method.private,
                         value: &method.value,
@@ -619,7 +621,15 @@ impl<'p> Resolver<'_, 'p> {
                         self.error(ty.span, format!("`{}` is a variant, not a type", name.name.name));
                     }
                     Some(_) => {}
-                    None => self.unknown_constructor(name),
+                    None => {
+                        self.unknown_constructor(name);
+                        if let Some(error) = self.errors.last_mut().filter(|_| name.module.is_none()) {
+                            error.help = Some(
+                                "to make a new variant, write it on a line of its own under the name of the type"
+                                    .to_string(),
+                            );
+                        }
+                    }
                 }
             }
             TypeKind::List(item) => self.ty(item, open),
@@ -647,10 +657,21 @@ impl<'p> Resolver<'_, 'p> {
             TypeKind::Variants(variants) => {
                 variants.iter().filter_map(|variant| variant.holds.as_ref()).for_each(|ty| self.ty(ty, open));
             }
-            TypeKind::Either(types) => types.iter().for_each(|ty| self.ty(ty, open)),
+            TypeKind::Either(types) => {
+                let has_number = types.iter().any(|ty| matches!(ty.kind, TypeKind::Number));
+                for ty in types {
+                    if has_number && matches!(ty.kind, TypeKind::Int) {
+                        self.errors.push(
+                            Diagnostic::new(ty.span, "`number` takes every `int` already")
+                                .help("leave out one of the two"),
+                        );
+                    }
+                    self.ty(ty, open);
+                }
+            }
             TypeKind::Both(parts) => {
                 if !self.program.types.iter().any(|info| std::ptr::eq(info.definition, ty)) {
-                    // In `Json: { Null } | number & (..)` they would only belong to `number`.
+                    // In `Json: Text | number & (..)` they would only belong to `number`.
                     self.errors.push(
                         Diagnostic::new(
                             ty.span,
@@ -834,27 +855,17 @@ impl<'p> Resolver<'_, 'p> {
                 self.expr(left);
                 self.expr(right);
             }
-            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function, .. } => {
+            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function } => {
                 self.expr(value);
                 self.function(function);
             }
             ExprKind::Function(function) => self.function(function),
-            ExprKind::If { test, then, otherwise } => {
-                self.scoped(|r| {
-                    r.steps(test);
-                    r.expr(then);
-                });
-                self.otherwise(otherwise.as_deref());
+            ExprKind::If { tests, then, otherwise } => {
+                tests.iter().chain([&**then]).chain(otherwise.as_deref()).for_each(|expr| self.expr(expr));
             }
-            ExprKind::For { steps, gives, otherwise } => self.scoped(|r| {
-                // The names of the tests are only there if all of them succeed.
-                let (loops, tests) = steps.split_at(first_test(steps));
-                r.steps(loops);
-                r.scoped(|r| {
-                    r.steps(tests);
-                    r.outcome(gives);
-                });
-                r.otherwise(otherwise.as_deref());
+            ExprKind::For { steps, gives } => self.scoped(|r| {
+                r.steps(steps);
+                r.outcome(gives);
             }),
         }
     }
@@ -866,14 +877,6 @@ impl<'p> Resolver<'_, 'p> {
                 self.expr(key);
                 self.expr(value);
             }
-        }
-    }
-
-    fn otherwise(&mut self, otherwise: Option<&'p Otherwise>) {
-        match otherwise {
-            None => {}
-            Some(Otherwise::Gives(gives)) => self.outcome(gives),
-            Some(Otherwise::Takes(function)) => self.function(function),
         }
     }
 

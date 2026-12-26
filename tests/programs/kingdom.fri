@@ -27,19 +27,18 @@ City: (
         City([what] = (city[what] or 0) + amount, ...city)
 )
 
-Work: {
+Work:
     Idle
     Building: (what: string, left: int, crew: int)
     Training: (unit: string, left: int)
-} & (
-    end_turn = {
+& (
+    end_turn =
         Idle => Idle
         Building(project) =>
             left = project.left - project.crew
             if left <= 0 then Idle else Building(left = left, ...project)
         Training(course) =>
             if course.left <= 1 then Idle else Training(left = course.left - 1, ...course)
-    }
 )
 
 export main = () =>
@@ -55,7 +54,6 @@ export main = () =>
         ["Bo"] = Player(gold = 3)
     )
     for [who, where] in [["Ann", "Lund"], ["Ann", "Malmo"], ["Cia", "Lund"]] then
-        if next = world.harvest(who, where, 7) then
-            print!("{next.end_turn():?}")
-        else problem then
-            print!(problem)
+        world.harvest(who, where, 7) |>
+            next     => print!("{next.end_turn():?}")
+            problem? => print!(problem)

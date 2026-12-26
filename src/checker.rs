@@ -401,7 +401,7 @@ impl<'p> Checker<'p> {
         }
         for (ty, info) in self.program.types.iter().enumerate().filter(|(_, info)| info.module == module) {
             for (method, info) in info.methods.iter().enumerate() {
-                add(Callee::Method { ty, method }, info.value.span);
+                add(Callee::Method { ty, method }, info.span);
             }
         }
         keys

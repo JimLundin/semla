@@ -2,24 +2,27 @@
 import file
 import priced
 
-Size: { Small, Large }
+Size:
+    Small
+    Large
 
 Drink: (name: string, count: int, size: Size = Small) & (
     priced.price = (drink) =>
-        each = drink.size |> { Small => 20, Large => 27.5 }
+        each = drink.size |>
+            Small => 20
+            Large => 27.5
         each * drink.count
 )
 
-OrderError: {
+OrderError:
     NoFile    : string
     Unreadable: string
     SoldOut   : (name: string, left: int)
-} & (
-    explain = {
+& (
+    explain =
         NoFile(name)     => "there is no {name}"
         Unreadable(line) => "can't read this line: {line}"
         SoldOut(drink)   => "only {drink.left} {drink.name} left"
-    }
 )
 
 Shelf: ([string]: int) & (
@@ -31,16 +34,15 @@ Shelf: ([string]: int) & (
         else
             Shelf([drink.name] = left - drink.count, ...shelf)
 
-    sell_all = (shelf, drinks) => drinks |> {
+    sell_all = (shelf, drinks) => drinks |>
         [] => shelf
         [drink, ...rest] =>
             next = shelf.sell(drink)?
             next.sell_all(rest)?
-    }
 )
 
 // "2 tea" or "1 large coffee"
-read_drink = (line) => line.split(" ") |> {
+read_drink = (line) => line.split(" ") |>
     [count, name] =>
         n = count.to_int() or Unreadable(line)?
         Drink(name = name, count = n)
@@ -48,13 +50,11 @@ read_drink = (line) => line.split(" ") |> {
         n = count.to_int() or Unreadable(line)?
         Drink(name = name, count = n, size = Large)
     else => Unreadable(line)?
-}
 
 // the type picks the arm
-cell = {
+cell =
     amount: number => "{amount.decimals(2)} kr"
     word: string   => word
-}
 
 receipt = (shelf, name) =>
     text = file.read!(name) or NoFile(name)?
@@ -68,7 +68,6 @@ receipt = (shelf, name) =>
 export main = () =>
     shelf = Shelf(["tea"] = 5, ["coffee"] = 2)
     for name in ["ann.txt", "bo.txt", "cia.txt", "dan.txt"] then
-        if rows = receipt!(shelf, name) then
-            for row in rows then print!(row)
-        else problem then
-            print!(problem.explain())
+        receipt!(shelf, name) |>
+            rows     => for row in rows then print!(row)
+            problem? => print!(problem.explain())

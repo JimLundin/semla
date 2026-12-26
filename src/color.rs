@@ -4,6 +4,7 @@
 //! text between the words.
 
 use crate::diagnostic::Span;
+use crate::layout::opens_body;
 use crate::lexer::{self, Kind, Token};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,7 +171,8 @@ fn is_function(tokens: &[Token], index: usize, in_type: bool, at_top: bool) -> b
     match (kind(index + 1), kind(index + 2)) {
         // `f(x)` and `f!(x)`
         (Some(Kind::OpenRound), _) | (Some(Kind::Bang), Some(Kind::OpenRound)) => true,
-        (Some(Kind::Is), Some(Kind::OpenCurly)) => true,
+        // `name =` with arms under it
+        (Some(Kind::Is), Some(_)) if tokens[index + 2].first && opens_body(tokens, index + 2) => true,
         (Some(Kind::Is), Some(Kind::OpenRound)) => {
             let mut depth = 0;
             let close = (index + 2..tokens.len()).find(|at| {

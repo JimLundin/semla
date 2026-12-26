@@ -40,38 +40,34 @@ State: (
         (state = changed, status = 200, body = "removed: {old}")«: (body, state, status)»
     «State.remove: (State, int) => (body: string, state: State, status: int) ? Problem»
 
-    handle = (state«: State», request«: A») => request.path«: string».split("/")«: [string]» |> {
-        ["", "notes"] => request.verb«: string» |> {
+    handle = (state«: State», request«: A») => request.path«: string».split("/")«: [string]» |>
+        ["", "notes"] => request.verb«: string» |>
             "GET"     => state.all()«: (body, state, status)»
             "POST"    => state.add(request.body«: string»)«: (body, state, status) ? Problem»?
             else verb«: string» => NotAllowed(verb)?
-        }
         ["", "notes", written«: string»] =>
             id«: int» = read_id(written)«: int ? Problem»?
-            request.verb«: string» |> {
+            request.verb«: string» |>
                 "GET"     => state.show(id)«: (body, state, status) ? Problem»?
                 "PUT"     => state.change(id, request.body«: string»)«: (body, state, status) ? Problem»?
                 "DELETE"  => state.remove(id)«: (body, state, status) ? Problem»?
                 else verb«: string» => NotAllowed(verb)?
-            }
         else => NoPage?
-    }
     «State.handle: (State, A) => (body: string, state: State, status: int) ? Problem»
     «  where A has body: string and path: string and verb: string»
 
     save = (state«: State») =>
         lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id} {note}"
-        if file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» then
-            ""
-        else problem«: string» then
-            "couldn't save: {problem}"
+        file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» |>
+            _        => ""
+            problem«: string»? => "couldn't save: {problem}"
     «State.save: (State) => string ! file»
 
     // answers one request after another and never ends
     serve = (state«: State») =>
         request«: (body, path, verb)» = server.next!(8080)«: (body, path, verb) ! server»
         reply«: (body, state, status)» =
-            state.handle(request)«: (body, state, status) ? Problem» or problem«: Problem» then
+            state.handle(request)«: (body, state, status) ? Problem» or problem«: Problem» =>
                 (state = state, status = problem.status()«: int», body = problem.explain()«: string»)
         trouble«: string» = if reply.state«: State» != state then reply.state«: State».save!()«: string ! file» else ""
         if trouble != "" then print!(trouble)
@@ -80,27 +76,25 @@ State: (
     «State.serve: (State) => never ! file & server & terminal»
 )
 
-Problem: {
+Problem:
     Missing   : int
     BadId     : string
     Empty
     NoPage
     NotAllowed: string
-} & (
-    status = {
+& (
+    status =
         Missing(_) | NoPage => 404
         BadId(_) | Empty    => 400
         NotAllowed(_)       => 405
-    }
     «Problem.status: (Problem) => int»
 
-    explain = {
+    explain =
         Missing(id«: int»)      => "there is no note {id}"
         NoPage           => "there is no such page"
         NotAllowed(verb«: string») => "{verb} doesn't work here"
         BadId(written«: string»)   => "{written} is not a note number"
         Empty            => "a note can't be empty"
-    }
     «Problem.explain: (Problem) => string»
 )
 

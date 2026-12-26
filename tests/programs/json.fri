@@ -1,25 +1,29 @@
 // Reads and writes JSON.
 import list
 
-Json: {
+Json:
     Null
     True
     False
     Object: ([string]: Json)
-} | number | string | [Json]
+    number
+    string
+    [Json]
 
 peek = (text) =>
     text.first() or "the end"
 
-trim = {
+trim =
     [" ", ...rest]  => trim(rest)
     ["\n", ...rest] => trim(rest)
     else text       => text
-}
 
-unescape = { "n" => "\n", "t" => "\t", else c => c }
+unescape =
+    "n"    => "\n"
+    "t"    => "\t"
+    else c => c
 
-read_text = {
+read_text =
     [] => "a text is never closed"?
     ["\"", ...rest] => (value = "", rest = rest)
     ["\\", c, ...rest] =>
@@ -28,12 +32,10 @@ read_text = {
     else [c, ...rest] =>
         more = read_text(rest)?
         (value = "{c}{more.value}", rest = more.rest)
-}
 
-digits = {
+digits =
     [c, ...rest] => if "-0123456789.".contains(c) then [c, ...digits(rest)] else []
     []           => []
-}
 
 read_number = (text) =>
     found = digits(text)
@@ -50,11 +52,10 @@ read_word = (text, word, meaning) =>
 read_items = (found, text) =>
     item = read_value(text)?
     all = [...found, item.value]
-    trim(item.rest) |> {
+    trim(item.rest) |>
         [",", ...rest] => read_items(all, rest)?
         ["]", ...rest] => (value = all, rest = rest)
         else rest      => "expected , or ] but found {peek(rest)}"?
-    }
 
 expect = (text, wanted) =>
     rest = trim(text)
@@ -67,44 +68,42 @@ read_fields = (found, text) =>
     after = expect(name.rest, ":")?
     item = read_value(after)?
     all = ([name.value] = item.value, ...found)
-    trim(item.rest) |> {
+    trim(item.rest) |>
         [",", ...rest]  => read_fields(all, rest)?
         [r"}", ...rest] => (value = Object(...all), rest = rest)
         else rest       => "expected a comma or closing brace but found {peek(rest)}"?
-    }
 
 read_value = (text) =>
     start = trim(text)
-    start |> {
-        [r"{", ...rest] => trim(rest) |> {
+    start |>
+        [r"{", ...rest] => trim(rest) |>
             [r"}", ...after] => (value = Object(), rest = after)
             else inside      => read_fields((), inside)?
-        }
-        ["[", ...rest] => trim(rest) |> {
+        ["[", ...rest] => trim(rest) |>
             ["]", ...after] => (value = [], rest = after)
             else inside     => read_items([], inside)?
-        }
         ["\"", ...rest] => read_text(rest)?
         ["t", ...] => read_word(start, "true", True)?
         ["f", ...] => read_word(start, "false", False)?
         ["n", ...] => read_word(start, "null", Null)?
         else => read_number(start)?
-    }
 
 read_json = (text) =>
     found = read_value(text.chars())?
-    trim(found.rest) |> {
+    trim(found.rest) |>
         []   => found.value
         else => "there is something after the end"?
-    }
 
 quote = (text) =>
     safe = for c in text.chars() then
-        c |> { "\"" | "\\" => "\\{c}", "\n" => "\\n", else => c }
+        c |>
+            "\"" | "\\" => "\\{c}"
+            "\n"        => "\\n"
+            else        => c
     inside = safe.join("")
     "\"{inside}\""
 
-write_json = {
+write_json =
     Null => "null"
     True => "true"
     False => "false"
@@ -118,13 +117,11 @@ write_json = {
             "{quote(name)}: {write_json(value)}"
         inside = parts.join(", ")
         "{{{inside}}}"
-}
 
 show = (text) =>
-    if json = read_json(text) then
-        print!(write_json(json))
-    else problem then
-        print!("problem: {problem}")
+    read_json(text) |>
+        json     => print!(write_json(json))
+        problem? => print!("problem: {problem}")
 
 export main = () =>
     show!(r#"{ "name": "bolt", "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}, "note": null }"#)

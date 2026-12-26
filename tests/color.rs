@@ -27,7 +27,7 @@ fn a_name_that_looks_like_a_type_is_a_name() {
 
 #[test]
 fn functions_are_colored_where_they_are_named_and_called() {
-    let source = "a = (x) => b!(x.c())\nd = { 0 => 1 }\ne = (f = a)\nprice: (This) => int ! file & net";
+    let source = "a = (x) => b!(x.c())\nd =\n    0 => 1\ne = (f = a)\nprice: (This) => int ! file & net";
     assert_eq!(pieces(source, Color::Function), ["a", "b", "c", "d", "price", "file", "net"]);
 }
 

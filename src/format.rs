@@ -5,7 +5,7 @@
 
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::{Comment, Kind, Token};
-use crate::parser::{Else, Head, Parsed, parse_with_marks};
+use crate::parser::{BodyKind, Head, Parsed, parse_with_marks};
 
 /// The longest line a `for` or an `if` may make.
 pub const WIDTH: usize = 100;
@@ -111,6 +111,8 @@ struct Frame {
     written: usize,
     /// Where the line that opened it starts.
     base: usize,
+    /// It has no brackets.
+    is_body: bool,
 }
 
 struct Word<'a> {
@@ -137,7 +139,7 @@ struct Formatter<'a> {
     first: Vec<bool>,
     /// Which tokens have a comment right before them. They always start a line.
     after_comment: Vec<bool>,
-    /// For each `=>`, `then` and `else`, the first token after what belongs to it.
+    /// For each token with a body after it, such as `=>` or `then`, the first token after that body.
     body_end: Vec<Option<usize>>,
     /// For each `and`, `then` and `else` of an `if` or `for`: where that starts, and the extra indent.
     step_of: Vec<Option<(usize, usize)>>,
@@ -164,7 +166,7 @@ impl<'a> Formatter<'a> {
                 step_of[*and] = Some((head.start, STEP));
             }
             step_of[head.then] = Some((head.start, 0));
-            if let Some(otherwise) = head.otherwise_token() {
+            if let Some(otherwise) = head.otherwise {
                 step_of[otherwise] = Some((head.start, 0));
             }
         }
@@ -214,7 +216,7 @@ impl<'a> Formatter<'a> {
 
     fn lines(&self) -> Vec<Line<'a>> {
         let mut lines: Vec<Line<'a>> = Vec::new();
-        let mut frames = vec![Frame { end: usize::MAX, column: Some(0), written: 0, base: 0 }];
+        let mut frames = vec![Frame { end: usize::MAX, column: Some(0), written: 0, base: 0, is_body: true }];
         // The indent of the line on which each token stands.
         let mut indents = vec![0; self.tokens.len()];
         let mut comments = self.parsed.lexed.comments.iter().peekable();
@@ -237,9 +239,7 @@ impl<'a> Formatter<'a> {
             };
 
             // The first line of a body or a bracket has no empty line before it.
-            let opened = previous.is_none_or(|p| {
-                self.kind(p).opens() || matches!(self.kind(p), Kind::Arrow | Kind::Then | Kind::Else)
-            });
+            let opened = previous.is_none_or(|p| self.kind(p).opens() || self.body_end[p].is_some());
             match self.tokens.get(token) {
                 Some(next) if next.kind.closes() => {
                     if levels.is_empty() {
@@ -299,6 +299,7 @@ impl<'a> Formatter<'a> {
                     column: None,
                     written: 0,
                     base: indent,
+                    is_body: false,
                 });
             }
             written = here.span.end;
@@ -313,8 +314,9 @@ impl<'a> Formatter<'a> {
 
     /// Where a line that starts with this token starts. `current` is the indent of the line before.
     fn indent(&self, token: usize, current: usize, frames: &mut Vec<Frame>, indents: &[usize]) -> usize {
+        let mut after_body = false;
         while frames.last().is_some_and(|frame| frame.end <= token) {
-            frames.pop();
+            after_body |= frames.pop().is_some_and(|frame| frame.is_body);
         }
         if self.kind(token).closes() {
             return indents[self.parsed.partner[token]];
@@ -330,6 +332,7 @@ impl<'a> Formatter<'a> {
                 column: Some(column),
                 written: self.tokens[token].column,
                 base: column,
+                is_body: true,
             });
             return column;
         }
@@ -339,7 +342,9 @@ impl<'a> Formatter<'a> {
             frame.written = self.tokens[token].column;
         }
         let column = frame.column.unwrap_or(frame.base);
-        if self.kind(previous).opens() || self.parsed.starts_item[token] { column } else { column + STEP }
+        // The `&` before the methods stands level with the name of the type.
+        let goes_on = !self.parsed.starts_item[token] && !(after_body && self.kind(token) == Kind::Ampersand);
+        if self.kind(previous).opens() || !goes_on { column } else { column + STEP }
     }
 
     /// The levels a comment before this token can stand at: that of the line after it, and those of
@@ -386,32 +391,41 @@ impl<'a> Formatter<'a> {
                 }
             }
         }
+        let mut blocks: Vec<Block> = Vec::new();
+        for body in &self.parsed.marks.bodies {
+            if body.kind != BodyKind::Steps {
+                blocks.push(Block { open: body.opener, end: body.end, arms: body.kind == BodyKind::Arms });
+            }
+        }
         for open in 0..self.tokens.len() {
-            if matches!(self.kind(open), Kind::OpenRound | Kind::OpenCurly) {
-                for (token, padding) in self.padding(open, lines, &places) {
-                    let (line, place) = places[token];
-                    lines[line].words[place].gap += padding;
-                }
+            if self.kind(open) == Kind::OpenRound {
+                blocks.push(Block { open, end: self.parsed.partner[open], arms: false });
+            }
+        }
+        for block in blocks {
+            for (token, padding) in self.padding(&block, lines, &places) {
+                let (line, place) = places[token];
+                lines[line].words[place].gap += padding;
             }
         }
     }
 
-    /// The spaces to add before the `=>`, `:` or `=` of each line between two brackets.
-    fn padding(&self, open: usize, lines: &[Line], places: &[(usize, usize)]) -> Vec<(usize, usize)> {
-        let close = self.parsed.partner[open];
+    /// The spaces to add before the `=>`, `:` or `=` of each line in a block.
+    fn padding(&self, block: &Block, lines: &[Line], places: &[(usize, usize)]) -> Vec<(usize, usize)> {
+        let Block { open, end, arms } = *block;
         let starts_line = |token: usize| places[token].1 == 0;
-        if open + 1 >= close || !starts_line(open + 1) {
+        if open + 1 >= end || !starts_line(open + 1) {
             return Vec::new();
         }
         let from = places[open + 1].0;
-        let to = places[close].0;
+        let to = places[end - 1].0;
         if lines[from..=to].iter().any(|line| line.empty_before) {
             return Vec::new();
         }
 
         let mut members: Vec<Member> = Vec::new();
         let mut token = open + 1;
-        while token < close {
+        while token < end {
             if token == open + 1 || self.parsed.starts_item[token] && starts_line(token) {
                 members.push(Member { line: places[token].0, arrow: None, colon: None, is: None });
             }
@@ -437,9 +451,6 @@ impl<'a> Formatter<'a> {
             token += 1;
         }
 
-        let arms = self.kind(open) == Kind::OpenCurly
-            && (members.iter().any(|m| m.arrow.is_some() && m.colon.is_none())
-                || members.iter().all(|m| m.arrow.is_some()));
         let mut marks = Vec::new();
         for member in &members {
             let mark = if arms { member.arrow } else { member.colon.into_iter().chain(member.is).min() };
@@ -495,21 +506,21 @@ impl<'a> Formatter<'a> {
             _ => true,
         };
         // A comment before a step puts that step on a line of its own.
-        let broken = steps().chain(head.otherwise_token()).any(|token| self.after_comment[token]);
+        let broken = steps().chain(head.otherwise).any(|token| self.after_comment[token]);
         let on_lines = stacked || broken || below && head.otherwise.is_some();
         if on_lines && !starts {
             return Some(Problem::Start);
         }
         if stacked {
-            let otherwise = head.otherwise_token().is_none_or(|token| self.starts_line(token));
+            let otherwise = head.otherwise.is_none_or(|token| self.starts_line(token));
             if !steps().all(|token| self.starts_line(token)) || !otherwise {
                 return Some(Problem::Stack);
             }
         } else if steps().any(|token| self.first[token] && !self.after_comment[token]) {
             return Some(Problem::Join);
         }
-        if let Some(Else { token: otherwise, opener }) = head.otherwise {
-            if opener.is_some_and(|opener| below != self.starts_line(opener + 1)) {
+        if let Some(otherwise) = head.otherwise {
+            if below != self.starts_line(otherwise + 1) || head.ends_in_lines && !below {
                 return Some(Problem::Below);
             }
             if below && !self.starts_line(otherwise) {
@@ -525,7 +536,7 @@ impl<'a> Formatter<'a> {
         if starts
             && (head.ands.iter().any(|token| misplaced(*token, STEP))
                 || misplaced(head.then, 0)
-                || head.otherwise_token().is_some_and(|token| misplaced(token, 0)))
+                || head.otherwise.is_some_and(|token| misplaced(token, 0)))
         {
             return Some(Problem::Column);
         }
@@ -563,7 +574,7 @@ impl<'a> Formatter<'a> {
             }
         }
 
-        let marks = head.ands.iter().copied().chain([head.then]).chain(head.otherwise_token());
+        let marks = head.ands.iter().copied().chain([head.then]).chain(head.otherwise);
         let mut from = head.start;
         for mark in marks {
             line.push_str(text(from, mark - 1));
@@ -581,8 +592,7 @@ impl<'a> Formatter<'a> {
     }
 
     fn solve(&mut self, problem: Problem, head: &Head) {
-        let steps: Vec<usize> =
-            head.ands.iter().copied().chain([head.then]).chain(head.otherwise_token()).collect();
+        let steps: Vec<usize> = head.ands.iter().copied().chain([head.then]).chain(head.otherwise).collect();
         match problem {
             Problem::Start => {
                 self.first[head.start] = true;
@@ -599,14 +609,14 @@ impl<'a> Formatter<'a> {
                 }
             }
             Problem::Stack => {
-                if let Some(otherwise) = head.otherwise_token() {
+                if let Some(otherwise) = head.otherwise {
                     self.first[otherwise] = true;
                 }
             }
             Problem::Join => {
                 let below = self.starts_line(head.then + 1);
                 for token in steps {
-                    if !(below && Some(token) == head.otherwise_token()) {
+                    if !(below && Some(token) == head.otherwise) {
                         self.first[token] = false;
                     }
                 }
@@ -614,11 +624,9 @@ impl<'a> Formatter<'a> {
             Problem::Pull => self.first[head.start] = false,
             Problem::Below => {
                 self.first[head.then + 1] = true;
-                if let Some(Else { token, opener }) = head.otherwise {
-                    self.first[token] = true;
-                    if let Some(opener) = opener {
-                        self.first[opener + 1] = true;
-                    }
+                if let Some(otherwise) = head.otherwise {
+                    self.first[otherwise] = true;
+                    self.first[otherwise + 1] = true;
                 }
             }
             // Writing always gives the right column.
@@ -627,7 +635,15 @@ impl<'a> Formatter<'a> {
     }
 }
 
-/// The marks of one line between two brackets.
+/// The arms under a token, the lines of a type, or what stands between two brackets.
+struct Block {
+    open: usize,
+    /// The first token after it, or the bracket that closes it.
+    end: usize,
+    arms: bool,
+}
+
+/// The marks of one line in a block.
 struct Member {
     line: usize,
     arrow: Option<usize>,

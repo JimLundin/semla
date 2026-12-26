@@ -1,13 +1,25 @@
 // Noughts and crosses. The computer looks at every possible game.
 import list
 
-Cell: { Free, Cross, Nought } & (
-    other = { Cross => Nought, else => Cross }
+Cell:
+    Free
+    Cross
+    Nought
+& (
+    other =
+        Cross => Nought
+        else  => Cross
 
-    sign = { Free => ".", Cross => "x", Nought => "o" }
+    sign =
+        Free   => "."
+        Cross  => "x"
+        Nought => "o"
 )
 
-Outcome: { Won: Cell, Draw, Going }
+Outcome:
+    Won: Cell
+    Draw
+    Going
 
 Board: [Cell] & (
     cell = (board, spot) =>
@@ -26,31 +38,28 @@ Board: [Cell] & (
                 and mark in [Cross, Nought]
                 and row == [mark, mark, mark]
             then mark
-        winners |> {
+        winners |>
             [winner, ...] => Won(winner)
             []            => if board.free().len() == 0 then Draw else Going
-        }
 
-    score = (board, player) => board.outcome() |> {
+    score = (board, player) => board.outcome() |>
         Won(winner) => if winner == player then 1 else -1
         Draw => 0
         Going =>
             reply = board.best(player)
             reply.score
-    }
 
     best = (board, player) =>
         board.best_of(player, board.free(), (spot = -1, score = -2))
 
     // looks no further once it has found a win
-    best_of = (board, player, spots, found) => spots |> {
+    best_of = (board, player, spots, found) => spots |>
         [] => found
         [spot, ...rest] =>
             after = board.place(spot, player)
             mine = -after.score(player.other())
             next = if mine > found.score then (spot = spot, score = mine) else found
             if mine == 1 then next else board.best_of(player, rest, next)
-    }
 
     draw = (board) =>
         signs = for [spot] = mark in board then
@@ -58,7 +67,7 @@ Board: [Cell] & (
         signs.join("")
 
     // every way the other player can answer; gives how each game ended for the computer
-    all_games = (board, computer, turn) => board.outcome() |> {
+    all_games = (board, computer, turn) => board.outcome() |>
         Won(winner) => [if winner == computer then 1 else -1]
         Draw => [0]
         Going =>
@@ -68,16 +77,14 @@ Board: [Cell] & (
                 for spot in board.free()
                     and g in board.place(spot, turn).all_games(computer, turn.other())
                 then g
-    }
 
-    play = (board, turn) => board.outcome() |> {
+    play = (board, turn) => board.outcome() |>
         Going =>
             choice = board.best(turn)
             next = board.place(choice.spot, turn)
             print!(next.draw())
             next.play!(turn.other())
         else => ()
-    }
 )
 
 lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]

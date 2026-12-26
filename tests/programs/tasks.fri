@@ -1,6 +1,8 @@
 // A task list that takes typed commands.
 
-Progress: { Todo, Done }
+Progress:
+    Todo
+    Done
 
 Task: (id: int, title: string, progress: Progress = Todo) & (
     show = (task) =>
@@ -20,44 +22,43 @@ State: (tasks: [Task], next: int) & (
             if task.id == id then Task(progress = Done, ...task) else task
         State(tasks = tasks, ...state)
 
-    run = (state, command) => command |> {
+    run = (state, command) => command |>
         Add(title) => state.add(title)
         Finish(id) => state.finish(id)?
         Show =>
             for task in state.tasks then print!(task.show())
             state
-    }
 
     step = (state, line) =>
         command = read_command(line)?
         state.run!(command)?
 
-    run_all = (state, lines) => lines |> {
+    run_all = (state, lines) => lines |>
         [] => ()
         [line, ...rest] =>
-            next = state.step!(line) or {
+            next = state.step!(line) or
                 problem =>
                     print!(problem)
                     state
-            }
             next.run_all!(rest)
-    }
 )
 
-Command: { Add: string, Finish: int, Show }
+Command:
+    Add   : string
+    Finish: int
+    Show
 
 read_command = (line) =>
     words = line.split(" ")
     rest = words.skip(1).join(" ")
     name = words.first() or ""
-    name |> {
+    name |>
         "add" => if rest == "" then "add needs a title"? else Add(rest)
         "done" =>
             id = rest.to_int()?
             Finish(id)
         "show" => Show
         else => "I don't know {name}"?
-    }
 
 export main = () =>
     lines = ["add buy milk", "add call Ann", "done 1", "done 9", "done x", "fly", "add", "show"]

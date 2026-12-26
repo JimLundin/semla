@@ -42,32 +42,29 @@ pub(crate) struct Head {
     pub start: usize,
     pub ands: Vec<usize>,
     pub then: usize,
-    pub otherwise: Option<Else>,
+    /// What it gives ends with lines of its own, such as arms, so an `else` can't follow on the line.
+    pub ends_in_lines: bool,
+    pub otherwise: Option<usize>,
     /// The first token after it.
     pub end: usize,
 }
 
-impl Head {
-    pub fn otherwise_token(&self) -> Option<usize> {
-        self.otherwise.map(|otherwise| otherwise.token)
-    }
-}
-
-/// The `else` of an `if` or a `for`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Else {
-    pub token: usize,
-    /// The token that its expression comes after: the `else`, or the `then` in `else why then x`. Arms
-    /// have none, because they start on the line of the `else`.
-    pub opener: Option<usize>,
-}
-
-/// What stands after a `=>`, `then` or `else`.
+/// What stands after a `=>`, `then` or `else`, or on the lines under a `|>`, `=`, `or` or `:`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BodyMark {
     pub opener: usize,
     /// The first token after it.
     pub end: usize,
+    pub kind: BodyKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BodyKind {
+    /// Steps, or one expression.
+    Steps,
+    Arms,
+    /// What a type can be, one per line.
+    Choices,
 }
 
 pub(crate) fn parse_with_marks(source: &str) -> std::result::Result<Parsed, Vec<Diagnostic>> {
@@ -82,6 +79,10 @@ pub(crate) fn parse_with_marks(source: &str) -> std::result::Result<Parsed, Vec<
     Ok(Parsed { file, lexed, starts_item: layout.starts_item, partner: layout.partner, marks })
 }
 
+const TAKE_APART: &str = "to take a value or a failure apart, write arms under `value |>`";
+const NO_BRACES: &str =
+    "braces only stand in a text; arms, and the variants of a type, have a line each, four spaces further in";
+
 /// Which `if` or arm an `else` belongs to depends on where it stands.
 #[derive(Clone, Copy, Default)]
 struct Context {
@@ -89,6 +90,8 @@ struct Context {
     after_then: bool,
     /// On the same line as the `=>` of an arm, where an `else` on a new line starts the next arm.
     on_arm_line: bool,
+    /// In the head of an `if` or a `for`, where nothing can have lines of its own.
+    in_head: bool,
 }
 
 struct Parser<'a> {
@@ -196,6 +199,11 @@ impl<'a> Parser<'a> {
         self.pieces.get(close + 1).map_or(Kind::End, |p| p.kind)
     }
 
+    /// Whether a body on lines of its own ends right before this.
+    fn after_lines(&self) -> bool {
+        self.at > 0 && self.pieces[self.at - 1].kind == Kind::Outdent
+    }
+
     fn unexpected(&self, wanted: &str) -> Diagnostic {
         let piece = self.piece();
         let found = match piece.kind {
@@ -223,7 +231,14 @@ impl<'a> Parser<'a> {
             Kind::Is => {
                 error.help("only a name at the start of a step gets a value; `==` compares two values")
             }
-            Kind::Else => error.help("an `else` answers a `then`, or starts the last arm"),
+            Kind::Else => error.help("an `else` answers the `then` of an `if`, or starts the last arm"),
+            Kind::Then => error.help(
+                "a `then` belongs to an `if` or a `for`; to take the reason of a failure, write `or why => ..`",
+            ),
+            Kind::Arrow => error.help("arms stand under a `|>`, a `=` or an `or`, one on each line"),
+            Kind::OpenCurly => error.help(NO_BRACES),
+            Kind::Bar => error.help("in a type, each thing it can be has a line of its own"),
+            _ if self.after_lines() => error.help("to go on after these lines, give the value a name first"),
             _ => error,
         }
     }
@@ -366,7 +381,7 @@ impl<'a> Parser<'a> {
             Ok(p.ident_of(piece))
         })?;
         self.expect(Kind::Colon, "`:` after the name of the type")?;
-        Ok(ItemKind::Type { name, open, definition: self.ty()? })
+        Ok(ItemKind::Type { name, open, definition: self.declared()? })
     }
 
     /// `<T, U>` after the name of a type, or nothing. The design may drop these open types.
@@ -388,6 +403,56 @@ impl<'a> Parser<'a> {
 
     // --- types
 
+    /// What stands after the `:` of a type, a field or a variant: a type, or a line for each thing that
+    /// it can be.
+    fn declared(&mut self) -> Result<Type> {
+        if !self.is(Kind::Indent) {
+            return self.ty();
+        }
+        let start = self.tokens[self.piece().token].span;
+        let lines = self.deeper(Self::choices)?;
+        self.with_more(start, lines)
+    }
+
+    /// `Unpaid`, `Status: int`, `number` and so on, each on a line of its own.
+    fn choices(&mut self) -> Result<Type> {
+        let opener = self.last;
+        self.advance();
+        let start = self.here();
+        let (mut variants, mut others) = (Vec::new(), Vec::new());
+        self.afresh(|p| {
+            loop {
+                match p.ahead(0) {
+                    Kind::TypeName => variants.push(p.variant()?),
+                    Kind::Name | Kind::OpenSquare if p.ahead(1) != Kind::Dot => others.push(p.simple_type()?),
+                    _ => {
+                        return Err(p
+                            .unexpected("a variant, a plain type or a list")
+                            .help("a line of a type is a new variant, `int`, `number`, `string` or a list"));
+                    }
+                }
+                if p.is(Kind::Ampersand) {
+                    return Err(p
+                        .unexpected("a new line")
+                        .help("the `&` before the methods stands level with the name of the type"));
+                }
+                if !p.eat(Kind::Next) {
+                    break;
+                }
+            }
+            p.expect(Kind::Outdent, "a new line")
+        })?;
+        let span = self.since(start);
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Choices });
+        if !variants.is_empty() {
+            others.insert(0, Type { span, kind: TypeKind::Variants(variants) });
+        }
+        if others.len() == 1 {
+            return Ok(others.remove(0));
+        }
+        Ok(Type { span, kind: TypeKind::Either(others) })
+    }
+
     fn ty(&mut self) -> Result<Type> {
         self.deeper(|p| {
             let start = p.here();
@@ -406,6 +471,11 @@ impl<'a> Parser<'a> {
     fn both(&mut self) -> Result<Type> {
         let start = self.here();
         let first = self.simple_type()?;
+        self.with_more(start, first)
+    }
+
+    /// A type, with what follows it after `&`.
+    fn with_more(&mut self, start: Span, first: Type) -> Result<Type> {
         if !self.is(Kind::Ampersand) {
             return Ok(first);
         }
@@ -456,17 +526,6 @@ impl<'a> Parser<'a> {
             }
             Kind::OpenRound if self.at_signature() => TypeKind::Function(Box::new(self.signature()?)),
             Kind::OpenRound => TypeKind::Product(self.bracketed(Kind::CloseRound, Self::row)?),
-            Kind::OpenCurly => {
-                let variants = self.bracketed(Kind::CloseCurly, Self::variant)?;
-                if variants.is_empty() {
-                    return Err(Diagnostic::new(
-                        self.since(start),
-                        "a type with variants needs at least one",
-                    )
-                    .help("nothing is written `()`"));
-                }
-                TypeKind::Variants(variants)
-            }
             Kind::Name if self.ahead(1) != Kind::Dot => match self.text(self.piece()) {
                 "int" => self.plain_type(TypeKind::Int),
                 "number" => self.plain_type(TypeKind::Number),
@@ -517,7 +576,7 @@ impl<'a> Parser<'a> {
         }
         let name = self.ident("a field")?;
         self.advance();
-        let ty = self.ty()?;
+        let ty = self.declared()?;
         let default = if self.eat(Kind::Is) { Some(self.expression()?) } else { None };
         Ok(Row::Field { private, name, ty, default })
     }
@@ -525,7 +584,7 @@ impl<'a> Parser<'a> {
     fn variant(&mut self) -> Result<Variant> {
         let name = self.expect(Kind::TypeName, "a variant, which starts with a capital")?;
         let name = self.ident_of(name);
-        let holds = if self.eat(Kind::Colon) { Some(self.ty()?) } else { None };
+        let holds = if self.eat(Kind::Colon) { Some(self.declared()?) } else { None };
         Ok(Variant { name, holds })
     }
 
@@ -580,119 +639,70 @@ impl<'a> Parser<'a> {
                 let function = self.function()?;
                 Ok(self.expr(start, ExprKind::Function(function)))
             }
-            _ => {
-                let first = self.all()?;
-                self.ending(start, first, false)
-            }
+            _ => self.all(),
         }
     }
 
     fn at_function(&self) -> bool {
-        self.is(Kind::OpenCurly) || self.is(Kind::OpenRound) && self.after_partner() == Kind::Arrow
+        self.is(Kind::Indent) || self.is(Kind::OpenRound) && self.after_partner() == Kind::Arrow
     }
 
-    /// The rest of an operation, after its first attempt: more attempts with `or`, and then either
-    /// `?` or `|>` with a function. In a head, a `then` belongs to the `if`.
-    fn ending(&mut self, start: Span, first: Expr, in_head: bool) -> Result<Expr> {
+    /// Steps with `and` between them.
+    fn all(&mut self) -> Result<Expr> {
+        let mut left = self.attempt()?;
+        while !self.after_lines() && self.eat(Kind::And) {
+            let right = self.attempt()?;
+            left = self.joined(left, right, ExprKind::And);
+        }
+        Ok(left)
+    }
+
+    /// One step: a value with what stands in for it after `or`, and then either `?` or `|>`.
+    fn attempt(&mut self) -> Result<Expr> {
+        let start = self.here();
+        let mut whole = self.maybe()?;
         if self.is(Kind::Question) {
-            return Ok(self.question(first));
+            return Ok(self.question(whole));
         }
-        let mut whole = first;
         while self.eat(Kind::Or) {
-            let pattern = if in_head { None } else { self.reason_pattern()? };
-            let passes_rest = pattern.is_some();
-            let function = if let Some(pattern) = pattern {
-                self.named_reason(pattern, Self::attempt_after_reason)?
-            } else if self.is(Kind::OpenCurly) {
-                self.reasons()?
-            } else {
-                let next = self.all()?;
-                let passed_on = self.is(Kind::Question);
-                // After an `or`, the `?` covers only the last attempt.
-                let next = if passed_on { self.question(next) } else { next };
-                whole = self.joined(whole, next, ExprKind::Or);
-                if passed_on {
-                    return Ok(whole);
-                }
-                continue;
-            };
-            whole = self.expr(start, ExprKind::OrReason { value: Box::new(whole), function, passes_rest });
+            if let Some(function) = self.reasons()? {
+                return Ok(self.expr(start, ExprKind::OrReason { value: Box::new(whole), function }));
+            }
+            let next = self.maybe()?;
+            // After an `or`, the `?` covers only the last attempt.
             if self.is(Kind::Question) {
-                return Err(Diagnostic::new(self.here(), "a `?` can't stand after these arms")
-                    .help("put it in the arms that should pass a failure on"));
+                let next = self.question(next);
+                return Ok(self.joined(whole, next, ExprKind::Or));
+            }
+            whole = self.joined(whole, next, ExprKind::Or);
+        }
+        while self.eat(Kind::PipeInto) {
+            let in_lines = self.is(Kind::Indent);
+            if !self.at_function() {
+                return Err(self
+                    .unexpected("arms on the next lines, or a function such as `(x) => ..`")
+                    .help("each arm has a line of its own, four spaces further in"));
+            }
+            let function = self.function()?;
+            whole = self.expr(start, ExprKind::Pipe { value: Box::new(whole), function });
+            if in_lines {
+                break;
             }
         }
-        self.pipes(start, whole)
+        Ok(whole)
     }
 
-    /// The pattern for a reason, if one comes next with a `then` after it.
-    fn reason_pattern(&mut self) -> Result<Option<Pattern>> {
-        let begin = (self.at, self.last);
-        if let Ok(pattern) = self.pattern() {
-            if self.is(Kind::Then) {
-                return Ok(Some(pattern));
-            }
-            if self.is(Kind::Arrow) {
-                let message = "a reason has a `then` after it, and no `=>`";
-                return Err(
-                    Diagnostic::new(pattern.span, message).help("write `why then ..`, or arms in `{ }`")
-                );
-            }
-        }
-        (self.at, self.last) = begin;
-        Ok(None)
-    }
-
-    /// `then ..`, after the pattern for a reason. It is the same as one arm.
-    fn named_reason(
-        &mut self,
-        pattern: Pattern,
-        read: impl FnOnce(&mut Self) -> Result<Outcome>,
-    ) -> Result<Function> {
-        let start = pattern.span;
-        self.expect(Kind::Then, "`then`")?;
-        let from = self.here();
-        let step = match read(self)? {
-            Outcome::Value(value) => Step::Expr(value),
-            Outcome::Keyed { key, value } => Step::Keyed { key, value },
-        };
-        let body = Body { span: self.since(from), steps: vec![step] };
-        let span = self.since(start);
-        let arm = Arm { span, is_else: false, choices: vec![Choice::Failure(vec![pattern])], body };
-        Ok(Function { span, arms: vec![arm] })
-    }
-
-    /// What stands after `or why then`. On the same line it ends before the next `or`.
-    fn attempt_after_reason(&mut self) -> Result<Outcome> {
-        let opener = self.last;
-        let value = if self.is(Kind::Indent) {
-            self.indented(Self::expression)?
+    /// The arms after an `or`, which take the reason: on lines of their own, or one on the same line.
+    fn reasons(&mut self) -> Result<Option<Function>> {
+        let mut function = if self.is(Kind::Indent) {
+            self.function()?
+        } else if self.at_arm() {
+            self.not_in_head()?;
+            let arm = self.arm()?;
+            Function { span: arm.span, arms: vec![arm] }
         } else {
-            let value = self.all()?;
-            if self.is(Kind::Question) { self.question(value) } else { value }
+            return Ok(None);
         };
-        self.marks.bodies.push(BodyMark { opener, end: self.last + 1 });
-        Ok(Outcome::Value(value))
-    }
-
-    /// What stands after an `else` or after `why then`: one thing, on the same line or further in on
-    /// the next. In a loop it can be `[key] = value`.
-    fn alternative(&mut self, in_loop: bool) -> Result<Outcome> {
-        let opener = self.last;
-        let result = if self.is(Kind::Indent) {
-            self.indented(|p| if in_loop { p.outcome() } else { p.expression().map(Outcome::Value) })?
-        } else if in_loop && self.at_keyed() {
-            self.outcome()?
-        } else {
-            Outcome::Value(self.plain()?)
-        };
-        self.marks.bodies.push(BodyMark { opener, end: self.last + 1 });
-        Ok(result)
-    }
-
-    /// `{ arms }` that take the reason, after an `or` or an `else`.
-    fn reasons(&mut self) -> Result<Function> {
-        let mut function = self.function()?;
         for arm in &mut function.arms {
             if arm.choices.is_empty() {
                 arm.choices.push(Choice::AnyFailure(arm.span));
@@ -714,7 +724,32 @@ impl<'a> Parser<'a> {
                 return Err(wrong);
             }
         }
-        Ok(function)
+        Ok(Some(function))
+    }
+
+    /// Whether an arm comes next, as in `or why => ..`. A function gives no reason for a failure.
+    fn at_arm(&mut self) -> bool {
+        if self.is(Kind::Else) {
+            return true;
+        }
+        let begin = (self.at, self.last);
+        let found = !self.is(Kind::OpenRound)
+            && self.pattern().is_ok()
+            && matches!(self.ahead(0), Kind::Arrow | Kind::Bar);
+        (self.at, self.last) = begin;
+        found
+    }
+
+    /// Arms and functions on several lines would hide the `then`.
+    fn not_in_head(&self) -> Result<()> {
+        if !self.context.in_head {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            self.tokens[self.last].span,
+            "arms can't stand between an `if` or a `for` and its `then`",
+        )
+        .help("give the value a name on a line before, or in a `for` after the `then`"))
     }
 
     /// `left and right`, or `left or right`.
@@ -730,26 +765,6 @@ impl<'a> Parser<'a> {
         let mark = self.advance();
         self.tight(mark);
         self.expr(value.span, ExprKind::Question(Box::new(value)))
-    }
-
-    fn pipes(&mut self, start: Span, mut value: Expr) -> Result<Expr> {
-        while self.eat(Kind::PipeInto) {
-            if !self.at_function() {
-                return Err(self.unexpected("arms in `{ }`, or a function such as `(x) => ..`"));
-            }
-            let function = self.function()?;
-            value = self.expr(start, ExprKind::Pipe { value: Box::new(value), function });
-        }
-        Ok(value)
-    }
-
-    fn all(&mut self) -> Result<Expr> {
-        let mut left = self.maybe()?;
-        while self.eat(Kind::And) {
-            let right = self.maybe()?;
-            left = self.joined(left, right, ExprKind::And);
-        }
-        Ok(left)
     }
 
     fn maybe(&mut self) -> Result<Expr> {
@@ -992,114 +1007,74 @@ impl<'a> Parser<'a> {
 
     // --- if and for
 
+    /// The `if` or `for`, its steps with `and` between them, and its `then`.
+    fn head<T>(&mut self, mut step: impl FnMut(&mut Self, bool) -> Result<T>) -> Result<(Head, Vec<T>)> {
+        let start = self.advance().token;
+        let mut ands = Vec::new();
+        let context = Context { in_head: true, ..self.context };
+        let steps = self.within(context, |p| {
+            let mut steps = vec![step(p, true)?];
+            while p.is(Kind::And) {
+                ands.push(p.advance().token);
+                steps.push(step(p, false)?);
+            }
+            Ok(steps)
+        })?;
+        if self.at_new_line() && self.ahead(1) == Kind::Then {
+            self.advance();
+        }
+        let then = self.expect(Kind::Then, "`and` or `then`")?.token;
+        Ok((Head { start, ands, then, ends_in_lines: false, otherwise: None, end: 0 }, steps))
+    }
+
     fn condition(&mut self) -> Result<Expr> {
         let start = self.here();
         if self.context.after_then {
             return Err(Diagnostic::new(start, "an `if` can't stand after a `then` on the same line")
                 .help("start a new line further in, or put it in `( )`"));
         }
-        let mut head = Head { start: self.piece().token, ands: Vec::new(), then: 0, otherwise: None, end: 0 };
-        self.advance();
-        let test = self.test(&mut head)?;
-        self.then(&mut head)?;
+        let (mut head, tests) = self.head(Self::test)?;
         let then = self.branch(Self::expression)?;
-        let otherwise = self.otherwise(&mut head, false)?;
-        head.end = self.last + 1;
-        self.marks.heads.push(head);
-        Ok(self.expr(start, ExprKind::If { test, then: Box::new(then), otherwise: otherwise.map(Box::new) }))
-    }
-
-    /// The `else` of an `if` or a `for`, if there is one.
-    fn otherwise(&mut self, head: &mut Head, in_loop: bool) -> Result<Option<Otherwise>> {
+        head.ends_in_lines = self.after_lines();
         if self.at_new_line() && self.ahead(1) == Kind::Else && !self.context.on_arm_line {
             self.advance();
         }
-        if !self.is(Kind::Else) {
-            return Ok(None);
+        let mut otherwise = None;
+        if self.is(Kind::Else) {
+            head.otherwise = Some(self.advance().token);
+            otherwise = Some(Box::new(self.otherwise()?));
         }
-        let token = self.advance().token;
+        head.end = self.last + 1;
+        self.marks.heads.push(head);
+        Ok(self.expr(start, ExprKind::If { tests, then: Box::new(then), otherwise }))
+    }
+
+    /// What stands after the `else` of an `if`, on the same line or further in on the next.
+    fn otherwise(&mut self) -> Result<Expr> {
         if self.is(Kind::If) {
             return Err(Diagnostic::new(self.here(), "there is no `else if`")
-                .help("an `if` has two outcomes; for more, use arms, `value |> { .. }`"));
+                .help("an `if` has two outcomes; for more, use arms under `value |>`"));
         }
-        if self.is(Kind::OpenCurly) {
-            head.otherwise = Some(Else { token, opener: None });
-            return Ok(Some(Otherwise::Takes(self.reasons()?)));
+        let opener = self.last;
+        let value = if self.is(Kind::Indent) { self.indented(Self::expression)? } else { self.plain()? };
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Steps });
+        if matches!(self.ahead(0), Kind::Then | Kind::Arrow) {
+            return Err(Diagnostic::new(value.span, "the `else` of an `if` takes no reason").help(TAKE_APART));
         }
-        if let Some(pattern) = self.reason_pattern()? {
-            head.otherwise = Some(Else { token, opener: Some(self.piece().token) });
-            let function = self.named_reason(pattern, |p| p.alternative(in_loop))?;
-            return Ok(Some(Otherwise::Takes(function)));
-        }
-        head.otherwise = Some(Else { token, opener: Some(token) });
-        Ok(Some(Otherwise::Gives(self.alternative(in_loop)?)))
+        Ok(value)
     }
 
-    /// The tests of an `if`, up to its `then`.
-    fn test(&mut self, head: &mut Head) -> Result<Vec<HeadStep>> {
-        if matches!(self.ahead(0), Kind::If | Kind::For) || self.at_function() {
-            return Ok(vec![HeadStep::Test(self.expression()?)]);
-        }
-        let start = self.here();
-        let mut steps = Vec::new();
-        loop {
-            steps.push(self.test_step()?);
-            if !self.is(Kind::And) {
-                break;
-            }
-            head.ands.push(self.advance().token);
-        }
-        let only_tests = steps.iter().all(|step| matches!(step, HeadStep::Test(_)));
-        if !only_tests || !matches!(self.ahead(0), Kind::Or | Kind::Question | Kind::PipeInto) {
-            return Ok(steps);
-        }
-        // More follows, so these were not steps but the start of one expression.
-        head.ands.clear();
-        let mut tests = steps.into_iter().filter_map(|step| match step {
-            HeadStep::Test(value) => Some(value),
-            _ => None,
-        });
-        let Some(mut whole) = tests.next() else { return Err(self.unexpected("a test")) };
-        for test in tests {
-            whole = self.joined(whole, test, ExprKind::And);
-        }
-        Ok(vec![HeadStep::Test(self.ending(start, whole, true)?)])
-    }
-
-    /// A test, or `pattern = value`.
-    fn test_step(&mut self) -> Result<HeadStep> {
+    /// One test of an `if`.
+    fn test(&mut self, _first: bool) -> Result<Expr> {
         let begin = (self.at, self.last);
-        let pattern = self.pattern();
-        if self.is(Kind::Is)
-            && let Ok(pattern) = pattern
-        {
-            self.advance();
-            return Ok(HeadStep::Match { pattern, value: self.attempt()? });
-        }
+        let names = self.pattern().is_ok() && self.is(Kind::Is);
+        let span = self.since(self.pieces[begin.0].span);
         (self.at, self.last) = begin;
-        let value = self.maybe()?;
-        match pattern {
-            // It was meant as a pattern after all, so say what is wrong with it.
-            Err(error) if self.is(Kind::Is) => Err(error),
-            _ => Ok(HeadStep::Test(value)),
+        if names {
+            let message = "an `if` only asks something, so it gives nothing a name";
+            return Err(Diagnostic::new(span, message).help(TAKE_APART));
         }
-    }
-
-    /// What stands after the `=` of a step: a test or a value, with a `?` if it should be passed on.
-    fn attempt(&mut self) -> Result<Expr> {
-        let value = self.maybe()?;
-        if self.is(Kind::Question) { Ok(self.question(value)) } else { Ok(value) }
-    }
-
-    fn then(&mut self, head: &mut Head) -> Result<()> {
-        if self.at_new_line() && self.ahead(1) == Kind::Then {
-            self.advance();
-        }
-        if self.is(Kind::Or) {
-            return Err(self.unexpected("`and` or `then`").help("put `a or b` in `( )`"));
-        }
-        head.then = self.expect(Kind::Then, "`and` or `then`")?.token;
-        Ok(())
+        self.attempt()
     }
 
     /// What stands after `then`: one thing, on the same line or further in on the next.
@@ -1111,7 +1086,7 @@ impl<'a> Parser<'a> {
             let context = Context { after_then: true, ..self.context };
             self.within(context, read)?
         };
-        self.marks.bodies.push(BodyMark { opener, end: self.last + 1 });
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Steps });
         Ok(result)
     }
 
@@ -1130,40 +1105,19 @@ impl<'a> Parser<'a> {
 
     fn repeat(&mut self) -> Result<Expr> {
         let start = self.here();
-        let mut head = Head { start: self.piece().token, ands: Vec::new(), then: 0, otherwise: None, end: 0 };
-        self.advance();
-        let mut steps = vec![self.loop_step(true)?];
-        while self.is(Kind::And) {
-            head.ands.push(self.advance().token);
-            if self.is(Kind::For) {
-                return Err(Diagnostic::new(self.here(), "one `for` is enough")
-                    .help("write `and item in items` for another loop"));
-            }
-            steps.push(self.loop_step(false)?);
-        }
-        self.then(&mut head)?;
+        let (mut head, steps) = self.head(Self::loop_step)?;
         let gives = self.branch(Self::outcome)?;
+        let on_next = self.at_new_line() && self.ahead(1) == Kind::Else && !self.context.on_arm_line;
         // After a `then` on the same line, an `else` belongs to what that `then` is part of.
-        let otherwise = if self.context.after_then { None } else { self.otherwise(&mut head, true)? };
-        if let (Some(_), Some(token)) = (&otherwise, head.otherwise) {
-            let is_loop = |step: &HeadStep| matches!(step, HeadStep::Loop { .. });
-            let token = self.tokens[token.token].span;
-            let tests = &steps[first_test(&steps)..];
-            if tests.is_empty() {
-                return Err(Diagnostic::new(token, "this loop has no test, so its `else` is never used")
-                    .help("what doesn't fit the pattern before `in` is always left out"));
-            }
-            if let Some(late) = tests.iter().find(|step| is_loop(step)) {
-                let message = "in a loop with an `else`, the tests come last";
-                return Err(
-                    Diagnostic::new(late.value().span, message).help("put every `in` before the first test")
-                );
-            }
+        if !self.context.after_then && (on_next || self.is(Kind::Else)) {
+            let token = self.pieces[self.at + usize::from(on_next)].span;
+            return Err(Diagnostic::new(token, "a `for` has no `else`").help(
+                "what a test leaves out gives nothing; to give something else, put an `if` after the `then`",
+            ));
         }
         head.end = self.last + 1;
         self.marks.heads.push(head);
-        let (gives, otherwise) = (Box::new(gives), otherwise.map(Box::new));
-        Ok(self.expr(start, ExprKind::For { steps, gives, otherwise }))
+        Ok(self.expr(start, ExprKind::For { steps, gives: Box::new(gives) }))
     }
 
     fn outcome(&mut self) -> Result<Outcome> {
@@ -1174,64 +1128,69 @@ impl<'a> Parser<'a> {
         Ok(Outcome::Value(self.expression()?))
     }
 
+    /// `[key] = item in items`, `pattern = value` or a test. The first is always a loop.
     fn loop_step(&mut self, first: bool) -> Result<HeadStep> {
         let begin = (self.at, self.last);
-
         if self.at_keyed() {
             self.advance();
             if let Ok(key) = self.pattern()
                 && self.eat(Kind::CloseSquare)
                 && self.eat(Kind::Is)
                 && let Ok(pattern) = self.pattern()
-                && self.is(Kind::In)
+                && self.eat(Kind::In)
             {
-                return self.source(Some(key), pattern);
+                return Ok(HeadStep::Loop { key: Some(key), pattern, source: self.attempt()? });
             }
             (self.at, self.last) = begin;
         }
+        if !first && self.is(Kind::For) {
+            return Err(Diagnostic::new(self.here(), "one `for` is enough")
+                .help("write `and item in items` for another loop"));
+        }
 
         let pattern = self.pattern();
-        let failed = match pattern {
-            Ok(pattern) if self.is(Kind::In) => return self.source(None, pattern),
-            Ok(_) => None,
-            Err(error) => Some(error),
+        // It was meant as a pattern, so say what is wrong with it.
+        let meant = matches!(self.ahead(0), Kind::In | Kind::Is);
+        let pattern = match pattern {
+            Ok(pattern) if self.eat(Kind::In) => {
+                return Ok(HeadStep::Loop { key: None, pattern, source: self.attempt()? });
+            }
+            Err(error) if first || meant => return Err(error),
+            pattern => pattern,
         };
         if first {
-            return Err(failed.unwrap_or_else(|| {
-                self.unexpected("`in`").help("a loop starts with what it goes through, `for item in items`")
-            }));
+            return Err(self
+                .unexpected("`in`")
+                .help("a loop starts with what it goes through, `for item in items`"));
+        }
+        if let Ok(pattern) = pattern
+            && self.eat(Kind::Is)
+        {
+            return Ok(HeadStep::Match { pattern, value: self.attempt()? });
         }
         (self.at, self.last) = begin;
-        let step = self.test_step()?;
-        match failed {
-            Some(error) if self.is(Kind::In) => Err(error),
-            _ => Ok(step),
-        }
-    }
-
-    /// `in` and what the loop goes through.
-    fn source(&mut self, key: Option<Pattern>, pattern: Pattern) -> Result<HeadStep> {
-        self.advance();
-        let start = self.here();
-        let mut source = self.range()?;
-        if self.is(Kind::Question) {
-            source = self.question(source);
-        }
-        let source = self.pipes(start, source)?;
-        Ok(HeadStep::Loop { key, pattern, source })
+        Ok(HeadStep::Test(self.attempt()?))
     }
 
     // --- functions
 
     fn function(&mut self) -> Result<Function> {
         let start = self.here();
-        if self.is(Kind::OpenCurly) {
-            let arms = self.bracketed(Kind::CloseCurly, Self::arm)?;
-            let span = self.since(start);
-            if arms.is_empty() {
-                return Err(Diagnostic::new(span, "a function needs at least one arm"));
-            }
-            return Ok(Function { span, arms });
+        if self.is(Kind::Indent) {
+            self.not_in_head()?;
+            let opener = self.last;
+            self.advance();
+            let start = self.here();
+            let arms = self.afresh(|p| {
+                let mut arms = vec![p.arm()?];
+                while p.eat(Kind::Next) {
+                    arms.push(p.arm()?);
+                }
+                p.expect(Kind::Outdent, "a new line")?;
+                Ok(arms)
+            })?;
+            self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Arms });
+            return Ok(Function { span: self.since(start), arms });
         }
         let takes = self.bracketed(Kind::CloseRound, Self::pattern)?;
         self.expect(Kind::Arrow, "`=>`")?;
@@ -1252,7 +1211,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.expect(Kind::Arrow, "`=>` and what the arm gives")?;
-        let context = Context { after_then: false, on_arm_line: true };
+        let context = Context { on_arm_line: true, ..Context::default() };
         let body = self.within(context, Self::body)?;
         Ok(Arm { span: self.since(start), is_else, choices, body })
     }
@@ -1269,7 +1228,7 @@ impl<'a> Parser<'a> {
                     self.since(start),
                     "brackets in an arm hold two patterns or more",
                 )
-                .help("write one pattern without brackets"));
+                .help("write one pattern without brackets, or put a function on the line of its name"));
             }
             patterns
         } else {
@@ -1286,6 +1245,9 @@ impl<'a> Parser<'a> {
     /// What stands after `=>`.
     fn body(&mut self) -> Result<Body> {
         let opener = self.last;
+        if self.is(Kind::Indent) {
+            self.not_in_head()?;
+        }
         let in_lines = self.eat(Kind::Indent);
         let start = self.here();
         let steps = if in_lines {
@@ -1300,7 +1262,7 @@ impl<'a> Parser<'a> {
         } else {
             vec![self.step(false)?]
         };
-        self.marks.bodies.push(BodyMark { opener, end: self.last + 1 });
+        self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Steps });
         Ok(Body { span: self.since(start), steps })
     }
 
@@ -1351,7 +1313,7 @@ impl<'a> Parser<'a> {
         let mut inside = |value: Box<Expr>, is_first| Box::new(self.fitting(pattern, *value, is_first));
         let kind = match kind {
             ExprKind::Or(first, second) => ExprKind::Or(inside(first, true), inside(second, false)),
-            ExprKind::OrReason { value, mut function, passes_rest } => {
+            ExprKind::OrReason { value, mut function } => {
                 for arm in &mut function.arms {
                     if let Some(Step::Expr(last)) =
                         arm.body.steps.pop_if(|step| matches!(step, Step::Expr(_)))
@@ -1359,7 +1321,7 @@ impl<'a> Parser<'a> {
                         arm.body.steps.push(Step::Expr(*inside(Box::new(last), false)));
                     }
                 }
-                ExprKind::OrReason { value: inside(value, true), function, passes_rest }
+                ExprKind::OrReason { value: inside(value, true), function }
             }
             ExprKind::Question(value) if is_first || !value.is_reason() => {
                 ExprKind::Question(inside(value, true))

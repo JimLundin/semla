@@ -69,7 +69,7 @@ pub enum TypeKind {
     List(Box<Type>),
     /// `(name: string, [string]: int)`; without rows it is `()`, nothing
     Product(Vec<Row>),
-    /// `{ Unpaid, Status: int }`
+    /// `Unpaid` and `Status: int`, each on a line of its own
     Variants(Vec<Variant>),
     /// `number | string`
     Either(Vec<Type>),
@@ -165,12 +165,11 @@ pub enum ExprKind {
     Not(Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
-    /// `value or Down then x`, or `value or { arms }`: the arms take the reason.
+    /// `value or why => x`, or `value or` with arms under it: the arms take the reason. All their
+    /// choices are failures.
     OrReason {
         value: Box<Expr>,
         function: Function,
-        /// A reason that no arm takes stays a failure, as after `or Down then x`.
-        passes_rest: bool,
     },
     /// The value if it fits the pattern, and otherwise a failure. The parser makes it from each attempt
     /// in a step such as `[a, b] = first or second`.
@@ -181,23 +180,22 @@ pub enum ExprKind {
     /// `Unknown?` or `f()?`. After an `or` it covers only the last attempt, so
     /// `a or b?` is `Or(a, Question(b))`.
     Question(Box<Expr>),
-    /// `value |> { arms }`
+    /// `value |>` with arms under it, or `value |> (x) => ..`
     Pipe {
         value: Box<Expr>,
         function: Function,
     },
     Function(Function),
     If {
-        test: Vec<HeadStep>,
+        /// With `and` between them.
+        tests: Vec<Expr>,
         then: Box<Expr>,
-        otherwise: Option<Box<Otherwise>>,
+        otherwise: Option<Box<Expr>>,
     },
     /// The first step is always a [`HeadStep::Loop`].
     For {
         steps: Vec<HeadStep>,
         gives: Box<Outcome>,
-        /// With this, no test stands before a loop.
-        otherwise: Option<Box<Otherwise>>,
     },
 }
 
@@ -243,10 +241,10 @@ pub enum Part {
     Spread(Expr),
 }
 
-/// One step in the head of an `if` or a `for`. Between the steps stands `and`.
+/// One step in the head of a `for`. Between the steps stands `and`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HeadStep {
-    /// `[key] = item in items`, only in a `for`
+    /// `[key] = item in items`
     Loop {
         key: Option<Pattern>,
         pattern: Pattern,
@@ -271,16 +269,7 @@ pub enum Outcome {
     },
 }
 
-/// What stands after `else`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Otherwise {
-    /// `else x`. Only a loop gives `[key] = value`.
-    Gives(Outcome),
-    /// `else Down then x`, or `else { arms }`: the arms take the reason. All their choices are failures.
-    Takes(Function),
-}
-
-/// `(a, b) => ..` has one arm that takes each parameter as a pattern, and `{ .. }` has one or more.
+/// `(a, b) => ..` has one arm that takes each parameter as a pattern. Otherwise each arm has a line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     pub span: Span,
@@ -414,20 +403,19 @@ impl Expr {
                 left.each(visit);
                 right.each(visit);
             }
-            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function, .. } => {
+            ExprKind::Pipe { value, function } | ExprKind::OrReason { value, function } => {
                 value.each(visit);
                 function.each(visit);
             }
             ExprKind::Function(function) => function.each(visit),
-            ExprKind::If { test, then, otherwise } => {
-                test.iter().for_each(|step| step.value().each(visit));
+            ExprKind::If { tests, then, otherwise } => {
+                tests.iter().for_each(|test| test.each(visit));
                 then.each(visit);
                 otherwise.iter().for_each(|otherwise| otherwise.each(visit));
             }
-            ExprKind::For { steps, gives, otherwise } => {
+            ExprKind::For { steps, gives } => {
                 steps.iter().for_each(|step| step.value().each(visit));
                 gives.each(visit);
-                otherwise.iter().for_each(|otherwise| otherwise.each(visit));
             }
         }
     }
@@ -485,15 +473,6 @@ impl Outcome {
     }
 }
 
-impl Otherwise {
-    fn each<'a>(&'a self, visit: &mut dyn FnMut(&'a Expr)) {
-        match self {
-            Otherwise::Gives(gives) => gives.each(visit),
-            Otherwise::Takes(function) => function.each(visit),
-        }
-    }
-}
-
 impl Function {
     fn each<'a>(&'a self, visit: &mut dyn FnMut(&'a Expr)) {
         for step in self.arms.iter().flat_map(|arm| &arm.body.steps) {
@@ -517,9 +496,4 @@ impl HeadStep {
             }
         }
     }
-}
-
-/// How many loops a `for` starts with.
-pub fn first_test(steps: &[HeadStep]) -> usize {
-    steps.iter().position(|step| !matches!(step, HeadStep::Loop { .. })).unwrap_or(steps.len())
 }

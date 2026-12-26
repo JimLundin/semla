@@ -1,9 +1,14 @@
 import file
 import net
 
-NetError: { Down, Status: int }
-FileError: { Missing: string, Full }
-ParseError: { Empty }
+NetError:
+    Down
+    Status: int
+FileError:
+    Missing: string
+    Full
+ParseError:
+    Empty
 
 get = (url) =>
     url != "" or Down?
@@ -22,20 +27,18 @@ load_all = (urls, name) =>
     urls.len() > 0 or Empty?
     for url in urls then load!(url, name)?
 retry = (tries, step) =>
-    step!() or error then
+    step!() or error =>
         if tries > 1 then retry!(tries - 1, step)? else error?
 explain = (url, name) =>
-    retry!(5, () => load!(url, name)?) or {
+    retry!(5, () => load!(url, name)?) or
         Down          => "no network"
         Status(code)  => "the server said {code}"
         Missing(file) => "file: {file}"
         else          => "something else"
-    }
 export main = () =>
     print!(explain!("a.com", "a.txt"))
     print!(explain!("a.com", ""))
     print!(explain!("old", "a.txt"))
-    if pages = load_all!([], "a.txt") then
-        print!("{pages:?}")
-    else problem then
-        print!("stopped: {problem:?}")
+    load_all!([], "a.txt") |>
+        pages    => print!("{pages:?}")
+        problem? => print!("stopped: {problem:?}")

@@ -16,34 +16,36 @@ Note: (
 )
 
 // where a line stands: in a list or not
-Place: { Inside, Outside }
+Place:
+    Inside
+    Outside
 
-Block: {
+Block:
     Heading: [string]
     Item   : [string]
     Words  : [string]
     Empty
-} & (
-    show = {
+& (
+    show =
         Heading(words) => tagged("h2", html(words))
         Item(words)    => tagged("li", html(words))
         Words(words)   => tagged("p", html(words))
         Empty          => ""
-    }
 
-    place = { Item(_) => Inside, else => Outside }
+    place =
+        Item(_) => Inside
+        else    => Outside
 )
 
-SiteError: {
+SiteError:
     NoFile  : string
     NoTitle : string
     NotSaved: string
-} & (
-    explain = {
+& (
+    explain =
         NoFile(name)   => "there is no note called {name}"
         NoTitle(name)  => "{name} must start with a title"
         NotSaved(name) => "{name} could not be saved"
-    }
 )
 
 // splits at the first place where mark stands
@@ -60,28 +62,29 @@ read_link = (chars) =>
     target = cut(label.after, ")")?
     (label = label.before, target = target.before.join(""), after = target.after)
 
-escape = { "&" => "&amp;", "<" => "&lt;", ">" => "&gt;", else c => c }
+escape =
+    "&"    => "&amp;"
+    "<"    => "&lt;"
+    ">"    => "&gt;"
+    else c => c
 
-html = {
+html =
     [] => ""
     ["`", ...rest] => marked(rest, "`", "code")
     ["*", "*", ...rest] => marked(rest, "**", "b")
     ["[", ...rest] =>
-        if link = read_link(rest) then
-            "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
-        else
-            plain("[", rest)
+        read_link(rest) |>
+            link => "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
+            ?    => plain("[", rest)
     else [c, ...rest] => plain(escape(c), rest)
-}
 
 plain = (start, rest) =>
     "{start}{html(rest)}"
 
 marked = (rest, mark, tag) =>
-    if found = cut(rest, mark) then
-        "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
-    else
-        plain(mark, rest)
+    cut(rest, mark) |>
+        found => "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
+        ?     => plain(mark, rest)
 
 outside = (target) =>
     target.contains("://")?
@@ -89,19 +92,19 @@ outside = (target) =>
 address = (target) =>
     if outside(target) then target else "{target}.html"
 
-targets = {
+targets =
     [] => []
     ["[", ...rest] =>
-        if link = read_link(rest) then [link.target, ...targets(link.after)] else targets(rest)
+        read_link(rest) |>
+            link => [link.target, ...targets(link.after)]
+            ?    => targets(rest)
     else [_, ...rest] => targets(rest)
-}
 
-block = (line) => line.chars() |> {
+block = (line) => line.chars() |>
     [] => Empty
     ["#", "#", " ", ...words] => Heading(words)
     ["-", " ", ...words] => Item(words)
     else words => Words(words)
-}
 
 tagged = (tag, inside) =>
     "<{tag}>{inside}</{tag}>\n"
@@ -111,13 +114,15 @@ body = (lines) =>
     parts(blocks, Outside).join("")
 
 // a list starts at its first item and ends after its last
-parts = (blocks, before) => blocks |> {
+parts = (blocks, before) => blocks |>
     [] => [if before == Inside then "</ul>\n" else ""]
     [now, ...rest] =>
         place = now.place()
-        start = [place, before] |> { [Inside, Outside] => "<ul>\n", [Outside, Inside] => "</ul>\n", else => "" }
+        start = [place, before] |>
+            [Inside, Outside] => "<ul>\n"
+            [Outside, Inside] => "</ul>\n"
+            else => ""
         ["{start}{now.show()}", ...parts(rest, place)]
-}
 
 read_note = (name) =>
     written = file.read!("{name}.md") or NoFile(name)?
@@ -144,12 +149,13 @@ build = (names) =>
     for note in [index(notes), ...notes] then note.save!()?
     broken_links(notes)
 
-tell = {
+tell =
     [] => print!("Done.")
     else broken => for link in broken then
         print!("{link.note} links to {link.target}, which is missing")
-}
 
 export main = () =>
     for names in [["bread", "soup"], ["bread", "cake"], ["shopping"]] then
-        if broken = build!(names) then tell!(broken) else problem then print!(problem.explain())
+        build!(names) |>
+            broken   => tell!(broken)
+            problem? => print!(problem.explain())

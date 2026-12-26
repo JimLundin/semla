@@ -1,4 +1,6 @@
-Size: { Small, Large }
+Size:
+    Small
+    Large
 Part: (name: string, size: Size)
 export main = () =>
     a = (["nut"] = 3, ["bolt"] = 10, ["gear"] = 7)

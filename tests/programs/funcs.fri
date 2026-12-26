@@ -3,7 +3,7 @@ Problem: (line: int, about: string)
 apply = (n, change) => change(n)
 
 parse = (line, word) =>
-    word.to_int() or about then Problem(line = line, about = about)?
+    word.to_int() or about => Problem(line = line, about = about)?
 
 // two checks before the real work, without nesting
 share = (total, people) =>
@@ -27,14 +27,17 @@ export main = () =>
     say!("Jim")
 
     for word in ["7", "x"] then
-        if n = parse(3, word) then
-            print!("read {n}")
-        else p then
-            print!("line {p.line}: {p.about}")
+        parse(3, word) |>
+            n  => print!("read {n}")
+            p? => print!("line {p.line}: {p.about}")
     for people in [3, 0, 11] then
-        if each = share(10, people) then print!("{each}") else problem then print!(problem)
+        share(10, people) |>
+            each     => print!("{each}")
+            problem? => print!(problem)
     attempt = () =>
         print!("trying")
         n = busy(1)?
         n
-    if n = try_twice!(attempt) then print!("{n}") else code then print!("error {code}")
+    try_twice!(attempt) |>
+        n     => print!("{n}")
+        code? => print!("error {code}")

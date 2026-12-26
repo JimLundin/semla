@@ -1,8 +1,16 @@
 // Patterns after `or` and `else`, in steps, in keys and inside each other.
-Problem: { Down, Status: int, Text: string }
-Color: { Red, Green }
-Size: { Low }
-Reply: { Good: [Color], Bad: Problem }
+Problem:
+    Down
+    Status: int
+    Text  : string
+Color:
+    Red
+    Green
+Size:
+    Low
+Reply:
+    Good: [Color]
+    Bad : Problem
 
 load = (n) =>
     n != 0 or Down?
@@ -10,12 +18,27 @@ load = (n) =>
     n != 3 or Text("bad")?
     n
 
-one = (n) => load(n) or Down then 0 or 9
-chain = (n) => load(n) or Down then 1 or Status(c) then c or why then "{why:?}"
-again = (n) => load(n) or Down then load(n + 5) or why then 7
-some = (n) => load(n) or Status(404) then 0 or Status(_) then 1 or -1
-partly = (n) => load(n) or Down then Status(1)? or other then other?
-piped = (n) => load(n) or Down then 1 or 2 |> { x => x * 2 }
+one = (n) => load(n) or
+    Down => 0
+    else => 9
+chain = (n) => load(n) or
+    Down      => 1
+    Status(c) => c
+    else why  => "{why:?}"
+again = (n) => load(n) or
+    Down => load(n + 5) or 7
+    else => 7
+some = (n) => load(n) or
+    Status(404) => 0
+    else why    => if why == Down or why == Text("bad") then -1 else 1
+partly = (n) => load(n) or
+    Down       => Status(1)?
+    else other => other?
+piped = (n) =>
+    x = load(n) or
+        Down => 1
+        else => 2
+    x * 2
 
 shape = (line) =>
     [a, b] = line.split(",") or line.split(";") or "{line} has no two parts"?
@@ -33,28 +56,31 @@ typed = (v) =>
     n: int = v or 0
     n + 1
 
-deep = (r) => r |> {
+deep = (r) => r |>
     Good([Red, ...]) => "starts red"
     Good([Green, _]) => "ends green"
     Bad(Status(404)) => "not found"
     Bad(Down)        => "down"
     else             => "else"
-}
 
 counted = (counts) => for [Red] = n in counts then n
 second = (xs) => for [1] = x in xs then x
 whole = (n) => if n > 9 then n else Low?
-als = (n) => if x = whole(n) then x else Low then 0
+als = (n) => whole(n) |>
+    x    => x
+    Low? => 0
 
 all = (n) => one(n)
-told = (f) => f() or why then "[{why}]"
+told = (f) => f() or
+    why => "[{why}]"
 
 export main = () =>
     ones = for n in 0..4 then all(n)
     chains = for n in 0..4 then chain(n)
     agains = for n in 0..4 then again(n)
     somes = for n in 0..4 then some(n)
-    partlys = for n in 0..2 then partly(n) or why then why
+    partlys = for n in 0..2 then partly(n) or
+        why => why
     pipeds = for n in 0..4 then piped(n)
     print!("{ones:?} {chains:?} {agains:?}")
     print!("{somes:?} {partlys:?} {pipeds:?}")

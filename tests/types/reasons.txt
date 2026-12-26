@@ -1,6 +1,9 @@
 // Every way to take a reason, or to leave it alone.
-Outer: { Wrapped: Problem }
-Problem: { Down, Status: int }
+Outer:
+    Wrapped: Problem
+Problem:
+    Down
+    Status: int
 
 load = (n«: number») =>
     n != 0 or Down?
@@ -9,55 +12,66 @@ load = (n«: number») =>
 «load: (number) => number ? Problem»
 
 keyed = (words«: [string]») =>
-    for word«: string» in words and n«: int» = word.to_int()«: int ? string» then [word] = n else [word] = 0
+    for word«: string» in words then [word] = word.to_int()«: int ? string» or 0
 «keyed: ([string]) => ([string]: int)»
 
 keyed_why = (words«: [string]») =>
-    for word«: string» in words and n«: int» = word.to_int()«: int ? string» then
-        [word] = "{n}"
-    else why«: string» then
-        [word] = why
+    for word«: string» in words then
+        word.to_int()«: int ? string» |>
+            n«: int»    => [word] = "{n}"
+            why«: string»? => [word] = why
 «keyed_why: ([string]) => ([string]: string)»
 
 keyed_arms = (ns«: [number]») =>
-    for n«: number» in ns and page«: number» = load(n)«: number ? Problem» then [n] = page else {
-        Down      => [n] = -1
-        Status(c«: int») => [n] = c
-    }
+    for n«: number» in ns then
+        load(n)«: number ? Problem» |>
+            page«: number»       => [n] = page
+            Down?      => [n] = -1
+            Status(c«: int»)? => [n] = c
 «keyed_arms: ([number]) => ([number]: int)»
 
 nested = (rows«: [[number]]») =>
-    for row«: [number]» in rows
-        and n«: number» in row
-        and n > 1
-    then n
-    else row.len()«: int»
+    for row«: [number]» in rows and n«: number» in row then
+        if n > 1 then n else row.len()«: int»
 «nested: ([[number]]) => [int]»
 
 line = (n«: number») =>
-    load(n)«: number ? Problem» or why«: Problem» then Wrapped(why)?
+    load(n)«: number ? Problem» or
+        why«: Problem» => Wrapped(why)?
     n
 «line: (number) => number ? Outer»
 
 skip = (n«: number») =>
-    page«: int | string» = load(n)«: number ? Problem» or { Down => 7, else other«: Problem» => "{other:?}" }
+    page«: int | string» = load(n)«: number ? Problem» or
+        Down       => 7
+        else other«: Problem» => "{other:?}"
     page
 «skip: (number) => int | string»
 
-deep = (n«: number») => load(n)«: number ? Problem» or load(n + 2)«: number ? Problem» or { Down => 1, Status(c«: int») => c } |> { x«: int» => x * 2«: int» }
+deep = (n«: number») =>
+    x«: int» = load(n)«: number ? Problem» or load(n + 2)«: number ? Problem» or
+        Down      => 1
+        Status(c«: int») => c
+    x * 2«: int»
 «deep: (number) => int»
 
-inside = (n«: number») => if (load(n)«: number ? Problem» or why«: Problem» then 5) > 4 then "yes" else "no"
+inside = (n«: number») =>
+    page«: int» = load(n)«: number ? Problem» or 5
+    if page > 4 then "yes" else "no"
 «inside: (number) => string»
 
-passed = (n«: A», f«: (A) => B ? E») => if x«: B» = f(n)«: B ? E» then x else why«: E» then why
+passed = (n«: A», f«: (A) => B ? E») => f(n)«: B ? E» |>
+    x«: B»    => x
+    why«: E»? => why
 «passed: (A, (A) => B ? E) => B | E»
 
 passed_or = (n«: A», f«: (A) => B ? E») => f(n)«: B ? E» or "none"
 «passed_or: (A, (A) => B ? E) => string | B»
 
 apart = (ns«: [number]») =>
-    if [first«: number», ...] = ns and page«: number» = load(first)«: number ? Problem» then page else why«: () | Problem» then "{why:?}"
+    ns |>
+        [first«: number», ...] => load(first)«: number ? Problem» or why«: Problem» => "{why:?}"
+        []           => "()"
 «apart: ([number]) => number | string»
 
 passed_if = (n«: A», f«: (A) => B ? E») => if f(n)«: B ? E» then "a" else "b"
@@ -68,7 +82,8 @@ export main = () =>
     b«: ([string]: string)» = keyed_why(["1", "x"])
     c«: ([int]: int)» = keyed_arms([0, 1, 2])
     print!("{a:?} {b:?} {c:?}")
-    h«: int | string» = line(0)«: int ? Outer» or why«: Outer» then "{why:?}"
+    h«: int | string» = line(0)«: int ? Outer» or
+        why«: Outer» => "{why:?}"
     print!(h)
     d«: [int]» = nested([[1, 2], [3]])
     print!("{d:?} {skip(0)«: int | string»} {skip(1)«: int | string»} {skip(2)«: int | string»}")

@@ -14,14 +14,6 @@ use crate::program::{Meaning, VariantId};
 /// The patterns for one value after another. An arm that is only `else` has none.
 type Line<'p> = Vec<Option<&'p Pattern>>;
 
-/// The failures that come into arms.
-#[derive(Clone, Copy)]
-pub(super) struct Failing<'a> {
-    pub fails: &'a Failures,
-    /// One that no arm takes stays a failure, so that is no error.
-    pub passes_rest: bool,
-}
-
 /// One kind of value that patterns can tell apart.
 struct Kind {
     /// The part of the type that it belongs to.
@@ -61,7 +53,7 @@ impl<'p> Checker<'p> {
         span: Span,
         arms: &'p [Arm],
         types: &[Type],
-        failing: Option<Failing>,
+        failing: Option<&Failures>,
         env: &mut Vec<Slot>,
         whole_function: bool,
     ) -> (Type, Failures) {
@@ -87,11 +79,6 @@ impl<'p> Checker<'p> {
         let mut leaves = Failures::new();
         if let Some(failing) = failing {
             self.failures_covered(span, arms, failing);
-            if failing.passes_rest {
-                let patterns: Vec<&'p Pattern> =
-                    Self::failure_patterns(arms).map(|(_, pattern)| pattern).collect();
-                leaves.extend(self.not_taken(&patterns, failing.fails));
-            }
         }
 
         let names = env.len();
@@ -118,8 +105,8 @@ impl<'p> Checker<'p> {
                         fits
                     }
                     Some(Choice::Failure(patterns)) => {
-                        let left = failing
-                            .map_or(Failures::new(), |failing| self.failures_left(arm, arms, failing.fails));
+                        let left =
+                            failing.map_or(Failures::new(), |fails| self.failures_left(arm, arms, fails));
                         let reasons: Vec<Type> = left
                             .into_iter()
                             .map(|reason| match reason {
@@ -171,16 +158,22 @@ impl<'p> Checker<'p> {
         if types.iter().any(|ty| self.has_any(ty)) {
             return;
         }
+        let first: Vec<Line<'p>> =
+            lines.iter().filter(|(arm, _)| !arm.is_else).map(|(_, line)| line.clone()).collect();
         for (at, (arm, line)) in lines.iter().enumerate() {
             if arm.is_else {
-                let others = lines.iter().filter(|(other, _)| !std::ptr::eq(*other, *arm));
-                let others: Vec<Line<'p>> = others.map(|(_, line)| line.clone()).collect();
-                let nothing_left = !others.is_empty() && self.missing(&others, types).is_none();
+                let nothing_left = !first.is_empty() && self.missing(&first, types).is_none();
                 self.needless(arm.span, nothing_left, "the other arms leave nothing for this `else`");
-                continue;
+                if nothing_left {
+                    continue;
+                }
             }
+            // Arms with `else` only get what the arms without it leave.
+            let taken = if arm.is_else { &first[..] } else { &[] };
             for (other, before) in &lines[..at] {
-                if !other.is_else && self.both_take([before.clone(), line.clone()], types) {
+                if other.is_else == arm.is_else
+                    && self.both_take([before.clone(), line.clone()], taken, types)
+                {
                     self.fault(arm.span, say!("this arm takes a value that another arm takes too"));
                     break;
                 }
@@ -244,8 +237,7 @@ impl<'p> Checker<'p> {
         self.type_of_pattern(pattern).is_none_or(|ty| self.meets(&ty, reason))
     }
 
-    fn failures_covered(&mut self, span: Span, arms: &'p [Arm], failing: Failing) {
-        let Failing { fails, passes_rest } = failing;
+    fn failures_covered(&mut self, span: Span, arms: &'p [Arm], fails: &Failures) {
         let patterns: Vec<(&'p Arm, &'p Pattern)> = Self::failure_patterns(arms).collect();
         let reasons: Vec<Type> = fails
             .iter()
@@ -258,26 +250,7 @@ impl<'p> Checker<'p> {
                 self.needless(pattern.span, !comes, "this failure never comes");
             }
         }
-        for (at, (arm, pattern)) in patterns.iter().enumerate() {
-            for (other, before) in &patterns[..at] {
-                if arm.is_else || other.is_else {
-                    continue;
-                }
-                let overlap = takes_all(Some(pattern))
-                    || takes_all(Some(before))
-                    || reasons.iter().any(|ty| {
-                        self.may_take(pattern, ty)
-                            && self.may_take(before, ty)
-                            && self.both_take(
-                                [vec![Some(*before)], vec![Some(*pattern)]],
-                                std::slice::from_ref(ty),
-                            )
-                    });
-                if overlap {
-                    self.fault(arm.span, say!("this arm takes a failure that another arm takes too"));
-                }
-            }
-        }
+        self.failures_shared(arms, fails);
         let all: Vec<&'p Pattern> = patterns.iter().map(|(_, pattern)| *pattern).collect();
         for arm in arms.iter().filter(|arm| arm.is_else && takes_failures(arm)) {
             let mut others = patterns.iter().filter(|(other, _)| !std::ptr::eq(*other, arm));
@@ -288,16 +261,10 @@ impl<'p> Checker<'p> {
         }
         for arm in arms {
             if arm.choices.iter().any(|choice| matches!(choice, Choice::AnyFailure(_))) {
-                if !arm.is_else && all.iter().any(|pattern| takes_all(Some(pattern))) {
-                    self.fault(arm.span, say!("this arm takes a failure that another arm takes too"));
-                }
                 return;
             }
         }
-        if passes_rest {
-            return;
-        }
-        // `else Down then ..` has no braces, so nobody would call it an arm.
+        // In `x or Down => ..`, nobody would look for more arms.
         let who = if matches!(arms, [arm] if arm.span == span) { "nothing" } else { "no arm" };
         if fails.contains(&Reason::Plain) && !all.iter().any(|pattern| takes_all(Some(pattern))) {
             self.fault(span, say!(who, " takes `? ()`"));
@@ -308,6 +275,59 @@ impl<'p> Checker<'p> {
                 self.fault(span, say!(who, " takes the failure ", missing.join(", ")));
             }
         }
+    }
+
+    /// Finds arms that take the same failure.
+    fn failures_shared(&mut self, arms: &'p [Arm], fails: &Failures) {
+        // `?` has no pattern.
+        let choices: Vec<(&'p Arm, Option<&'p Pattern>)> = arms
+            .iter()
+            .flat_map(|arm| {
+                arm.choices.iter().filter_map(move |choice| match choice {
+                    Choice::Failure(patterns) => Some((arm, Some(&patterns[0]))),
+                    Choice::AnyFailure(_) => Some((arm, None)),
+                    Choice::Value(_) => None,
+                })
+            })
+            .collect();
+        let first: Vec<Option<&'p Pattern>> =
+            choices.iter().filter(|(arm, _)| !arm.is_else).map(|(_, pattern)| *pattern).collect();
+        for (at, (arm, pattern)) in choices.iter().enumerate() {
+            // Arms with `else` only get what the arms without it leave.
+            let taken = if arm.is_else { &first[..] } else { &[] };
+            for (other, before) in &choices[..at] {
+                if other.is_else == arm.is_else && self.failure_shared([*before, *pattern], taken, fails) {
+                    self.fault(arm.span, say!("this arm takes a failure that another arm takes too"));
+                }
+            }
+        }
+    }
+
+    /// Whether one of these failures fits both patterns, and none of those in `taken`.
+    fn failure_shared(
+        &mut self,
+        both: [Option<&'p Pattern>; 2],
+        taken: &[Option<&'p Pattern>],
+        fails: &Failures,
+    ) -> bool {
+        if taken.iter().any(|pattern| takes_all(*pattern)) {
+            return false;
+        }
+        if both.iter().all(|pattern| takes_all(*pattern)) {
+            return true;
+        }
+        fails.iter().any(|reason| {
+            let Reason::Type(ty) = reason else { return false };
+            if both.iter().flatten().any(|pattern| !self.may_take(pattern, ty)) {
+                return false;
+            }
+            let taken: Vec<Line<'p>> = taken
+                .iter()
+                .filter(|pattern| pattern.is_none_or(|pattern| self.may_take(pattern, ty)))
+                .map(|pattern| vec![*pattern])
+                .collect();
+            self.both_take(both.map(|pattern| vec![pattern]), &taken, std::slice::from_ref(ty))
+        })
     }
 
     // --- one pattern
@@ -681,23 +701,35 @@ impl<'p> Checker<'p> {
         None
     }
 
-    /// Whether some value fits both lines.
-    fn both_take(&mut self, lines: [Line<'p>; 2], types: &[Type]) -> bool {
-        let Some((first, rest)) = types.split_first() else { return true };
-        if takes_all(lines[0][0]) && takes_all(lines[1][0]) {
+    /// Whether some value fits both lines, and none of those in `taken`.
+    fn both_take(&mut self, lines: [Line<'p>; 2], taken: &[Line<'p>], types: &[Type]) -> bool {
+        let Some((first, rest)) = types.split_first() else { return taken.is_empty() };
+        let column: Vec<Option<&'p Pattern>> = lines.iter().chain(taken).map(|line| line[0]).collect();
+        if column.iter().all(|pattern| takes_all(*pattern)) {
+            let taken: Vec<Line<'p>> = taken.iter().map(|line| line[1..].to_vec()).collect();
             return !self.kinds(&[], first).is_empty()
-                && self.both_take(lines.map(|line| line[1..].to_vec()), rest);
+                && self.both_take(lines.map(|line| line[1..].to_vec()), &taken, rest);
         }
-        for kind in self.kinds(&[lines[0][0], lines[1][0]], first) {
+        for kind in self.kinds(&column, first) {
+            // Which patterns take an unknown value is only known in a call.
+            if kind.part.is_open() && taken.iter().any(|line| !takes_all(line[0])) {
+                continue;
+            }
             let inside = [0, 1].map(|at| {
                 let mut inside = self.inside_pattern(lines[at][0], &kind)?;
                 inside.extend(&lines[at][1..]);
                 Some(inside)
             });
             let types: Vec<Type> = kind.holds.iter().chain(rest).cloned().collect();
-            if let [Some(a), Some(b)] = inside
-                && self.both_take([a, b], &types)
-            {
+            let [Some(a), Some(b)] = inside else { continue };
+            let mut left = Vec::new();
+            for line in taken {
+                if let Some(mut inside) = self.inside_pattern(line[0], &kind) {
+                    inside.extend(&line[1..]);
+                    left.push(inside);
+                }
+            }
+            if self.both_take([a, b], &left, &types) {
                 return true;
             }
         }

@@ -6,7 +6,7 @@
 
 use super::types::{Callee, Type};
 use super::{Checker, Key, takes_values};
-use crate::ast::{Body, Expr, ExprKind, Function, Otherwise, Outcome, Part, Step};
+use crate::ast::{Body, Expr, ExprKind, Function, Outcome, Part, Step};
 use crate::diagnostic::Span;
 use crate::program::Meaning;
 
@@ -40,10 +40,10 @@ impl<'p> Checker<'p> {
         match &place.expr.kind {
             ExprKind::Name(name) => same(self.value_of(&place.key.callee, name, place.expr.span)?),
             ExprKind::If { then, otherwise: Some(otherwise), .. } => {
-                same(self.only_one(&place.key, [&**then].into_iter().chain(alternatives(otherwise)), bad)?)
+                same(self.only_one(&place.key, [&**then, &**otherwise], bad)?)
             }
             ExprKind::Or(first, second) => same(self.only_one(&place.key, [&**first, &**second], bad)?),
-            ExprKind::OrReason { value, function, .. } => {
+            ExprKind::OrReason { value, function } => {
                 same(self.only_one(&place.key, [&**value].into_iter().chain(results(function)), bad)?)
             }
             ExprKind::Question(value) | ExprKind::Fits { value, .. } => same(value),
@@ -55,12 +55,7 @@ impl<'p> Checker<'p> {
                     .filter_map(|part| if let Part::Value(value) = part { Some(value) } else { None });
                 Some((here(self.only_one(&place.key, items, &item)?), item))
             }
-            ExprKind::For { gives, otherwise, .. } => {
-                let item = item_of(bad)?;
-                let Some(otherwise) = otherwise else { return Some((here(given(gives)), item)) };
-                let from = [given(gives)].into_iter().chain(alternatives(otherwise));
-                Some((here(self.only_one(&place.key, from, &item)?), item))
-            }
+            ExprKind::For { gives, .. } => Some((here(given(gives)), item_of(bad)?)),
             ExprKind::Access { value, name } => {
                 let record = Place { key: place.key.clone(), expr: value };
                 let mut made = record;
@@ -199,14 +194,6 @@ fn results(function: &Function) -> impl Iterator<Item = &Expr> {
 fn given(gives: &Outcome) -> &Expr {
     let (Outcome::Value(value) | Outcome::Keyed { value, .. }) = gives;
     value
-}
-
-/// What an `else` can give.
-fn alternatives(otherwise: &Otherwise) -> Vec<&Expr> {
-    match otherwise {
-        Otherwise::Gives(gives) => vec![given(gives)],
-        Otherwise::Takes(function) => results(function).collect(),
-    }
 }
 
 /// Whether a type is `bad`, or has it as a part.

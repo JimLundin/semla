@@ -1,8 +1,16 @@
 // Patterns after `or` and `else`, in steps, in keys and inside each other.
-Problem: { Down, Status: int, Text: string }
-Color: { Red, Green }
-Size: { Low }
-Reply: { Good: [Color], Bad: Problem }
+Problem:
+    Down
+    Status: int
+    Text  : string
+Color:
+    Red
+    Green
+Size:
+    Low
+Reply:
+    Good: [Color]
+    Bad : Problem
 
 load = (n«: number») =>
     n != 0 or Down?
@@ -11,17 +19,32 @@ load = (n«: number») =>
     n
 «load: (number) => number ? Problem»
 
-one = (n«: number») => load(n)«: number ? Problem» or Down then 0 or 9
+one = (n«: number») => load(n)«: number ? Problem» or
+    Down => 0
+    else => 9
 «one: (number) => int»
-chain = (n«: number») => load(n)«: number ? Problem» or Down then 1 or Status(c«: int») then c or why«: Problem» then "{why:?}"
+chain = (n«: number») => load(n)«: number ? Problem» or
+    Down      => 1
+    Status(c«: int») => c
+    else why«: Problem»  => "{why:?}"
 «chain: (number) => int | string»
-again = (n«: number») => load(n)«: number ? Problem» or Down then load(n + 5)«: number ? Problem» or why«: Problem» then 7
+again = (n«: number») => load(n)«: number ? Problem» or
+    Down => load(n + 5)«: number ? Problem» or 7
+    else => 7
 «again: (number) => int»
-some = (n«: number») => load(n)«: number ? Problem» or Status(404) then 0 or Status(_) then 1 or -1
+some = (n«: number») => load(n)«: number ? Problem» or
+    Status(404) => 0
+    else why«: Problem»    => if why == Down or why == Text("bad") then -1 else 1
 «some: (number) => int»
-partly = (n«: number») => load(n)«: number ? Problem» or Down then Status(1)? or other«: Problem» then other?
+partly = (n«: number») => load(n)«: number ? Problem» or
+    Down       => Status(1)?
+    else other«: Problem» => other?
 «partly: (number) => number ? Problem»
-piped = (n«: number») => load(n)«: number ? Problem» or Down then 1 or 2 |> { x«: int» => x * 2«: int» }
+piped = (n«: number») =>
+    x«: int» = load(n)«: number ? Problem» or
+        Down => 1
+        else => 2
+    x * 2«: int»
 «piped: (number) => int»
 
 shape = (line«: string») =>
@@ -44,13 +67,12 @@ typed = (v«: A») =>
     n + 1«: int»
 «typed: (A) => int»
 
-deep = (r«: Reply») => r |> {
+deep = (r«: Reply») => r |>
     Good([Red, ...]) => "starts red"
     Good([Green, _]) => "ends green"
     Bad(Status(404)) => "not found"
     Bad(Down)        => "down"
     else             => "else"
-}
 «deep: (Reply) => string»
 
 counted = (counts«: ([Color]: A)») => for [Red] = n«: A» in counts then n
@@ -59,12 +81,15 @@ second = (xs«: ([number]: A)») => for [1] = x«: A» in xs then x
 «second: (([number]: A)) => [A]»
 whole = (n«: number») => if n > 9 then n else Low?
 «whole: (number) => number ? Size»
-als = (n«: number») => if x«: number» = whole(n)«: number ? Size» then x else Low then 0
+als = (n«: number») => whole(n)«: number ? Size» |>
+    x«: number»    => x
+    Low? => 0
 «als: (number) => int»
 
 all = (n«: number») => one(n)«: int»
 «all: (number) => int»
-told = (f«: () => A ? E») => f()«: A ? E» or why«: E» then "[{why}]"
+told = (f«: () => A ? E») => f()«: A ? E» or
+    why«: E» => "[{why}]"
 «told: (() => A ? E) => string | A»
 
 export main = () =>
@@ -72,7 +97,8 @@ export main = () =>
     chains«: [int | string]» = for n«: int» in 0..4 then chain(n)
     agains«: [int]» = for n«: int» in 0..4 then again(n)
     somes«: [int]» = for n«: int» in 0..4 then some(n)
-    partlys«: [int | Problem]» = for n«: int» in 0..2 then partly(n)«: int ? Problem» or why«: Problem» then why
+    partlys«: [int | Problem]» = for n«: int» in 0..2 then partly(n)«: int ? Problem» or
+        why«: Problem» => why
     pipeds«: [int]» = for n«: int» in 0..4 then piped(n)
     print!("{ones:?} {chains:?} {agains:?}")
     print!("{somes:?} {partlys:?} {pipeds:?}")

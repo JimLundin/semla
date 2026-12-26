@@ -20,7 +20,7 @@ Run it with `cargo run --release -- run FILE`, and the tests with `cargo test`. 
 | File | What it does |
 | --- | --- |
 | `src/lexer.rs` | cuts the text into tokens and comments |
-| `src/layout.rs` | turns new lines and indentation into tokens |
+| `src/layout.rs` | turns new lines and indentation into tokens, and says where arms and variants start |
 | `src/parser.rs` | builds the tree, one function for each rule of the grammar |
 | `src/ast.rs` | the tree |
 | `src/format.rs` | the standard layout, and the check of `for` and `if` |
@@ -62,7 +62,7 @@ cheap = (items«: [A]») => for item«: A» in items and item.price«: number» 
 
 ## What the formatter does
 
-It decides spaces, indentation, columns, and the lines of every `for` and `if`. It leaves other line breaks, comments and single empty lines where they are, and takes away commas at the end of a line that a new line makes unnecessary. It doesn't look inside texts.
+It decides spaces, indentation, columns for arms, variants and fields, and the lines of every `for` and `if`. It leaves other line breaks, comments and single empty lines where they are, and takes away commas at the end of a line that a new line makes unnecessary. It doesn't look inside texts.
 
 ## When a mistake shows
 
@@ -72,20 +72,43 @@ An error is shown in the function that is called, together with the call that le
 
 Only when the program runs: the same key twice in a map, a text that is split at nothing, calls without end, and everything about which value something has.
 
+## Lines and brackets
+
+"One of these" is lines further in, and "all of these" is `( )`:
+
+```
+Problem:
+    Down
+    Status: int
+
+name = (n) => load(n) |>
+    page          => page.title
+    Down?         => "down"
+    Status(code)? => "status {code}"
+```
+
+- Arms stand under `value |>`, `name =` or `value or`. After them, more needs a name first.
+- A line of a type is a new variant, `int`, `number`, `string` or a list. `Id: Name | Code` joins types that have names already.
+- Braces only stand in texts. Anywhere else they give an error that says what to write.
+
+`or` belongs to the value right before it, and `and` stands between steps. So `a and b or c` is `a and (b or c)`, also outside an `if`.
+
 ## Failures
 
-`if`, `for`, `or`, `not` and `assert` catch every failure, whatever the reason. `else` and `or` can leave the reason alone or take it:
+`if`, `for`, `or`, `not` and `assert` catch every failure, whatever the reason. `or` can leave the reason alone or take it:
 
 ```
-load(n) or 0                                    // leaves it alone
-load(n) or why then "{why:?}"                   // gives it a name
-load(n) or Down then 0 or why then 1            // takes one reason, and the next `or` gets the rest
-load(n) or { Down => 0, Status(code) => code }  // takes it apart, and must cover every reason
+load(n) or 0                   // leaves it alone
+load(n) or why => "{why:?}"    // gives it a name
+
+load(n) or                     // takes it apart, and must cover every reason
+    Down         => 0
+    Status(code) => code
 ```
 
-After an `or`, a reason that doesn't fit the pattern stays a failure. It keeps its whole type: after `or Down then ..` the checker still counts with every `Problem`. So the last `or` takes a name, leaves the reason alone or has arms.
+An `if` only asks something, so it names nothing, and its `else` takes no reason. A `for` has no `else`. To take a value and a failure apart, there are arms under `|>`. Arms can't stand between an `if` or a `for` and its `then`.
 
-`else` has the same forms, after an `if` and after a `for`, but there the pattern has to take every reason. A `for` with an `else` has its tests after the last `in`. In the tree, a pattern with a `then` is the same as one arm, in `OrReason` and `Otherwise::Takes`. An `else` or `or` where nothing can fail is an error, and so is a name for a reason that is always empty.
+An `or` where nothing can fail is an error, and so is a name for a reason that is always empty. In the tree, `or` with arms is an `OrReason`, whose choices are all failures.
 
 ## Patterns
 
@@ -93,10 +116,9 @@ A pattern can stand wherever a name is given, except at the top of a file, and p
 
 | Place | A value that doesn't fit |
 | --- | --- |
-| `Sent(parcel) = order.delivery`, in the head of an `if` or a `for` | is a failure without a reason |
-| `for [Red] = Good(n) in ..` | is left out, also if there is an `else` |
+| `for [Red] = Good(n) in ..`, or `and Sent(parcel) = order.delivery` after it | is left out |
 | `[a, b] = line.split(",") or Shape(line)?`, in a line of a body | goes on to the next `or`, or leaves the function with `?` |
-| `or Down then ..` | stays a failure |
+| an arm | goes to another arm, and the arms must cover everything |
 
 In a line of a body, the parser puts an `ExprKind::Fits` around each attempt, so the checker and the interpreter need no other rule for it. On the last line of a body, `[key] = value` is a key and a value for a loop, and before that a list pattern.
 
@@ -119,7 +141,7 @@ These were not in the rules:
 | --- | --- |
 | A function that is made in a function and called there needs its `!`. Only what was sent in needs none. | `Checker::call` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed. After that anything can come out, shown as `..`, so that there is no error where there is no mistake. | `DIFFERENT_OPEN_CALLS` |
-| Methods can't be added to one part of a joined type. In `Json: { Null } \| number & (..)` they would belong to `number`, where nothing finds them. | `ty` in `src/program.rs` |
+| Methods can't be added to one part of a joined type. In `Json: Text \| number & (..)` they would belong to `number`, where nothing finds them. | `ty` in `src/program.rs` |
 | Open types, `Pair<T>`, are not followed: they fit everywhere. | `Checker::inside` |
 
 ## Answers that the interpreter needed
@@ -140,9 +162,9 @@ These were not in the specification:
 
 | Answer | Where |
 | --- | --- |
-| In a `for` that makes a map, `else [key] = value` and `else why then [key] = value` can stand too. | `Parser::alternative` |
 | After a `then` on the same line, a `for` leaves an `else` to what is around it. | `Parser::repeat` |
-| In the head of an `if`, `a or why then` ends the head, so `why` is a value there. | `Parser::ending` |
+| A function on several lines can't stand between an `if` or a `for` and its `then` either, unless it is in brackets. | `Parser::not_in_head` |
+| After `=` and `or`, a line further in is an arm if a `=>` follows its pattern. Otherwise it goes on with the line above. | `opens_body` in `src/layout.rs` |
 | The same key twice in one loop is an error. | `Interpreter::repeat` |
 | `{x:?}` writes fields in alphabetical order, and `()` as `[]`. | `Value::written` |
 | Half is rounded away from 0. | `Number::round` |
@@ -150,5 +172,6 @@ These were not in the specification:
 ## Easy to change
 
 - Open types, `Pair<T>`: `Parser::angled`, and the two fields called `open` in the tree.
+- The `& (` before methods: `Parser::with_more`, `Parser::at_methods`, and the two places with `Kind::Ampersand` in `src/layout.rs` and `src/format.rs`.
 - `"{x:?}"`: `Parser::hole`, and `as_data` in the tree.
 - The longest line for a `for` or an `if`: `WIDTH` in `src/format.rs`.

@@ -1,4 +1,6 @@
-Delivery: { Pickup, Sent: string }
+Delivery:
+    Pickup
+    Sent: string
 
 Item: (name: string, price: number)
 
@@ -22,10 +24,7 @@ numbers = (words) => for word in words then word.to_int()?
 or_zero = (words) => for word in words then word.to_int() or 0
 
 label = (shelf, name) =>
-    if count = shelf[name]
-        and count > 0
-        and not name.contains("old")
-    then "{count} left"
-    else "none"
+    count = shelf[name] or 0
+    if count > 0 and not name.contains("old") then "{count} left" else "none"
 
 made = [(items = [(name = "x", count = 2)], delivery = Pickup, buyer = "a")]

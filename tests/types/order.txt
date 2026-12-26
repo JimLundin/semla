@@ -50,42 +50,41 @@ Line: (product: string, price: number, count: int, delivery: Delivery) & (
     «Line.describe: (Line) => string»
 )
 
-Delivery: {
+Delivery:
     Waiting
     Sent    : (carrier: string, tracking: string, days: int)
     Returned: (reason: string, refund: number)
-} & (
-    delay = (delivery«: Delivery», tracking«: string», days«: number») => delivery |> {
+& (
+    delay = (delivery«: Delivery», tracking«: string», days«: number») => delivery |>
         Sent(parcel«: (carrier, days, tracking)») =>
             if parcel.tracking«: string» == tracking then
                 Sent(days = parcel.days«: int» + days, ...parcel)«: Delivery»
             else
                 delivery
         else => delivery
-    }
     «Delivery.delay: (Delivery, string, number) => Delivery»
 
-    refund = { Returned(back«: (reason: string, refund: number)») => back.refund«: number», else => 0 }
+    refund =
+        Returned(back«: (reason: string, refund: number)») => back.refund«: number»
+        else           => 0
     «Delivery.refund: (Delivery) => number»
 
-    describe = {
+    describe =
         Waiting        => "is waiting"
         Sent(parcel«: (carrier, days, tracking)»)   => "comes with {parcel.carrier«: string»} in {parcel.days«: int»} days"
         Returned(back«: (reason: string, refund: number)») => "came back: {back.reason«: string»}"
-    }
     «Delivery.describe: (Delivery) => string»
 )
 
-Payment: {
+Payment:
     Unpaid
     Card   : (last_digits: string, day: string)
     Invoice: (number: int, days: int, reminders: int = 0)
-} & (
-    describe = {
+& (
+    describe =
         Unpaid           => "not paid"
         Card(card«: (day, last_digits)»)       => "paid with card {card.last_digits«: string»} on {card.day«: string»}"
         Invoice(invoice«: (days, number, reminders)») => "invoice {invoice.number«: int»}, due in {invoice.days«: int»} days"
-    }
     «Payment.describe: (Payment) => string»
 )
 
@@ -104,8 +103,7 @@ export main = () =>
     changed«: Order» = order.fix_postcode("22222")«: Order».send("lamp", parcel)«: Order».delay("A1", 3)
     for line«: Line» in changed.lines«: [Line]» then print!(line.describe()«: string»)
     print!("{changed.customer«: (address, name)».address«: (street, town)».town«: (name: string, postcode: string)».postcode«: string»}, {changed.total()«: number»} to pay")
-    if reminded«: Order» = changed.remind()«: Order ? string» then
-        print!(reminded.payment«: Payment».describe()«: string»)
-    else problem«: string» then
-        print!(problem)
+    changed.remind()«: Order ? string» |>
+        reminded«: Order» => print!(reminded.payment«: Payment».describe()«: string»)
+        problem«: string»? => print!(problem)
 «main: () => () ! terminal»

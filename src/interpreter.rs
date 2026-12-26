@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::ast::{
-    Arm, Body, Both, Choice, Expr, ExprKind, HeadStep, Ident, ListPattern, Operator, Otherwise, Outcome,
-    Part, Pattern, PatternKind, Row, Step, TextPart, Type, TypeKind,
+    Arm, Body, Both, Choice, Expr, ExprKind, HeadStep, Ident, ListPattern, Operator, Outcome, Part, Pattern,
+    PatternKind, Row, Step, TextPart, Type, TypeKind,
 };
 use crate::diagnostic::{Diagnostic, Span};
 use crate::number::Number;
@@ -62,7 +62,6 @@ enum Done<'p> {
 struct Repeated<'p> {
     steps: &'p [HeadStep],
     gives: &'p Outcome,
-    otherwise: Option<&'p Otherwise>,
 }
 
 struct Call<'p> {
@@ -512,16 +511,9 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 Ok(value) => value,
                 Err(_) => return self.run(scope, second, last),
             },
-            ExprKind::OrReason { value, function, passes_rest } => match self.test(scope, value)? {
+            ExprKind::OrReason { value, function } => match self.test(scope, value)? {
                 Ok(value) => value,
-                Err(reason) => match self.reason(scope, function, &reason, value.span, last)? {
-                    Some(done) => return Ok(done),
-                    None if *passes_rest => {
-                        let reason = (!reason.is_nothing()).then_some(reason);
-                        return Err(Stop::Failure { reason, span: value.span });
-                    }
-                    None => return Err(self.no_arm(scope.module, function, &reason)),
-                },
+                Err(reason) => return self.reason(scope, function, &reason, value.span, last),
             },
             ExprKind::Fits { pattern, value } => {
                 let value = self.eval(scope, value)?;
@@ -540,22 +532,18 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 function,
                 around: scope.values.as_slice().into(),
             }),
-            ExprKind::If { test, then, otherwise } => {
-                let names = scope.values.len();
-                let result = match (self.tests(scope, test)?, otherwise) {
-                    (Ok(()), _) => self.run(scope, then, last)?,
-                    (Err(reason), Some(otherwise)) => {
-                        scope.values.truncate(names);
-                        self.otherwise(scope, otherwise, &reason, expr.span, last)?
+            ExprKind::If { tests, then, otherwise } => {
+                for test in tests {
+                    if self.test(scope, test)?.is_err() {
+                        return match otherwise {
+                            Some(otherwise) => self.run(scope, otherwise, last),
+                            None => Ok(Done::Value(Value::nothing())),
+                        };
                     }
-                    (Err(_), None) => Done::Value(Value::nothing()),
-                };
-                scope.values.truncate(names);
-                return Ok(result);
+                }
+                return self.run(scope, then, last);
             }
-            ExprKind::For { steps, gives, otherwise } => {
-                self.repeat(scope, expr.span, &Repeated { steps, gives, otherwise: otherwise.as_deref() })?
-            }
+            ExprKind::For { steps, gives } => self.repeat(scope, expr.span, Repeated { steps, gives })?,
         };
         Ok(Done::Value(value))
     }
@@ -844,27 +832,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         }
     }
 
-    /// Goes through steps that are no loops, until one fails. Adds their names.
-    fn tests(&mut self, scope: &mut Scope<'p>, steps: &'p [HeadStep]) -> Result<'p, Tested<'p, ()>> {
-        for step in steps {
-            let failed = match step {
-                HeadStep::Test(expr) => self.test(scope, expr)?.err(),
-                HeadStep::Match { pattern, value } => match self.test(scope, value)? {
-                    Ok(value) => (!self.fits(scope, pattern, &value)).then(Value::nothing),
-                    Err(reason) => Some(reason),
-                },
-                HeadStep::Loop { source, .. } => {
-                    return Err(self.mistake(scope.module, source.span, "a loop can only stand in a `for`"));
-                }
-            };
-            if let Some(reason) = failed {
-                return Ok(Err(reason));
-            }
-        }
-        Ok(Ok(()))
-    }
-
-    /// The arms after an `or` or an `else`, which take the reason. Gives nothing if no arm fits.
+    /// The arms after an `or`, which take the reason.
     fn reason(
         &mut self,
         scope: &mut Scope<'p>,
@@ -872,49 +840,20 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         reason: &Value<'p>,
         span: Span,
         last: bool,
-    ) -> Result<'p, Option<Done<'p>>> {
+    ) -> Result<'p, Done<'p>> {
         let names = scope.values.len();
         let module = scope.module;
         let reasons = std::slice::from_ref(reason);
         let Some(body) = self.choose(scope, &function.arms, reasons, true, span, module)? else {
-            return Ok(None);
+            let message = format!("no arm fits the failure {}", reason.written(self.program));
+            return Err(self.mistake(module, function.span, message));
         };
         let result = self.body(scope, body, last)?;
         scope.values.truncate(names);
-        Ok(Some(result))
+        Ok(result)
     }
 
-    fn no_arm(&self, module: usize, function: &crate::ast::Function, reason: &Value<'p>) -> Stop<'p> {
-        let message = format!("no arm fits the failure {}", reason.written(self.program));
-        self.mistake(module, function.span, message)
-    }
-
-    fn otherwise(
-        &mut self,
-        scope: &mut Scope<'p>,
-        otherwise: &'p Otherwise,
-        reason: &Value<'p>,
-        span: Span,
-        last: bool,
-    ) -> Result<'p, Done<'p>> {
-        match otherwise {
-            Otherwise::Gives(Outcome::Value(expr)) => self.run(scope, expr, last),
-            Otherwise::Gives(Outcome::Keyed { key, value }) => {
-                self.entry_of(scope, key, value).map(Done::Value)
-            }
-            Otherwise::Takes(function) => match self.reason(scope, function, reason, span, last)? {
-                Some(done) => Ok(done),
-                None => Err(self.no_arm(scope.module, function, reason)),
-            },
-        }
-    }
-
-    fn repeat(
-        &mut self,
-        scope: &mut Scope<'p>,
-        span: Span,
-        repeated: &Repeated<'p>,
-    ) -> Result<'p, Value<'p>> {
+    fn repeat(&mut self, scope: &mut Scope<'p>, span: Span, repeated: Repeated<'p>) -> Result<'p, Value<'p>> {
         let mut found = Vec::new();
         self.steps(scope, repeated, &mut found)?;
         if !found.iter().any(|item| matches!(item, Value::Entry(_))) {
@@ -939,56 +878,52 @@ impl<'a, 'p> Interpreter<'a, 'p> {
     fn steps(
         &mut self,
         scope: &mut Scope<'p>,
-        repeated: &Repeated<'p>,
+        Repeated { steps, gives }: Repeated<'p>,
         found: &mut Vec<Value<'p>>,
     ) -> Result<'p, ()> {
         let names = scope.values.len();
-        let (tests, rest) = repeated.steps.split_at(
-            repeated
-                .steps
-                .iter()
-                .position(|step| matches!(step, HeadStep::Loop { .. }))
-                .unwrap_or(repeated.steps.len()),
-        );
-        let done = match (self.tests(scope, tests)?, repeated.otherwise) {
-            (Err(_), None) => {
-                scope.values.truncate(names);
-                return Ok(());
-            }
-            // Then no loop comes after the tests.
-            (Err(reason), Some(otherwise)) => {
-                scope.values.truncate(names);
-                let span = repeated.steps[0].value().span;
-                Some(self.otherwise(scope, otherwise, &reason, span, false)?)
-            }
-            (Ok(()), _) if rest.is_empty() => Some(match repeated.gives {
+        let Some((step, rest)) = steps.split_first() else {
+            let done = match gives {
                 Outcome::Keyed { key, value } => Done::Value(self.entry_of(scope, key, value)?),
                 Outcome::Value(expr) => self.run(scope, expr, false)?,
-            }),
-            (Ok(()), _) => None,
-        };
-        if let Some(done) = done {
+            };
             let item = self.finish(scope.module, done)?;
             scope.values.truncate(names);
             if item.is_function() {
-                let span = repeated.gives.span();
-                return Err(self.mistake(scope.module, span, "a loop can't give functions"));
+                return Err(self.mistake(scope.module, gives.span(), "a loop can't give functions"));
             }
             found.push(item);
             return Ok(());
-        }
-        let Some((HeadStep::Loop { key, pattern, source }, rest)) = rest.split_first() else { return Ok(()) };
-        let inside = scope.values.len();
-        let value = self.eval(scope, source)?;
-        scope.values.truncate(inside);
-        let Some(entries) = value.entries() else {
-            return Err(self.not_items(scope.module, &value, source.span));
         };
-        for (at, item) in entries {
-            if key.as_ref().is_none_or(|key| self.fits(scope, key, &at)) && self.fits(scope, pattern, &item) {
-                self.steps(scope, &Repeated { steps: rest, ..*repeated }, found)?;
+        let rest = Repeated { steps: rest, gives };
+        match step {
+            HeadStep::Test(expr) => {
+                if self.test(scope, expr)?.is_ok() {
+                    self.steps(scope, rest, found)?;
+                }
             }
-            scope.values.truncate(inside);
+            HeadStep::Match { pattern, value } => {
+                if let Ok(value) = self.test(scope, value)?
+                    && self.fits(scope, pattern, &value)
+                {
+                    self.steps(scope, rest, found)?;
+                }
+            }
+            HeadStep::Loop { key, pattern, source } => {
+                let value = self.eval(scope, source)?;
+                scope.values.truncate(names);
+                let Some(entries) = value.entries() else {
+                    return Err(self.not_items(scope.module, &value, source.span));
+                };
+                for (at, item) in entries {
+                    if key.as_ref().is_none_or(|key| self.fits(scope, key, &at))
+                        && self.fits(scope, pattern, &item)
+                    {
+                        self.steps(scope, rest, found)?;
+                    }
+                    scope.values.truncate(names);
+                }
+            }
         }
         scope.values.truncate(names);
         Ok(())

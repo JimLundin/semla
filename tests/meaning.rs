@@ -76,9 +76,9 @@ fn data_is_equal_and_printed_as_written() {
     for (expression, expected) in [
         ("()", "[]"),
         ("(b = 1, a = \"x\")", "(a = \"x\", b = 1)"),
-        ("(a = 1) == (a = 1) |> { else => \"same\", ? => \"other\" }", "\"same\""),
-        ("([0] = 5, [1] = 6) == [5, 6] |> { else => \"same\", ? => \"other\" }", "\"same\""),
-        ("[1, 2] == [2, 1] |> { else => \"same\", ? => \"other\" }", "\"other\""),
+        ("if (a = 1) == (a = 1) then \"same\" else \"other\"", "\"same\""),
+        ("if ([0] = 5, [1] = 6) == [5, 6] then \"same\" else \"other\"", "\"same\""),
+        ("if [1, 2] == [2, 1] then \"same\" else \"other\"", "\"other\""),
         ("([1] = 5)", "([1] = 5)"),
         ("\"say \\\"hi\\\"\"", "\"say \\\"hi\\\"\""),
     ] {
@@ -112,8 +112,10 @@ half = (n) =>
 quarter = (n) => half(half(n)?)?
 
 export main = () =>
-    print!(quarter(8) |> { n => \"{n}\", reason? => reason })
-    print!(quarter(6) |> { n => \"{n}\", reason? => reason })
+    for n in [8, 6] then
+        quarter(n) |>
+            part    => print!(\"{part}\")
+            reason? => print!(reason)
     print!(\"{quarter(5) or 0}\")
 ");
     assert_eq!(output.unwrap(), "2\n3 is odd\n0\n");
@@ -139,43 +141,50 @@ fn failures_that_nothing_takes_care_of() {
 #[test]
 fn a_reason_can_be_left_alone_or_taken() {
     let output = run("
-Problem: { Down, Status: int }
+Problem:
+    Down
+    Status: int
 
 load = (n) =>
     n != 0 or Down?
     n != 2 or Status(500)?
     n
 
-name = (n) => load(n) or { Down => \"down\", Status(code) => \"status {code}\" }
+name = (n) => load(n) or
+    Down         => \"down\"
+    Status(code) => \"status {code}\"
 
-wrapped = (n) => load(n) or why then (n = n, why = why)?
+wrapped = (n) => load(n) or why => (n = n, why = why)?
 
-pages = (ns) => for n in ns and page = load(n) then page else why then why
+pages = (ns) => for n in ns then load(n) or why => why
 
-numbers = (words) => for word in words and n = word.to_int() then [word] = n else [word] = 0
+numbers = (words) => for word in words then [word] = word.to_int() or 0
 
 codes = (ns) =>
-    for n in ns and page = load(n) then [n] = page else {
-        Down         => [n] = -1
-        Status(code) => [n] = code
-    }
+    for n in ns then
+        load(n) |>
+            page          => [n] = page
+            Down?         => [n] = -1
+            Status(code)? => [n] = code
 
 big = (rows) =>
-    for row in rows
-        and n in row
-        and n > 1
-    then n
-    else 0 - n
+    for row in rows and n in row then
+        if n > 1 then n else 0 - n
 
 export main = () =>
     ns = [0, 1, 2]
     names = for n in ns then name(n)
     skipped = for n in ns and page = load(n) then page
     not_there = for n in ns and not load(n) then n
-    last = load(0) or load(2) or why then why
-    twice = load(0) or { Down => 4, else => 5 } |> { n => n * 2 }
-    outer = wrapped(0) or why then why
-    empty = if 1 > 2 then \"yes\" else { else => \"no\" }
+    last = load(0) or load(2) or why => why
+    half = load(0) or
+        Down => 4
+        else => 5
+    twice = half * 2
+    outer = wrapped(0) or why => why
+    empty = 1 > 2 |>
+        _ => \"yes\"
+        ? => \"no\"
     print!(\"{names:?} {skipped:?} {not_there:?} {last:?} {twice} {outer:?} {empty}\")
     all = pages(ns)
     found = numbers([\"1\", \"x\"])
@@ -190,12 +199,30 @@ export main = () =>
 }
 
 #[test]
-fn an_if_can_take_a_value_apart() {
+fn arms_take_a_value_apart() {
+    for (value, arms, expected) in [
+        ("[1, 2]", &["[a, ...rest] => rest", "else => [0]"][..], "[2]"),
+        ("[1]", &["[a, b] => b", "else => 0"], "0"),
+        ("[\"x\"][0]", &["\"x\" => 1", "else => 2", "? => 3"], "1"),
+        ("[1][3]", &["a => a", "? => 5"], "5"),
+        ("3", &["1 | 3 => \"odd\"", "else => \"other\""], "\"odd\""),
+        ("[1][3] or 4", &["n => n * 2"], "8"),
+    ] {
+        let source = format!(
+            "export main = () =>\n    x = {value} |>\n        {}\n    print!(\"{{x:?}}\")\n",
+            arms.join("\n        ")
+        );
+        assert_eq!(run(&source).unwrap(), format!("{expected}\n"), "{source}");
+    }
+}
+
+#[test]
+fn an_or_belongs_to_the_value_before_it() {
     for (expression, expected) in [
-        ("if [a, ...rest] = [1, 2] then rest else [0]", "[2]"),
-        ("if [a, b] = [1] then b else 0", "0"),
-        ("if \"x\" = [\"x\"][0] then 1 else 2", "1"),
-        ("if [a] = [1][3] then a else 5", "5"),
+        ("for n in [0, 1] and [5][n] or 7 > 6 then n", "[0, 1]"),
+        ("if 1 > 2 or 2 > 1 and 3 > 4 then 1 else 2", "2"),
+        ("for x in [[1]][3] or [8, 9] then x", "[8, 9]"),
+        ("if 1 > 2 and 1 > 2 or 2 > 1 then 1 else 2", "2"),
     ] {
         assert_eq!(value(expression), expected, "{expression}");
     }
@@ -209,12 +236,19 @@ load = (n) =>
     if n > 1 then n else \"{n} is too small\"?
 
 export main = () =>
-    if a = load!(2) and b = load!(1) then
-        print!(\"{a + b}\")
-    else why then
-        print!(why)
+    both = () =>
+        a = load!(2)?
+        b = load!(1)?
+        a + b
+    both!() |>
+        sum  => print!(\"{sum}\")
+        why? => print!(why)
+    if load!(3) and load!(0) then print!(\"both\") else print!(\"not both\")
 ";
-    assert_eq!(run(source).unwrap(), "loading 2\nloading 1\n1 is too small\n");
+    assert_eq!(
+        run(source).unwrap(),
+        "loading 2\nloading 1\n1 is too small\nloading 3\nloading 0\nnot both\n"
+    );
 }
 
 #[test]
@@ -236,8 +270,8 @@ fn mistakes_that_a_type_checker_would_find() {
     stops(&main("\"a\".len!()"), "this doesn't reach outside the program");
     stops(&main("print!((a = 1).b)"), "has no field `b`");
     stops(&main("print!(\"a\".shout())"), "has no method `shout`");
-    stops(&main("print!(3 |> { 1 => \"one\" })"), "no arm fits 3");
-    stops(&main("print!(3 |> { n: int => \"a\", 3 => \"b\" })"), "two arms fit 3");
+    stops(&main("x = 3 |>\n        1 => \"one\"\n    print!(x)"), "no arm fits 3");
+    stops(&main("x = 3 |>\n        n: int => \"a\"\n        3 => \"b\"\n    print!(x)"), "two arms fit 3");
     stops(&main("print!(\"{for n in 3 then n:?}\")"), "a list or a map is needed here");
     stops(
         "f = (a, b) => a\n\nexport main = () => print!(f(1))\n",
@@ -265,15 +299,13 @@ fn calls_on_the_last_line_can_go_on() {
     let source = "
 count = (n, sum) => if n == 0 then sum else count(n - 1, sum + n)
 
-even = (n) => n |> {
-    0 => \"even\"
+even = (n) => n |>
+    0    => \"even\"
     else => odd(n - 1)
-}
 
-odd = (n) => n |> {
-    0 => \"odd\"
-    else => even(n - 1)
-}
+odd =
+    0      => \"odd\"
+    else n => even(n - 1)
 
 export main = () =>
     print!(\"{count(1000000, 0)}\")

@@ -4,7 +4,9 @@ export Item: (name: string, count: int, price: number) & (
     worth = (item) => item.count * item.price
 )
 
-export StockError: { Unknown, Short: int }
+export StockError:
+    Unknown
+    Short: int
 
 export Stock: [Item] & (
     take = (stock, name, n) =>

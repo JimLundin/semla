@@ -4,7 +4,7 @@ apply = (n«: A», change«: (A) => B») => change(n)«: B»
 «apply: (A, (A) => B) => B»
 
 parse = (line«: int», word«: string») =>
-    word.to_int()«: int ? string» or about«: string» then Problem(line = line, about = about)?
+    word.to_int()«: int ? string» or about«: string» => Problem(line = line, about = about)?
 «parse: (int, string) => int ? Problem»
 
 // two checks before the real work, without nesting
@@ -32,15 +32,18 @@ export main = () =>
     say!("Jim")«: () ! terminal»
 
     for word«: string» in ["7", "x"] then
-        if n«: int» = parse(3, word)«: int ? Problem» then
-            print!("read {n}")
-        else p«: Problem» then
-            print!("line {p.line«: int»}: {p.about«: string»}")
+        parse(3, word)«: int ? Problem» |>
+            n«: int»  => print!("read {n}")
+            p«: Problem»? => print!("line {p.line«: int»}: {p.about«: string»}")
     for people«: int» in [3, 0, 11] then
-        if each«: number» = share(10, people)«: number ? string» then print!("{each}") else problem«: string» then print!(problem)
+        share(10, people)«: number ? string» |>
+            each«: number»     => print!("{each}")
+            problem«: string»? => print!(problem)
     attempt = () =>
         print!("trying")
         n«: int» = busy(1)«: int ? int»?
         n
-    if n«: int» = try_twice!(attempt)«: int ? int ! terminal» then print!("{n}") else code«: int» then print!("error {code}")
+    try_twice!(attempt)«: int ? int ! terminal» |>
+        n«: int»     => print!("{n}")
+        code«: int»? => print!("error {code}")
 «main: () => () ! terminal»

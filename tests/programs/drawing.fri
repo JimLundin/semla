@@ -11,14 +11,16 @@ Drawing: (
         Drawing(layers = layers, ...drawing)
 )
 
-Sight: { Shown, Hidden }
+Sight:
+    Shown
+    Hidden
 
 Layer: (name: string, sight: Sight = Shown, shapes: [Shape]) & (
     change = (layer, step) =>
         Layer(shapes = for shape in layer.shapes then step(shape), ...layer)
 )
 
-Shape: {
+Shape:
     Circle: (center: Point, radius: number, style: Style)
     Box: (
         corner: Point
@@ -28,28 +30,25 @@ Shape: {
     )
     Label: (at: Point, says: string, color: Color)
     Group: [Shape]
-} & (
+& (
     // the same change for every kind of shape, also inside groups
-    paint = (shape, color) => shape |> {
+    paint = (shape, color) => shape |>
         Circle(circle) => Circle(style.fill = color, ...circle)
         Box(box)       => Box(style.fill = color, ...box)
         Label(label)   => Label(color = color, ...label)
         Group(shapes)  => Group(for inner in shapes then inner.paint(color))
-    }
 
-    thicken = (shape, by) => shape |> {
+    thicken = (shape, by) => shape |>
         Circle(circle) => Circle(style = circle.style.thicken(by), ...circle)
         Box(box)       => Box(style = box.style.thicken(by), ...box)
         Label(_)       => shape
         Group(shapes)  => Group(for inner in shapes then inner.thicken(by))
-    }
 
-    area = {
+    area =
         Circle(circle) => 3.14159 * circle.radius * circle.radius
         Box(box)       => box.width * box.height
         Label(_)       => 0
         Group(shapes)  => list.sum(for inner in shapes then inner.area())
-    }
 )
 
 Point: (x: number, y: number)

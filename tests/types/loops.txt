@@ -5,7 +5,7 @@ Item: (name: string, count: int, price: int)
 fetch = (url«: string») => if url == "up" then (text = "hello from {url}")«: (text: string)» else "down"?
 «fetch: (string) => (text: string) ? string»
 fetch_retry = (tries«: number», url«: string») =>
-    fetch(url)«: (text: string) ? string» or problem«: string» then
+    fetch(url)«: (text: string) ? string» or problem«: string» =>
         if tries > 1 then fetch_retry(tries - 1, url)«: (text: string) ? string»? else problem?
 «fetch_retry: (number, string) => (text: string) ? string»
 // a loop that can fail: the first error leaves the function
@@ -21,18 +21,23 @@ read_or_zero = (words«: [string]») =>
 problems = (words«: [string]») =>
     for word«: string» in words and problem«: string» = failed(word)«: string ? ()» then problem
 «problems: ([string]) => [string]»
-failed = (word«: string») => if word.to_int()«: int ? string» then ()? else problem«: string» then problem
+failed = (word«: string») => word.to_int()«: int ? string» |>
+    _        => ()?
+    problem«: string»? => problem
 «failed: (string) => string ? ()»
 show = (url«: string») =>
-    if page«: (text: string)» = fetch_retry(5, url)«: (text: string) ? string» then
-        print!(page.text«: string»)
-    else problem«: string» then
-        print!("{url}: {problem}")
+    fetch_retry(5, url)«: (text: string) ? string» |>
+        page«: (text: string)»     => print!(page.text«: string»)
+        problem«: string»? => print!("{url}: {problem}")
 «show: (string) => () ! terminal»
 show_numbers = (words«: [string]») =>
-    if numbers«: [int]» = read_all(words)«: [int] ? string» then print!("{numbers:?}") else problem«: string» then print!(problem)
+    read_all(words)«: [int] ? string» |>
+        numbers«: [int]»  => print!("{numbers:?}")
+        problem«: string»? => print!(problem)
 «show_numbers: ([string]) => () ! terminal»
-gcd = (a«: number», b«: number») => if rest«: number» = a.remainder(b)«: number ? string» then gcd(b, rest)«: number» else a
+gcd = (a«: number», b«: number») => a.remainder(b)«: number ? string» |>
+    rest«: number» => gcd(b, rest)«: number»
+    ?    => a
 «gcd: (number, number) => number»
 squares_from = (n«: number») => if n * n >= 50 then [] else [n * n, ...squares_from(n + 1)«: [number]»]«: [number]»
 «squares_from: (number) => [number]»

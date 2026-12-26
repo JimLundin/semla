@@ -3,7 +3,7 @@ import file
 
 // tries again until it works; the last error is passed on
 retry = (tries, step) =>
-    step!() or problem then
+    step!() or problem =>
         if tries > 1 then retry!(tries - 1, step)? else problem?
 
 load = (url) =>
@@ -13,5 +13,7 @@ load = (url) =>
 
 export main = () =>
     for url in ["a.com", "b.com"] then
-        if page = load!(url) then print!(page) else problem then print!("{url}: {problem}")
+        load!(url) |>
+            page     => print!(page)
+            problem? => print!("{url}: {problem}")
     print!("done")
