@@ -11,10 +11,10 @@ State.find = (state«: State», id«: int») =>
     state.notes«: ([int]: string)»[id]«: string ? ()» or Missing(id)?
 «State.find: (State, int) => string ? Problem»
 
-State.all = (state«: State») =>
+State.all = state«: State» =>
     lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id}. {note}"
     (state = state, status = 200, body = lines.join("; ")«: string»)«: (body, state, status)»
-«State.all: (State) => (body: string, state: State, status: int)»
+«State.all: State => (body: string, state: State, status: int)»
 
 State.add = (state«: State», body«: string») =>
     body != "" or Empty?
@@ -57,15 +57,15 @@ State.handle = (state«: State», request«: A») => request.path«: string».sp
 «State.handle: (State, A) => (body: string, state: State, status: int) ? Problem»
 «  where A has body: string and path: string and verb: string»
 
-State.save = (state«: State») =>
+State.save = state«: State» =>
     lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id} {note}"
     file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» |>
         _        => ""
         problem«: string»? => "couldn't save: {problem}"
-«State.save: (State) => string ! file»
+«State.save: State => string ! file»
 
 // answers one request after another and never ends
-State.serve = (state«: State») =>
+State.serve = state«: State» =>
     request«: (body, path, verb)» = server.next!(8080)«: (body, path, verb) ! server»
     reply«: (body, state, status)» =
         state.handle(request)«: (body, state, status) ? Problem» or problem«: Problem» =>
@@ -74,7 +74,7 @@ State.serve = (state«: State») =>
     if trouble != "" then print!(trouble)
     server.answer!(request, reply.status«: int», reply.body«: string»)«: () ! server»
     reply.state«: State».serve!()«: never ! file & server & terminal»
-«State.serve: (State) => never ! file & server & terminal»
+«State.serve: State => never ! file & server & terminal»
 
 Problem:
     Missing   : int
@@ -87,7 +87,7 @@ Problem.status =
     Missing(_) | NoPage => 404
     BadId(_) | Empty    => 400
     NotAllowed(_)       => 405
-«Problem.status: (Problem) => int»
+«Problem.status: Problem => int»
 
 Problem.explain =
     Missing(id«: int»)      => "there is no note {id}"
@@ -95,11 +95,11 @@ Problem.explain =
     NotAllowed(verb«: string») => "{verb} doesn't work here"
     BadId(written«: string»)   => "{written} is not a note number"
     Empty            => "a note can't be empty"
-«Problem.explain: (Problem) => string»
+«Problem.explain: Problem => string»
 
-read_id = (written«: string») =>
+read_id = written«: string» =>
     written.to_int()«: int ? string» or BadId(written)?
-«read_id: (string) => int ? Problem»
+«read_id: string => int ? Problem»
 
 export main = () =>
     State(notes = (), next = 1).serve!()«: never ! file & server & terminal»

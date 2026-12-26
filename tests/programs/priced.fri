@@ -2,7 +2,7 @@
 import list
 
 // what it costs, in kronor
-export price: (This) => number
+export price: This => number
 
-export total = (things) =>
+export total = things =>
     list.sum(for thing in things then thing.price())

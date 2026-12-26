@@ -5,49 +5,49 @@ Problem:
     Down
     Status: int
 
-load = (n) =>
+load = n =>
     n != 0 or Down?
     n != 2 or Status(500)?
     n
 
-keyed = (words) =>
+keyed = words =>
     for word in words then [word] = word.to_int() or 0
 
-keyed_why = (words) =>
+keyed_why = words =>
     for word in words then
         word.to_int() |>
             n    => [word] = "{n}"
             why? => [word] = why
 
-keyed_arms = (ns) =>
+keyed_arms = ns =>
     for n in ns then
         load(n) |>
             page       => [n] = page
             Down?      => [n] = -1
             Status(c)? => [n] = c
 
-nested = (rows) =>
+nested = rows =>
     for row in rows and n in row then
         if n > 1 then n else row.len()
 
-line = (n) =>
+line = n =>
     load(n) or
         why => Wrapped(why)?
     n
 
-skip = (n) =>
+skip = n =>
     page = load(n) or
         Down       => 7
         else other => "{other:?}"
     page
 
-deep = (n) =>
+deep = n =>
     x = load(n) or load(n + 2) or
         Down      => 1
         Status(c) => c
     x * 2
 
-inside = (n) =>
+inside = n =>
     page = load(n) or 5
     if page > 4 then "yes" else "no"
 
@@ -57,7 +57,7 @@ passed = (n, f) => f(n) |>
 
 passed_or = (n, f) => f(n) or "none"
 
-apart = (ns) =>
+apart = ns =>
     ns |>
         [first, ...] => load(first) or why => "{why:?}"
         []           => "()"
@@ -74,8 +74,8 @@ export main = () =>
     print!(h)
     d = nested([[1, 2], [3]])
     print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
-    e = passed(0, (n) => load(n)?)
-    f = passed_or(0, (n) => load(n)?)
+    e = passed(0, n => load(n)?)
+    f = passed_or(0, n => load(n)?)
     i = apart([2])
-    g = passed_if(0, (n) => load(n)?)
+    g = passed_if(0, n => load(n)?)
     print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")

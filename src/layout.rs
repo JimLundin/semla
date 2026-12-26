@@ -223,7 +223,7 @@ impl Arranger<'_> {
 }
 
 /// Whether the line that starts with this token is the first of a body.
-pub(crate) fn opens_body(tokens: &[Token], index: usize) -> bool {
+fn opens_body(tokens: &[Token], index: usize) -> bool {
     let Some(previous) = index.checked_sub(1).map(|previous| tokens[previous].kind) else { return false };
     match previous {
         Kind::Arrow | Kind::Then | Kind::Else | Kind::PipeInto | Kind::Colon => true,
@@ -233,7 +233,7 @@ pub(crate) fn opens_body(tokens: &[Token], index: usize) -> bool {
 }
 
 /// Whether the line that starts with this token is an arm, `pattern => ..`.
-fn starts_arm(tokens: &[Token], index: usize) -> bool {
+pub(crate) fn starts_arm(tokens: &[Token], index: usize) -> bool {
     let mut depth = 0;
     for (at, token) in tokens.iter().enumerate().skip(index) {
         if depth == 0 && at > index && token.first {

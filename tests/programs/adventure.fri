@@ -9,7 +9,7 @@ Room.exit = (room, way) =>
     fits = for exit in room.exits and exit.way == way then exit
     fits.first() or "you can't go {way}"?
 
-Room.ways = (room) =>
+Room.ways = room =>
     for exit in room.exits then exit.way
 
 Exit: (way: string, to: string)
@@ -25,13 +25,13 @@ Game: (
     gate : Gate = Closed
 )
 
-Game.room = (game) =>
+Game.room = game =>
     rooms[game.here] or "there is no such room"?
 
-Game.things = (game) =>
+Game.things = game =>
     game.lying[game.here] or []
 
-Game.look = (game) =>
+Game.look = game =>
     room = game.room()?
     "{room.about} You see {listed(game.things())}. You can go {listed(room.ways())}."
 
@@ -49,7 +49,7 @@ Game.take = (game, thing) =>
     after = Game(bag = [...game.bag, thing], lying = ([game.here] = left, ...game.lying), ...game)
     (game = after, says = "You take the {thing}.")
 
-Game.unlock = (game) =>
+Game.unlock = game =>
     game.here == "garden" or "there is nothing to unlock here"?
     game.bag.contains("key") or "you need a key"?
     (game = Game(gate = Open, ...game), says = "The gate opens. You are out!")
@@ -66,12 +66,12 @@ Game.play = (game, line) => line.split(" ") |>
     else [word, ...] => "I don't understand {word}"?
     [] => "say something"?
 
-Game.to_text = (game) =>
+Game.to_text = game =>
     lying = for [room] = found in game.lying then [room, found.join(",")].join("=")
     [game.here, game.bag.join(","), ...lying].join("\n")
 
 // one line after another, until the gate is open or there are no more lines
-Game.play_all = (game) =>
+Game.play_all = game =>
     input.line!() |>
         line => game.play_line!(line)
         ?    => game
@@ -101,10 +101,10 @@ listed =
         start = most.join(", ")
         "{start} and {last}"
 
-names = (written) =>
+names = written =>
     for name in written.split(",") and name != "" then name
 
-from_text = (saved) =>
+from_text = saved =>
     [here, bag, ...lines] = saved.split("\n") or "the saved game is too short"?
     lying = for line in lines then line.split("=") |>
         [room, written] => [room] = names(written)

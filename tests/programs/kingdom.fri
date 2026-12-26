@@ -7,13 +7,13 @@ World.harvest = (world, who, where, amount) =>
     richer = Player([where] = city.store("grain", amount), ...player)
     World([who] = richer, ...world)
 
-World.end_turn = (world) =>
+World.end_turn = world =>
     players = for [who] = player in world then [who] = player.end_turn()
     World(turn = world.turn + 1, ...players)
 
 Player: (gold: int, [string]: City)
 
-Player.end_turn = (player) =>
+Player.end_turn = player =>
     cities = for [where] = city in player then
         [where] = City(work = city.work.end_turn(), ...city)
     Player(...player, ...cities)

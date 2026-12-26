@@ -190,7 +190,8 @@ impl<'p> Checker<'p> {
             Type::Joined(parts) => {
                 let mut shown: Vec<String> = Vec::new();
                 for ty in parts.iter() {
-                    let text = if *ty == Type::Any { "..".to_string() } else { self.show(ty, letters) };
+                    let text =
+                        if *ty == Type::Any { "..".to_string() } else { closed(self.show(ty, letters)) };
                     // An unknown type that is used as a list looks like any other list.
                     if !shown.contains(&text) {
                         shown.push(text);
@@ -277,8 +278,16 @@ impl<'p> Checker<'p> {
 
     fn show_function(&self, takes: &[Type], outcome: &Outcome, letters: &mut Letters) -> String {
         let takes: Vec<String> = takes.iter().map(|ty| self.show(ty, letters)).collect();
-        let mut text = format!("({}) => {}", takes.join(", "), self.show(&outcome.gives, letters));
-        if let Some(fails) = self.failures(&outcome.fails, letters) {
+        let takes = match &takes[..] {
+            [only] if only != "()" => closed(only.clone()),
+            all => format!("({})", all.join(", ")),
+        };
+        let gives = self.show(&outcome.gives, letters);
+        let fails = self.failures(&outcome.fails, letters);
+        // Without brackets, a `?` or a `!` would belong to the function that it gives.
+        let is_plain = fails.is_none() && self.effects(&outcome.outside).is_none();
+        let mut text = format!("{takes} => {}", if is_plain { gives } else { closed(gives) });
+        if let Some(fails) = fails {
             text.push_str(&format!(" ? {fails}"));
         }
         if let Some(outside) = self.effects(&outcome.outside) {
@@ -376,7 +385,7 @@ impl<'p> Checker<'p> {
         lines
     }
 
-    /// `cheap: ([A]) => [A]`, and under it what `A` must have. It starts with the letters that the
+    /// `cheap: [A] => [A]`, and under it what `A` must have. It starts with the letters that the
     /// function itself uses, so the hints inside it can use the same ones.
     fn describe(&self, key: &Key, letters: &mut Letters) -> String {
         let Some(outcome) = self.table.get(key) else { return String::new() };
@@ -487,4 +496,20 @@ impl<'p> Checker<'p> {
         text.extend(effects.map(|outside| format!(" ! {outside}")));
         (!text.is_empty()).then(|| format!(": {text}"))
     }
+}
+
+/// The type of a function needs brackets next to a `|`, or before another `=>`.
+fn closed(text: String) -> String {
+    let mut depth = 0;
+    let mut previous = ' ';
+    for letter in text.chars() {
+        match letter {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '>' if depth == 0 && previous == '=' => return format!("({text})"),
+            _ => {}
+        }
+        previous = letter;
+    }
+    text
 }

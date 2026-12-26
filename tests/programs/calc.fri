@@ -39,17 +39,17 @@ single =
                 "a ) is missing"?
         else Sign(s) => "did not expect {s}"?
 
-more_products = (left) => next_name(left.rest) |>
+more_products = left => next_name(left.rest) |>
     "*" =>
         right = single(left.rest.skip(1))?
         more_products((value = left.value * right.value, rest = right.rest))?
     else => left
 
-products = (tokens) =>
+products = tokens =>
     left = single(tokens)?
     more_products(left)?
 
-more_sums = (left) => next_name(left.rest) |>
+more_sums = left => next_name(left.rest) |>
     "+" =>
         right = products(left.rest.skip(1))?
         more_sums((value = left.value + right.value, rest = right.rest))?
@@ -58,11 +58,11 @@ more_sums = (left) => next_name(left.rest) |>
         more_sums((value = left.value - right.value, rest = right.rest))?
     else => left
 
-sums = (tokens) =>
+sums = tokens =>
     left = products(tokens)?
     more_sums(left)?
 
-calculate = (written) =>
+calculate = written =>
     result = sums(read_tokens(written.chars()))?
     result.rest |>
         []           => result.value

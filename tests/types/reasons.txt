@@ -5,77 +5,77 @@ Problem:
     Down
     Status: int
 
-load = (n«: number») =>
+load = n«: number» =>
     n != 0 or Down?
     n != 2 or Status(500)?
     n
-«load: (number) => number ? Problem»
+«load: number => number ? Problem»
 
-keyed = (words«: [string]») =>
+keyed = words«: [string]» =>
     for word«: string» in words then [word] = word.to_int()«: int ? string» or 0
-«keyed: ([string]) => ([string]: int)»
+«keyed: [string] => ([string]: int)»
 
-keyed_why = (words«: [string]») =>
+keyed_why = words«: [string]» =>
     for word«: string» in words then
         word.to_int()«: int ? string» |>
             n«: int»    => [word] = "{n}"
             why«: string»? => [word] = why
-«keyed_why: ([string]) => ([string]: string)»
+«keyed_why: [string] => ([string]: string)»
 
-keyed_arms = (ns«: [number]») =>
+keyed_arms = ns«: [number]» =>
     for n«: number» in ns then
         load(n)«: number ? Problem» |>
             page«: number»       => [n] = page
             Down?      => [n] = -1
             Status(c«: int»)? => [n] = c
-«keyed_arms: ([number]) => ([number]: int)»
+«keyed_arms: [number] => ([number]: int)»
 
-nested = (rows«: [[number]]») =>
+nested = rows«: [[number]]» =>
     for row«: [number]» in rows and n«: number» in row then
         if n > 1 then n else row.len()«: int»
-«nested: ([[number]]) => [int]»
+«nested: [[number]] => [int]»
 
-line = (n«: number») =>
+line = n«: number» =>
     load(n)«: number ? Problem» or
         why«: Problem» => Wrapped(why)?
     n
-«line: (number) => number ? Outer»
+«line: number => number ? Outer»
 
-skip = (n«: number») =>
+skip = n«: number» =>
     page«: int | string» = load(n)«: number ? Problem» or
         Down       => 7
         else other«: Problem» => "{other:?}"
     page
-«skip: (number) => int | string»
+«skip: number => int | string»
 
-deep = (n«: number») =>
+deep = n«: number» =>
     x«: int» = load(n)«: number ? Problem» or load(n + 2)«: number ? Problem» or
         Down      => 1
         Status(c«: int») => c
     x * 2«: int»
-«deep: (number) => int»
+«deep: number => int»
 
-inside = (n«: number») =>
+inside = n«: number» =>
     page«: int» = load(n)«: number ? Problem» or 5
     if page > 4 then "yes" else "no"
-«inside: (number) => string»
+«inside: number => string»
 
-passed = (n«: A», f«: (A) => B ? E») => f(n)«: B ? E» |>
+passed = (n«: A», f«: A => B ? E») => f(n)«: B ? E» |>
     x«: B»    => x
     why«: E»? => why
-«passed: (A, (A) => B ? E) => B | E»
+«passed: (A, A => B ? E) => B | E»
 
-passed_or = (n«: A», f«: (A) => B ? E») => f(n)«: B ? E» or "none"
-«passed_or: (A, (A) => B ? E) => string | B»
+passed_or = (n«: A», f«: A => B ? E») => f(n)«: B ? E» or "none"
+«passed_or: (A, A => B ? E) => string | B»
 
-apart = (ns«: [number]») =>
+apart = ns«: [number]» =>
     ns |>
         [first«: number», ...] => load(first)«: number ? Problem» or why«: Problem» => "{why:?}"
         []           => "()"
-«apart: ([number]) => number | string»
+«apart: [number] => number | string»
 
-passed_if = (n«: A», f«: (A) => B ? E») => if f(n)«: B ? E» then "a" else "b"
-«passed_if: (A, (A) => B ? E) => string»
+passed_if = (n«: A», f«: A => B ? E») => if f(n)«: B ? E» then "a" else "b"
+«passed_if: (A, A => B ? E) => string»
 
 export main = () =>
     a«: ([string]: int)» = keyed(["1", "x"])
@@ -87,9 +87,9 @@ export main = () =>
     print!(h)
     d«: [int]» = nested([[1, 2], [3]])
     print!("{d:?} {skip(0)«: int | string»} {skip(1)«: int | string»} {skip(2)«: int | string»}")
-    e«: int | Problem» = passed(0, (n«: int») => load(n)«: int ? Problem»?)
-    f«: int | string» = passed_or(0, (n«: int») => load(n)«: int ? Problem»?)
+    e«: int | Problem» = passed(0, n«: int» => load(n)«: int ? Problem»?)
+    f«: int | string» = passed_or(0, n«: int» => load(n)«: int ? Problem»?)
     i«: int | string» = apart([2])
-    g«: string» = passed_if(0, (n«: int») => load(n)«: int ? Problem»?)
+    g«: string» = passed_if(0, n«: int» => load(n)«: int ? Problem»?)
     print!("{deep(0)«: int»} {deep(1)«: int»} {inside(0)«: string»} {inside(1)«: string»} {e:?} {f} {g} {i}")
 «main: () => () ! terminal»

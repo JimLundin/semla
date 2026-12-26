@@ -75,8 +75,8 @@ export main = () =>
         Layer(name = "ground", shapes = [house])
     ])
     changed = drawing
-        .on_layer("ground", (shape) => shape.paint(red))
-        .on_layer("sky", (shape) => shape.thicken(2))
+        .on_layer("ground", shape => shape.paint(red))
+        .on_layer("sky", shape => shape.thicken(2))
     for layer in changed.layers
         and shape in layer.shapes
     then print!("{layer.name}: {shape.area()} {shape:?}")

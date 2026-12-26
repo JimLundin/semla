@@ -2,19 +2,19 @@
 Drink: (name: string, price: number)
 Name: string
 
-Name.shout = (name) => "{name}!"
+Name.shout = name => "{name}!"
 
-command = (line) => line.split(" ").first() or ""
+command = line => line.split(" ").first() or ""
 
-total = (items) => items.fold(0, (sum, item) => sum + item.price)
+total = items => items.fold(0, (sum, item) => sum + item.price)
 
-count = (items) => items.fold((), (all, item) => ([item.name] = (all[item.name] or 0) + 1, ...all))
+count = items => items.fold((), (all, item) => ([item.name] = (all[item.name] or 0) + 1, ...all))
 
-last = (items) => items.skip(items.len() - 1).first()?
+last = items => items.skip(items.len() - 1).first()?
 
-call = (name) => name.shout()
+call = name => name.shout()
 
-small = (word) => word.len() < 5?
+small = word => word.len() < 5?
 
 apply = (items, start, step) => items |>
     [] => start

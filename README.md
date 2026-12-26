@@ -53,8 +53,8 @@ Every expression in the tree has a number, a `NodeId`, so that later stages can 
 `rostfri types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
 
 ```text
-cheap = (items«: [A]») => for item«: A» in items and item.price«: number» < 50 then item
-«cheap: ([A]) => [A]»
+cheap = items«: [A]» => for item«: A» in items and item.price«: number» < 50 then item
+«cheap: [A] => [A]»
 «  where A has price: number»
 ```
 
@@ -81,7 +81,7 @@ Problem:
     Down
     Status: int
 
-name = (n) => load(n) |>
+name = n => load(n) |>
     page          => page.title
     Down?         => "down"
     Status(code)? => "status {code}"
@@ -91,6 +91,8 @@ name = (n) => load(n) |>
 - A line of a type is a new variant, `int`, `number`, `string` or a list. `Id: Name | Code` joins types that have names already.
 - Braces only stand in texts. Anywhere else they give an error that says what to write.
 
+A function with one parameter has no brackets, `item => item.cost`, and neither has its type, `This => number`. With several or none they are `(a, b) => ..` and `() => ..`. In a pattern, `=>` ends the type, so `n: number => ..` is an arm. The type of a function stands in brackets next to a `|`, in a pattern, or as the only parameter: `(int => int) => int`.
+
 `or` belongs to the value right before it, and `and` stands between steps. So `a and b or c` is `a and (b or c)`, also outside an `if`.
 
 ## Methods and traits
@@ -99,9 +101,9 @@ A method has a line of its own, `Type.name = ..`:
 
 ```
 // json.fri
-export text: (This) => string
+export text: This => string
 
-string.text = (word) => "'{word}'"
+string.text = word => "'{word}'"
 [].text =
     [...items] => "a list"
     else map   => "a map"
@@ -117,7 +119,7 @@ Cell.sign =
     Free  => "."
     Cross => "x"
 
-Cell.json.text = (cell) => cell.sign()
+Cell.json.text = cell => cell.sign()
 ```
 
 - It stands in the file of its type. If it keeps a trait, it can also stand in the file of the trait, for a type from anywhere. Two files can't both do that for one type, because they would have to import each other.

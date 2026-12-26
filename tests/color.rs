@@ -27,7 +27,7 @@ fn a_name_that_looks_like_a_type_is_a_name() {
 
 #[test]
 fn functions_are_colored_where_they_are_named_and_called() {
-    let source = "a = (x) => b!(x.c())\nd =\n    0 => 1\ne = (f = a)\nprice: (This) => int ! file & net";
+    let source = "a = (x, y) => b!(x.c())\nd =\n    0 => 1\ne = (f = a)\nprice: This => int ! file & net";
     assert_eq!(pieces(source, Color::Function), ["a", "b", "c", "d", "price", "file", "net"]);
 }
 
@@ -48,7 +48,15 @@ fn a_file_that_is_not_rostfri_has_no_colors() {
 
 #[test]
 fn a_method_has_the_colors_of_its_type_and_a_function() {
-    let source = "X.b =\n    x: int => int\nnumber.p.c = (x) => string.d\n[].string = (x) => x";
+    let source = "X.b =\n    x: int => int\nnumber.p.c = x => string.d\n[].string = x => x";
     assert_eq!(pieces(source, Color::Type), ["X", "int", "number"]);
     assert_eq!(pieces(source, Color::Function), ["b", "c", "string"]);
+}
+
+#[test]
+fn an_arrow_stands_in_a_type_or_before_a_value() {
+    let source =
+        "export p: (This, int => int) => int\na = int: int => int\nb =\n    c: int => int\nX: (d: int)";
+    assert_eq!(pieces(source, Color::Type), ["This", "int", "int", "int", "int", "int", "X", "int"]);
+    assert_eq!(pieces(source, Color::Function), ["p", "a", "b"]);
 }

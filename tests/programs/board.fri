@@ -28,10 +28,10 @@ Board.cell = (board, spot) =>
 Board.place = (board, spot, player) =>
     Board([...([spot] = player, ...board)])
 
-Board.free = (board) =>
+Board.free = board =>
     for [spot] = Free in board then spot
 
-Board.outcome = (board) =>
+Board.outcome = board =>
     rows = for line in lines then for i in line then board.cell(i)
     winners =
         for row in rows
@@ -61,7 +61,7 @@ Board.best_of = (board, player, spots, found) => spots |>
         next = if mine > found.score then (spot = spot, score = mine) else found
         if mine == 1 then next else board.best_of(player, rest, next)
 
-Board.draw = (board) =>
+Board.draw = board =>
     signs = for [spot] = mark in board then
         if spot == 2 or spot == 5 then "{mark.sign()}/" else mark.sign()
     signs.join("")

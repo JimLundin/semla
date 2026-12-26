@@ -10,7 +10,7 @@ Json:
     string
     [Json]
 
-peek = (text) =>
+peek = text =>
     text.first() or "the end"
 
 trim =
@@ -37,7 +37,7 @@ digits =
     [c, ...rest] => if "-0123456789.".contains(c) then [c, ...digits(rest)] else []
     []           => []
 
-read_number = (text) =>
+read_number = text =>
     found = digits(text)
     n = found.join("").to_number()?
     (value = n, rest = text.skip(found.len()))
@@ -73,7 +73,7 @@ read_fields = (found, text) =>
         [r"}", ...rest] => (value = Object(...all), rest = rest)
         else rest       => "expected a comma or closing brace but found {peek(rest)}"?
 
-read_value = (text) =>
+read_value = text =>
     start = trim(text)
     start |>
         [r"{", ...rest] => trim(rest) |>
@@ -88,13 +88,13 @@ read_value = (text) =>
         ["n", ...] => read_word(start, "null", Null)?
         else => read_number(start)?
 
-read_json = (text) =>
+read_json = text =>
     found = read_value(text.chars())?
     trim(found.rest) |>
         []   => found.value
         else => "there is something after the end"?
 
-quote = (text) =>
+quote = text =>
     safe = for c in text.chars() then
         c |>
             "\"" | "\\" => "\\{c}"
@@ -118,7 +118,7 @@ write_json =
         inside = parts.join(", ")
         "{{{inside}}}"
 
-show = (text) =>
+show = text =>
     read_json(text) |>
         json     => print!(write_json(json))
         problem? => print!("problem: {problem}")

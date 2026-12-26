@@ -20,11 +20,11 @@ sort = (items, before) => items |>
         others = for item in rest and not before(item, middle) then item
         [...sort(smaller, before), middle, ...sort(others, before)]
 
-words = (line) =>
+words = line =>
     line != "" or "empty line"?
     line.split(" ")
 
-run = (line) =>
+run = line =>
     words(line) |>
         found    => told(found)
         problem? => "failed: {problem}"
@@ -45,7 +45,7 @@ ends =
         n = other.len()
         "{n} items"
 
-show = (items) =>
+show = items =>
     list.join(for n in items then "{n}", " ")
 
 export main = () =>

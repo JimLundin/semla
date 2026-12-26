@@ -6,7 +6,7 @@ Progress:
 
 Task: (id: int, title: string, progress: Progress = Todo)
 
-Task.show = (task) =>
+Task.show = task =>
     mark = if task.progress == Done then "x" else " "
     "[{mark}] {task.id} {task.title}"
 
@@ -48,7 +48,7 @@ Command:
     Finish: int
     Show
 
-read_command = (line) =>
+read_command = line =>
     words = line.split(" ")
     rest = words.skip(1).join(" ")
     name = words.first() or ""

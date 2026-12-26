@@ -26,14 +26,14 @@ read_line = (line, number) =>
     amount = written.to_int() or Amount(number)?
     Expense(day = day, kind = kind, amount = amount, currency = currency)
 
-read_expenses = (content) =>
+read_expenses = content =>
     for [at] = line in content.split("\n") and line != "" then read_line(line, at + 1)?
 
-fetch_rate = (currency) =>
+fetch_rate = currency =>
     page = net.get!("rates/{currency}") or Offline?
     page.to_int() or Unknown(currency)?
 
-fetch_rates = (expenses) =>
+fetch_rates = expenses =>
     currencies = expenses.fold([], (seen, e) =>
         if seen.contains(e.currency) then seen else [...seen, e.currency]
     )
@@ -45,7 +45,7 @@ totals = (expenses, rates) => expenses.fold((), (found, expense) =>
     ([expense.kind] = before + expense.amount * rate, ...found)
 )
 
-summary = (found) =>
+summary = found =>
     kinds = for [kind] = amount in found then (kind = kind, amount = amount)
     ranked = kinds.sort((a, b) => a.amount > b.amount?)
     lines = for one in ranked then "{one.kind}: {one.amount} kr"
@@ -60,7 +60,7 @@ make_report = (from, to) =>
     file.write!(to, report) or Full?
     report
 
-show = (name) =>
+show = name =>
     text =
         make_report!("{name}.txt", "{name}-report.txt") or
             Fields(line) => "line {line} needs four parts"

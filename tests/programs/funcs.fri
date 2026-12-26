@@ -12,18 +12,18 @@ share = (total, people) =>
     half = total / 2
     half + people
 
-try_twice = (step) => step!() or step!()?
+try_twice = step => step!() or step!()?
 
-busy = (n) => if n > 0 then 404? else n
+busy = n => if n > 0 then 404? else n
 
 export main = () =>
     step = 10
-    add = (x) => x + step
+    add = x => x + step
     a = apply(1, add)
     b = add(5)
     print!("{a} {b}")
 
-    say = (name) => print!("hello {name}")
+    say = name => print!("hello {name}")
     say!("Jim")
 
     for word in ["7", "x"] then

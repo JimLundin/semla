@@ -41,11 +41,11 @@ pub enum ItemKind {
     Import(Ident),
     /// `Point: (x: int)`, or `Pair<T>: ..` with open types
     Type { name: Ident, open: Vec<Ident>, definition: Type },
-    /// `Point.sum = (point) => ..`
+    /// `Point.sum = point => ..`
     Method(Method),
-    /// `price: (This) => number`
+    /// `price: This => number`
     Trait { name: Ident, signature: Signature },
-    /// `total = (things) => ..`
+    /// `total = things => ..`
     Value { name: Ident, value: Expr },
 }
 
@@ -191,7 +191,7 @@ pub enum ExprKind {
     /// `Unknown?` or `f()?`. After an `or` it covers only the last attempt, so
     /// `a or b?` is `Or(a, Question(b))`.
     Question(Box<Expr>),
-    /// `value |>` with arms under it, or `value |> (x) => ..`
+    /// `value |>` with arms under it, or `value |> x => ..`
     Pipe {
         value: Box<Expr>,
         function: Function,
@@ -280,7 +280,7 @@ pub enum Outcome {
     },
 }
 
-/// `(a, b) => ..` has one arm that takes each parameter as a pattern. Otherwise each arm has a line.
+/// `x => ..` and `(a, b) => ..` have one arm, which takes each parameter as a pattern. Otherwise each arm has a line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     pub span: Span,

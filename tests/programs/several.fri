@@ -10,7 +10,7 @@ FileError:
 ParseError:
     Empty
 
-get = (url) =>
+get = url =>
     url != "" or Down?
     url != "old" or Status(404)?
     net.get!(url) or Down?

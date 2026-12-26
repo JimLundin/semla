@@ -3,7 +3,7 @@ NetError:
     Status: int
 FileError:
     Full
-load = (n) =>
+load = n =>
     n != 0 or Down?
     n != 1 or Full?
     n != 2 or Status(500)?

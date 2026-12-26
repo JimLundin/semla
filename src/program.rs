@@ -542,7 +542,7 @@ impl<'p> Program<'p> {
             None => {
                 let message = format!("this type isn't from this file, and `{name}` is no trait in it");
                 return Err(Diagnostic::new(method.owner_span.to(name_span), message)
-                    .help(format!("write a function, `{name} = ..`, or a trait, `{name}: (This) => ..`")));
+                    .help(format!("write a function, `{name} = ..`, or a trait, `{name}: This => ..`")));
             }
         };
 

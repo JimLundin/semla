@@ -121,10 +121,10 @@ fn loops_and_conditions() {
 #[test]
 fn a_failure_goes_out_until_something_takes_it() {
     let output = run("
-half = (n) =>
+half = n =>
     if n % 2 == 0 then n / 2 else \"{n} is odd\"?
 
-quarter = (n) => half(half(n)?)?
+quarter = n => half(half(n)?)?
 
 export main = () =>
     for n in [8, 6] then
@@ -138,7 +138,7 @@ export main = () =>
 
 #[test]
 fn failures_that_nothing_takes_care_of() {
-    let half = "half = (n) => if n % 2 == 0 then n / 2 else \"odd\"?\n\n";
+    let half = "half = n => if n % 2 == 0 then n / 2 else \"odd\"?\n\n";
     stops(
         &format!("{half}export main = () =>\n    x = half(3)\n    print!(\"{{x}}\")\n"),
         "a.fri 4: this failed with \"odd\"",
@@ -148,7 +148,7 @@ fn failures_that_nothing_takes_care_of() {
     stops("export main = () =>\n    x = [1][4]\n    print!(\"{x}\")\n", "a.fri 2: this failed, and nothing");
     // A failure on the last line, passed on through functions that don't mark it.
     stops(
-        &format!("{half}middle = (n) => half(n)\n\nexport main = () => print!(\"{{middle(3) or 0}}\")\n"),
+        &format!("{half}middle = n => half(n)\n\nexport main = () => print!(\"{{middle(3) or 0}}\")\n"),
         "a.fri 3: this failed with \"odd\"",
     );
 }
@@ -160,29 +160,29 @@ Problem:
     Down
     Status: int
 
-load = (n) =>
+load = n =>
     n != 0 or Down?
     n != 2 or Status(500)?
     n
 
-name = (n) => load(n) or
+name = n => load(n) or
     Down         => \"down\"
     Status(code) => \"status {code}\"
 
-wrapped = (n) => load(n) or why => (n = n, why = why)?
+wrapped = n => load(n) or why => (n = n, why = why)?
 
-pages = (ns) => for n in ns then load(n) or why => why
+pages = ns => for n in ns then load(n) or why => why
 
-numbers = (words) => for word in words then [word] = word.to_int() or 0
+numbers = words => for word in words then [word] = word.to_int() or 0
 
-codes = (ns) =>
+codes = ns =>
     for n in ns then
         load(n) |>
             page          => [n] = page
             Down?         => [n] = -1
             Status(code)? => [n] = code
 
-big = (rows) =>
+big = rows =>
     for row in rows and n in row then
         if n > 1 then n else 0 - n
 
@@ -246,7 +246,7 @@ fn an_or_belongs_to_the_value_before_it() {
 #[test]
 fn a_test_can_reach_outside() {
     let source = "
-load = (n) =>
+load = n =>
     print!(\"loading {n}\")
     if n > 1 then n else \"{n} is too small\"?
 
@@ -314,7 +314,7 @@ fn calls_on_the_last_line_can_go_on() {
     let source = "
 count = (n, sum) => if n == 0 then sum else count(n - 1, sum + n)
 
-even = (n) => n |>
+even = n => n |>
     0    => \"even\"
     else => odd(n - 1)
 
@@ -332,10 +332,10 @@ export main = () =>
 #[test]
 fn calls_that_wait_for_each_other_come_to_an_end() {
     stops(
-        "deep = (n) => 1 + deep(n + 1)\n\nexport main = () => print!(\"{deep(0)}\")\n",
+        "deep = n => 1 + deep(n + 1)\n\nexport main = () => print!(\"{deep(0)}\")\n",
         "too many calls are waiting",
     );
-    let source = "deep = (n) => if n == 0 then 0 else 1 + deep(n - 1)\n\nexport main = () => print!(\"{deep(50000)}\")\n";
+    let source = "deep = n => if n == 0 then 0 else 1 + deep(n - 1)\n\nexport main = () => print!(\"{deep(50000)}\")\n";
     assert_eq!(run(source).unwrap(), "50000\n");
 }
 
@@ -349,11 +349,11 @@ const SHOW: (&str, &str) = (
     "show.fri",
     r#"import stock
 
-export text: (This) => string
+export text: This => string
 
-string.text = (word) => "'{word}'"
-number.text = (n) => "{n}"
-stock.Item.text = (item) => "{item.count} {item.name}"
+string.text = word => "'{word}'"
+number.text = n => "{n}"
+stock.Item.text = item => "{item.count} {item.name}"
 [].text =
     [...items] =>
         all = for item in items then item.text()
@@ -363,7 +363,7 @@ stock.Item.text = (item) => "{item.count} {item.name}"
         all = for [key] = value in map then "{key.text()}: {value.text()}"
         all.join(", ")
 
-export write = (thing) => thing.text()
+export write = thing => thing.text()
 "#,
 );
 const STOCK: (&str, &str) =
@@ -394,8 +394,8 @@ export main = () =>
 
 #[test]
 fn a_type_has_the_methods_of_what_it_is_made_from() {
-    let source = "Box: [int]\nBox.top = (box) => box[0] or 0\nShelf: Box\n\
-        Shelf.all = (shelf) => shelf.top() + shelf.len()\n\
+    let source = "Box: [int]\nBox.top = box => box[0] or 0\nShelf: Box\n\
+        Shelf.all = shelf => shelf.top() + shelf.len()\n\
         export main = () => print!(Shelf(Box([3, 4])).all())\n";
     assert_eq!(check_and_run(&[("a.fri", source)]).unwrap(), "5\n");
 }
@@ -404,24 +404,24 @@ fn a_type_has_the_methods_of_what_it_is_made_from() {
 fn a_method_stands_with_its_type_or_its_trait() {
     let main = |lines: &str, call: &str| {
         let source = format!("import show\nimport stock\n{lines}\nexport main = () => print!({call})\n");
-        let other = ("log.fri", "export text: (This) => string\nstring.text = (word) => word\n");
-        let twice = ("twice.fri", "export twice = (x) => x.text()\n");
-        let own = ("own.fri", "export Own: (a: int)\nOwn.text = (own) => \"own\"\n");
+        let other = ("log.fri", "export text: This => string\nstring.text = word => word\n");
+        let twice = ("twice.fri", "export twice = x => x.text()\n");
+        let own = ("own.fri", "export Own: (a: int)\nOwn.text = own => \"own\"\n");
         check_and_run(&[("a.fri", &source), SHOW, STOCK, other, twice, own])
     };
     for (lines, call, message) in [
         (
-            "string.shout = (word) => word",
+            "string.shout = word => word",
             "1",
             "a.fri 3: this type isn't from this file, and `shout` is no trait in it",
         ),
         (
-            "stock.Item.show.text = (item) => item.name",
+            "stock.Item.show.text = item => item.name",
             "1",
             "a.fri 3: neither the type nor the trait `text` is from this file",
         ),
-        ("Cell.text = (cell) => 1", "1", "a.fri 3: there is no type `Cell` here"),
-        ("Cell:\n    Free\nFree.text = (cell) => 1", "1", "a.fri 5: `Free` is a variant, not a type"),
+        ("Cell.text = cell => 1", "1", "a.fri 3: there is no type `Cell` here"),
+        ("Cell:\n    Free\nFree.text = cell => 1", "1", "a.fri 5: `Free` is a variant, not a type"),
         ("Cell:\n    Free", "show.write(Free)", "show.fri 17: `Cell` doesn't keep the trait `text`"),
         ("import log", "\"a\".text()", "a.fri 4: `text` can mean the one in `show` or `log`"),
         (
@@ -430,22 +430,22 @@ fn a_method_stands_with_its_type_or_its_trait() {
             "twice.fri 1: `text` is a trait of `show`, which isn't imported here",
         ),
         (
-            "import own\nown.Own.show.text = (own) => \"a\"",
+            "import own\nown.Own.show.text = own => \"a\"",
             "1",
             "a.fri 4: neither the type nor the trait `text` is from this file",
         ),
         (
-            "Cell: (a: int)\nCell.text = (cell) => \"own\"\nCell.show.text = (cell) => \"trait\"",
+            "Cell: (a: int)\nCell.text = cell => \"own\"\nCell.show.text = cell => \"trait\"",
             "Cell(a = 1).text()",
             "a.fri 6: `text` can mean the one in `a` or `show`",
         ),
         (
-            "Cell: (a: int)\nCell.show.text = (cell) => 1",
+            "Cell: (a: int)\nCell.show.text = cell => 1",
             "1",
             "a.fri 4: what the trait `text` gives has to be `string`, but this is `int`",
         ),
         (
-            "size: (This) => int\n[].size =\n    [...items] => 1",
+            "size: This => int\n[].size =\n    [...items] => 1",
             "1",
             "a.fri 5: no arm takes `([anything]: anything)` that is no list",
         ),

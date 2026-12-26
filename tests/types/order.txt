@@ -31,24 +31,24 @@ Order.delay = (order«: Order», tracking«: string», days«: number») =>
     Order(lines = lines, ...order)
 «Order.delay: (Order, string, number) => Order»
 
-Order.remind = (order«: Order») =>
+Order.remind = order«: Order» =>
     Invoice(invoice«: (days, number, reminders)») = order.payment«: Payment» or "order {order.id«: int»} has no invoice"?
     reminded«: Payment» = Invoice(reminders = invoice.reminders«: int» + 1, ...invoice)
     Order(payment = reminded, ...order)
-«Order.remind: (Order) => Order ? string»
+«Order.remind: Order => Order ? string»
 
-Order.total = (order«: Order») =>
+Order.total = order«: Order» =>
     list.sum(for line«: Line» in order.lines«: [Line]» then line.cost()«: number»)«: number»
-«Order.total: (Order) => number»
+«Order.total: Order => number»
 
 Line: (product: string, price: number, count: int, delivery: Delivery)
 
-Line.cost = (line«: Line») =>
+Line.cost = line«: Line» =>
     line.price«: number» * line.count«: int» - line.delivery«: Delivery».refund()«: number»
-«Line.cost: (Line) => number»
+«Line.cost: Line => number»
 
-Line.describe = (line«: Line») => "{line.product«: string»} {line.delivery«: Delivery».describe()«: string»}"
-«Line.describe: (Line) => string»
+Line.describe = line«: Line» => "{line.product«: string»} {line.delivery«: Delivery».describe()«: string»}"
+«Line.describe: Line => string»
 
 Delivery:
     Waiting
@@ -67,13 +67,13 @@ Delivery.delay = (delivery«: Delivery», tracking«: string», days«: number»
 Delivery.refund =
     Returned(back«: (reason: string, refund: number)») => back.refund«: number»
     else           => 0
-«Delivery.refund: (Delivery) => number»
+«Delivery.refund: Delivery => number»
 
 Delivery.describe =
     Waiting        => "is waiting"
     Sent(parcel«: (carrier, days, tracking)»)   => "comes with {parcel.carrier«: string»} in {parcel.days«: int»} days"
     Returned(back«: (reason: string, refund: number)») => "came back: {back.reason«: string»}"
-«Delivery.describe: (Delivery) => string»
+«Delivery.describe: Delivery => string»
 
 Payment:
     Unpaid
@@ -84,7 +84,7 @@ Payment.describe =
     Unpaid           => "not paid"
     Card(card«: (day, last_digits)»)       => "paid with card {card.last_digits«: string»} on {card.day«: string»}"
     Invoice(invoice«: (days, number, reminders)») => "invoice {invoice.number«: int»}, due in {invoice.days«: int»} days"
-«Payment.describe: (Payment) => string»
+«Payment.describe: Payment => string»
 
 export main = () =>
     town«: (name: string, postcode: string)» = (name = "Lund", postcode = "22100")

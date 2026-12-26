@@ -1,7 +1,7 @@
 Problem: (line: int, about: string)
 
-apply = (n«: A», change«: (A) => B») => change(n)«: B»
-«apply: (A, (A) => B) => B»
+apply = (n«: A», change«: A => B») => change(n)«: B»
+«apply: (A, A => B) => B»
 
 parse = (line«: int», word«: string») =>
     word.to_int()«: int ? string» or about«: string» => Problem(line = line, about = about)?
@@ -15,20 +15,20 @@ share = (total«: number», people«: number») =>
     half + people«: number»
 «share: (number, number) => number ? string»
 
-try_twice = (step«: () => A ? E ! ..») => step!()«: A ? E ! ..» or step!()«: A ? E ! ..»?
+try_twice = step«: () => A ? E ! ..» => step!()«: A ? E ! ..» or step!()«: A ? E ! ..»?
 «try_twice: (() => A ? E ! ..) => A ? E ! ..»
 
-busy = (n«: number») => if n > 0 then 404? else n
-«busy: (number) => number ? int»
+busy = n«: number» => if n > 0 then 404? else n
+«busy: number => number ? int»
 
 export main = () =>
     step«: int» = 10
-    add = (x«: int») => x + step«: int»
+    add = x«: int» => x + step«: int»
     a«: int» = apply(1, add)
     b«: int» = add(5)
     print!("{a} {b}")
 
-    say = (name«: string») => print!("hello {name}")
+    say = name«: string» => print!("hello {name}")
     say!("Jim")«: () ! terminal»
 
     for word«: string» in ["7", "x"] then

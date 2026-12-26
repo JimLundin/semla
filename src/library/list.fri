@@ -7,10 +7,10 @@ export fold = (items, start, step) => [...items] |>
     [] => start
     [item, ...rest] => fold(rest, step(start, item), step)
 
-export sum = (numbers) =>
+export sum = numbers =>
     fold(numbers, 0, (total, n) => total + n)
 
-export first = (items) => [...items] |>
+export first = items => [...items] |>
     [item, ...] => item
     []          => "the list is empty"?
 

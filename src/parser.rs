@@ -94,6 +94,8 @@ struct Context {
     on_arm_line: bool,
     /// In the head of an `if` or a `for`, where nothing can have lines of its own.
     in_head: bool,
+    /// In the type of a pattern, which ends at a `=>`.
+    in_pattern: bool,
 }
 
 struct Parser<'a> {
@@ -368,12 +370,13 @@ impl<'a> Parser<'a> {
             (Kind::Name, Kind::Colon) => {
                 let name = self.ident("a name")?;
                 self.advance();
-                if !(self.is(Kind::OpenRound) && self.at_signature()) {
-                    return Err(Diagnostic::new(self.here(), "a trait needs the type of a function").help(
-                        "write it as `price: (This) => number`; a value gets `=`, and its type is worked out",
+                let ty = self.ty()?;
+                let TypeKind::Function(signature) = ty.kind else {
+                    return Err(Diagnostic::new(ty.span, "a trait needs the type of a function").help(
+                        "write it as `price: This => number`; a value gets `=`, and its type is worked out",
                     ));
-                }
-                ItemKind::Trait { name, signature: self.signature()? }
+                };
+                ItemKind::Trait { name, signature: *signature }
             }
             (Kind::Name, _) => {
                 let name = self.ident("a name")?;
@@ -475,15 +478,24 @@ impl<'a> Parser<'a> {
     fn ty(&mut self) -> Result<Type> {
         self.deeper(|p| {
             let start = p.here();
-            let first = p.both()?;
-            if !p.is(Kind::Bar) {
-                return Ok(first);
+            if p.at_signature() {
+                let signature = p.signature()?;
+                return Ok(Type { span: p.since(start), kind: TypeKind::Function(Box::new(signature)) });
             }
-            let mut either = vec![first];
-            while p.eat(Kind::Bar) {
-                either.push(p.both()?);
+            let mut whole = p.both()?;
+            if p.is(Kind::Bar) {
+                let mut either = vec![whole];
+                while p.eat(Kind::Bar) {
+                    either.push(p.both()?);
+                }
+                whole = Type { span: p.since(start), kind: TypeKind::Either(either) };
             }
-            Ok(Type { span: p.since(start), kind: TypeKind::Either(either) })
+            // In `n: number => ..`, the arrow belongs to the arm.
+            if p.is(Kind::Arrow) && !p.context.in_pattern {
+                let signature = p.gives(start, vec![whole])?;
+                return Ok(Type { span: p.since(start), kind: TypeKind::Function(Box::new(signature)) });
+            }
+            Ok(whole)
         })
     }
 
@@ -548,11 +560,27 @@ impl<'a> Parser<'a> {
         Ok(owner)
     }
 
-    /// Whether `( )` is what a function takes. In an arm, `=>` can also follow the type of a pattern,
-    /// so parts with names are never a function.
+    /// Whether `( )` is what a function takes. One type alone has no brackets, but the type of a function
+    /// does: `(int => int) => int`.
     fn at_signature(&self) -> bool {
-        let part = matches!((self.ahead(1), self.ahead(2)), (Kind::Private, _) | (Kind::Name, Kind::Colon));
-        self.after_partner() == Kind::Arrow && !part
+        self.is(Kind::OpenRound)
+            && !self.context.in_pattern
+            && !self.at_rows()
+            && self.after_partner() == Kind::Arrow
+    }
+
+    /// Whether the `( )` here holds fields or keys.
+    fn at_rows(&self) -> bool {
+        match self.ahead(1) {
+            Kind::Private => true,
+            Kind::Name => self.ahead(2) == Kind::Colon,
+            Kind::OpenSquare => {
+                let open = self.pieces[self.at + 1].token;
+                let close = self.piece_of[self.partner[open]];
+                self.pieces.get(close + 1).is_some_and(|piece| piece.kind == Kind::Colon)
+            }
+            _ => false,
+        }
     }
 
     fn simple_type(&mut self) -> Result<Type> {
@@ -571,7 +599,15 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            Kind::OpenRound if self.at_signature() => TypeKind::Function(Box::new(self.signature()?)),
+            // `(int => int)`, next to a `|`
+            Kind::OpenRound if !self.at_rows() && self.ahead(1) != Kind::CloseRound => {
+                self.advance();
+                let wrong = self.unexpected("a field, such as `count: int`");
+                let inside = self.within(Context::default(), Self::ty)?;
+                let TypeKind::Function(_) = inside.kind else { return Err(wrong) };
+                self.expect(Kind::CloseRound, "`)`")?;
+                inside.kind
+            }
             Kind::OpenRound => TypeKind::Product(self.bracketed(Kind::CloseRound, Self::row)?),
             Kind::Name if self.ahead(1) != Kind::Dot => match self.text(self.piece()) {
                 "int" => self.plain_type(TypeKind::Int),
@@ -655,6 +691,18 @@ impl<'a> Parser<'a> {
     fn signature(&mut self) -> Result<Signature> {
         let start = self.here();
         let takes = self.bracketed(Kind::CloseRound, Self::ty)?;
+        if let [only] = &takes[..]
+            && !matches!(&only.kind, TypeKind::Function(_))
+            && !matches!(&only.kind, TypeKind::Product(rows) if rows.is_empty())
+        {
+            return Err(Diagnostic::new(self.since(start), "one parameter needs no brackets")
+                .help("write it as `This => number`"));
+        }
+        self.gives(start, takes)
+    }
+
+    /// What stands after the types that a function takes.
+    fn gives(&mut self, start: Span, takes: Vec<Type>) -> Result<Signature> {
         self.expect(Kind::Arrow, "`=>`")?;
         let gives = self.ty()?;
         let fails = if self.eat(Kind::Question) { Some(self.ty()?) } else { None };
@@ -693,8 +741,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn at_function(&self) -> bool {
-        self.is(Kind::Indent) || self.is(Kind::OpenRound) && self.after_partner() == Kind::Arrow
+    fn at_function(&mut self) -> bool {
+        match self.ahead(0) {
+            Kind::Indent => true,
+            Kind::OpenRound => self.after_partner() == Kind::Arrow,
+            _ => self.after_pattern() == Some(Kind::Arrow),
+        }
     }
 
     /// Steps with `and` between them.
@@ -730,7 +782,7 @@ impl<'a> Parser<'a> {
             let in_lines = self.is(Kind::Indent);
             if !self.at_function() {
                 return Err(self
-                    .unexpected("arms on the next lines, or a function such as `(x) => ..`")
+                    .unexpected("arms on the next lines, or a function such as `x => ..`")
                     .help("each arm has a line of its own, four spaces further in"));
             }
             let function = self.function()?;
@@ -782,12 +834,17 @@ impl<'a> Parser<'a> {
         if self.is(Kind::Else) {
             return true;
         }
-        let begin = (self.at, self.last);
-        let found = !self.is(Kind::OpenRound)
-            && self.pattern().is_ok()
-            && matches!(self.ahead(0), Kind::Arrow | Kind::Bar);
-        (self.at, self.last) = begin;
-        found
+        matches!(self.after_pattern(), Some(Kind::Arrow | Kind::Bar))
+    }
+
+    /// What follows the pattern that starts here, if there is one.
+    fn after_pattern(&mut self) -> Option<Kind> {
+        let begin = (self.at, self.last, self.depth);
+        // Otherwise it couldn't be told apart from no pattern at the deepest place.
+        self.depth = 0;
+        let after = self.pattern().is_ok().then(|| self.ahead(0));
+        (self.at, self.last, self.depth) = begin;
+        after
     }
 
     /// Arms and functions on several lines would hide the `then`.
@@ -1106,9 +1163,13 @@ impl<'a> Parser<'a> {
                 .help("an `if` has two outcomes; for more, use arms under `value |>`"));
         }
         let opener = self.last;
-        let value = if self.is(Kind::Indent) { self.indented(Self::expression)? } else { self.plain()? };
+        let in_lines = self.is(Kind::Indent);
+        let in_brackets = self.ahead(usize::from(in_lines)) == Kind::OpenRound;
+        let value = if in_lines { self.indented(Self::expression)? } else { self.plain()? };
         self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Steps });
-        if matches!(self.ahead(0), Kind::Then | Kind::Arrow) {
+        // `else why => ..` looks like it takes the reason, so a function here needs brackets.
+        let looks_like_arm = matches!(value.kind, ExprKind::Function(_)) && !in_brackets;
+        if looks_like_arm || matches!(self.ahead(0), Kind::Then | Kind::Arrow) {
             return Err(Diagnostic::new(value.span, "the `else` of an `if` takes no reason").help(TAKE_APART));
         }
         Ok(value)
@@ -1242,7 +1303,16 @@ impl<'a> Parser<'a> {
             self.marks.bodies.push(BodyMark { opener, end: self.last + 1, kind: BodyKind::Arms });
             return Ok(Function { span: self.since(start), arms });
         }
-        let takes = self.bracketed(Kind::CloseRound, Self::pattern)?;
+        let takes = if self.is(Kind::OpenRound) {
+            let takes = self.bracketed(Kind::CloseRound, Self::pattern)?;
+            if takes.len() == 1 {
+                let message = "one parameter needs no brackets";
+                return Err(Diagnostic::new(self.since(start), message).help("write it as `x => ..`"));
+            }
+            takes
+        } else {
+            vec![self.pattern()?]
+        };
         self.expect(Kind::Arrow, "`=>`")?;
         let body = self.body()?;
         let span = self.since(start);
@@ -1278,7 +1348,7 @@ impl<'a> Parser<'a> {
                     self.since(start),
                     "brackets in an arm hold two patterns or more",
                 )
-                .help("write one pattern without brackets, or put a function on the line of its name"));
+                .help("write one pattern without brackets"));
             }
             patterns
         } else {
@@ -1426,7 +1496,12 @@ impl<'a> Parser<'a> {
             }
             Kind::Name if self.ahead(1) != Kind::Dot => {
                 let name = self.ident("a name")?;
-                let ty = if self.eat(Kind::Colon) { Some(self.ty()?) } else { None };
+                let ty = if self.eat(Kind::Colon) {
+                    let context = Context { in_pattern: true, ..self.context };
+                    Some(self.within(context, Self::ty)?)
+                } else {
+                    None
+                };
                 if name.name == "_" { PatternKind::Any { ty } } else { PatternKind::Name { name, ty } }
             }
             Kind::Name | Kind::TypeName => {

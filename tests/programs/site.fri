@@ -8,10 +8,10 @@ Note: (
 )
 
 // the target of every link in the note
-Note.links = (note) =>
+Note.links = note =>
     for line in note.lines and target in targets(line.chars()) then target
 
-Note.save = (note) =>
+Note.save = note =>
     title = html(note.title.chars())
     file.write!("{note.name}.html", "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}") or NotSaved(note.name)?
 
@@ -55,7 +55,7 @@ cut = (chars, mark) =>
     (before = chars.keep(spot), after = chars.skip(spot + size))
 
 // reads a link whose [ has already been read
-read_link = (chars) =>
+read_link = chars =>
     label = cut(chars, "](")?
     target = cut(label.after, ")")?
     (label = label.before, target = target.before.join(""), after = target.after)
@@ -84,10 +84,10 @@ marked = (rest, mark, tag) =>
         found => "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
         ?     => plain(mark, rest)
 
-outside = (target) =>
+outside = target =>
     target.contains("://")?
 
-address = (target) =>
+address = target =>
     if outside(target) then target else "{target}.html"
 
 targets =
@@ -98,7 +98,7 @@ targets =
             ?    => targets(rest)
     else [_, ...rest] => targets(rest)
 
-block = (line) => line.chars() |>
+block = line => line.chars() |>
     [] => Empty
     ["#", "#", " ", ...words] => Heading(words)
     ["-", " ", ...words] => Item(words)
@@ -107,7 +107,7 @@ block = (line) => line.chars() |>
 tagged = (tag, inside) =>
     "<{tag}>{inside}</{tag}>\n"
 
-body = (lines) =>
+body = lines =>
     blocks = for line in lines then block(line)
     parts(blocks, Outside).join("")
 
@@ -122,14 +122,14 @@ parts = (blocks, before) => blocks |>
             else => ""
         ["{start}{now.show()}", ...parts(rest, place)]
 
-read_note = (name) =>
+read_note = name =>
     written = file.read!("{name}.md") or NoFile(name)?
     lines = written.split("\n")
     first = lines.first() or ""
     ["#", " ", ...title] = first.chars() or NoTitle(name)?
     Note(name = name, title = title.join(""), lines = lines.skip(1))
 
-broken_links = (notes) =>
+broken_links = notes =>
     names = for note in notes then note.name
     for note in notes
         and target in note.links()
@@ -137,12 +137,12 @@ broken_links = (notes) =>
         and not names.contains(target)
     then (note = note.name, target = target)
 
-index = (notes) =>
+index = notes =>
     sorted = notes.sort((a, b) => a.title < b.title?)
     lines = for note in sorted then "- [{note.title}]({note.name})"
     Note(name = "index", title = "All notes", lines = lines)
 
-build = (names) =>
+build = names =>
     notes = for name in names then read_note!(name)?
     for note in [index(notes), ...notes] then note.save!()?
     broken_links(notes)

@@ -10,7 +10,7 @@ State: (
 State.find = (state, id) =>
     state.notes[id] or Missing(id)?
 
-State.all = (state) =>
+State.all = state =>
     lines = for [id] = note in state.notes then "{id}. {note}"
     (state = state, status = 200, body = lines.join("; "))
 
@@ -49,14 +49,14 @@ State.handle = (state, request) => request.path.split("/") |>
             else verb => NotAllowed(verb)?
     else => NoPage?
 
-State.save = (state) =>
+State.save = state =>
     lines = for [id] = note in state.notes then "{id} {note}"
     file.write!("notes.txt", lines.join("\n")) |>
         _        => ""
         problem? => "couldn't save: {problem}"
 
 // answers one request after another and never ends
-State.serve = (state) =>
+State.serve = state =>
     request = server.next!(8080)
     reply =
         state.handle(request) or problem =>
@@ -85,7 +85,7 @@ Problem.explain =
     BadId(written)   => "{written} is not a note number"
     Empty            => "a note can't be empty"
 
-read_id = (written) =>
+read_id = written =>
     written.to_int() or BadId(written)?
 
 export main = () =>

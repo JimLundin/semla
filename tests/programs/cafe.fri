@@ -8,7 +8,7 @@ Size:
 
 Drink: (name: string, count: int, size: Size = Small)
 
-Drink.priced.price = (drink) =>
+Drink.priced.price = drink =>
     each = drink.size |>
         Small => 20
         Large => 27.5
@@ -41,7 +41,7 @@ Shelf.sell_all = (shelf, drinks) => drinks |>
         next.sell_all(rest)?
 
 // "2 tea" or "1 large coffee"
-read_drink = (line) => line.split(" ") |>
+read_drink = line => line.split(" ") |>
     [count, name] =>
         n = count.to_int() or Unreadable(line)?
         Drink(name = name, count = n)

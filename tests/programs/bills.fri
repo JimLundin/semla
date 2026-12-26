@@ -3,7 +3,7 @@
 Bill: (payer: string, amount: number, sharers: [string])
 
 // the payer gets the whole amount back, and everyone who shares owes a part
-Bill.changes = (bill) =>
+Bill.changes = bill =>
     share = bill.amount.divide(bill.sharers.len())?
     owes = for name in bill.sharers then (name = name, by = -share)
     [(name = bill.payer, by = bill.amount), ...owes]
@@ -25,7 +25,7 @@ Balances.change = (owed, name, by) =>
     Balances([name] = (owed[name] or 0) + by, ...owed)
 
 // one payment at a time, from whoever owes most to whoever is owed most
-Balances.settle = (owed) =>
+Balances.settle = owed =>
     people = for [name] = sum in owed then (name = name, sum = sum)
     people.sort((a, b) => a.sum < b.sum?) |>
         [low, ..., high] =>
@@ -37,17 +37,17 @@ Balances.settle = (owed) =>
                 [(from = low.name, to = high.name, amount = amount), ...left.settle()]
         else => []
 
-read_bill = (line) =>
+read_bill = line =>
     [payer, written, sharers] = line.split(";") or Shape(line)?
     amount = written.to_number() or Amount(written)?
     sharers != "" or Nobody(line)?
     Bill(payer = payer, amount = amount, sharers = sharers.split(","))
 
-balances = (bills) =>
+balances = bills =>
     changes = for bill in bills and part in bill.changes()? then part
     changes.fold(Balances(), (owed, part) => owed.change(part.name, part.by))
 
-report = (lines) =>
+report = lines =>
     bills = for line in lines then read_bill(line)?
     owed = balances(bills)?
     sum = [...owed].sum()

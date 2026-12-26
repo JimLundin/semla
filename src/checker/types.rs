@@ -50,7 +50,7 @@ pub struct Record {
 pub enum Code {
     Written(Callee),
     Native(Native),
-    /// Only its type is known, as for `f: (int) => string`. The first is a place in
+    /// Only its type is known, as for `f: int => string`. The first is a place in
     /// [`Checker::signatures`](super::Checker), the second is what `This` stands for.
     Signature(usize, Option<Type>),
 }

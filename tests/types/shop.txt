@@ -4,41 +4,41 @@ Delivery:
 
 Item: (name: string, price: number)
 
-cheap = (items«: [A]») => for item«: A» in items and item.price«: number» < 50 then item
-«cheap: ([A]) => [A]»
+cheap = items«: [A]» => for item«: A» in items and item.price«: number» < 50 then item
+«cheap: [A] => [A]»
 «  where A has price: number»
 
-big_items = (orders«: [A]») =>
+big_items = orders«: [A]» =>
     for order«: A» in orders
         and item«: C» in order.items«: [C]»
         and item.count«: number» > 10
     then item.name«: B»
-«big_items: ([A]) => [B]»
+«big_items: [A] => [B]»
 «  where A has items: [C]»
 «        C has count: number and name: B»
 
-parcels = (orders«: [A]») =>
+parcels = orders«: [A]» =>
     for order«: A» in orders and Sent(parcel«: string») = order.delivery then "{order.buyer«: B»}: {parcel}"
-«parcels: ([A]) => [string]»
+«parcels: [A] => [string]»
 «  where A has buyer: B and delivery: Delivery»
 «        B can stand in a text»
 
-at_least_ten = (items«: [Item]») =>
+at_least_ten = items«: [Item]» =>
     for item«: Item» in items then
         if item.price«: number» < 10 then Item(price = 10, ...item) else item
-«at_least_ten: ([Item]) => [Item]»
+«at_least_ten: [Item] => [Item]»
 
-numbers = (words«: [string]») => for word«: string» in words then word.to_int()«: int ? string»?
-«numbers: ([string]) => [int] ? string»
+numbers = words«: [string]» => for word«: string» in words then word.to_int()«: int ? string»?
+«numbers: [string] => [int] ? string»
 
-or_zero = (words«: [string]») => for word«: string» in words then word.to_int()«: int ? string» or 0
-«or_zero: ([string]) => [int]»
+or_zero = words«: [string]» => for word«: string» in words then word.to_int()«: int ? string» or 0
+«or_zero: [string] => [int]»
 
 label = (shelf«: ([K]: number)», name«: K») =>
     count«: int» = shelf[name]«: number ? ()» or 0
     if count > 0 and not name.contains("old")«: A ? E» then "{count} left" else "none"
 «label: (([K]: number), K) => string»
-«  where K has contains: (string) => A ? E»
+«  where K has contains: string => A ? E»
 
 made = [(items = [(name = "x", count = 2)], delivery = Pickup, buyer = "a")]
 «made: [(buyer: string, delivery: Delivery, items: [(count: int, name: string)])]»

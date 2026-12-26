@@ -6,7 +6,7 @@ retry = (tries, step) =>
     step!() or problem =>
         if tries > 1 then retry!(tries - 1, step)? else problem?
 
-load = (url) =>
+load = url =>
     page = retry!(5, () => net.get!(url)?)?
     file.write!("cache.txt", page)?
     page

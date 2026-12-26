@@ -1,9 +1,9 @@
 StockError:
     Unknown
     Short: int
-read = (n) => if n == 0 then "nothing there"? else "some text"
-from_code = (code) => if code == 1 then Unknown else "no such code"?
-show = (n) =>
+read = n => if n == 0 then "nothing there"? else "some text"
+from_code = code => if code == 1 then Unknown else "no such code"?
+show = n =>
     read(n) |>
         text     => print!("text: {text}")
         problem? => print!("problem: {problem}")

@@ -12,39 +12,39 @@ Reply:
     Good: [Color]
     Bad : Problem
 
-load = (n) =>
+load = n =>
     n != 0 or Down?
     n != 2 or Status(500)?
     n != 3 or Text("bad")?
     n
 
-one = (n) => load(n) or
+one = n => load(n) or
     Down => 0
     else => 9
-chain = (n) => load(n) or
+chain = n => load(n) or
     Down      => 1
     Status(c) => c
     else why  => "{why:?}"
-again = (n) => load(n) or
+again = n => load(n) or
     Down => load(n + 5) or 7
     else => 7
-some = (n) => load(n) or
+some = n => load(n) or
     Status(404) => 0
     else why    => if why == Down or why == Text("bad") then -1 else 1
-partly = (n) => load(n) or
+partly = n => load(n) or
     Down       => Status(1)?
     else other => other?
-piped = (n) =>
+piped = n =>
     x = load(n) or
         Down => 1
         else => 2
     x * 2
 
-shape = (line) =>
+shape = line =>
     [a, b] = line.split(",") or line.split(";") or "{line} has no two parts"?
     "{a}{b.len()}"
 
-pair = (line) =>
+pair = line =>
     [_, b] = line.split(",")?
     b
 
@@ -52,26 +52,26 @@ value = (map, key) =>
     Status(n) = map[key] or "none"?
     n
 
-typed = (v) =>
+typed = v =>
     n: int = v or 0
     n + 1
 
-deep = (r) => r |>
+deep = r => r |>
     Good([Red, ...]) => "starts red"
     Good([Green, _]) => "ends green"
     Bad(Status(404)) => "not found"
     Bad(Down)        => "down"
     else             => "else"
 
-counted = (counts) => for [Red] = n in counts then n
-second = (xs) => for [1] = x in xs then x
-whole = (n) => if n > 9 then n else Low?
-als = (n) => whole(n) |>
+counted = counts => for [Red] = n in counts then n
+second = xs => for [1] = x in xs then x
+whole = n => if n > 9 then n else Low?
+als = n => whole(n) |>
     x    => x
     Low? => 0
 
-all = (n) => one(n)
-told = (f) => f() or
+all = n => one(n)
+told = f => f() or
     why => "[{why}]"
 
 export main = () =>

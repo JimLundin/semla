@@ -4,7 +4,7 @@
 //! text between the words.
 
 use crate::diagnostic::Span;
-use crate::layout::opens_body;
+use crate::layout::starts_arm;
 use crate::lexer::{self, Kind, Token};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +79,8 @@ struct Frame {
 fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
     let kind = |index: usize| tokens.get(index).map(|token| token.kind);
     let mut frames = vec![Frame { holds_types: false, in_type: false }];
+    // Whether the line at the top of the file is a type or a trait. In those, `=>` stands in a type.
+    let mut promises = false;
     for (index, token) in tokens.iter().enumerate() {
         let previous = index.checked_sub(1).and_then(kind);
         let depth = frames.len();
@@ -89,6 +91,11 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
         if new_row && !matches!(token.kind, Kind::Bar | Kind::Ampersand) {
             frame.in_type = frame.holds_types;
         }
+        if depth == 1 && token.first && token.column == 0 {
+            promises = kind(index + 1 + usize::from(token.kind == Kind::Export)) == Some(Kind::Colon);
+        }
+        let starts_item = depth == 1
+            && (token.first && token.column == 0 || matches!(previous, Some(Kind::Export | Kind::Private)));
         let in_type = frame.in_type;
         let color = match token.kind {
             Kind::Colon => {
@@ -104,7 +111,8 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
                 None
             }
             Kind::Arrow => {
-                frame.in_type &= previous == Some(Kind::CloseRound);
+                // After a pattern with a type comes a value.
+                frame.in_type &= frame.holds_types || promises;
                 None
             }
             Kind::OpenRound | Kind::OpenSquare | Kind::OpenCurly => {
@@ -127,12 +135,10 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
             Kind::Name => {
                 let base = matches!(token.text(source), "int" | "number" | "string");
                 // In `string.show = ..` it is the type that the method belongs to.
-                let owner = depth == 1
-                    && kind(index + 1) == Some(Kind::Dot)
-                    && (token.first && token.column == 0 || previous == Some(Kind::Private));
+                let owner = starts_item && kind(index + 1) == Some(Kind::Dot);
                 if base && (owner || in_type && kind(index + 1) != Some(Kind::Colon)) {
                     Some(Color::Type)
-                } else if is_function(tokens, index, in_type, depth == 1) {
+                } else if is_function(tokens, index, in_type, starts_item) {
                     Some(Color::Function)
                 } else {
                     None
@@ -161,23 +167,15 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
     }
 }
 
-fn is_function(tokens: &[Token], index: usize, in_type: bool, at_top: bool) -> bool {
+fn is_function(tokens: &[Token], index: usize, in_type: bool, starts_item: bool) -> bool {
     let kind = |index: usize| tokens.get(index).map(|token| token.kind);
     match (kind(index + 1), kind(index + 2)) {
         // `f(x)` and `f!(x)`
         (Some(Kind::OpenRound), _) | (Some(Kind::Bang), Some(Kind::OpenRound)) => true,
-        // `name =` with arms under it
-        (Some(Kind::Is), Some(_)) if tokens[index + 2].first && opens_body(tokens, index + 2) => true,
-        (Some(Kind::Is), Some(Kind::OpenRound)) => {
-            let mut depth = 0;
-            let close = (index + 2..tokens.len()).find(|at| {
-                depth += i32::from(tokens[*at].kind.opens()) - i32::from(tokens[*at].kind.closes());
-                depth == 0
-            });
-            close.is_some_and(|close| kind(close + 1) == Some(Kind::Arrow))
-        }
-        // `price: (This) => number`
-        (Some(Kind::Colon), Some(Kind::OpenRound)) if at_top => true,
+        // `name = x => ..`, or `name =` with arms under it
+        (Some(Kind::Is), Some(_)) if starts_arm(tokens, index + 2) => true,
+        // `price: This => number`
+        (Some(Kind::Colon), Some(_)) if starts_item && starts_arm(tokens, index + 2) => true,
         // `file` and `net` in `! file & net`, but not `list` in `& list.Item`
         (next, _) => {
             let before = index.checked_sub(1).and_then(kind);

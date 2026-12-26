@@ -53,7 +53,7 @@ fn arms_take_one_step() {
     assert_eq!(shape("a and b |>\n    c => c"), "(a and (b into arms))");
     assert_eq!(shape("a and b or c => c and d"), "(a and (b or arms))");
     assert_eq!(shape("a or b or\n    c => c"), "((a or b) or arms)");
-    assert_eq!(shape("a |> (b) => b |>\n    c => c"), "(a into arms)");
+    assert_eq!(shape("a |> b => b |>\n    c => c"), "(a into arms)");
 }
 
 fn steps(source: &str) -> usize {
@@ -93,7 +93,7 @@ fn errors_say_what_is_wrong() {
         ("x = \"a {b + }\"", "1:13 expected a value, but there is `}`"),
         ("x = (1, 2)", "1:6 every part in `( )` needs a name or a key"),
         ("x = [1, 2,]", "1:10 nothing stands after this comma"),
-        ("x = (a) => a, b", "1:13 a comma can only stand inside brackets"),
+        ("x = a => a, b", "1:11 a comma can only stand inside brackets"),
         ("x = a < b < c", "1:11 a comparison has two sides"),
         ("x = a? + b", "1:8 expected a new line, but there is `+`"),
         ("x = if a then b else if c then d else e", "1:22 there is no `else if`"),
@@ -106,6 +106,10 @@ fn errors_say_what_is_wrong() {
         ("x =\n    for a in b then\n        c\n    else\n        d", "4:5 a `for` has no `else`"),
         ("x = a or b then c", "1:12 expected a new line, but there is `then`"),
         ("x = if a then b else c => d", "1:22 the `else` of an `if` takes no reason"),
+        (
+            "x =\n    if a then\n        b\n    else\n        c => d",
+            "5:9 the `else` of an `if` takes no reason",
+        ),
         ("x = if a then b else c then d", "1:22 the `else` of an `if` takes no reason"),
         ("x = a or b? => c", "1:13 expected a new line, but there is `=>`"),
         ("x = a or\n    b? => c", "2:5 these arms take only the reason, so they need no `?`"),
@@ -120,12 +124,16 @@ fn errors_say_what_is_wrong() {
         ),
         (
             "x = a |> { b => c }",
-            "1:10 expected arms on the next lines, or a function such as `(x) => ..`, but there is `{`",
+            "1:10 expected arms on the next lines, or a function such as `x => ..`, but there is `{`",
         ),
         (
-            "x = a |> b => c",
-            "1:10 expected arms on the next lines, or a function such as `(x) => ..`, but there is `b`",
+            "x = a |> b + c",
+            "1:10 expected arms on the next lines, or a function such as `x => ..`, but there is `b`",
         ),
+        ("x = (a) => b", "1:5 one parameter needs no brackets"),
+        ("x: (This) => int", "1:4 one parameter needs no brackets"),
+        ("x = a + b => c", "1:11 expected a new line, but there is `=>`"),
+        ("X: (a: (int))", "1:9 expected a field, such as `count: int`, but there is `int`"),
         ("x = { b => c }", "1:5 expected a value, but there is `{`"),
         (
             "x = (a |>\n        b => c\n    and d)",
@@ -151,15 +159,15 @@ fn errors_say_what_is_wrong() {
         ("x = if a then b else [c] = d", "1:26 expected a new line, but there is `=`"),
         ("x = for a in b and for c in d then c", "1:20 one `for` is enough"),
         ("x = for a > 3 then a", "1:11 expected `in`, but there is `>`"),
-        ("x = (a) => Some(b) = a", "1:12 a step with a name can't stand on the same line as `=>`"),
+        ("x = a => Some(b) = a", "1:10 a step with a name can't stand on the same line as `=>`"),
         (
-            "x = (a) =>\n    Some(b.c) = a\n    b",
+            "x = a =>\n    Some(b.c) = a\n    b",
             "2:12 expected a name that starts with a capital, but there is `c`",
         ),
         ("x =\n    (a) => a", "2:5 brackets in an arm hold two patterns or more"),
-        ("x = (a) => y = a", "1:12 a step with a name can't stand on the same line as `=>`"),
-        ("x = (a) =>\ny = 2", "2:1 something is missing after `=>`"),
-        ("x = (a) =>\n    b = a\n  b", "3:3 this line doesn't line up with any line above it"),
+        ("x = a => y = a", "1:10 a step with a name can't stand on the same line as `=>`"),
+        ("x = a =>\ny = 2", "2:1 something is missing after `=>`"),
+        ("x = a =>\n    b = a\n  b", "3:3 this line doesn't line up with any line above it"),
         ("x = if a then\n    b\n    c\nelse d", "3:5 only one expression can stand after `then` or `else`"),
         ("x = f(a\ny = 2", "1:6 this `(` isn't closed before line 2"),
         ("x = [a)", "1:7 `)` can't close `[` from line 1"),
@@ -213,16 +221,35 @@ fn arms_and_variants_have_a_line_each() {
         "x = a or\n    Down   => 1\n    else c => 2\ny = a or b => c\n",
     );
     formats(
-        "x = (a) => a |>\n  // first\n  b => 1\n\n  c => 2\n// after\ny = 1\n",
-        "x = (a) => a |>\n    // first\n    b => 1\n\n    c => 2\n// after\ny = 1\n",
+        "x = a => a |>\n  // first\n  b => 1\n\n  c => 2\n// after\ny = 1\n",
+        "x = a => a |>\n    // first\n    b => 1\n\n    c => 2\n// after\ny = 1\n",
     );
+}
+
+#[test]
+fn one_parameter_has_no_brackets() {
+    for source in [
+        "price: This => number ? string ! file\n",
+        "change: (This, int => int) => This\n",
+        "made: () => int | string\n",
+        "deep: (int => int) => int => int\n",
+        "pick: int | (int => int) => int\n",
+        "size: ([string]: int) => int\n",
+        "x = a => b => f(c => c, -1 => 2, [d, ...e] => d)\n",
+        "x = a |> b => b |> c: int => c\n",
+        "x =\n    m: ([string]: int) => m\n    n: A | B           => n\n",
+        "x = () => (a, b) => a\n",
+        "x = if a then b => c else (c => d)\n",
+    ] {
+        formats(source, "");
+    }
 }
 
 #[test]
 fn methods_stand_on_lines_of_their_own() {
     formats(
-        "X.sum = (x) => x.a\n// first\nprivate b.X.p.b = (x) =>\n   y = x.a\n   y\nstring.c = 1\n[].long =\n  a => 1\nnumber . d = 2\n",
-        "X.sum = (x) => x.a\n// first\nprivate b.X.p.b = (x) =>\n    y = x.a\n    y\nstring.c = 1\n[].long =\n    a => 1\nnumber.d = 2\n",
+        "X.sum = x => x.a\n// first\nprivate b.X.p.b = x =>\n   y = x.a\n   y\nstring.c = 1\n[].long =\n  a => 1\nnumber . d = 2\n",
+        "X.sum = x => x.a\n// first\nprivate b.X.p.b = x =>\n    y = x.a\n    y\nstring.c = 1\n[].long =\n    a => 1\nnumber.d = 2\n",
     );
 }
 
@@ -258,7 +285,7 @@ fn a_type_can_be_plain_types_and_lists_too() {
 
 #[test]
 fn deep_nesting_is_an_error_and_not_a_crash() {
-    for (open, close) in [("(", ")"), ("[", "]"), ("(a) => ", ""), ("f(", ")")] {
+    for (open, close) in [("(", ")"), ("[", "]"), ("a => ", ""), ("f(", ")")] {
         let deep = format!("x = {}1{}", open.repeat(5000), close.repeat(5000));
         assert!(wrong(&deep).ends_with("this is nested too deeply"));
         let fine = format!("x = {}1{}", open.repeat(60), close.repeat(60));

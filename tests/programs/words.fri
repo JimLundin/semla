@@ -1,4 +1,4 @@
-count = (words) => words.fold((), (counts, word) =>
+count = words => words.fold((), (counts, word) =>
     ([word] = (counts[word] or 0) + 1, ...counts)
 )
 

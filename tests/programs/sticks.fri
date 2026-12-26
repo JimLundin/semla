@@ -3,8 +3,8 @@ import solve
 
 Sticks: int
 
-Sticks.solve.moves = (left) => for n in 1..4 and n <= left then Sticks(left - n)
-Sticks.solve.result = (_) => -1
+Sticks.solve.moves = left => for n in 1..4 and n <= left then Sticks(left - n)
+Sticks.solve.result = _ => -1
 
 export main = () =>
     for left in [7, 8] then
