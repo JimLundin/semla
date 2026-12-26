@@ -106,7 +106,7 @@ export main = () =>
     changed«: Order» = order.fix_postcode("22222")«: Order».send("lamp", parcel)«: Order».delay("A1", 3)
     for line«: Line» in changed.lines«: [Line]» then print!(line.describe()«: string»)
     print!("{changed.customer«: (address, name)».address«: (street, town)».town«: (name: string, postcode: string)».postcode«: string»}, {changed.total()«: number»} to pay")
-    changed.remind()«: Order, or fails with string» |> {
+    changed.remind()«: Order ? string» |> {
         reminded«: Order» => print!(reminded.payment«: Payment».describe()«: string»)
         problem«: string»? => print!(problem)
     }

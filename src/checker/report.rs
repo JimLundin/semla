@@ -303,21 +303,14 @@ impl Checker<'_> {
             match piece {
                 Piece::Text(plain) => text.push_str(plain),
                 Piece::Type(ty) => text.push_str(&self.quoted_with(ty, letters)),
-                Piece::Failures(fails) => text.push_str(&self.failing(fails, letters)),
+                Piece::Failures(fails) => {
+                    text.push_str(&format!("`? {}`", self.failures(fails, letters).unwrap_or_default()))
+                }
                 Piece::Effects(outside) => {
-                    text.push_str(&format!(" ({})", self.effects(outside).unwrap_or_default()));
+                    text.push_str(&format!("`! {}`", self.effects(outside).unwrap_or_default()));
                 }
             }
         }
         text
-    }
-
-    /// ` with `string`` or ` without a reason`
-    fn failing(&self, fails: &Failures, letters: &mut Letters) -> String {
-        match self.failures(fails, letters).as_deref() {
-            None => String::new(),
-            Some("()") => " without a reason".to_string(),
-            Some(reasons) => format!(" with `{reasons}`"),
-        }
     }
 }

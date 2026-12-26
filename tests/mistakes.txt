@@ -62,8 +62,8 @@ d = (n) => n + 1 or 0
 main = () => print!(1)
 >>>
 6: no arm takes the failure `Long(_)`
-7: this can fail with `Problem`, and nothing takes care of it
-8: this can fail with `string`, and a test would drop that reason
+7: nothing takes care of `? Problem`
+8: a test would drop the reason in `? string`
 9: this never fails, so the `or` is never used
 
 --- passed on
@@ -76,9 +76,9 @@ main = () =>
     twice(() => print!("hi"))
     twice(() => "3".to_int()?)
 >>>
-4: this can fail with `string`, and nothing takes care of it
-7: this reaches outside the program (terminal)
-8: `twice` doesn't work with a function: this can fail with `string`, and nothing takes care of it
+4: nothing takes care of `? string`
+7: this call has `! terminal`, so it needs a `!`
+8: `twice` doesn't work with a function: nothing takes care of `? string`
    2: it goes wrong here
 
 --- arms
@@ -283,14 +283,14 @@ main = () =>
     xs = for w in ["1"] and n = w.to_int() then n
     print!(xs.len())
 >>>
-2: this can fail with `string`, and a test would drop that reason
-3: this can fail with `string`, and a test would drop that reason
+2: a test would drop the reason in `? string`
+3: a test would drop the reason in `? string`
 
 --- reason not answered
 half = (word) => word.to_int() / 2
 main = () => print!(half("3"))
 >>>
-1: this can fail with `string`, and nothing takes care of it
+1: nothing takes care of `? string`
 
 --- failure needless
 f = (n) => n?
@@ -322,7 +322,7 @@ main = () =>
     print!(safe(() => "1".to_int()?))
     print!(safe(() => 1))
 >>>
-8: `twice` doesn't work with a function: this can fail with `string`, and nothing takes care of it
+8: `twice` doesn't work with a function: nothing takes care of `? string`
    2: it goes wrong here
 
 --- effects
@@ -336,9 +336,9 @@ f = (n) => sum!(n)
 sum = (n) => n + 1
 main = () => e!(1)
 >>>
-2: this reaches outside the program (file)
-2: this can fail with `string`, and nothing takes care of it
-4: this reaches outside the program (file)
+2: this call has `! file`, so it needs a `!`
+2: nothing takes care of `? string`
+4: this call has `! file`, so it needs a `!`
 7: this never reaches outside the program, so it needs no `!`
 
 --- effect through a function
@@ -349,12 +349,12 @@ main = () =>
     xs = each([1], (x) => x + 1)
     print!(xs.len())
 >>>
-4: this reaches outside the program (terminal)
+4: this call has `! terminal`, so it needs a `!`
 
 --- main fails
 main = () => print!("a".to_int()?)
 >>>
-1: `main` can fail with `string`
+1: `main` can't have `? string`
 
 --- trait
 import priced
@@ -477,7 +477,7 @@ main = () =>
         x < y?)
     print!(ys.len())
 >>>
-3: `sort` doesn't work with `[string]`, a function: this can fail with `string`, and a test would drop that reason
+3: `sort` doesn't work with `[string]`, a function: a test would drop the reason in `? string`
 
 --- picked by the type
 Point: (x: number, y: number) & (
@@ -574,7 +574,7 @@ d = (w) => check(w) |> { x => x, else problem? => problem? }
 main = () => print!(a("x"))
 >>>
 7: no arm takes the failure `Long(_)`
-8: this can fail with `Bad`, and nothing takes care of it
+8: nothing takes care of `? Bad`
 
 --- one line for each problem
 import net
@@ -618,7 +618,7 @@ export main = () =>
     print!([1, "x"].to_int())
 >>>
 2: `Json` has no method `to_int`
-3: this can fail with `string`, and nothing takes care of it
+3: nothing takes care of `? string`
 3: `int` has no method `to_int`
    6: because of this call
 7: `[int | string]` has no method `to_int`

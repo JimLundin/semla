@@ -26,16 +26,16 @@ at_least_ten = (items«: [Item]») =>
         if item.price«: number» < 10 then Item(price = 10, ...item) else item
 «at_least_ten: ([Item]) => [Item]»
 
-numbers = (words«: [string]») => for word«: string» in words then word.to_int()«: int, or fails with string»?
+numbers = (words«: [string]») => for word«: string» in words then word.to_int()«: int ? string»?
 «numbers: ([string]) => [int] ? string»
 
-or_zero = (words«: [string]») => for word«: string» in words then word.to_int()«: int, or fails with string» or 0
+or_zero = (words«: [string]») => for word«: string» in words then word.to_int()«: int ? string» or 0
 «or_zero: ([string]) => [int]»
 
 label = (shelf«: ([K]: number)», name«: K») =>
-    if count«: number» = shelf[name]«: or fails»
+    if count«: number» = shelf[name]«: number ? ()»
         and count > 0
-        and not name.contains("old")«: A, or fails»
+        and not name.contains("old")«: A ? ()»
     then "{count} left"
     else "none"
 «label: (([K]: number), K) => string»

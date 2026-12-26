@@ -255,7 +255,7 @@ impl<'p> Checker<'p> {
             }
         }
         if fails.contains(&Reason::Plain) && !all.iter().any(|pattern| takes_all(Some(pattern))) {
-            self.fault(span, say!("no arm takes the failure without a reason"));
+            self.fault(span, say!("no arm takes `? ()`"));
         }
         for ty in &reasons {
             let lines = self.lines_for(&all, ty);

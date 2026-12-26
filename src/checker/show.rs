@@ -477,18 +477,18 @@ impl<'p> Checker<'p> {
             true => "never".to_string(),
             false => types.join(" | "),
         };
-        if hint.known {
-            text.clear();
+        let failures = self.failures(&hint.fails, letters);
+        let effects = self.effects(&hint.outside);
+        if failures.is_none() && effects.is_none() {
+            if hint.known {
+                return None;
+            }
+        } else if text.is_empty() {
+            text.push_str("a function");
         }
-        match self.failures(&hint.fails, letters).as_deref() {
-            None => {}
-            Some("()") => text.push_str(", or fails"),
-            Some(reasons) => text.push_str(&format!(", or fails with {reasons}")),
-        }
-        if let Some(outside) = self.effects(&hint.outside) {
-            text.push_str(&format!(", reaches {outside}"));
-        }
-        let text = text.trim_start_matches(", ").to_string();
+        // The same as in the type of a function.
+        text.extend(failures.map(|reasons| format!(" ? {reasons}")));
+        text.extend(effects.map(|outside| format!(" ! {outside}")));
         (!text.is_empty()).then(|| format!(": {text}"))
     }
 }

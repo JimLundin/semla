@@ -53,7 +53,7 @@ impl<'p> Checker<'p> {
         let left: Failures =
             fails.iter().filter(|reason| !matches!(reason, Reason::Open(_))).cloned().collect();
         if !left.is_empty() {
-            let message = say!("this can fail", &left, ", and nothing takes care of it");
+            let message = say!("nothing takes care of ", &left);
             self.fault_with(
                 span,
                 message,
@@ -81,7 +81,7 @@ impl<'p> Checker<'p> {
         let reasons: Failures =
             fails.iter().filter(|reason| matches!(reason, Reason::Type(_))).cloned().collect();
         if !reasons.is_empty() {
-            let message = say!("this can fail", &reasons, ", and a test would drop that reason");
+            let message = say!("a test would drop the reason in ", &reasons);
             self.fault_with(
                 expr.span,
                 message,
@@ -994,7 +994,7 @@ impl<'p> Checker<'p> {
         let known: Effects = outside.iter().filter(|e| matches!(e, Effect::Known(_))).cloned().collect();
         if !sent {
             if !known.is_empty() && !marked {
-                let message = say!("this reaches outside the program", &known);
+                let message = say!("this call has ", &known, ", so it needs a `!`");
                 self.fault_with(expr.span, message, "write a `!` before the `(`");
             }
             if marked {

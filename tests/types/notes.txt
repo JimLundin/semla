@@ -7,7 +7,7 @@ State: (
     next : int
 ) & (
     find = (state«: State», id«: int») =>
-        state.notes«: ([int]: string)»[id]«: string, or fails» or Missing(id)?
+        state.notes«: ([int]: string)»[id]«: string ? ()» or Missing(id)?
     «State.find: (State, int) => string ? Problem»
 
     all = (state«: State») =>
@@ -23,19 +23,19 @@ State: (
     «State.add: (State, string) => (body: string, state: State, status: int) ? Problem»
 
     show = (state«: State», id«: int») =>
-        note«: string» = state.find(id)«: string, or fails with Problem»?
+        note«: string» = state.find(id)«: string ? Problem»?
         (state = state, status = 200, body = note)«: (body, state, status)»
     «State.show: (State, int) => (body: string, state: State, status: int) ? Problem»
 
     change = (state«: State», id«: int», body«: string») =>
-        old«: string» = state.find(id)«: string, or fails with Problem»?
+        old«: string» = state.find(id)«: string ? Problem»?
         body != "" or Empty?
         changed«: State» = State(notes = ([id] = body, ...state.notes«: ([int]: string)»), ...state)
         (state = changed, status = 200, body = "was: {old}")«: (body, state, status)»
     «State.change: (State, int, string) => (body: string, state: State, status: int) ? Problem»
 
     remove = (state«: State», id«: int») =>
-        old«: string» = state.find(id)«: string, or fails with Problem»?
+        old«: string» = state.find(id)«: string ? Problem»?
         changed«: State» = State(notes = state.notes«: ([int]: string)».remove(id)«: ([int]: string)», ...state)
         (state = changed, status = 200, body = "removed: {old}")«: (body, state, status)»
     «State.remove: (State, int) => (body: string, state: State, status: int) ? Problem»
@@ -43,15 +43,15 @@ State: (
     handle = (state«: State», request«: A») => request.path«: string».split("/")«: [string]» |> {
         ["", "notes"] => request.verb«: string» |> {
             "GET"     => state.all()«: (body, state, status)»
-            "POST"    => state.add(request.body«: string»)«: (body, state, status), or fails with Problem»?
+            "POST"    => state.add(request.body«: string»)«: (body, state, status) ? Problem»?
             else verb«: string» => NotAllowed(verb)?
         }
         ["", "notes", written«: string»] =>
-            id«: int» = read_id(written)«: int, or fails with Problem»?
+            id«: int» = read_id(written)«: int ? Problem»?
             request.verb«: string» |> {
-                "GET"     => state.show(id)«: (body, state, status), or fails with Problem»?
-                "PUT"     => state.change(id, request.body«: string»)«: (body, state, status), or fails with Problem»?
-                "DELETE"  => state.remove(id)«: (body, state, status), or fails with Problem»?
+                "GET"     => state.show(id)«: (body, state, status) ? Problem»?
+                "PUT"     => state.change(id, request.body«: string»)«: (body, state, status) ? Problem»?
+                "DELETE"  => state.remove(id)«: (body, state, status) ? Problem»?
                 else verb«: string» => NotAllowed(verb)?
             }
         else => NoPage?
@@ -61,23 +61,23 @@ State: (
 
     save = (state«: State») =>
         lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id} {note}"
-        file.write!("notes.txt", lines.join("\n")«: string»)«: (), or fails with string, reaches file» |> { _ => "", problem«: string»? => "couldn't save: {problem}" }
+        file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» |> { _ => "", problem«: string»? => "couldn't save: {problem}" }
     «State.save: (State) => string ! file»
 
     // answers one request after another and never ends
     serve = (state«: State») =>
-        request«: (body, path, verb)» = server.next!(8080)«: reaches server»
-        next«: State» = state.handle(request)«: (body, state, status), or fails with Problem» |> {
+        request«: (body, path, verb)» = server.next!(8080)«: (body, path, verb) ! server»
+        next«: State» = state.handle(request)«: (body, state, status) ? Problem» |> {
             reply«: (body, state, status)» =>
-                trouble«: string» = if reply.state«: State» != state then reply.state«: State».save!()«: string, reaches file» else ""
+                trouble«: string» = if reply.state«: State» != state then reply.state«: State».save!()«: string ! file» else ""
                 if trouble != "" then print!(trouble)
-                server.answer!(request, reply.status«: int», reply.body«: string»)«: (), reaches server»
+                server.answer!(request, reply.status«: int», reply.body«: string»)«: () ! server»
                 reply.state«: State»
             problem«: Problem»? =>
-                server.answer!(request, problem.status()«: int», problem.explain()«: string»)«: (), reaches server»
+                server.answer!(request, problem.status()«: int», problem.explain()«: string»)«: () ! server»
                 state
         }
-        next.serve!()«: never, reaches file & server & terminal»
+        next.serve!()«: never ! file & server & terminal»
     «State.serve: (State) => never ! file & server & terminal»
 )
 
@@ -106,9 +106,9 @@ Problem: {
 )
 
 read_id = (written«: string») =>
-    written.to_int()«: int, or fails with string» or BadId(written)?
+    written.to_int()«: int ? string» or BadId(written)?
 «read_id: (string) => int ? Problem»
 
 export main = () =>
-    State(notes = (), next = 1).serve!()«: never, reaches file & server & terminal»
+    State(notes = (), next = 1).serve!()«: never ! file & server & terminal»
 «main: () => never ! file & server & terminal»

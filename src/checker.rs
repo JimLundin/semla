@@ -458,9 +458,8 @@ impl<'p> Checker<'p> {
         let callee = Callee::Global { module, value };
         let fails = &self.table.get(&Key { callee, arguments: Vec::new() })?.fails;
         let shown = self.failures(fails, &mut show::Letters::default())?;
-        let with = if shown == "()" { "without a reason".to_string() } else { format!("with `{shown}`") };
         let name = self.program.modules[module].values[value].name;
-        let error = Diagnostic::new(name.span, format!("`main` can fail {with}"))
+        let error = Diagnostic::new(name.span, format!("`main` can't have `? {shown}`"))
             .help("nobody calls `main`, so it has to take care of every failure");
         Some(self.problem_at(module, error, Vec::new()))
     }
@@ -685,7 +684,7 @@ impl<'p> Checker<'p> {
                 if !too_much.is_empty() {
                     self.fault(
                         span,
-                        say!("this can fail", &too_much, ", and the trait `", name, "` doesn't say so"),
+                        say!("this has ", &too_much, ", and the trait `", name, "` doesn't say so"),
                     );
                 }
                 let outside: Effects = outcome
@@ -698,13 +697,7 @@ impl<'p> Checker<'p> {
                     .cloned()
                     .collect();
                 if !outside.is_empty() {
-                    let message = say!(
-                        "this reaches outside the program",
-                        &outside,
-                        ", and the trait `",
-                        name,
-                        "` doesn't say so"
-                    );
+                    let message = say!("this has ", &outside, ", and the trait `", name, "` doesn't say so");
                     self.fault(span, message);
                 }
             }

@@ -4,33 +4,33 @@ Order: (items: [Item])
 Item: (name: string, count: int, price: int)
 fetch = (url«: string») => if url == "up" then (text = "hello from {url}")«: (text: string)» else "down"?
 «fetch: (string) => (text: string) ? string»
-fetch_retry = (tries«: number», url«: string») => fetch(url)«: (text: string), or fails with string» |> {
+fetch_retry = (tries«: number», url«: string») => fetch(url)«: (text: string) ? string» |> {
     page«: (text: string)»     => page
-    problem«: string»? => if tries > 1 then fetch_retry(tries - 1, url)«: (text: string), or fails with string»? else problem?
+    problem«: string»? => if tries > 1 then fetch_retry(tries - 1, url)«: (text: string) ? string»? else problem?
 }
 «fetch_retry: (number, string) => (text: string) ? string»
 // a loop that can fail: the first error leaves the function
 read_all = (words«: [string]») =>
-    for word«: string» in words then word.to_int()«: int, or fails with string»?
+    for word«: string» in words then word.to_int()«: int ? string»?
 «read_all: ([string]) => [int] ? string»
 // a word that can't be read counts as 0
 read_or_zero = (words«: [string]») =>
     for word«: string» in words then
-        word.to_int()«: int, or fails with string» or 0
+        word.to_int()«: int ? string» or 0
 «read_or_zero: ([string]) => [int]»
 // all the errors, and none of the values
 problems = (words«: [string]») =>
-    for word«: string» in words and problem«: string» = failed(word)«: or fails» then problem
+    for word«: string» in words and problem«: string» = failed(word)«: string ? ()» then problem
 «problems: ([string]) => [string]»
-failed = (word«: string») => word.to_int()«: int, or fails with string» |> { _ => ()?, problem«: string»? => problem }
+failed = (word«: string») => word.to_int()«: int ? string» |> { _ => ()?, problem«: string»? => problem }
 «failed: (string) => string ? ()»
 show = (url«: string») =>
-    fetch_retry(5, url)«: (text: string), or fails with string» |> { page«: (text: string)» => print!(page.text«: string»), problem«: string»? => print!("{url}: {problem}") }
+    fetch_retry(5, url)«: (text: string) ? string» |> { page«: (text: string)» => print!(page.text«: string»), problem«: string»? => print!("{url}: {problem}") }
 «show: (string) => () ! terminal»
 show_numbers = (words«: [string]») =>
-    read_all(words)«: [int], or fails with string» |> { numbers«: [int]» => print!("{numbers:?}"), problem«: string»? => print!(problem) }
+    read_all(words)«: [int] ? string» |> { numbers«: [int]» => print!("{numbers:?}"), problem«: string»? => print!(problem) }
 «show_numbers: ([string]) => () ! terminal»
-gcd = (a«: number», b«: number») => a.remainder(b)«: number, or fails with string» |> { rest«: number» => gcd(b, rest)«: number», ? => a }
+gcd = (a«: number», b«: number») => a.remainder(b)«: number ? string» |> { rest«: number» => gcd(b, rest)«: number», ? => a }
 «gcd: (number, number) => number»
 squares_from = (n«: number») => if n * n >= 50 then [] else [n * n, ...squares_from(n + 1)«: [number]»]«: [number]»
 «squares_from: (number) => [number]»
@@ -51,10 +51,10 @@ export main = () =>
             and a + b > 4
         then (a = a, b = b)
     squares«: [int]» = squares_from(0)
-    show!("up")«: (), reaches terminal»
-    show!("x")«: (), reaches terminal»
-    show_numbers!(["1", "2"])«: (), reaches terminal»
-    show_numbers!(["1", "two", "3", "four"])«: (), reaches terminal»
+    show!("up")«: () ! terminal»
+    show!("x")«: () ! terminal»
+    show_numbers!(["1", "2"])«: () ! terminal»
+    show_numbers!(["1", "two", "3", "four"])«: () ! terminal»
     zeros«: [int]» = read_or_zero(["1", "two", "3", "four"])
     wrong«: [string]» = problems(["1", "two", "3", "four"])
     g«: int» = gcd(48, 18)

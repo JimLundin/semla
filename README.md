@@ -58,7 +58,7 @@ cheap = (items«: [A]») => for item«: A» in items and item.price«: number» 
 «  where A has price: number»
 ```
 
-`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `or fails with string` and `reaches net` say how a call can fail and what it does outside. `..` in a type stands for what the checker didn't follow. `! ..` means that it depends on the function that is sent in. A long record is shown inside a line with only the names of its fields.
+`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `string ? NetError ! net` is written the same everywhere: what comes, how it can fail, and what it does outside. `? ()` is a failure without a reason. `..` in a type stands for what the checker didn't follow. `! ..` means that it depends on the function that is sent in. A long record is shown inside a line with only the names of its fields.
 
 ## What the formatter does
 

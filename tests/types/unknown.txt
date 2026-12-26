@@ -3,18 +3,18 @@ Drink: (name: string, price: number)
 Name: string & ( shout = (name«: Name») => "{name}!" )
 «Name.shout: (Name) => string»
 
-command = (line«: string») => line.split(" ")«: [string]».first()«: string, or fails with string» or ""
+command = (line«: string») => line.split(" ")«: [string]».first()«: string ? string» or ""
 «command: (string) => string»
 
 total = (items«: [A]») => items.fold(0, (sum«: number», item«: A») => sum + item.price«: number»)«: number»
 «total: ([A]) => number»
 «  where A has price: number»
 
-count = (items«: [A]») => items.fold((), (all«: ([B]: int)», item«: A») => ([item.name«: B»] = (all[item.name«: B»]«: int, or fails» or 0) + 1, ...all)«: ([B]: int)»)«: ([B]: int)»
+count = (items«: [A]») => items.fold((), (all«: ([B]: int)», item«: A») => ([item.name«: B»] = (all[item.name«: B»]«: int ? ()» or 0) + 1, ...all)«: ([B]: int)»)«: ([B]: int)»
 «count: ([A]) => ([B]: int)»
 «  where A has name: B»
 
-last = (items«: [A]») => items.skip(items.len()«: int» - 1)«: [A]».first()«: A, or fails with string»?
+last = (items«: [A]») => items.skip(items.len()«: int» - 1)«: [A]».first()«: A ? string»?
 «last: ([A]) => A ? string»
 
 call = (name«: Name») => name.shout()«: string»
