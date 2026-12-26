@@ -188,8 +188,15 @@ impl<'p> Checker<'p> {
             }
             Type::Named(id) | Type::Variants(id) => self.named[id].name.clone(),
             Type::Joined(parts) => {
-                let parts: Vec<String> = parts.iter().map(|ty| self.show(ty, letters)).collect();
-                parts.join(" | ")
+                let mut shown: Vec<String> = Vec::new();
+                for ty in parts.iter() {
+                    let text = self.show(ty, letters);
+                    // An unknown type that is used as a list looks like any other list.
+                    if !shown.contains(&text) {
+                        shown.push(text);
+                    }
+                }
+                shown.join(" | ")
             }
             Type::Function(codes) => {
                 if let Some(Code::Signature(place, this)) = codes.first() {
