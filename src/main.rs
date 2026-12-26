@@ -1,10 +1,12 @@
 mod outside;
 
 use std::fs;
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
 
 use outside::Outside;
+use rostfri::checker::{self, Checked};
 use rostfri::interpreter;
 use rostfri::program::{Problem, Program, Source, load};
 
@@ -12,7 +14,8 @@ const USAGE: &str = "\
 How to use rostfri:
     rostfri run FILE                run a program
     rostfri test FILES              run the functions whose name starts with `test_`
-    rostfri check FILES             say what is wrong, as far as it shows without running
+    rostfri check FILES             say what is wrong, without running anything
+    rostfri types FILES             show a file with all types that were worked out
     rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
     rostfri tree FILES              show the syntax tree";
 
@@ -31,6 +34,7 @@ fn main() -> ExitCode {
         "run" => run,
         "test" => test,
         "check" => check,
+        "types" => types,
         "format" if only_check => check_format,
         "format" => write_format,
         "tree" => tree,
@@ -71,6 +75,7 @@ fn sources(file: &str) -> Result<Vec<Source>, Vec<Problem>> {
 fn run(file: &str) -> Outcome {
     let sources = sources(file)?;
     let program = Program::new(&sources)?;
+    without_mistakes(&program)?;
     interpreter::run(&program, &mut Outside::new()).map_err(|problem| vec![problem])?;
     Ok(true)
 }
@@ -78,6 +83,7 @@ fn run(file: &str) -> Outcome {
 fn test(file: &str) -> Outcome {
     let sources = sources(file)?;
     let program = Program::new(&sources)?;
+    without_mistakes(&program)?;
     let results = interpreter::test(&program, &mut Outside::new()).map_err(|problem| vec![problem])?;
     let mut good = true;
     for (name, problem) in results {
@@ -91,7 +97,23 @@ fn test(file: &str) -> Outcome {
 }
 
 fn check(file: &str) -> Outcome {
-    Program::new(&sources(file)?).map(|_| true)
+    let sources = sources(file)?;
+    without_mistakes(&Program::new(&sources)?)?;
+    Ok(true)
+}
+
+fn without_mistakes(program: &Program) -> Result<Checked, Vec<Problem>> {
+    let checked = checker::check(program);
+    if checked.problems.is_empty() { Ok(checked) } else { Err(checked.problems) }
+}
+
+/// Shows the types also when there are mistakes, since they help to find them.
+fn types(file: &str) -> Outcome {
+    let sources = sources(file)?;
+    let checked = checker::check(&Program::new(&sources)?);
+    let source = sources.last().expect("it was just read");
+    print!("{}", checker::show_types(&source.text, &checked.types, std::io::stdout().is_terminal()));
+    if checked.problems.is_empty() { Ok(true) } else { Err(checked.problems) }
 }
 
 fn check_format(file: &str) -> Outcome {
@@ -131,6 +153,7 @@ fn read(file: &str) -> Result<String, Vec<Problem>> {
 }
 
 fn in_file(file: &str, source: &str, errors: Vec<rostfri::Diagnostic>) -> Vec<Problem> {
-    let problem = |diagnostic| Problem { path: file.to_string(), text: source.to_string(), diagnostic };
+    let problem =
+        |diagnostic| Problem { path: file.into(), text: source.into(), diagnostic, notes: Vec::new() };
     errors.into_iter().map(problem).collect()
 }

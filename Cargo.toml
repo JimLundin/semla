@@ -2,7 +2,7 @@
 name = "rostfri"
 version = "0.1.0"
 edition = "2024"
-description = "The Rostfri language: parser, formatter and interpreter"
+description = "The Rostfri language: parser, formatter, type checker and interpreter"
 
 [dependencies]
 # Exact numbers of any size.

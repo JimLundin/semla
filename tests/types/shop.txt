@@ -1,0 +1,47 @@
+Delivery: { Pickup, Sent: string }
+
+Item: (name: string, price: number)
+
+cheap = (items«: [A]») => for item«: A» in items and item.price«: number» < 50 then item
+«cheap: ([A]) => [A]»
+«  where A has price: number»
+
+big_items = (orders«: [A]») =>
+    for order«: A» in orders
+        and item«: C» in order.items«: [C]»
+        and item.count«: number» > 10
+    then item.name«: B»
+«big_items: ([A]) => [B]»
+«  where A has items: [C]»
+«        C has count: number and name: B»
+
+parcels = (orders«: [A]») =>
+    for order«: A» in orders and Sent(parcel«: string») = order.delivery then "{order.buyer«: B»}: {parcel}"
+«parcels: ([A]) => [string]»
+«  where A has buyer: B and delivery: Delivery»
+«        B can stand in a text»
+
+at_least_ten = (items«: [Item]») =>
+    for item«: Item» in items then
+        if item.price«: number» < 10 then Item(price = 10, ...item) else item
+«at_least_ten: ([Item]) => [Item]»
+
+numbers = (words«: [A]») => for word«: A» in words then word.to_int()«: B, or fails with E»?
+«numbers: ([A]) => [B] ? E»
+«  where A has to_int: () => B ? E»
+
+or_zero = (words«: [A]») => for word«: A» in words then word.to_int()«: B, or fails with E» or 0
+«or_zero: ([A]) => [int | B]»
+«  where A has to_int: () => B ? E»
+
+label = (shelf«: ([K]: number)», name«: K») =>
+    if count«: number» = shelf[name]«: or fails»
+        and count > 0
+        and not name.contains("old")«: A, or fails»
+    then "{count} left"
+    else "none"
+«label: (([K]: number), K) => string»
+«  where K has contains: (string) => A ? ()»
+
+made = [(items = [(name = "x", count = 2)], delivery = Pickup, buyer = "a")]
+«made: [(buyer: string, delivery: Delivery, items: [(count: int, name: string)])]»

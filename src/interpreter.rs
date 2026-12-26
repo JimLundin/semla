@@ -102,7 +102,7 @@ pub fn test(
 }
 
 /// Deep calls need far more stack than a thread usually has.
-fn on_own_stack<T: Send>(run: impl FnOnce() -> T + Send) -> T {
+pub(crate) fn on_own_stack<T: Send>(run: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, run);
         match thread.expect("there is room for one more thread").join() {
@@ -188,7 +188,12 @@ impl<'a, 'p> Interpreter<'a, 'p> {
 
     fn problem(&self, module: usize, diagnostic: Diagnostic) -> Problem {
         let source = self.program.modules[module].source;
-        Problem { path: source.path.clone(), text: source.text.clone(), diagnostic }
+        Problem {
+            path: source.path.as_str().into(),
+            text: source.text.as_str().into(),
+            diagnostic,
+            notes: Vec::new(),
+        }
     }
 
     fn because(&self, reason: &Option<Value<'p>>) -> String {

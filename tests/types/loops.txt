@@ -1,0 +1,68 @@
+import list
+
+Order: (items: [Item])
+Item: (name: string, count: int, price: int)
+fetch = (url«: string») => if url == "up" then (text = "hello from {url}")«: (text: string)» else "down"?
+«fetch: (string) => (text: string) ? string»
+fetch_retry = (tries«: number», url«: string») => fetch(url)«: (text: string), or fails with string» |> {
+    page«: (text: string)»     => page
+    problem«: string»? => if tries > 1 then fetch_retry(tries - 1, url)«: (text: string), or fails with string»? else problem?
+}
+«fetch_retry: (number, string) => (text: string) ? string»
+// a loop that can fail: the first error leaves the function
+read_all = (words«: [A]») =>
+    for word«: A» in words then word.to_int()«: B, or fails with E»?
+«read_all: ([A]) => [B] ? E»
+«  where A has to_int: () => B ? E»
+// a word that can't be read counts as 0
+read_or_zero = (words«: [A]») =>
+    for word«: A» in words then
+        word.to_int()«: B, or fails with E» or 0
+«read_or_zero: ([A]) => [int | B]»
+«  where A has to_int: () => B ? E»
+// all the errors, and none of the values
+problems = (words«: [A]») =>
+    for word«: A» in words and problem«: E» = failed(word)«: or fails» then problem
+«problems: ([A]) => [E]»
+«  where A has to_int: () => B ? E»
+failed = (word«: A») => word.to_int()«: B, or fails with E» |> { _ => ()?, problem«: E»? => problem }
+«failed: (A) => E ? ()»
+«  where A has to_int: () => B ? E»
+show = (url«: string») =>
+    fetch_retry(5, url)«: (text: string), or fails with string» |> { page«: (text: string)» => print!(page.text«: string»), problem«: string»? => print!("{url}: {problem}") }
+«show: (string) => () ! terminal»
+show_numbers = (words«: [A]») =>
+    read_all(words)«: [B], or fails with E» |> { numbers«: [B]» => print!("{numbers:?}"), problem«: E»? => print!(problem) }
+«show_numbers: ([A]) => () ! terminal»
+«  where A has to_int: () => B ? E»
+gcd = (a«: A», b«: B») => a.remainder(b)«: C, or fails with E» |> { rest«: C» => gcd(b, rest)«: A», ? => a }
+«gcd: (A, B) => A»
+«  where A has remainder: (B) => C ? E»
+squares_from = (n«: number») => if n * n >= 50 then [] else [n * n, ...squares_from(n + 1)«: [number]»]«: [number]»
+«squares_from: (number) => [number]»
+export main = () =>
+    nut«: Item» = Item(name = "nut", count = 3, price = 2)
+    bolt«: Item» = Item(name = "bolt", count = 10, price = 1)
+    orders«: [Order]» = [Order(items = [nut, bolt]), Order(items = [nut])]
+    total«: int» = list.sum(
+        for order«: Order» in orders
+            and item«: Item» in order.items«: [Item]»
+            and item.count«: int» < 5
+        then item.count«: int» * item.price«: int»
+    )
+    n«: int» = 4
+    pairs«: [(a: int, b: int)]» =
+        for a«: int» in 1..n
+            and b«: int» in a..n
+            and a + b > 4
+        then (a = a, b = b)
+    squares«: [int]» = squares_from(0)
+    show!("up")«: (), reaches terminal»
+    show!("x")«: (), reaches terminal»
+    show_numbers!(["1", "2"])«: (), reaches terminal»
+    show_numbers!(["1", "two", "3", "four"])«: (), reaches terminal»
+    zeros«: [int]» = read_or_zero(["1", "two", "3", "four"])
+    wrong«: [string]» = problems(["1", "two", "3", "four"])
+    g«: int» = gcd(48, 18)
+    print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
+«main: () => () ! terminal»

@@ -7,10 +7,11 @@
 //! 3. [`parser`] builds the syntax tree in [`ast`].
 //!
 //! [`format`] writes a program in the standard layout. [`program`] loads a program with the files it
-//! imports and finds out what every name means, and [`interpreter`] runs it. All that a program can
-//! reach outside itself is in [`world`].
+//! imports and finds out what every name means, [`checker`] works out all types, and [`interpreter`]
+//! runs it. All that a program can reach outside itself is in [`world`].
 
 pub mod ast;
+pub mod checker;
 pub mod diagnostic;
 pub mod format;
 pub mod interpreter;

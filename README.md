@@ -1,13 +1,14 @@
 # Rostfri
 
-The Rostfri language, in Rust: a parser, a formatter and an interpreter. The type checker comes later, and will use the same syntax tree.
+The Rostfri language, in Rust: a parser, a formatter, a type checker and an interpreter.
 
-The specification is the document [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo).
+The specification is the document [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo). The rules for types are in [Rostfri, how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc).
 
 ```text
 rostfri run FILE                run a program
 rostfri test FILES              run the functions whose name starts with `test_`
-rostfri check FILES             say what is wrong, as far as it shows without running
+rostfri check FILES             say what is wrong, without running anything
+rostfri types FILES             show a file with all types that were worked out
 rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
 rostfri tree FILES              show the syntax tree
 ```
@@ -24,6 +25,14 @@ Run it with `cargo run --release -- run FILE`, and the tests with `cargo test`. 
 | `src/ast.rs` | the tree |
 | `src/format.rs` | the standard layout, and the check of `for` and `if` |
 | `src/program.rs` | reads the imported files, and finds what every name means |
+| `src/checker.rs` | works out all types: the table, the rounds, and what is worked out at all |
+| `src/checker/types.rs` | what a type, a failure and an effect are |
+| `src/checker/fit.rs` | what fits where, what several types give together, and unknown types |
+| `src/checker/expressions.rs` | the rule for each expression, calls, and the built-in functions |
+| `src/checker/arms.rs` | patterns, and whether arms take every value once |
+| `src/checker/report.rs` | which errors are shown, and where |
+| `src/checker/origin.rs` | goes back to where a value of the wrong type was made |
+| `src/checker/show.rs` | types as text, and the types inside a program |
 | `src/interpreter.rs` | runs the program |
 | `src/number.rs` | exact numbers of any size |
 | `src/value.rs` | what a program works with, and how data is written as text |
@@ -34,7 +43,21 @@ Run it with `cargo run --release -- run FILE`, and the tests with `cargo test`. 
 
 `tests/output` holds what the trial runs printed, with one change: a quote inside a text is written `\"` by `{x:?}`.
 
-Every expression in the tree has a number, a `NodeId`. Later stages can keep what they find out, such as types, in tables next to the tree.
+Every expression in the tree has a number, a `NodeId`, so that later stages can keep what they find out in tables next to the tree.
+
+`tests/mistakes.txt` has small programs with all errors that they give, and `tests/types` has programs with their types. `UPDATE=1 cargo test --test types` writes both again after a change on purpose. `tests/changes.rs` changes one word at a time in the programs, and compares the checker with what happens when they run. It only runs when asked, because a person has to read what it finds.
+
+## How types are shown
+
+`rostfri types FILE` shows the file with a type after each name, call and field. In a terminal they are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
+
+```text
+cheap = (items«: [A]») => for item«: A» in items and item.price«: number» < 50 then item
+«cheap: ([A]) => [A]»
+«  where A has price: number»
+```
+
+`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `or fails with string` and `reaches net` say how a call can fail and what it does outside. `! ..` means that it depends on the function that is sent in. A long record is shown inside a line with only the names of its fields.
 
 ## What the formatter does
 
@@ -42,11 +65,32 @@ It decides spaces, indentation, columns, and the lines of every `for` and `if`. 
 
 ## When a mistake shows
 
-Before anything runs: unknown and reused names, unknown, missing and repeated fields when a value is made, names of another file that aren't exported, files that import each other in a circle, `/` and `%` without a written number, and a `!` in a test.
+Before anything runs, `run`, `test` and `check` find all mistakes in names, types, arms, failures and effects. A program with such a mistake doesn't start.
 
-Only when the program gets there: the wrong kind of value for an operator or a built-in function, a wrong number of arguments, a field or a method that a value doesn't have, no arm that fits, two arms that fit, a failure that nothing takes care of, and a missing or needless `!` on a built-in function.
+An error is shown in the function that is called, together with the call that led there. If that function works for other calls, or belongs to the library, the error is shown at the call instead. When the value was made in another place, that is shown too.
 
-Never, until there is a type checker: a field that gets the wrong type, a value that isn't what a signature says, a missing or needless `!` on the program's own functions, an `else` arm with nothing left to take, a pattern in a loop that always fits, a test that always succeeds, and an `if` without `else` that gives a value (it gives `()`).
+Only when the program runs: the same key twice in a map, a text that is split at nothing, calls without end, and everything about which value something has.
+
+## Choices in the type checker
+
+The rules start with a list of open choices. The checker follows the suggestions there. This is where each can be changed:
+
+| Choice | Where |
+| --- | --- |
+| A function is worked out again for every call | `Checker::work_out` |
+| Different types may mix in a list, an `if` and arms | `Checker::join` |
+| A `?`, `or`, `else` or `!` is only needless if no call needs it | the end of `Checker::problems` |
+| `n: int` takes a whole number that was worked out as a `number` | `Checker::kinds` |
+| 10 different types when a function calls itself, and results 10 deep | `DIFFERENT_CALLS`, `DEEPEST_RESULT` |
+
+These were not in the rules:
+
+| Answer | Where |
+| --- | --- |
+| A function that is made in a function and called there needs its `!`. Only what was sent in needs none. | `Checker::call` |
+| `[..]` doesn't take a map with keys of its own, such as texts. | `Test::OtherKeys` |
+| Methods can't be added to one part of a joined type. In `Json: { Null } \| number & (..)` they would belong to `number`, where nothing finds them. | `ty` in `src/program.rs` |
+| Open types, `Pair<T>`, are not followed: they fit everywhere. | `Checker::inside` |
 
 ## Answers that the interpreter needed
 

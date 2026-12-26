@@ -343,3 +343,92 @@ pub enum ListPattern {
     /// `...rest`, or `...` without a name
     Rest(Span, Option<Ident>),
 }
+
+impl Expr {
+    /// Visits this expression and all expressions inside it.
+    pub fn each<'a>(&'a self, visit: &mut dyn FnMut(&'a Expr)) {
+        visit(self);
+        let mut parts = |parts: &'a [Part]| {
+            for part in parts {
+                match part {
+                    Part::Value(value) | Part::Named { value, .. } | Part::Spread(value) => value.each(visit),
+                    Part::Keyed { key, value } => {
+                        key.each(visit);
+                        value.each(visit);
+                    }
+                }
+            }
+        };
+        match &self.kind {
+            ExprKind::Number(_) | ExprKind::Name(_) | ExprKind::Constructor(_) => {}
+            ExprKind::Text(texts) => {
+                for text in texts {
+                    if let TextPart::Hole { value, .. } = text {
+                        value.each(visit);
+                    }
+                }
+            }
+            ExprKind::Record(inside) | ExprKind::List(inside) => parts(inside),
+            ExprKind::Call { function, arguments, .. } => {
+                parts(arguments);
+                function.each(visit);
+            }
+            ExprKind::Access { value, .. }
+            | ExprKind::Negate(value)
+            | ExprKind::Not(value)
+            | ExprKind::Question(value) => value.each(visit),
+            ExprKind::Lookup { map: left, key: right }
+            | ExprKind::Binary { left, right, .. }
+            | ExprKind::And(left, right)
+            | ExprKind::Or(left, right) => {
+                left.each(visit);
+                right.each(visit);
+            }
+            ExprKind::Pipe { value, function } => {
+                value.each(visit);
+                function.each(visit);
+            }
+            ExprKind::Function(function) => function.each(visit),
+            ExprKind::If { test, then, otherwise } => {
+                test.iter().for_each(|step| step.value().each(visit));
+                then.each(visit);
+                otherwise.iter().for_each(|value| value.each(visit));
+            }
+            ExprKind::For { steps, gives } => {
+                steps.iter().for_each(|step| step.value().each(visit));
+                match &**gives {
+                    Outcome::Value(value) => value.each(visit),
+                    Outcome::Keyed { key, value } => {
+                        key.each(visit);
+                        value.each(visit);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Function {
+    fn each<'a>(&'a self, visit: &mut dyn FnMut(&'a Expr)) {
+        for step in self.arms.iter().flat_map(|arm| &arm.body.steps) {
+            match step {
+                Step::Name { value, .. } | Step::Expr(value) => value.each(visit),
+                Step::Keyed { key, value } => {
+                    key.each(visit);
+                    value.each(visit);
+                }
+            }
+        }
+    }
+}
+
+impl HeadStep {
+    /// What is gone through, taken apart or tested.
+    pub fn value(&self) -> &Expr {
+        match self {
+            HeadStep::Loop { source: value, .. } | HeadStep::Match { value, .. } | HeadStep::Test(value) => {
+                value
+            }
+        }
+    }
+}

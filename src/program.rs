@@ -31,19 +31,33 @@ pub struct Source {
 /// An error in one of the files of a program.
 #[derive(Clone, Debug)]
 pub struct Problem {
+    pub path: Box<str>,
+    pub text: Box<str>,
+    pub diagnostic: Diagnostic,
+    /// Other places that have to do with it.
+    pub notes: Vec<Note>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Note {
     pub path: String,
     pub text: String,
-    pub diagnostic: Diagnostic,
+    pub span: Span,
+    pub message: String,
 }
 
 impl Problem {
     pub fn render(&self) -> String {
-        self.diagnostic.render(&self.path, &self.text)
+        let mut text = self.diagnostic.render(&self.path, &self.text);
+        for note in &self.notes {
+            text.push_str(&crate::diagnostic::show_place(&note.path, &note.text, note.span, &note.message));
+        }
+        text
     }
 }
 
 /// A function that is built in, because it can't be written in Rostfri.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Native {
     Print,
     Assert,
@@ -151,7 +165,8 @@ pub fn load(
 }
 
 fn problems(path: &str, text: &str, errors: Vec<Diagnostic>) -> Vec<Problem> {
-    let problem = |diagnostic| Problem { path: path.to_string(), text: text.to_string(), diagnostic };
+    let problem =
+        |diagnostic| Problem { path: path.into(), text: text.into(), diagnostic, notes: Vec::new() };
     errors.into_iter().map(problem).collect()
 }
 
@@ -623,6 +638,16 @@ impl<'p> Resolver<'_, 'p> {
             }
             TypeKind::Either(types) => types.iter().for_each(|ty| self.ty(ty, open)),
             TypeKind::Both(parts) => {
+                if !self.program.types.iter().any(|info| std::ptr::eq(info.definition, ty)) {
+                    // In `Json: { Null } | number & (..)` they would only belong to `number`.
+                    self.errors.push(
+                        Diagnostic::new(
+                            ty.span,
+                            "methods belong to a whole type with a name, and this is a part of one",
+                        )
+                        .help("give this part a name of its own"),
+                    );
+                }
                 for part in parts {
                     match part {
                         Both::Type(ty) => self.ty(ty, open),

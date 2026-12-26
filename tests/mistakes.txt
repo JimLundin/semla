@@ -1,0 +1,671 @@
+Small programs, and all mistakes that the checker finds in them: the line, the message, and under it
+the other lines that the error shows. After a change on purpose, `UPDATE=1 cargo test --test types`
+writes this file again.
+
+--- basics
+Item: (name: string, count: int = "none")
+size = (items) => items.len()
+double = (n) => n * 2
+main = () =>
+    print!(size([1, 2]))
+    print!(size(3))
+    a = Item(name = "nut", count = double(2))
+    b = Item(name = "nut", count = double(2.5))
+    print!(a.count + b.count)
+>>>
+1: `count` has to be `int`, but this is `string`
+6: `size` doesn't work with `int`: `int` has no method `len`
+   2: it goes wrong here
+8: `count` has to be `int`, but this is `number`
+   3: the `number` is made here
+
+--- fold
+main = () =>
+    a = [1, 2].fold(0, (sum, n) => sum + n / 2)
+    b = ["x", "y"].fold([], (all, w) => [...all, w])
+    print!(a)
+    print!(b.join(" "))
+>>>
+
+--- mixed
+Cell: number | string
+Row: (cells: [Cell])
+show = { n: number => n.decimals(2), s: string => s }
+main = () =>
+    row = Row(cells = [1, "x"])
+    for c in row.cells then print!(show(c))
+    mixed = if row.cells.len() > 1 then 1 else "none"
+    print!(mixed)
+    print!(mixed + 1)
+>>>
+9: each side of `+` has to be `number`, but this is `int | string`
+   7: the `string` is made here
+
+--- variants
+Json: { Null } | number | string
+read = (word) => if word == "null" then Null else word
+main = () =>
+    x = read("a")
+    print!("{x:?}")
+>>>
+
+--- failures
+Problem: { Empty, Long: int }
+check = (word) =>
+    word != "" or Empty?
+    word.len() < 9 or Long(word.len())?
+    word
+a = (word) => check(word) |> { w => w, Empty? => "-" }
+b = (word) => check(word)
+c = (word) => if word.to_int() then "number" else "word"
+d = (n) => n + 1 or 0
+main = () => print!(1)
+>>>
+6: no arm takes the failure `Long(_)`
+7: this can fail with `Problem`, and nothing takes care of it
+9: this never fails, so the `or` is never used
+
+--- passed on
+twice = (step) =>
+    step()
+    step()
+half = (n) => n.divide(2)
+main = () =>
+    twice!(() => print!("hi"))
+    twice(() => print!("hi"))
+    twice(() => "3".to_int()?)
+>>>
+7: this reaches outside the program (terminal)
+8: `twice` doesn't work with a function: this can fail with `string`, and nothing takes care of it
+   2: it goes wrong here
+
+--- arms
+Light: { Red, Green }
+go = { (Red, 0) => "a", (Green, _) => "b" }
+turn = { Red => Green, Green => Red, else => Red }
+kind = { n: int => "whole", else n: number => "broken" }
+only = { n: int => "whole" }
+main = () =>
+    print!(go(Red, 1))
+    print!(turn(Red) |> { Red => 1, Green => 2 })
+    print!(kind(1.5))
+    print!(only(1.5))
+>>>
+2: no arm takes `Red` and an `int`
+3: the other arms leave nothing for this `else`
+10: `only` doesn't work with `number`: no arm takes a number that isn't whole
+   5: it goes wrong here
+
+--- names nobody calls
+f = (x) =>
+    a = x + 1
+    b = x.split(",")
+    "{a} {b.len()}"
+g = (x) => x.lenght()
+h = (x) => x.name + 1
+main = () => print!(1)
+>>>
+3: `number` has no method `split`
+5: nothing in the program has a method `lenght`
+6: nothing in the program has a field `name`
+
+--- key
+main = () =>
+    xs = ["a", "b"]
+    print!(xs[1.5] or "-")
+    prices = (["tea"] = 20)
+    print!(prices[1] or 0)
+>>>
+3: the key has to be `int`, but this is `number`
+5: the key has to be `string`, but this is `int`
+
+--- empty
+total = (xs) => xs.fold(0, (a, b) => a + b)
+first_or = (xs) => if xs.len() > 0 then xs else ()
+main = () =>
+    print!(total([]))
+    print!(first_or([1]).len())
+    print!((if total([]) == 0 then 5 else ()) + 1)
+>>>
+6: each side of `+` has to be `number`, but this is `int | ()`
+
+--- unused
+main = () =>
+    [1].len()
+    print!(1)
+>>>
+2: nothing uses this value, which is `int`
+
+--- mixed list where wanted
+Cell: number | string
+Row: (cells: [Cell])
+cell = { n: number => "n", s: string => s }
+main = () =>
+    r = Row(cells = [1, "x"])
+    for c in r.cells then print!(cell(c))
+    for c in [1, "x"] then print!(cell(c))
+>>>
+
+--- mixed list where not wanted
+Row: (cells: [string])
+main = () =>
+    r = Row(cells = [1, "x"])
+    print!(r.cells.join(""))
+>>>
+3: `cells` has to be `[string]`, but this is `[int | string]`
+
+--- mixed used as number
+main = () =>
+    xs = [1, "x"]
+    for x in xs then print!(x + 1)
+>>>
+3: each side of `+` has to be `number`, but this is `int | string`
+
+--- index with a number
+main = () =>
+    xs = [1, 2]
+    n = xs[1.5] or 0
+    print!(n)
+>>>
+3: the key has to be `int`, but this is `number`
+
+--- index with half
+at = (xs, n) => xs[n / 2] or 0
+main = () => print!(at([1, 2], 2))
+>>>
+1: the key has to be `int`, but this is `number`
+   2: because of this call
+
+--- grows
+f = (x, n) => if n == 0 then 0 else f([x], n - 1)
+main = () => print!(f(1, 3))
+>>>
+1: `f` calls itself with a new type every time
+   2: because of this call
+
+--- result grows
+f = (n) => if n == 0 then [] else [f(n - 1)]
+main = () => print!(f(3).len())
+>>>
+1: the type of what this gives never ends
+
+--- two that call each other
+even = (n) => if n == 0 then "yes" else odd(n - 1)
+odd = (n) => if n == 0 then "no" else even(n - 1)
+main = () => print!(even(4))
+>>>
+
+--- never ends
+loop = (n) => loop(n + 1)
+main = () => print!(loop(1))
+>>>
+
+--- several parameters, one missing
+Light: { Red, Green }
+go = { (Red, 0) => "a", (Red, n) => "b", (Green, _) => "c" }
+stop = { (Red, 0) => "a", (Green, _) => "c" }
+main = () => print!("{go(Red, 1)}{stop(Green, 1)}")
+>>>
+2: this arm takes a value that another arm takes too
+3: no arm takes `Red` and an `int`
+
+--- several parameters, with else
+Light: { Red, Green }
+go = { (Red, 0) => "a", else (Red, n) => "b", (Green, _) => "c" }
+main = () => print!(go(Red, 1))
+>>>
+
+--- int and number arms
+a = { n: int => "int", n: number => "number" }
+b = { n: int => "int", else n: number => "number" }
+c = { n: int => "int", else => "other" }
+main = () => print!("{a(1)}{b(1.5)}{c("x")}")
+>>>
+4: this `{` is never closed
+
+--- int doubles
+double = (x) => x * 2
+Item: (count: int)
+main = () =>
+    a = Item(count = double(2))
+    b = Item(count = double(2.5))
+    print!(a.count + b.count)
+>>>
+5: `count` has to be `int`, but this is `number`
+   1: the `number` is made here
+
+--- result grows
+f = (n) => if n == 0 then [] else [f(n - 1)]
+main = () => print!(f(3).len())
+>>>
+1: the type of what this gives never ends
+
+--- int and number arms
+a = { n: int => "int", n: number => "number" }
+b = { n: int => "int", else n: number => "number" }
+c = { n: int => "int" }
+d = { n: int => "int", else => "other" }
+main = () => print!("{a(1)}{b(1.5)}{c(1.5)}{d("x")}")
+>>>
+5: this `{` is never closed
+
+--- grows through methods
+A: (x: int) & ( m = (a, x, other) => other.n([x], a) )
+B: (x: int) & ( n = (b, x, other) => other.m([x], b) )
+main = () => A(x = 1).m(1, B(x = 2))
+>>>
+2: `A.m` calls itself with a new type every time
+   1: because of this call
+   3: because of this call
+
+--- a function that gives a function
+adder = (n) => (m) => n + m
+main = () =>
+    f = adder(2)
+    print!(f(3))
+    print!(f("a"))
+>>>
+5: this function doesn't work with `string`: each side of `+` has to be `number`, but this is `string`
+   1: it goes wrong here
+
+--- a function in a list
+main = () =>
+    xs = [(n) => n + 1]
+    print!(xs.len())
+>>>
+2: a function can't be stored
+
+--- reason dropped
+main = () =>
+    if "3".to_int() then print!("a")
+    xs = for w in ["1"] and n = w.to_int() then n
+    print!(xs.len())
+>>>
+2: this can fail with `string`, and a test would drop that reason
+3: this can fail with `string`, and a test would drop that reason
+
+--- reason not answered
+half = (word) => word.to_int() / 2
+main = () => print!(half("3"))
+>>>
+1: this can fail with `string`, and nothing takes care of it
+   2: because of this call
+
+--- failure needless
+f = (n) => n?
+g = (n) => (n + 1) or 0
+h = (n) => n + 1 |> { x => x, ? => 0 }
+i = (n) => if n + 1 then 1 else 2
+main = () => print!(1)
+>>>
+2: this never fails, so the `or` is never used
+3: this never fails, so the arms for failures are never used
+4: this always succeeds, so it is no test
+
+--- plain no is no reason
+f = (n) => n > 0 |> { x => x, Bad? => 0 }
+Bad: { Bad2 }
+main = () => print!(f(1))
+>>>
+1: `Bad` is a type, not a variant
+
+--- passed function that fails
+twice = (step) =>
+    a = step()
+    b = step()
+    a + b
+safe = (step) => step() or 0
+main = () =>
+    print!(twice(() => 1))
+    print!(twice(() => "1".to_int()?))
+    print!(safe(() => "1".to_int()?))
+    print!(safe(() => 1))
+>>>
+8: `twice` doesn't work with a function: this can fail with `string`, and nothing takes care of it
+   2: it goes wrong here
+
+--- effects
+import file
+a = () => file.read("x")
+b = () => file.read!("x")?
+c = () => b()?
+d = (n) => print!(n)
+e = (x) => d!(x)
+f = (n) => sum!(n)
+sum = (n) => n + 1
+main = () => e!(1)
+>>>
+2: this reaches outside the program (file)
+2: this can fail with `string`, and nothing takes care of it
+4: this reaches outside the program (file)
+7: this never reaches outside the program, so it needs no `!`
+
+--- effect through a function
+each = (xs, go) => for x in xs then go(x)
+main = () =>
+    each!([1], (x) => print!(x))
+    each([1], (x) => print!(x))
+    xs = each([1], (x) => x + 1)
+    print!(xs.len())
+>>>
+4: this reaches outside the program (terminal)
+
+--- main fails
+main = () => print!("a".to_int()?)
+>>>
+1: `main` can fail with `string`
+
+--- trait
+import priced
+Book: (cost: number) & ( priced.price = (b) => b.cost )
+Pen: (cost: string) & ( priced.price = (b) => b.cost )
+Cup: (cost: number) & ( price = (b) => b.cost )
+main = () =>
+    print!(priced.total([Book(cost = 1)]))
+    print!(priced.total([Cup(cost = 1)]))
+    print!(priced.total([Book(cost = 1), Pen(cost = "a")]))
+>>>
+3: what the trait `price` gives has to be `number`, but this is `string`
+7: `total` doesn't work with `[Cup]`: `Cup` doesn't keep the trait `price`
+   8: it goes wrong here
+8: `total` doesn't work with `[Book | Pen]`: each side of `+` has to be `number`, but this is `number | string`
+
+--- nothing
+f = (n) => if n > 0 then n else ()
+g = () => ()
+a = (x) => if x == 0 then [] else [1]
+main = () =>
+    print!(f(1) + 1)
+    print!(a(1).len() + g().len())
+>>>
+5: each side of `+` has to be `number`, but this is `int | ()`
+   1: the `()` is made here
+
+--- test on sort
+main = () =>
+    xs = ["b", "a"]
+    ys = xs.sort((a, b) => a < b?)
+    zs = xs.sort((a, b) => a.to_int()? < b.to_int()??)
+    print!(ys.len())
+>>>
+4: expected a comma, a new line or `)`, but there is `<`
+
+--- test on sort 2
+main = () =>
+    xs = ["b", "a"]
+    zs = xs.sort((a, b) => a.to_int()? < 3?)
+    print!(zs.len())
+>>>
+3: expected a comma, a new line or `)`, but there is `<`
+
+--- else dead
+Light: { Red, Green }
+f = { Red => 1, Green => 2, else => 3 }
+main = () => print!(f(Red))
+>>>
+2: the other arms leave nothing for this `else`
+
+--- json rest
+Phone: { Unknown } | string | [Phone]
+f = { Unknown => "-", s: string => s, else rest => "{rest.len()}" }
+main = () => print!(f(["a", Unknown]))
+>>>
+
+--- not a variant of it
+Light: { Red, Green }
+f = { Red => 1, Green => 2 }
+g = { Red => 1, 3 => 2, else => 1 }
+main = () => print!(f("Red"))
+>>>
+4: `f` doesn't work with `string`: no pattern here is for `string`
+   2: it goes wrong here
+
+--- contradiction in a function
+f = (x) =>
+    a = x + 1
+    b = x.split(",")
+    "{a}{b.len()}"
+main = () => print!(1)
+>>>
+3: `number` has no method `split`
+
+--- contradiction in a function 2
+f = (x) =>
+    a = x + 1
+    if x == "a" then a else 0
+main = () => print!(1)
+>>>
+3: `number` and `string` can never be equal
+
+--- result grows
+f = (n) => if n == 0 then [] else [f(n - 1)]
+main = () => print!(f(3).len())
+>>>
+1: the type of what this gives never ends
+
+--- grows through methods
+A: (x: int) & ( m = (a, x, other) => other.n([x], a) )
+B: (x: int) & ( n = (b, x, other) => other.m([x], b) )
+main = () => A(x = 1).m(1, B(x = 2))
+>>>
+2: `A.m` calls itself with a new type every time
+   1: because of this call
+   3: because of this call
+
+--- int and number arms
+a = { n: int => "int", n: number => "number" }
+b = { n: int => "int", else n: number => "number" }
+c = { n: int => "int" }
+d = { n: int => "int", else => "other" }
+main = () =>
+    print!(a(1))
+    print!(b(1.5))
+    print!(c(1.5))
+    print!(d("x"))
+>>>
+1: this arm takes a value that another arm takes too
+8: `c` doesn't work with `number`: no arm takes a number that isn't whole
+   3: it goes wrong here
+
+--- test on sort
+main = () =>
+    xs = ["b", "a"]
+    ys = xs.sort((a, b) =>
+        x = a.to_int()?
+        y = b.to_int()?
+        x < y?)
+    print!(ys.len())
+>>>
+3: `sort` doesn't work with `[string]`, a function: this can fail with `string`, and a test would drop that reason
+
+--- picked by the type
+Point: (x: number, y: number) & (
+    times = {
+        (p, n: number) => Point(x = p.x * n, y = p.y * n)
+        (p, q: Point)  => p.x * q.x + p.y * q.y
+    }
+)
+main = () =>
+    p = Point(x = 1, y = 2)
+    print!(p.times(p))
+    print!(p.times(2).x)
+    print!(p.times(2))
+    print!(p.times("a"))
+    q = if p.x > 0 then p else 3
+    print!(p.times(q))
+>>>
+11: only text and numbers can stand in a text, and this is `Point`
+   3: the `Point` is made here
+12: `Point.times` doesn't work with `Point`, `string`: no pattern here is for `string`
+   3: it goes wrong here
+14: only text and numbers can stand in a text, and this is `Point`
+   3: the `Point` is made here
+
+--- tree
+Tree: (name: string, below: [Tree])
+count = (tree) => 1 + (for t in tree.below then count(t)).sum()
+names = (tree) => [tree.name, ...for t in tree.below and n in names(t) then n]
+main = () =>
+    t = Tree(name = "a", below = [Tree(name = "b", below = [])])
+    print!(count(t))
+    print!(names(t).join(" "))
+>>>
+
+--- function parameter with a type
+use = (f: (int) => string, n) => f(n)
+main = () =>
+    print!(use((n) => "{n}", 1))
+    print!(use((n) => n + 1, 1))
+    print!(use((s) => s.trim(), 1))
+>>>
+4: `use` doesn't work with a function, `int`: no pattern here is for a function
+   1: it goes wrong here
+5: `int` has no method `trim`
+   1: because of this call
+   5: because of this call
+
+--- doubling
+a = (x) => [x, x]
+b = (x) => "{a(x).len()}{a([x]).len()}"
+c = (x) => "{b(x)}{b([x])}"
+d = (x) => "{c(x)}{c([x])}"
+e = (x) => "{d(x)}{d([x])}"
+main = () => print!(e(1))
+>>>
+
+--- never a value
+f = (n) => "no"?
+main = () => f(1) |> { x => print!(x.foo), ? => print!("no") }
+>>>
+
+--- field on either
+A: (name: string, x: int)
+B: (name: string, y: int)
+name = (v) => v.name
+main = () =>
+    for v in [A(name = "a", x = 1), B(name = "b", y = 2)] then print!(name(v))
+    for v in [A(name = "a", x = 1), B(name = "b", y = 2)] then print!(v.x)
+>>>
+6: `B` has no field `x`
+
+--- plain does not become a type
+Board: [int] & ( top = (b) => b[0] or 0 )
+f = (b: Board) => b.top()
+g = (xs: [int]) => xs.len()
+main = () =>
+    print!(f(Board([1])))
+    print!(g(Board([1])))
+    print!(f([1]))
+>>>
+7: `f` doesn't work with `[int]`: no pattern here is for `[int]`
+   2: it goes wrong here
+
+--- failure variants
+Bad: { Empty, Long: int }
+check = (w) =>
+    w != "" or Empty?
+    w.len() < 9 or Long(w.len())?
+    w
+a = (w) => check(w) |> { x => x, Empty? => "e", Long(n)? => "{n}" }
+b = (w) => check(w) |> { x => x, Empty? => "e" }
+c = (w) => check(w)
+d = (w) => check(w) |> { x => x, else problem? => problem? }
+main = () => print!(a("x"))
+>>>
+7: no arm takes the failure `Long(_)`
+8: this can fail with `Bad`, and nothing takes care of it
+
+--- one line for each problem
+import net
+retry = (tries, step) => step!() |> {
+    value    => value
+    problem? => if tries > 1 then retry!(tries - 1, step)? else problem?
+}
+load = (url) =>
+    page = retry!(5, () => net.get!(url)?)?
+    page
+main = () =>
+    for url in [1, "b"] then load!(url) |> { page => print!(page), ? => () }
+    load!(1) |> { page => print!(page), ? => () }
+>>>
+10: `load` doesn't work with `int | string`: what this function takes has to be `string`, but this is `int | string`
+   7: it goes wrong here
+11: `load` doesn't work with `int`: what this function takes has to be `string`, but this is `int`
+   7: it goes wrong here
+
+--- methods on a part of a type
+Json: { Null } | number & (
+    show = (json) => json |> {
+        Null => "null"
+        n: number => "{n}"
+    }
+)
+f = (json: Json) => json.show()
+export main = () =>
+    print!(Null.show())
+    print!(f(5))
+>>>
+1: methods belong to a whole type with a name, and this is a part of one
+
+--- no part has the method
+Json: { Null } | number
+f = (json: Json) => json.to_int()
+g = (x) => x.to_int()
+export main = () =>
+    print!(f(Null)?)
+    print!(g(3)?)
+    print!([1, "x"].to_int())
+>>>
+2: `Json` has no method `to_int`
+3: `int` has no method `to_int`
+   6: because of this call
+7: `[int | string]` has no method `to_int`
+
+--- a function that takes itself
+f = (m) => m(m)
+g = (m) => [m, ...m([m])]
+>>>
+
+--- a type that holds itself in arms
+Word: { Written: Word, Blank }
+f = { Written(Blank) => 1, else Written(w) => 2, Blank => 3 }
+main = () => print!(f(Written(Written(Blank))))
+>>>
+
+--- a failure taken twice
+Bad: { Low, High }
+f = (n) => if n > 1 then High? else Low?
+main = () =>
+    f(1) |> { _ => (), problem? => (), else ? => () }
+    f(1) |> { _ => (), Low? => (), Low? => (), High? => () }
+>>>
+4: this arm takes a failure that another arm takes too
+5: this arm takes a failure that another arm takes too
+
+--- where the value was made
+count = (word) => word
+total = (words) =>
+    counts = for word in words then count(word)
+    first = counts[0] or 0
+    first * 2
+main = () => print!(total(["a"]))
+>>>
+5: each side of `*` has to be `number`, but this is `int | string`
+   4: the `string` is made here
+   6: because of this call
+
+--- not a request
+import server
+main = () =>
+    request = server.next!(80)
+    server.answer!(request, 200, "yes")
+    server.answer!((path = "/"), 200, "yes")
+>>>
+5: the first value has to be `(body: string, path: string, verb: string)`, but this is `(path: string)`
+
+--- calls itself with a new type
+f = (x) => f([x])
+main = () => print!(f(1))
+>>>
+1: `f` calls itself with a new type every time
+   2: because of this call
