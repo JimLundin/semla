@@ -4,12 +4,23 @@ mod world;
 
 use std::path::Path;
 
+use rostfri::checker::check;
 use rostfri::interpreter;
 use rostfri::program::{Problem, Program, load};
 use world::MadeUp;
 
-/// What a program prints, or the message of what is wrong with it and the line it is on.
+/// What a program prints, or the message of what is wrong with it and the line it is on. The types are
+/// not checked.
 fn run_files(files: &[(&str, &str)]) -> Result<String, String> {
+    run_with(files, |_| Vec::new())
+}
+
+/// As `run_files`, but only if the checker finds nothing.
+fn check_and_run(files: &[(&str, &str)]) -> Result<String, String> {
+    run_with(files, |program| check(program).problems)
+}
+
+fn run_with(files: &[(&str, &str)], check: impl Fn(&Program) -> Vec<Problem>) -> Result<String, String> {
     let shown = |problems: Vec<Problem>| {
         let show = |p: &Problem| {
             let line = p.text[..p.diagnostic.span.start].matches('\n').count() + 1;
@@ -23,6 +34,10 @@ fn run_files(files: &[(&str, &str)]) -> Result<String, String> {
     };
     let sources = load(Path::new(files[0].0), &mut read).map_err(shown)?;
     let program = Program::new(&sources).map_err(shown)?;
+    let problems = check(&program);
+    if !problems.is_empty() {
+        return Err(shown(problems));
+    }
     let mut world = MadeUp::new();
     interpreter::run(&program, &mut world).map_err(|problem| shown(vec![problem]))?;
     Ok(world.output)
@@ -327,4 +342,114 @@ fn calls_that_wait_for_each_other_come_to_an_end() {
 #[test]
 fn a_file_without_main() {
     stops("x = 1\n", "this file has no `main`");
+}
+
+/// Writes data as text, for its own types and for those of others.
+const SHOW: (&str, &str) = (
+    "show.fri",
+    r#"import stock
+
+export text: (This) => string
+
+string.text = (word) => "'{word}'"
+number.text = (n) => "{n}"
+stock.Item.text = (item) => "{item.count} {item.name}"
+[].text =
+    [...items] =>
+        all = for item in items then item.text()
+        inside = all.join(", ")
+        "[{inside}]"
+    else map =>
+        all = for [key] = value in map then "{key.text()}: {value.text()}"
+        all.join(", ")
+
+export write = (thing) => thing.text()
+"#,
+);
+const STOCK: (&str, &str) =
+    ("stock.fri", "export Item: (name: string, count: int)\n\nexport Shelf: [Item]\n\nexport Room: Shelf\n");
+
+#[test]
+fn a_trait_covers_types_that_exist_already() {
+    let main = r#"import show
+import stock
+
+Cell:
+    Free
+    Cross
+
+Cell.show.text =
+    Free  => "."
+    Cross => "x"
+
+export main = () =>
+    nut = stock.Item(name = "nut", count = 3)
+    print!(show.write([Free, "a", 2.5, nut, [1, 2], stock.Room(stock.Shelf([nut]))]))
+    print!(show.write((["a"] = [Cross], ["b"] = [])))
+    print!(nut.text())
+"#;
+    let expected = "[., 'a', 2.5, 3 nut, [1, 2], [3 nut]]\n'a': [x], 'b': []\n3 nut\n";
+    assert_eq!(check_and_run(&[("a.fri", main), SHOW, STOCK]).unwrap(), expected);
+}
+
+#[test]
+fn a_type_has_the_methods_of_what_it_is_made_from() {
+    let source = "Box: [int]\nBox.top = (box) => box[0] or 0\nShelf: Box\n\
+        Shelf.all = (shelf) => shelf.top() + shelf.len()\n\
+        export main = () => print!(Shelf(Box([3, 4])).all())\n";
+    assert_eq!(check_and_run(&[("a.fri", source)]).unwrap(), "5\n");
+}
+
+#[test]
+fn a_method_stands_with_its_type_or_its_trait() {
+    let main = |lines: &str, call: &str| {
+        let source = format!("import show\nimport stock\n{lines}\nexport main = () => print!({call})\n");
+        let other = ("log.fri", "export text: (This) => string\nstring.text = (word) => word\n");
+        let twice = ("twice.fri", "export twice = (x) => x.text()\n");
+        let own = ("own.fri", "export Own: (a: int)\nOwn.text = (own) => \"own\"\n");
+        check_and_run(&[("a.fri", &source), SHOW, STOCK, other, twice, own])
+    };
+    for (lines, call, message) in [
+        (
+            "string.shout = (word) => word",
+            "1",
+            "a.fri 3: this type isn't from this file, and `shout` is no trait in it",
+        ),
+        (
+            "stock.Item.show.text = (item) => item.name",
+            "1",
+            "a.fri 3: neither the type nor the trait `text` is from this file",
+        ),
+        ("Cell.text = (cell) => 1", "1", "a.fri 3: there is no type `Cell` here"),
+        ("Cell:\n    Free\nFree.text = (cell) => 1", "1", "a.fri 5: `Free` is a variant, not a type"),
+        ("Cell:\n    Free", "show.write(Free)", "show.fri 17: `Cell` doesn't keep the trait `text`"),
+        ("import log", "\"a\".text()", "a.fri 4: `text` can mean the one in `show` or `log`"),
+        (
+            "import twice",
+            "twice.twice(\"a\")",
+            "twice.fri 1: `text` is a trait of `show`, which isn't imported here",
+        ),
+        (
+            "import own\nown.Own.show.text = (own) => \"a\"",
+            "1",
+            "a.fri 4: neither the type nor the trait `text` is from this file",
+        ),
+        (
+            "Cell: (a: int)\nCell.text = (cell) => \"own\"\nCell.show.text = (cell) => \"trait\"",
+            "Cell(a = 1).text()",
+            "a.fri 6: `text` can mean the one in `a` or `show`",
+        ),
+        (
+            "Cell: (a: int)\nCell.show.text = (cell) => 1",
+            "1",
+            "a.fri 4: what the trait `text` gives has to be `string`, but this is `int`",
+        ),
+        (
+            "size: (This) => int\n[].size =\n    [...items] => 1",
+            "1",
+            "a.fri 5: no arm takes `([anything]: anything)` that is no list",
+        ),
+    ] {
+        assert_eq!(main(lines, call).unwrap_err(), message, "{lines}");
+    }
 }

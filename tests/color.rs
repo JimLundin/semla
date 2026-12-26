@@ -47,8 +47,8 @@ fn a_file_that_is_not_rostfri_has_no_colors() {
 }
 
 #[test]
-fn methods_under_a_type_are_no_part_of_it() {
-    let source = "X: (a: int)\n    number = 1\n    b =\n        x: int => int\n    c = (x) => x.a";
-    assert_eq!(pieces(source, Color::Type), ["X", "int", "int"]);
-    assert_eq!(pieces(source, Color::Function), ["b", "c"]);
+fn a_method_has_the_colors_of_its_type_and_a_function() {
+    let source = "X.b =\n    x: int => int\nnumber.p.c = (x) => string.d\n[].string = (x) => x";
+    assert_eq!(pieces(source, Color::Type), ["X", "int", "number"]);
+    assert_eq!(pieces(source, Color::Function), ["b", "c", "string"]);
 }

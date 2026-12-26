@@ -1,39 +1,41 @@
 // Shared bills: who paid what, and who owes whom.
 
 Bill: (payer: string, amount: number, sharers: [string])
-    // the payer gets the whole amount back, and everyone who shares owes a part
-    changes = (bill) =>
-        share = bill.amount.divide(bill.sharers.len())?
-        owes = for name in bill.sharers then (name = name, by = -share)
-        [(name = bill.payer, by = bill.amount), ...owes]
+
+// the payer gets the whole amount back, and everyone who shares owes a part
+Bill.changes = (bill) =>
+    share = bill.amount.divide(bill.sharers.len())?
+    owes = for name in bill.sharers then (name = name, by = -share)
+    [(name = bill.payer, by = bill.amount), ...owes]
 
 LineError:
     Shape : string
     Amount: string
     Nobody: string
 
-    explain =
-        Shape(line)     => "a line needs payer;amount;sharers: {line}"
-        Amount(written) => "{written} is not an amount"
-        Nobody(line)    => "nobody shares {line}"
+LineError.explain =
+    Shape(line)     => "a line needs payer;amount;sharers: {line}"
+    Amount(written) => "{written} is not an amount"
+    Nobody(line)    => "nobody shares {line}"
 
 // what each person is owed; below 0 means that they owe
 Balances: ([string]: number)
-    change = (owed, name, by) =>
-        Balances([name] = (owed[name] or 0) + by, ...owed)
 
-    // one payment at a time, from whoever owes most to whoever is owed most
-    settle = (owed) =>
-        people = for [name] = sum in owed then (name = name, sum = sum)
-        people.sort((a, b) => a.sum < b.sum?) |>
-            [low, ..., high] =>
-                amount = if -low.sum < high.sum then -low.sum else high.sum
-                left = owed.change(low.name, amount).change(high.name, -amount)
-                if high.sum == 0 then
-                    []
-                else
-                    [(from = low.name, to = high.name, amount = amount), ...left.settle()]
-            else => []
+Balances.change = (owed, name, by) =>
+    Balances([name] = (owed[name] or 0) + by, ...owed)
+
+// one payment at a time, from whoever owes most to whoever is owed most
+Balances.settle = (owed) =>
+    people = for [name] = sum in owed then (name = name, sum = sum)
+    people.sort((a, b) => a.sum < b.sum?) |>
+        [low, ..., high] =>
+            amount = if -low.sum < high.sum then -low.sum else high.sum
+            left = owed.change(low.name, amount).change(high.name, -amount)
+            if high.sum == 0 then
+                []
+            else
+                [(from = low.name, to = high.name, amount = amount), ...left.settle()]
+        else => []
 
 read_bill = (line) =>
     [payer, written, sharers] = line.split(";") or Shape(line)?

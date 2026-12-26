@@ -1,8 +1,9 @@
 // What the checker finds out about a type when nobody says what it is.
 Drink: (name: string, price: number)
 Name: string
-    shout = (name«: Name») => "{name}!"
-    «Name.shout: (Name) => string»
+
+Name.shout = (name«: Name») => "{name}!"
+«Name.shout: (Name) => string»
 
 command = (line«: string») => line.split(" ")«: [string]».first()«: string ? string» or ""
 «command: (string) => string»

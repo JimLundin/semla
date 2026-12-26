@@ -1,41 +1,44 @@
 // A turn-based game: players have cities, and cities have stores and work.
 World: (turn: int, [string]: Player)
-    harvest = (world, who, where, amount) =>
-        player = world[who] or "there is no player {who}"?
-        city = player[where] or "{who} has no city {where}"?
-        richer = Player([where] = city.store("grain", amount), ...player)
-        World([who] = richer, ...world)
 
-    end_turn = (world) =>
-        players = for [who] = player in world then [who] = player.end_turn()
-        World(turn = world.turn + 1, ...players)
+World.harvest = (world, who, where, amount) =>
+    player = world[who] or "there is no player {who}"?
+    city = player[where] or "{who} has no city {where}"?
+    richer = Player([where] = city.store("grain", amount), ...player)
+    World([who] = richer, ...world)
+
+World.end_turn = (world) =>
+    players = for [who] = player in world then [who] = player.end_turn()
+    World(turn = world.turn + 1, ...players)
 
 Player: (gold: int, [string]: City)
-    end_turn = (player) =>
-        cities = for [where] = city in player then
-            [where] = City(work = city.work.end_turn(), ...city)
-        Player(...player, ...cities)
+
+Player.end_turn = (player) =>
+    cities = for [where] = city in player then
+        [where] = City(work = city.work.end_turn(), ...city)
+    Player(...player, ...cities)
 
 City: (
     people  : int
     work    : Work
     [string]: int             // what is in store
 )
-    store = (city, what, amount) =>
-        City([what] = (city[what] or 0) + amount, ...city)
+
+City.store = (city, what, amount) =>
+    City([what] = (city[what] or 0) + amount, ...city)
 
 Work:
     Idle
     Building: (what: string, left: int, crew: int)
     Training: (unit: string, left: int)
 
-    end_turn =
-        Idle => Idle
-        Building(project) =>
-            left = project.left - project.crew
-            if left <= 0 then Idle else Building(left = left, ...project)
-        Training(course) =>
-            if course.left <= 1 then Idle else Training(left = course.left - 1, ...course)
+Work.end_turn =
+    Idle => Idle
+    Building(project) =>
+        left = project.left - project.crew
+        if left <= 0 then Idle else Building(left = left, ...project)
+    Training(course) =>
+        if course.left <= 1 then Idle else Training(left = course.left - 1, ...course)
 
 export main = () =>
     wall = Building(what = "wall", left = 5, crew = 3)

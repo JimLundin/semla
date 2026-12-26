@@ -63,10 +63,8 @@ pub enum Callee {
         module: usize,
         value: usize,
     },
-    Method {
-        ty: usize,
-        method: usize,
-    },
+    /// One of `Program::methods`.
+    Method(usize),
     Closure {
         module: usize,
         id: NodeId,

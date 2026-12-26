@@ -3,8 +3,6 @@
 //! - A new line does what a comma does, if it starts where the one before it started: [`Kind::Next`].
 //! - After `=>`, `then`, `else`, `|>` and `:`, a new line further in opens a body: [`Kind::Indent`]
 //!   and [`Kind::Outdent`]. After `=` and `or` it does so if it is an arm.
-//! - At the top of a file, a line further in that starts with `name =` opens a body as well: the methods
-//!   of the type above it.
 //! - Any other line further in goes on with the line above, and so does one that starts with a dot.
 
 use crate::diagnostic::{Diagnostic, Span};
@@ -43,7 +41,6 @@ pub fn arrange(source: &str, tokens: &[Token]) -> Result<Layout, Diagnostic> {
         tokens,
         frames: vec![Frame { bracket: None, column: Some(0), base: 0 }],
         line_column: 0,
-        in_type: false,
         layout: Layout {
             pieces: Vec::new(),
             starts_item: vec![false; tokens.len()],
@@ -63,8 +60,6 @@ struct Arranger<'a> {
     /// Never empty: the first frame is the file.
     frames: Vec<Frame>,
     line_column: usize,
-    /// Whether this is in a type at the top of the file, which can have methods.
-    in_type: bool,
     layout: Layout,
 }
 
@@ -123,10 +118,6 @@ impl Arranger<'_> {
     fn line(&mut self, index: usize) -> Result<(), Diagnostic> {
         let token = self.tokens[index];
         let column = token.column;
-        if column == 0 && !token.kind.closes() {
-            let exported = usize::from(token.kind == Kind::Export);
-            self.in_type = self.tokens.get(index + exported).is_some_and(|t| t.kind == Kind::TypeName);
-        }
         let Some(previous) = index.checked_sub(1).map(|i| self.tokens[i]) else {
             if column > 0 {
                 return Err(Diagnostic::new(token.span, "the first line can't be indented"));
@@ -136,9 +127,7 @@ impl Arranger<'_> {
         if token.kind.closes() {
             return Ok(());
         }
-        let methods =
-            self.in_type && self.frames.len() == 1 && column > 0 && starts_method(self.tokens, index);
-        if methods || opens_body(self.tokens, index) {
+        if opens_body(self.tokens, index) {
             let top = self.top();
             if column <= top.column.unwrap_or(top.base) {
                 let opener = previous.text(self.source);
@@ -241,18 +230,6 @@ pub(crate) fn opens_body(tokens: &[Token], index: usize) -> bool {
         Kind::Is | Kind::Or => starts_arm(tokens, index),
         _ => false,
     }
-}
-
-/// Whether the line that starts with this token is a method: `name =`, `private name =` or
-/// `priced.price =`.
-pub(crate) fn starts_method(tokens: &[Token], index: usize) -> bool {
-    let kind = |ahead: usize| tokens.get(index + ahead).map(|token| token.kind);
-    let name = usize::from(kind(0) == Some(Kind::Private));
-    kind(name) == Some(Kind::Name)
-        && (kind(name + 1) == Some(Kind::Is)
-            || kind(name + 1) == Some(Kind::Dot)
-                && kind(name + 2) == Some(Kind::Name)
-                && kind(name + 3) == Some(Kind::Is))
 }
 
 /// Whether the line that starts with this token is an arm, `pattern => ..`.

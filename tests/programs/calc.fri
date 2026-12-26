@@ -4,9 +4,9 @@ Token:
     Num : int
     Sign: string
 
-    name =
-        Num(_)  => "number"
-        Sign(s) => s
+Token.name =
+    Num(_)  => "number"
+    Sign(s) => s
 
 read_tokens =
     [] => []

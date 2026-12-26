@@ -13,65 +13,67 @@ Order: (
     lines: [Line]
     payment: Payment
 )
-    // four levels down: order, customer, address, town
-    fix_postcode = (order, postcode) =>
-        Order(customer.address.town.postcode = postcode, ...order)
 
-    send = (order, product, sent) =>
-        lines = for line in order.lines then
-            if line.product == product then Line(delivery = sent, ...line) else line
-        Order(lines = lines, ...order)
+// four levels down: order, customer, address, town
+Order.fix_postcode = (order, postcode) =>
+    Order(customer.address.town.postcode = postcode, ...order)
 
-    delay = (order, tracking, days) =>
-        lines = for line in order.lines then
-            Line(delivery = line.delivery.delay(tracking, days), ...line)
-        Order(lines = lines, ...order)
+Order.send = (order, product, sent) =>
+    lines = for line in order.lines then
+        if line.product == product then Line(delivery = sent, ...line) else line
+    Order(lines = lines, ...order)
 
-    remind = (order) =>
-        Invoice(invoice) = order.payment or "order {order.id} has no invoice"?
-        reminded = Invoice(reminders = invoice.reminders + 1, ...invoice)
-        Order(payment = reminded, ...order)
+Order.delay = (order, tracking, days) =>
+    lines = for line in order.lines then
+        Line(delivery = line.delivery.delay(tracking, days), ...line)
+    Order(lines = lines, ...order)
 
-    total = (order) =>
-        list.sum(for line in order.lines then line.cost())
+Order.remind = (order) =>
+    Invoice(invoice) = order.payment or "order {order.id} has no invoice"?
+    reminded = Invoice(reminders = invoice.reminders + 1, ...invoice)
+    Order(payment = reminded, ...order)
+
+Order.total = (order) =>
+    list.sum(for line in order.lines then line.cost())
 
 Line: (product: string, price: number, count: int, delivery: Delivery)
-    cost = (line) =>
-        line.price * line.count - line.delivery.refund()
 
-    describe = (line) => "{line.product} {line.delivery.describe()}"
+Line.cost = (line) =>
+    line.price * line.count - line.delivery.refund()
+
+Line.describe = (line) => "{line.product} {line.delivery.describe()}"
 
 Delivery:
     Waiting
     Sent    : (carrier: string, tracking: string, days: int)
     Returned: (reason: string, refund: number)
 
-    delay = (delivery, tracking, days) => delivery |>
-        Sent(parcel) =>
-            if parcel.tracking == tracking then
-                Sent(days = parcel.days + days, ...parcel)
-            else
-                delivery
-        else => delivery
+Delivery.delay = (delivery, tracking, days) => delivery |>
+    Sent(parcel) =>
+        if parcel.tracking == tracking then
+            Sent(days = parcel.days + days, ...parcel)
+        else
+            delivery
+    else => delivery
 
-    refund =
-        Returned(back) => back.refund
-        else           => 0
+Delivery.refund =
+    Returned(back) => back.refund
+    else           => 0
 
-    describe =
-        Waiting        => "is waiting"
-        Sent(parcel)   => "comes with {parcel.carrier} in {parcel.days} days"
-        Returned(back) => "came back: {back.reason}"
+Delivery.describe =
+    Waiting        => "is waiting"
+    Sent(parcel)   => "comes with {parcel.carrier} in {parcel.days} days"
+    Returned(back) => "came back: {back.reason}"
 
 Payment:
     Unpaid
     Card   : (last_digits: string, day: string)
     Invoice: (number: int, days: int, reminders: int = 0)
 
-    describe =
-        Unpaid           => "not paid"
-        Card(card)       => "paid with card {card.last_digits} on {card.day}"
-        Invoice(invoice) => "invoice {invoice.number}, due in {invoice.days} days"
+Payment.describe =
+    Unpaid           => "not paid"
+    Card(card)       => "paid with card {card.last_digits} on {card.day}"
+    Invoice(invoice) => "invoice {invoice.number}, due in {invoice.days} days"
 
 export main = () =>
     town = (name = "Lund", postcode = "22100")

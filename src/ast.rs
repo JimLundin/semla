@@ -39,8 +39,10 @@ pub struct Item {
 pub enum ItemKind {
     /// `import list`
     Import(Ident),
-    /// `Point: (x: int)`, or `Pair<T>: ..` with open types. The methods stand in the lines under it.
-    Type { name: Ident, open: Vec<Ident>, definition: Type, methods: Vec<Method> },
+    /// `Point: (x: int)`, or `Pair<T>: ..` with open types
+    Type { name: Ident, open: Vec<Ident>, definition: Type },
+    /// `Point.sum = (point) => ..`
+    Method(Method),
     /// `price: (This) => number`
     Trait { name: Ident, signature: Signature },
     /// `total = (things) => ..`
@@ -92,13 +94,28 @@ pub struct Variant {
     pub holds: Option<Type>,
 }
 
-/// `sell = ..`, or `priced.price = ..` to keep a trait from another file.
+/// `Stock.sell = ..`, or `Drink.priced.price = ..` to keep a trait from another file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Method {
     pub span: Span,
     pub private: bool,
+    pub owner: Owner,
+    /// Where the type is written.
+    pub owner_span: Span,
     pub name: Path,
     pub value: Expr,
+}
+
+/// What a method belongs to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Owner {
+    /// `[]`, every list
+    List,
+    /// `string`
+    Text,
+    Number,
+    /// `Item` or `stock.Item`
+    Type(Path),
 }
 
 /// `(int, int) => int ? Problem ! file & net`

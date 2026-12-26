@@ -2,18 +2,18 @@ Maybe:
     Some: int
     None
 
-    inside =
-        Some(0)      => "zero"
-        else Some(n) => "{n}"
-        None         => "nothing"
+Maybe.inside =
+    Some(0)      => "zero"
+    else Some(n) => "{n}"
+    None         => "nothing"
 Word:
     Written: string
     Blank
 
-    word =
-        Written("key")  => "the key"
-        else Written(w) => w
-        Blank           => "nothing"
+Word.word =
+    Written("key")  => "the key"
+    else Written(w) => w
+    Blank           => "nothing"
 size =
     "small" => 1
     "large" => 3

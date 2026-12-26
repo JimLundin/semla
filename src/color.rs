@@ -4,7 +4,7 @@
 //! text between the words.
 
 use crate::diagnostic::Span;
-use crate::layout::{opens_body, starts_method};
+use crate::layout::opens_body;
 use crate::lexer::{self, Kind, Token};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,13 +83,9 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
         let previous = index.checked_sub(1).and_then(kind);
         let depth = frames.len();
         let Some(frame) = frames.last_mut() else { return };
-        // At the top of a file a type goes on until its methods, or until a line that isn't indented.
-        let new_row = token.first
-            && if depth == 1 {
-                token.column == 0 || starts_method(tokens, index)
-            } else {
-                previous != Some(Kind::Colon)
-            };
+        // At the top of a file a type goes on until a line that isn't indented.
+        let new_row =
+            token.first && if depth == 1 { token.column == 0 } else { previous != Some(Kind::Colon) };
         if new_row && !matches!(token.kind, Kind::Bar | Kind::Ampersand) {
             frame.in_type = frame.holds_types;
         }
@@ -130,7 +126,11 @@ fn of_tokens(source: &str, tokens: &[Token], found: &mut Vec<(Span, Color)>) {
             Kind::TypeName => Some(Color::Type),
             Kind::Name => {
                 let base = matches!(token.text(source), "int" | "number" | "string");
-                if in_type && base && kind(index + 1) != Some(Kind::Colon) {
+                // In `string.show = ..` it is the type that the method belongs to.
+                let owner = depth == 1
+                    && kind(index + 1) == Some(Kind::Dot)
+                    && (token.first && token.column == 0 || previous == Some(Kind::Private));
+                if base && (owner || in_type && kind(index + 1) != Some(Kind::Colon)) {
                     Some(Color::Type)
                 } else if is_function(tokens, index, in_type, depth == 1) {
                     Some(Color::Function)

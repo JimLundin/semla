@@ -5,41 +5,43 @@ Progress:
     Done
 
 Task: (id: int, title: string, progress: Progress = Todo)
-    show = (task) =>
-        mark = if task.progress == Done then "x" else " "
-        "[{mark}] {task.id} {task.title}"
+
+Task.show = (task) =>
+    mark = if task.progress == Done then "x" else " "
+    "[{mark}] {task.id} {task.title}"
 
 State: (tasks: [Task], next: int)
-    add = (state, title) =>
-        task = Task(id = state.next, title = title)
-        State(tasks = [...state.tasks, task], next = state.next + 1)
 
-    finish = (state, id) =>
-        known = for task in state.tasks and task.id == id then task
-        known.len() > 0 or "there is no task {id}"?
-        tasks = for task in state.tasks then
-            if task.id == id then Task(progress = Done, ...task) else task
-        State(tasks = tasks, ...state)
+State.add = (state, title) =>
+    task = Task(id = state.next, title = title)
+    State(tasks = [...state.tasks, task], next = state.next + 1)
 
-    run = (state, command) => command |>
-        Add(title) => state.add(title)
-        Finish(id) => state.finish(id)?
-        Show =>
-            for task in state.tasks then print!(task.show())
-            state
+State.finish = (state, id) =>
+    known = for task in state.tasks and task.id == id then task
+    known.len() > 0 or "there is no task {id}"?
+    tasks = for task in state.tasks then
+        if task.id == id then Task(progress = Done, ...task) else task
+    State(tasks = tasks, ...state)
 
-    step = (state, line) =>
-        command = read_command(line)?
-        state.run!(command)?
+State.run = (state, command) => command |>
+    Add(title) => state.add(title)
+    Finish(id) => state.finish(id)?
+    Show =>
+        for task in state.tasks then print!(task.show())
+        state
 
-    run_all = (state, lines) => lines |>
-        [] => ()
-        [line, ...rest] =>
-            next = state.step!(line) or
-                problem =>
-                    print!(problem)
-                    state
-            next.run_all!(rest)
+State.step = (state, line) =>
+    command = read_command(line)?
+    state.run!(command)?
+
+State.run_all = (state, lines) => lines |>
+    [] => ()
+    [line, ...rest] =>
+        next = state.step!(line) or
+            problem =>
+                print!(problem)
+                state
+        next.run_all!(rest)
 
 Command:
     Add   : string

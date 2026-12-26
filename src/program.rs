@@ -270,6 +270,7 @@ pub struct Program<'p> {
     pub modules: Vec<Module<'p>>,
     pub types: Vec<TypeInfo<'p>>,
     pub variants: Vec<VariantInfo<'p>>,
+    pub methods: Vec<MethodInfo<'p>>,
 }
 
 pub struct Module<'p> {
@@ -293,8 +294,6 @@ pub struct TypeInfo<'p> {
     pub module: usize,
     pub definition: &'p Type,
     pub shape: Shape<'p>,
-    written: &'p [Method],
-    pub methods: Vec<MethodInfo<'p>>,
     exported: bool,
 }
 
@@ -315,13 +314,45 @@ pub struct Fields<'p> {
     pub open: bool,
 }
 
+/// What a method belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    /// Every list, and every map.
+    List,
+    Text,
+    Number,
+    Type(TypeId),
+}
+
 pub struct MethodInfo<'p> {
+    pub of: Holder,
     pub name: &'p str,
     pub span: Span,
+    /// The file it is written in: that of the type, or that of the trait.
+    pub module: usize,
     /// The file with the trait that it keeps.
     pub keeps: Option<usize>,
     pub private: bool,
     pub value: &'p Expr,
+}
+
+/// A method that a call can mean.
+#[derive(Clone, Copy, Debug)]
+pub enum Candidate {
+    /// One of `Program::methods`.
+    Written(usize),
+    /// A function from the library.
+    Library(Meaning),
+}
+
+/// What the name of a method means in one file, for one type.
+pub enum Found {
+    One(Candidate),
+    /// Two or more, each with the file that it comes from. That is a mistake.
+    Several(Vec<(Candidate, usize)>),
+    /// It keeps a trait from this file, which isn't imported.
+    Hidden(Candidate, usize),
+    Nothing,
 }
 
 pub struct VariantInfo<'p> {
@@ -359,7 +390,8 @@ impl Module<'_> {
 
 impl<'p> Program<'p> {
     pub fn new(sources: &'p [Source]) -> Result<Program<'p>, Vec<Problem>> {
-        let mut program = Program { modules: Vec::new(), types: Vec::new(), variants: Vec::new() };
+        let mut program =
+            Program { modules: Vec::new(), types: Vec::new(), variants: Vec::new(), methods: Vec::new() };
         let mut found = Vec::new();
         for (place, source) in sources.iter().enumerate() {
             let mut errors = Vec::new();
@@ -415,7 +447,7 @@ impl<'p> Program<'p> {
         };
         for item in &source.file.items {
             match &item.kind {
-                ItemKind::Import(_) => {}
+                ItemKind::Import(_) | ItemKind::Method(_) => {}
                 ItemKind::Trait { name, .. } => {
                     module.traits.insert(&name.name, item.exported);
                 }
@@ -424,7 +456,7 @@ impl<'p> Program<'p> {
                     taken(&mut module.names, name, meaning);
                     module.values.push(GlobalValue { name, value, exported: item.exported });
                 }
-                ItemKind::Type { name, definition, methods, .. } => {
+                ItemKind::Type { name, definition, .. } => {
                     let id = TypeId(self.types.len());
                     taken(&mut module.names, name, Meaning::Type(id));
                     self.types.push(TypeInfo {
@@ -432,8 +464,6 @@ impl<'p> Program<'p> {
                         module: place,
                         definition,
                         shape: shape(definition),
-                        written: methods,
-                        methods: Vec::new(),
                         exported: item.exported,
                     });
                     let mut variants = Vec::new();
@@ -454,43 +484,157 @@ impl<'p> Program<'p> {
         }
         self.modules.push(module);
 
-        // Methods come last, because they can keep a trait from any imported file.
-        for info in self.types.iter_mut().filter(|info| info.module == place) {
-            for method in info.written {
-                let mut keeps = None;
-                if let Some(module) = &method.name.module {
-                    let Some(Meaning::Module(file)) = self.modules[place].names.get(module.name.as_str())
-                    else {
-                        errors.push(not_imported(module));
-                        continue;
-                    };
-                    if self.modules[*file].traits.get(method.name.name.name.as_str()) != Some(&true) {
-                        let message =
-                            format!("`{}` exports no trait `{}`", module.name, method.name.name.name);
-                        errors.push(Diagnostic::new(method.name.name.span, message));
-                    }
-                    keeps = Some(*file);
+        // Methods come last, because they can belong to any type, and keep any trait, that is imported.
+        for item in &source.file.items {
+            if let ItemKind::Method(method) = &item.kind {
+                match self.method(place, method) {
+                    Ok(info) => self.methods.push(info),
+                    Err(error) => errors.push(error),
                 }
-                let name = method.name.name.name.as_str();
-                if info.methods.iter().any(|other| other.name == name && other.keeps == keeps) {
-                    let message = format!("`{}` already has a method `{name}`", info.name);
-                    errors.push(Diagnostic::new(method.name.name.span, message));
-                }
-                if let Shape::Fields(fields) = &info.shape
-                    && fields.named.iter().any(|(field, _)| field.name == name)
-                {
-                    let message = format!("`{}` already has a field `{name}`", info.name);
-                    errors.push(Diagnostic::new(method.name.name.span, message));
-                }
-                info.methods.push(MethodInfo {
-                    name,
-                    span: method.span,
-                    keeps,
-                    private: method.private,
-                    value: &method.value,
-                });
             }
         }
+    }
+
+    /// Checks where a method stands: in the file of its type, or in the file of the trait that it keeps.
+    fn method(&self, place: usize, method: &'p Method) -> Result<MethodInfo<'p>, Diagnostic> {
+        let name = method.name.name.name.as_str();
+        let name_span = method.name.name.span;
+        let of = match &method.owner {
+            Owner::List => Holder::List,
+            Owner::Text => Holder::Text,
+            Owner::Number => Holder::Number,
+            Owner::Type(path) => match self.constructor(place, path) {
+                Some(Meaning::Type(id)) => Holder::Type(id),
+                Some(_) => {
+                    let message = format!("`{}` is a variant, not a type", path.name.name);
+                    return Err(Diagnostic::new(method.owner_span, message)
+                        .help("a method belongs to the whole type, and can have an arm for each variant"));
+                }
+                None => {
+                    let message = format!("there is no type `{}` here", path.name.name);
+                    return Err(Diagnostic::new(method.owner_span, message));
+                }
+            },
+        };
+        let info = if let Holder::Type(id) = of { Some(&self.types[id.0]) } else { None };
+        let is_home = info.is_some_and(|info| info.module == place);
+        let own_trait = self.modules[place].has_trait(name).then_some(place);
+
+        let keeps = match &method.name.module {
+            Some(module) if is_home => {
+                let Some(Meaning::Module(file)) = self.modules[place].names.get(module.name.as_str()) else {
+                    return Err(not_imported(module));
+                };
+                if self.modules[*file].traits.get(name) != Some(&true) {
+                    let message = format!("`{}` exports no trait `{name}`", module.name);
+                    return Err(Diagnostic::new(name_span, message));
+                }
+                Some(*file)
+            }
+            Some(module) => {
+                let message = format!("neither the type nor the trait `{name}` is from this file");
+                return Err(Diagnostic::new(method.owner_span.to(name_span), message).help(format!(
+                    "write the method in `{}`, make a type of your own around this one, or send a function",
+                    module.name
+                )));
+            }
+            None if is_home || own_trait.is_some() => own_trait,
+            None => {
+                let message = format!("this type isn't from this file, and `{name}` is no trait in it");
+                return Err(Diagnostic::new(method.owner_span.to(name_span), message)
+                    .help(format!("write a function, `{name} = ..`, or a trait, `{name}: (This) => ..`")));
+            }
+        };
+
+        let holder = self.holder_name(of);
+        if self.methods.iter().any(|other| {
+            other.of == of && other.name == name && other.keeps == keeps && other.module == place
+        }) {
+            return Err(Diagnostic::new(name_span, format!("`{holder}` already has a method `{name}`")));
+        }
+        if let Some(info) = info {
+            if let Shape::Fields(fields) = &info.shape
+                && fields.named.iter().any(|(field, _)| field.name == name)
+            {
+                return Err(Diagnostic::new(name_span, format!("`{holder}` already has a field `{name}`")));
+            }
+            // A variant knows its type, but a `5` doesn't, so it wouldn't find the method.
+            if let TypeKind::Either(_) = info.definition.kind {
+                let message = format!("`{holder}` isn't only variants, so it can't have methods");
+                return Err(Diagnostic::new(method.owner_span, message)
+                    .help("put the other types in variants, such as `Number: number`"));
+            }
+        }
+        Ok(MethodInfo {
+            of,
+            name,
+            span: method.span,
+            module: place,
+            keeps,
+            private: method.private,
+            value: &method.value,
+        })
+    }
+
+    /// What stands before the dot of a method.
+    pub fn holder_name(&self, of: Holder) -> &'p str {
+        match of {
+            Holder::List => "[]",
+            Holder::Text => "string",
+            Holder::Number => "number",
+            Holder::Type(id) => self.types[id.0].name,
+        }
+    }
+
+    /// The function in the library that works on a list, a text or a number.
+    pub fn from_library(&self, of: Holder, name: &str) -> Option<Meaning> {
+        self.modules[library(of)?].function(library(of)?, name)
+    }
+
+    /// The method with this name, as seen from the file `here`.
+    pub fn find_method(&self, here: usize, of: Holder, name: &str) -> Found {
+        let written =
+            || self.methods.iter().enumerate().filter(|(_, info)| info.of == of && info.name == name);
+        // In the file with a trait, its name means the trait.
+        if self.modules[here].has_trait(name) {
+            let own = written().find(|(_, info)| info.keeps == Some(here));
+            return own.map_or(Found::Nothing, |(at, _)| Found::One(Candidate::Written(at)));
+        }
+        let imports = &self.modules[here].source.imports;
+        let mut seen = Vec::new();
+        let mut hidden = Found::Nothing;
+        if let (Some(meaning), Some(library)) = (self.from_library(of, name), library(of)) {
+            seen.push((Candidate::Library(meaning), library));
+        }
+        for (at, info) in written() {
+            let method = Candidate::Written(at);
+            let home = if let Holder::Type(id) = of { Some(self.types[id.0].module) } else { None };
+            match info.keeps {
+                Some(file) if home != Some(file) => {
+                    if imports.values().any(|place| *place == file) {
+                        seen.push((method, file));
+                    } else {
+                        hidden = Found::Hidden(method, file);
+                    }
+                }
+                _ => seen.push((method, info.module)),
+            }
+        }
+        match seen[..] {
+            [] => hidden,
+            [(method, _)] => Found::One(method),
+            _ => Found::Several(seen),
+        }
+    }
+}
+
+/// The file in the library with the functions for this.
+fn library(of: Holder) -> Option<usize> {
+    match of {
+        Holder::List => Some(LIST),
+        Holder::Text => Some(TEXT),
+        Holder::Number => Some(MATH),
+        Holder::Type(_) => None,
     }
 }
 
@@ -582,22 +726,10 @@ impl<'p> Resolver<'_, 'p> {
         for item in &file.items {
             match &item.kind {
                 ItemKind::Import(_) => {}
-                ItemKind::Value { value, .. } => self.expr(value),
-                ItemKind::Type { name, open, definition, methods } => {
+                ItemKind::Value { value, .. } | ItemKind::Method(Method { value, .. }) => self.expr(value),
+                ItemKind::Type { open, definition, .. } => {
                     let open: Vec<&str> = open.iter().map(|name| name.name.as_str()).collect();
                     self.ty(definition, &open);
-                    if let TypeKind::Either(types) = &definition.kind
-                        && let Some(other) = types.iter().find(|ty| !matches!(ty.kind, TypeKind::Variants(_)))
-                        && !methods.is_empty()
-                    {
-                        // A variant knows its type, but a `5` doesn't, so it wouldn't find the method.
-                        let message = format!("`{}` has methods, so it can only be variants", name.name);
-                        self.errors.push(
-                            Diagnostic::new(other.span, message)
-                                .help("put this in a variant, such as `Number: number`"),
-                        );
-                    }
-                    methods.iter().for_each(|method| self.expr(&method.value));
                 }
                 ItemKind::Trait { signature, .. } => self.signature(signature, &["This"]),
             }

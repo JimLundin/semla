@@ -24,7 +24,7 @@ use crate::ast::{self, Expr, ExprKind, Function, ItemKind, NodeId, Part, Row, Si
 use crate::color;
 use crate::diagnostic::{Diagnostic, Span};
 use crate::interpreter::on_own_stack;
-use crate::program::{Problem, Program};
+use crate::program::{Holder, Problem, Program};
 use expressions::takes;
 use report::{Fault, say};
 use show::Hints;
@@ -227,7 +227,6 @@ impl<'p> Checker<'p> {
                 module: info.module,
                 definition: info.definition,
             });
-            checker.methods.extend(info.methods.iter().map(|method| method.name));
         }
         let mut variants = HashMap::new();
         for id in 0..checker.named.len() {
@@ -261,8 +260,9 @@ impl<'p> Checker<'p> {
             }
             checker.methods.extend(["round", "abs"]);
         }
-        for info in &program.types {
-            info.methods.iter().for_each(|method| checker.names_in(method.value));
+        for method in &program.methods {
+            checker.methods.insert(method.name);
+            checker.names_in(method.value);
         }
         checker
     }
@@ -397,10 +397,8 @@ impl<'p> Checker<'p> {
         for (value, info) in self.program.modules[module].values.iter().enumerate() {
             add(Callee::Global { module, value }, info.name.span.to(info.value.span));
         }
-        for (ty, info) in self.program.types.iter().enumerate().filter(|(_, info)| info.module == module) {
-            for (method, info) in info.methods.iter().enumerate() {
-                add(Callee::Method { ty, method }, info.span);
-            }
+        for (at, method) in self.program.methods.iter().enumerate().filter(|(_, m)| m.module == module) {
+            add(Callee::Method(at), method.span);
         }
         keys
     }
@@ -416,8 +414,8 @@ impl<'p> Checker<'p> {
         let mut arguments: Vec<Type> = (0..takes)
             .map(|at| Type::Unknown(Rc::new(Unknown::Parameter { of: callee.clone(), at })))
             .collect();
-        if let (Callee::Method { ty, .. }, Some(first)) = (callee, arguments.first_mut()) {
-            *first = Type::Named(*ty);
+        if let (Callee::Method(at), Some(first)) = (callee, arguments.first_mut()) {
+            *first = this(self.program.methods[*at].of);
         }
         arguments
     }
@@ -486,7 +484,7 @@ impl<'p> Checker<'p> {
     fn function(&self, callee: &Callee) -> Option<&'p Function> {
         let value = match callee {
             Callee::Global { module, value } => self.program.modules[*module].values[*value].value,
-            Callee::Method { ty, method } => self.program.types[*ty].methods[*method].value,
+            Callee::Method(at) => self.program.methods[*at].value,
             Callee::Closure { module, id, .. } => return Some(self.closures[&(*module, *id)].function),
             Callee::Promises { .. } => return None,
         };
@@ -498,7 +496,7 @@ impl<'p> Checker<'p> {
             Callee::Global { module, .. } | Callee::Closure { module, .. } | Callee::Promises { module } => {
                 *module
             }
-            Callee::Method { ty, .. } => self.program.types[*ty].module,
+            Callee::Method(at) => self.program.methods[*at].module,
         }
     }
 
@@ -507,9 +505,9 @@ impl<'p> Checker<'p> {
             Callee::Global { module, value } => {
                 format!("`{}`", self.program.modules[*module].values[*value].name.name)
             }
-            Callee::Method { ty, method } => {
-                let info = &self.program.types[*ty];
-                format!("`{}.{}`", info.name, info.methods[*method].name)
+            Callee::Method(at) => {
+                let method = &self.program.methods[*at];
+                format!("`{}.{}`", self.program.holder_name(method.of), method.name)
             }
             Callee::Closure { .. } => "this function".to_string(),
             Callee::Promises { .. } => "this file".to_string(),
@@ -594,7 +592,7 @@ impl<'p> Checker<'p> {
         match callee {
             Callee::Global { module, value } => self.program.modules[*module].values[*value].name.span,
             Callee::Closure { module, id, .. } => self.closures[&(*module, *id)].function.span,
-            Callee::Method { ty, method } => self.program.types[*ty].methods[*method].value.span,
+            Callee::Method(at) => self.program.methods[*at].value.span,
             Callee::Promises { .. } => Span::new(0, 0),
         }
     }
@@ -616,7 +614,7 @@ impl<'p> Checker<'p> {
         }
         let value = match &key.callee {
             Callee::Global { module, value } => self.program.modules[*module].values[*value].value,
-            Callee::Method { ty, method } => self.program.types[*ty].methods[*method].value,
+            Callee::Method(at) => self.program.methods[*at].value,
             _ => return Type::Never,
         };
         let ty = self.sure(value, &mut Vec::new());
@@ -658,46 +656,41 @@ impl<'p> Checker<'p> {
                 self.defaults(module, self.named[id].definition);
             }
         }
-        for (ty, info) in self.program.types.iter().enumerate().filter(|(_, info)| info.module == module) {
-            for (at, method) in info.methods.iter().enumerate() {
-                let Some(file) = method.keeps else { continue };
-                let Some(signature) = self.traits.get(&(file, method.name)).copied() else { continue };
-                let this = Type::Named(ty);
-                let takes: Vec<Type> =
-                    signature.takes.iter().map(|ty| self.written(file, ty, Some(&this))).collect();
-                let span = method.value.span;
-                self.frame_mut().at = span;
-                let code = Type::function(Code::Written(Callee::Method { ty, method: at }));
-                let outcome = self.apply(&code, takes);
-                let promised = self.written(file, &signature.gives, Some(&this));
-                let name = method.name;
-                self.want(span, &outcome.gives, &promised, &format!("what the trait `{name}` gives"));
-                let allowed = signature.fails.as_ref().map(|ty| self.written(file, ty, Some(&this)));
-                let too_much: Failures = outcome
-                    .fails
-                    .iter()
-                    .filter(|reason: &&Reason| !self.may_fail(reason, allowed.as_ref()))
-                    .cloned()
-                    .collect();
-                if !too_much.is_empty() {
-                    self.fault(
-                        span,
-                        say!("this has ", &too_much, ", and the trait `", name, "` doesn't say so"),
-                    );
-                }
-                let outside: Effects = outcome
-                    .outside
-                    .iter()
-                    .filter(|effect| {
-                        matches!(effect, types::Effect::Known(name)
-                            if !signature.effects.iter().any(|allowed| *allowed.name == **name))
-                    })
-                    .cloned()
-                    .collect();
-                if !outside.is_empty() {
-                    let message = say!("this has ", &outside, ", and the trait `", name, "` doesn't say so");
-                    self.fault(span, message);
-                }
+        for (at, method) in self.program.methods.iter().enumerate().filter(|(_, m)| m.module == module) {
+            let Some(file) = method.keeps else { continue };
+            let Some(signature) = self.traits.get(&(file, method.name)).copied() else { continue };
+            let this = this(method.of);
+            let takes: Vec<Type> =
+                signature.takes.iter().map(|ty| self.written(file, ty, Some(&this))).collect();
+            let span = method.value.span;
+            self.frame_mut().at = span;
+            let code = Type::function(Code::Written(Callee::Method(at)));
+            let outcome = self.apply(&code, takes);
+            let promised = self.written(file, &signature.gives, Some(&this));
+            let name = method.name;
+            self.want(span, &outcome.gives, &promised, &format!("what the trait `{name}` gives"));
+            let allowed = signature.fails.as_ref().map(|ty| self.written(file, ty, Some(&this)));
+            let too_much: Failures = outcome
+                .fails
+                .iter()
+                .filter(|reason: &&Reason| !self.may_fail(reason, allowed.as_ref()))
+                .cloned()
+                .collect();
+            if !too_much.is_empty() {
+                self.fault(span, say!("this has ", &too_much, ", and the trait `", name, "` doesn't say so"));
+            }
+            let outside: Effects = outcome
+                .outside
+                .iter()
+                .filter(|effect| {
+                    matches!(effect, types::Effect::Known(name)
+                        if !signature.effects.iter().any(|allowed| *allowed.name == **name))
+                })
+                .cloned()
+                .collect();
+            if !outside.is_empty() {
+                let message = say!("this has ", &outside, ", and the trait `", name, "` doesn't say so");
+                self.fault(span, message);
             }
         }
     }
@@ -726,6 +719,17 @@ impl<'p> Checker<'p> {
             TypeKind::Either(parts) => parts.iter().for_each(|ty| self.defaults(module, ty)),
             _ => {}
         }
+    }
+}
+
+/// The type that a method belongs to. What belongs to every list belongs to every map as well, and a map
+/// with any keys can be both.
+fn this(of: Holder) -> Type {
+    match of {
+        Holder::List => Type::map(Type::Any, Type::Any),
+        Holder::Text => Type::Text,
+        Holder::Number => Type::Number,
+        Holder::Type(id) => Type::Named(id.0),
     }
 }
 

@@ -4,12 +4,13 @@ import input
 import list
 
 Room: (about: string, exits: [Exit])
-    exit = (room, way) =>
-        fits = for exit in room.exits and exit.way == way then exit
-        fits.first() or "you can't go {way}"?
 
-    ways = (room) =>
-        for exit in room.exits then exit.way
+Room.exit = (room, way) =>
+    fits = for exit in room.exits and exit.way == way then exit
+    fits.first() or "you can't go {way}"?
+
+Room.ways = (room) =>
+    for exit in room.exits then exit.way
 
 Exit: (way: string, to: string)
 
@@ -23,64 +24,65 @@ Game: (
     lying: ([string]: [string])
     gate : Gate = Closed
 )
-    room = (game) =>
-        rooms[game.here] or "there is no such room"?
 
-    things = (game) =>
-        game.lying[game.here] or []
+Game.room = (game) =>
+    rooms[game.here] or "there is no such room"?
 
-    look = (game) =>
-        room = game.room()?
-        "{room.about} You see {listed(game.things())}. You can go {listed(room.ways())}."
+Game.things = (game) =>
+    game.lying[game.here] or []
 
-    go = (game, way) =>
-        room = game.room()?
-        exit = room.exit(way)?
-        moved = Game(here = exit.to, ...game)
-        says = moved.look()?
-        (game = moved, says = says)
+Game.look = (game) =>
+    room = game.room()?
+    "{room.about} You see {listed(game.things())}. You can go {listed(room.ways())}."
 
-    take = (game, thing) =>
-        found = game.things()
-        found.contains(thing) or "there is no {thing} here"?
-        left = for t in found and t != thing then t
-        after = Game(bag = [...game.bag, thing], lying = ([game.here] = left, ...game.lying), ...game)
-        (game = after, says = "You take the {thing}.")
+Game.go = (game, way) =>
+    room = game.room()?
+    exit = room.exit(way)?
+    moved = Game(here = exit.to, ...game)
+    says = moved.look()?
+    (game = moved, says = says)
 
-    unlock = (game) =>
-        game.here == "garden" or "there is nothing to unlock here"?
-        game.bag.contains("key") or "you need a key"?
-        (game = Game(gate = Open, ...game), says = "The gate opens. You are out!")
+Game.take = (game, thing) =>
+    found = game.things()
+    found.contains(thing) or "there is no {thing} here"?
+    left = for t in found and t != thing then t
+    after = Game(bag = [...game.bag, thing], lying = ([game.here] = left, ...game.lying), ...game)
+    (game = after, says = "You take the {thing}.")
 
-    play = (game, line) => line.split(" ") |>
-        ["look"] =>
-            says = game.look()?
-            (game = game, says = says)
-        ["bag"] =>
-            (game = game, says = "You carry {listed(game.bag)}.")
-        ["unlock"] => game.unlock()?
-        ["go", way] => game.go(way)?
-        ["take", thing] => game.take(thing)?
-        else [word, ...] => "I don't understand {word}"?
-        [] => "say something"?
+Game.unlock = (game) =>
+    game.here == "garden" or "there is nothing to unlock here"?
+    game.bag.contains("key") or "you need a key"?
+    (game = Game(gate = Open, ...game), says = "The gate opens. You are out!")
 
-    to_text = (game) =>
-        lying = for [room] = found in game.lying then [room, found.join(",")].join("=")
-        [game.here, game.bag.join(","), ...lying].join("\n")
+Game.play = (game, line) => line.split(" ") |>
+    ["look"] =>
+        says = game.look()?
+        (game = game, says = says)
+    ["bag"] =>
+        (game = game, says = "You carry {listed(game.bag)}.")
+    ["unlock"] => game.unlock()?
+    ["go", way] => game.go(way)?
+    ["take", thing] => game.take(thing)?
+    else [word, ...] => "I don't understand {word}"?
+    [] => "say something"?
 
-    // one line after another, until the gate is open or there are no more lines
-    play_all = (game) =>
-        input.line!() |>
-            line => game.play_line!(line)
-            ?    => game
+Game.to_text = (game) =>
+    lying = for [room] = found in game.lying then [room, found.join(",")].join("=")
+    [game.here, game.bag.join(","), ...lying].join("\n")
 
-    play_line = (game, line) =>
-        turn =
-            game.play(line) or problem =>
-                (game = game, says = "Sorry, {problem}.")
-        print!(turn.says)
-        next = turn.game
-        if next.gate == Open then next else next.play_all!()
+// one line after another, until the gate is open or there are no more lines
+Game.play_all = (game) =>
+    input.line!() |>
+        line => game.play_line!(line)
+        ?    => game
+
+Game.play_line = (game, line) =>
+    turn =
+        game.play(line) or problem =>
+            (game = game, says = "Sorry, {problem}.")
+    print!(turn.says)
+    next = turn.game
+    if next.gate == Open then next else next.play_all!()
 
 rooms = (
     ["hall"] = Room(about = "A cold hall.", exits = [Exit(way = "north", to = "library"), Exit(way = "east", to = "garden")])

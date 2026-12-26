@@ -118,7 +118,7 @@ impl<'p> Checker<'p> {
     fn home_of(&self, callee: &Callee) -> Option<&'p Expr> {
         match callee {
             Callee::Global { module, value } => Some(self.program.modules[*module].values[*value].value),
-            Callee::Method { ty, method } => Some(self.program.types[*ty].methods[*method].value),
+            Callee::Method(at) => Some(self.program.methods[*at].value),
             Callee::Closure { module, id, .. } => self.home_of(&self.closures[&(*module, *id)].home),
             Callee::Promises { .. } => None,
         }

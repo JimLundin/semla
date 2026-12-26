@@ -13,7 +13,9 @@ use crate::ast::{
 };
 use crate::diagnostic::{Diagnostic, Span};
 use crate::number::Number;
-use crate::program::{Fields, LIST, MATH, Meaning, Native, Problem, Program, Shape, TEXT, TypeId, fields};
+use crate::program::{
+    Candidate, Fields, Found, Holder, Meaning, Native, Problem, Program, Shape, TypeId, fields,
+};
 use crate::value::{Function, List, Product, Value, Variant, Wrapped};
 use crate::world::{Request, World};
 
@@ -688,7 +690,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         }
         let error =
             Diagnostic::new(name.span, format!("{} has no field `{}`", self.describe(value), name.name));
-        let is_method = self.method(module, value, name).is_ok_and(|method| method.is_some());
+        let is_method = self.method(module, value.clone(), name).is_ok_and(|method| method.is_some());
         Err(wrong(module, if is_method { error.help(format!("call it, `.{}()`", name.name)) } else { error }))
     }
 
@@ -1076,23 +1078,25 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             }
             (None, ExprKind::Access { value, name }) => {
                 let value = self.eval(scope, value)?;
-                let Some(method) = self.method(scope.module, &value, name)? else {
-                    let message = format!("{} has no method `{}`", self.describe(&value), name.name);
+                let described = self.describe(&value);
+                let Some((method, value)) = self.method(scope.module, value, name)? else {
+                    let message = format!("{described} has no method `{}`", name.name);
                     return Err(self.mistake(scope.module, name.span, message));
                 };
-                let (function, own) = method;
-                // What a type gets from its list or its map works on that.
-                values.push(if own { value } else { value.plain().clone() });
-                match function {
-                    Meaning::Global { module, value } => self.global(module, value, scope.module, span)?,
-                    Meaning::Native(native) => Value::Function(Function::Native(native)),
-                    Meaning::Type(id) => {
-                        let info = &self.program.types[id.0];
-                        let written = self.own_method(scope.module, id, name)?.expect("it was found before");
-                        let mut around = Scope { module: info.module, values: Vec::new() };
-                        self.eval(&mut around, written)?
+                values.push(value);
+                match method {
+                    Candidate::Library(Meaning::Global { module, value }) => {
+                        self.global(module, value, scope.module, span)?
                     }
-                    _ => return Err(self.mistake(scope.module, name.span, "this can't be called")),
+                    Candidate::Library(Meaning::Native(native)) => Value::Function(Function::Native(native)),
+                    Candidate::Library(_) => {
+                        return Err(self.mistake(scope.module, name.span, "this can't be called"));
+                    }
+                    Candidate::Written(at) => {
+                        let info = &self.program.methods[at];
+                        let mut around = Scope { module: info.module, values: Vec::new() };
+                        self.eval(&mut around, info.value)?
+                    }
                 }
             }
             _ => self.eval(scope, function)?,
@@ -1125,26 +1129,60 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         self.call(scope.module, call.function, call.arguments, span).map(Done::Value)
     }
 
-    /// The method with this name, and whether it belongs to the type of the value itself. For those of
-    /// a type, the meaning is that type.
-    fn method(&self, module: usize, value: &Value<'p>, name: &Ident) -> Result<'p, Option<(Meaning, bool)>> {
-        if let Some(id) = type_of(value).or_else(|| self.owner(value))
-            && self.own_method(module, id, name)?.is_some()
-        {
-            return Ok(Some((Meaning::Type(id), true)));
+    /// The method with this name, and the value that it works on: what a type gets from its list, its map
+    /// and so on works on that.
+    fn method(
+        &self,
+        module: usize,
+        mut value: Value<'p>,
+        name: &Ident,
+    ) -> Result<'p, Option<(Candidate, Value<'p>)>> {
+        loop {
+            let of = match &value {
+                Value::Product(product) if product.ty.is_none() && product.fields.is_empty() => {
+                    Some(Holder::List)
+                }
+                Value::List(_) => Some(Holder::List),
+                Value::Text(_) => Some(Holder::Text),
+                Value::Number(_) => Some(Holder::Number),
+                _ => type_of(&value).or_else(|| self.owner(&value)).map(Holder::Type),
+            };
+            match of.map_or(Found::Nothing, |of| self.program.find_method(module, of, &name.name)) {
+                Found::One(Candidate::Written(at))
+                    if self.program.methods[at].private && self.program.methods[at].module != module =>
+                {
+                    let holder = self.program.holder_name(self.program.methods[at].of);
+                    let message = format!("`{}` is private in `{holder}`", name.name);
+                    return Err(self.mistake(module, name.span, message));
+                }
+                Found::One(method) => return Ok(Some((method, value))),
+                Found::Several(_) => {
+                    let message = format!("`{}` can mean more than one method here", name.name);
+                    return Err(self.mistake(module, name.span, message));
+                }
+                Found::Hidden(..) | Found::Nothing => {}
+            }
+            let Value::Wrapped(wrapped) = value else { break };
+            value = match self.made_from(wrapped.ty) {
+                Some(ty) => Value::Wrapped(Rc::new(Wrapped { ty, value: wrapped.value.clone() })),
+                None => wrapped.value.clone(),
+            };
         }
         if self.program.modules[module].has_trait(&name.name) {
-            let message = format!("{} doesn't keep the trait `{}`", self.describe(value), name.name);
+            let message = format!("{} doesn't keep the trait `{}`", self.describe(&value), name.name);
             return Err(self.mistake(module, name.span, message));
         }
-        let library = match value.plain() {
-            Value::List(_) => LIST,
-            Value::Product(product) if product.ty.is_none() && product.fields.is_empty() => LIST,
-            Value::Text(_) => TEXT,
-            Value::Number(_) => MATH,
-            _ => return Ok(None),
-        };
-        Ok(self.program.modules[library].function(library, &name.name).map(|meaning| (meaning, false)))
+        Ok(None)
+    }
+
+    /// In `Shelf: Box` with `Box: [Item]`, a shelf only holds the list, so this finds `Box`.
+    fn made_from(&self, ty: TypeId) -> Option<TypeId> {
+        let info = &self.program.types[ty.0];
+        let TypeKind::Named { name, .. } = &info.definition.kind else { return None };
+        match self.program.constructor(info.module, name) {
+            Some(Meaning::Type(id)) if matches!(self.program.types[id.0].shape, Shape::Wraps) => Some(id),
+            _ => None,
+        }
     }
 
     /// The type that a variant belongs to.
@@ -1152,25 +1190,6 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         match value {
             Value::Variant(variant) => self.program.variants[variant.id.0].owner,
             _ => None,
-        }
-    }
-
-    fn own_method(&self, module: usize, id: TypeId, name: &Ident) -> Result<'p, Option<&'p Expr>> {
-        let info = &self.program.types[id.0];
-        let with_name = || info.methods.iter().filter(|method| method.name == name.name);
-        // In the file with a trait, its name means the trait. Elsewhere, a method of the type comes first.
-        let found = if self.program.modules[module].has_trait(&name.name) {
-            with_name().find(|method| {
-                method.keeps == Some(module) || method.keeps.is_none() && info.module == module
-            })
-        } else {
-            with_name().find(|method| method.keeps.is_none()).or_else(|| with_name().next())
-        };
-        match found {
-            Some(method) if method.private && info.module != module => {
-                Err(self.mistake(module, name.span, format!("`{}` is private in `{}`", name.name, info.name)))
-            }
-            found => Ok(found.map(|method| method.value)),
         }
     }
 

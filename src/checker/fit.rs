@@ -8,7 +8,7 @@ use crate::ast::{self, Row, TypeKind};
 use crate::program::Meaning;
 
 /// How deep a type can be before the checker stops following it.
-const DEEPEST: usize = 40;
+pub(super) const DEEPEST: usize = 40;
 /// How many steps an unknown type can be away from a parameter.
 const FARTHEST: usize = 6;
 

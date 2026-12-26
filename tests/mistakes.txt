@@ -301,9 +301,9 @@ main = () => print!("{a(1)}{b(1.5)}{c(1.5)}{d("x")}")
 
 --- grows through methods
 A: (x: int)
-    m = (a, x, other) => other.n([x], a)
+A.m = (a, x, other) => other.n([x], a)
 B: (x: int)
-    n = (b, x, other) => other.m([x], b)
+B.n = (b, x, other) => other.m([x], b)
 main = () => A(x = 1).m(1, B(x = 2))
 >>>
 4: `A.m` calls itself with a new type every time
@@ -632,11 +632,11 @@ main = () => print!("a".to_int()?)
 --- trait
 import priced
 Book: (cost: number)
-    priced.price = (b) => b.cost
+Book.priced.price = (b) => b.cost
 Pen: (cost: string)
-    priced.price = (b) => b.cost
+Pen.priced.price = (b) => b.cost
 Cup: (cost: number)
-    price = (b) => b.cost
+Cup.price = (b) => b.cost
 main = () =>
     print!(priced.total([Book(cost = 1)]))
     print!(priced.total([Cup(cost = 1)]))
@@ -740,9 +740,9 @@ main = () => print!(f(3).len())
 
 --- grows through methods
 A: (x: int)
-    m = (a, x, other) => other.n([x], a)
+A.m = (a, x, other) => other.n([x], a)
 B: (x: int)
-    n = (b, x, other) => other.m([x], b)
+B.n = (b, x, other) => other.m([x], b)
 main = () => A(x = 1).m(1, B(x = 2))
 >>>
 4: `A.m` calls itself with a new type every time
@@ -783,9 +783,9 @@ main = () =>
 
 --- picked by the type
 Point: (x: number, y: number)
-    times =
-        (p, n: number) => Point(x = p.x * n, y = p.y * n)
-        (p, q: Point)  => p.x * q.x + p.y * q.y
+Point.times =
+    (p, n: number) => Point(x = p.x * n, y = p.y * n)
+    (p, q: Point)  => p.x * q.x + p.y * q.y
 main = () =>
     p = Point(x = 1, y = 2)
     print!(p.times(p))
@@ -853,7 +853,7 @@ main = () =>
 
 --- plain does not become a type
 Board: [int]
-    top = (b) => b[0] or 0
+Board.top = (b) => b[0] or 0
 f = (b: Board) => b.top()
 g = (xs: [int]) => xs.len()
 main = () =>
@@ -914,18 +914,18 @@ Json:
     Null
     number
 
-    show =
-        Null => "null"
-        n: number => "{n}"
+Json.show =
+    Null => "null"
+    n: number => "{n}"
 Kind: Json | Other
-    show = (k) => "kind"
+Kind.show = (k) => "kind"
 Other:
     Known
-    show = (o) => "other"
+Other.show = (o) => "other"
 main = () => print!(Null.show())
 >>>
-3: `Json` has methods, so it can only be variants
-8: `Kind` has methods, so it can only be variants
+5: `Json` isn't only variants, so it can't have methods
+9: `Kind` isn't only variants, so it can't have methods
 
 --- no part has the method
 Json:

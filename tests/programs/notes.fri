@@ -6,64 +6,65 @@ State: (
     notes: ([int]: string)
     next : int
 )
-    find = (state, id) =>
-        state.notes[id] or Missing(id)?
 
-    all = (state) =>
-        lines = for [id] = note in state.notes then "{id}. {note}"
-        (state = state, status = 200, body = lines.join("; "))
+State.find = (state, id) =>
+    state.notes[id] or Missing(id)?
 
-    add = (state, body) =>
-        body != "" or Empty?
-        id = state.next
-        changed = State(notes = ([id] = body, ...state.notes), next = id + 1)
-        (state = changed, status = 201, body = "{id}")
+State.all = (state) =>
+    lines = for [id] = note in state.notes then "{id}. {note}"
+    (state = state, status = 200, body = lines.join("; "))
 
-    show = (state, id) =>
-        note = state.find(id)?
-        (state = state, status = 200, body = note)
+State.add = (state, body) =>
+    body != "" or Empty?
+    id = state.next
+    changed = State(notes = ([id] = body, ...state.notes), next = id + 1)
+    (state = changed, status = 201, body = "{id}")
 
-    change = (state, id, body) =>
-        old = state.find(id)?
-        body != "" or Empty?
-        changed = State(notes = ([id] = body, ...state.notes), ...state)
-        (state = changed, status = 200, body = "was: {old}")
+State.show = (state, id) =>
+    note = state.find(id)?
+    (state = state, status = 200, body = note)
 
-    remove = (state, id) =>
-        old = state.find(id)?
-        changed = State(notes = state.notes.remove(id), ...state)
-        (state = changed, status = 200, body = "removed: {old}")
+State.change = (state, id, body) =>
+    old = state.find(id)?
+    body != "" or Empty?
+    changed = State(notes = ([id] = body, ...state.notes), ...state)
+    (state = changed, status = 200, body = "was: {old}")
 
-    handle = (state, request) => request.path.split("/") |>
-        ["", "notes"] => request.verb |>
-            "GET"     => state.all()
-            "POST"    => state.add(request.body)?
+State.remove = (state, id) =>
+    old = state.find(id)?
+    changed = State(notes = state.notes.remove(id), ...state)
+    (state = changed, status = 200, body = "removed: {old}")
+
+State.handle = (state, request) => request.path.split("/") |>
+    ["", "notes"] => request.verb |>
+        "GET"     => state.all()
+        "POST"    => state.add(request.body)?
+        else verb => NotAllowed(verb)?
+    ["", "notes", written] =>
+        id = read_id(written)?
+        request.verb |>
+            "GET"     => state.show(id)?
+            "PUT"     => state.change(id, request.body)?
+            "DELETE"  => state.remove(id)?
             else verb => NotAllowed(verb)?
-        ["", "notes", written] =>
-            id = read_id(written)?
-            request.verb |>
-                "GET"     => state.show(id)?
-                "PUT"     => state.change(id, request.body)?
-                "DELETE"  => state.remove(id)?
-                else verb => NotAllowed(verb)?
-        else => NoPage?
+    else => NoPage?
 
-    save = (state) =>
-        lines = for [id] = note in state.notes then "{id} {note}"
-        file.write!("notes.txt", lines.join("\n")) |>
-            _        => ""
-            problem? => "couldn't save: {problem}"
+State.save = (state) =>
+    lines = for [id] = note in state.notes then "{id} {note}"
+    file.write!("notes.txt", lines.join("\n")) |>
+        _        => ""
+        problem? => "couldn't save: {problem}"
 
-    // answers one request after another and never ends
-    serve = (state) =>
-        request = server.next!(8080)
-        reply =
-            state.handle(request) or problem =>
-                (state = state, status = problem.status(), body = problem.explain())
-        trouble = if reply.state != state then reply.state.save!() else ""
-        if trouble != "" then print!(trouble)
-        server.answer!(request, reply.status, reply.body)
-        reply.state.serve!()
+// answers one request after another and never ends
+State.serve = (state) =>
+    request = server.next!(8080)
+    reply =
+        state.handle(request) or problem =>
+            (state = state, status = problem.status(), body = problem.explain())
+    trouble = if reply.state != state then reply.state.save!() else ""
+    if trouble != "" then print!(trouble)
+    server.answer!(request, reply.status, reply.body)
+    reply.state.serve!()
 
 Problem:
     Missing   : int
@@ -72,17 +73,17 @@ Problem:
     NoPage
     NotAllowed: string
 
-    status =
-        Missing(_) | NoPage => 404
-        BadId(_) | Empty    => 400
-        NotAllowed(_)       => 405
+Problem.status =
+    Missing(_) | NoPage => 404
+    BadId(_) | Empty    => 400
+    NotAllowed(_)       => 405
 
-    explain =
-        Missing(id)      => "there is no note {id}"
-        NoPage           => "there is no such page"
-        NotAllowed(verb) => "{verb} doesn't work here"
-        BadId(written)   => "{written} is not a note number"
-        Empty            => "a note can't be empty"
+Problem.explain =
+    Missing(id)      => "there is no note {id}"
+    NoPage           => "there is no such page"
+    NotAllowed(verb) => "{verb} doesn't work here"
+    BadId(written)   => "{written} is not a note number"
+    Empty            => "a note can't be empty"
 
 read_id = (written) =>
     written.to_int() or BadId(written)?

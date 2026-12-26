@@ -5,6 +5,7 @@ use std::rc::Rc;
 use super::Checker;
 use super::arms::effect;
 use super::arms::takes_all;
+use super::fit::DEEPEST;
 use super::report::say;
 use super::types::{
     Ask, Callee, Code, Effect, Effects, Failures, Outcome, Reason, Record, Slot, Type, Unknown,
@@ -14,7 +15,7 @@ use crate::ast::{
     TextPart, TypeKind,
 };
 use crate::diagnostic::Span;
-use crate::program::{LIST, MATH, Meaning, Native, TEXT, TypeId, VariantId};
+use crate::program::{Candidate, Found, Holder, Meaning, Native, TypeId, VariantId};
 
 type Env = Vec<Slot>;
 
@@ -1280,29 +1281,32 @@ impl<'p> Checker<'p> {
         self.changed |= uses.methods.insert(name) && (uses.methods.len() > 1 || uses.items);
         let (called, items) = (uses.methods.clone(), uses.items);
         let mut fitting = Vec::new();
-        for (library, ty) in [(LIST, Type::list(Type::Any)), (TEXT, Type::Text), (MATH, Type::Number)] {
-            let has_all =
-                called.iter().all(|name| self.program.modules[library].function(library, name).is_some());
-            if has_all && (!items || library == LIST) {
+        let has = |of: Holder, name: &str| {
+            self.program.from_library(of, name).is_some()
+                || self.program.methods.iter().any(|method| method.of == of && method.name == name)
+        };
+        for (of, ty) in [
+            (Holder::List, Type::list(Type::Any)),
+            (Holder::Text, Type::Text),
+            (Holder::Number, Type::Number),
+        ] {
+            if called.iter().all(|name| has(of, name)) && (!items || of == Holder::List) {
                 fitting.push(ty);
             }
         }
-        for (id, info) in self.program.types.iter().enumerate() {
-            let own = |name: &str| info.methods.iter().any(|method| method.name == name);
+        for id in 0..self.program.types.len() {
+            let own = |name: &str| has(Holder::Type(TypeId(id)), name);
             // Without a method of its own, it counts as what it is made from.
             if !called.iter().any(|name| own(name)) {
                 continue;
             }
-            let library = match self.base(&Type::Named(id)) {
-                Type::List(_) | Type::Map(_) => Some(LIST),
-                Type::Text => Some(TEXT),
-                Type::Int | Type::Number => Some(MATH),
+            let base = match self.base(&Type::Named(id)) {
+                Type::List(_) | Type::Map(_) => Some(Holder::List),
+                Type::Text => Some(Holder::Text),
+                Type::Int | Type::Number => Some(Holder::Number),
                 _ => None,
             };
-            let from_base = |name: &str| {
-                library.is_some_and(|library| self.program.modules[library].function(library, name).is_some())
-            };
-            if called.iter().all(|name| own(name) || from_base(name)) {
+            if called.iter().all(|name| own(name) || base.is_some_and(|base| has(base, name))) {
                 fitting.push(Type::Named(id));
             }
         }
@@ -1324,51 +1328,74 @@ impl<'p> Checker<'p> {
     /// The method of a type, and the type that it gets first: what comes from a list or a map works on
     /// that.
     fn find_method(&mut self, ty: &Type, name: &'p Ident) -> Option<(Code, Type)> {
-        let id = match ty {
-            Type::Named(id) | Type::Variants(id) => Some(*id),
-            _ => None,
-        };
         let here = self.frame().module;
-        if let Some(info) = id.and_then(|id| self.program.types.get(id)) {
-            let id = id.expect("it was just there");
-            let with_name = || info.methods.iter().enumerate().filter(|(_, method)| method.name == name.name);
-            // In the file with a trait, its name means the trait.
-            let found = if self.own_trait(&name.name).is_some() {
-                with_name().find(|(_, method)| {
-                    method.keeps == Some(here) || method.keeps.is_none() && info.module == here
-                })
-            } else {
-                with_name().find(|(_, method)| method.keeps.is_none()).or_else(|| with_name().next())
-            };
-            if let Some((at, method)) = found {
-                if method.private && info.module != here {
-                    self.fault(name.span, say!("`", name.name.as_str(), "` is private in `", info.name, "`"));
+        let mut ty = self.settled(ty);
+        let mut hidden = None;
+        // Without a method of its own, a type has those of what it is made from.
+        for _ in 0..DEEPEST {
+            let of = match &ty {
+                Type::Named(id) | Type::Variants(id) if *id < self.program.types.len() => {
+                    Some(Holder::Type(TypeId(*id)))
                 }
-                let first = Type::Named(id);
-                return Some((Code::Written(Callee::Method { ty: id, method: at }), first));
+                Type::List(_) | Type::Map(_) => Some(Holder::List),
+                Type::Text => Some(Holder::Text),
+                Type::Int | Type::Number | Type::SomeNumber => Some(Holder::Number),
+                _ => None,
+            };
+            match of.map_or(Found::Nothing, |of| self.program.find_method(here, of, &name.name)) {
+                Found::One(method) => return self.candidate(method, ty, name),
+                Found::Several(methods) => {
+                    let files: Vec<String> = methods.iter().map(|(_, file)| self.file_name(*file)).collect();
+                    let message = say!("`", name.name.as_str(), "` can mean the one in ", files.join(" or "));
+                    self.fault(name.span, message);
+                    return self.candidate(methods[0].0, ty, name);
+                }
+                Found::Hidden(method, file) => {
+                    hidden.get_or_insert((method, file, ty.clone()));
+                }
+                Found::Nothing => {}
+            }
+            let Type::Named(id) = ty else { break };
+            match self.made_of(id) {
+                made @ (Type::List(_)
+                | Type::Map(_)
+                | Type::Int
+                | Type::Number
+                | Type::Text
+                | Type::Named(_)) => ty = made,
+                _ => break,
             }
         }
-        if self.own_trait(&name.name).is_some() {
-            return None;
-        }
-        let base = self.base(ty);
-        if let Type::Named(_) = base
-            && base != *ty
-        {
-            return self.find_method(&base, name);
-        }
-        let library = match base {
-            Type::List(_) | Type::Map(_) => LIST,
-            Type::Text => TEXT,
-            Type::Int | Type::Number | Type::SomeNumber => MATH,
-            _ => return None,
+        let (method, file, ty) = hidden?;
+        let file = self.file_name(file);
+        let message = say!("`", name.name.as_str(), "` is a trait of ", file, ", which isn't imported here");
+        self.fault(name.span, message);
+        self.candidate(method, ty, name)
+    }
+
+    fn file_name(&self, module: usize) -> String {
+        format!("`{}`", self.program.modules[module].source.name)
+    }
+
+    fn candidate(&mut self, method: Candidate, ty: Type, name: &'p Ident) -> Option<(Code, Type)> {
+        let code = match method {
+            Candidate::Written(at) => {
+                let info = &self.program.methods[at];
+                if info.private && info.module != self.frame().module {
+                    let holder = self.program.holder_name(info.of);
+                    self.fault(name.span, say!("`", name.name.as_str(), "` is private in `", holder, "`"));
+                }
+                Code::Written(Callee::Method(at))
+            }
+            Candidate::Library(Meaning::Native(native)) => Code::Native(native),
+            Candidate::Library(Meaning::Global { module, value }) => {
+                Code::Written(Callee::Global { module, value })
+            }
+            Candidate::Library(_) => return None,
         };
-        let code = match self.program.modules[library].function(library, &name.name)? {
-            Meaning::Native(native) => Code::Native(native),
-            Meaning::Global { module, value } => Code::Written(Callee::Global { module, value }),
-            _ => return None,
-        };
-        Some((code, base))
+        // A variant is sent as the whole type.
+        let first = if let Type::Variants(id) = ty { Type::Named(id) } else { ty };
+        Some((code, first))
     }
 }
 

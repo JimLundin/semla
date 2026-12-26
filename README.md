@@ -89,23 +89,43 @@ name = (n) => load(n) |>
 
 - Arms stand under `value |>`, `name =` or `value or`. After them, more needs a name first.
 - A line of a type is a new variant, `int`, `number`, `string` or a list. `Id: Name | Code` joins types that have names already.
-- Methods stand on the lines under their type, further in, after everything that the type can be. `name =` starts one, and so do `private name =` and `priced.price =`. Only a type at the top of a file has methods.
 - Braces only stand in texts. Anywhere else they give an error that says what to write.
 
+`or` belongs to the value right before it, and `and` stands between steps. So `a and b or c` is `a and (b or c)`, also outside an `if`.
+
+## Methods and traits
+
+A method has a line of its own, `Type.name = ..`:
+
 ```
+// json.fri
+export text: (This) => string
+
+string.text = (word) => "'{word}'"
+[].text =
+    [...items] => "a list"
+    else map   => "a map"
+
+// another file
+import json
+
 Cell:
     Free
     Cross
 
-    sign =
-        Free  => "."
-        Cross => "x"
+Cell.sign =
+    Free  => "."
+    Cross => "x"
 
-Point: (x: number, y: number)
-    sum = (p) => p.x + p.y
+Cell.json.text = (cell) => cell.sign()
 ```
 
-`or` belongs to the value right before it, and `and` stands between steps. So `a and b or c` is `a and (b or c)`, also outside an `if`.
+- It stands in the file of its type. If it keeps a trait, it can also stand in the file of the trait, for a type from anywhere. Two files can't both do that for one type, because they would have to import each other.
+- `string`, `number` and `[]` can have methods that keep a trait. `[]` is every list and every map. An `int` has the methods of `number`.
+- A type without a method of its own has those of what it is made from, as `Board: [Cell]` has those of `[]`.
+- A file has to import a trait to call it. In the file of the trait, its name always means the trait. Anywhere else, two methods with the same name on one type are an error where one is called.
+
+`Program::method` checks where a method stands, and `Program::find_method` finds what a name means. The checker and the interpreter both use it.
 
 ## Failures
 
@@ -155,7 +175,7 @@ These were not in the rules:
 | --- | --- |
 | A function that is made in a function and called there needs its `!`. Only what was sent in needs none. | `Checker::call` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed. After that anything can come out, shown as `..`, so that there is no error where there is no mistake. | `DIFFERENT_OPEN_CALLS` |
-| A type with methods can only be variants. In `Json: Null, number` with a method `show`, a `5` doesn't know that it is a `Json`, so nothing would find `show`. | `Resolver::file` in `src/program.rs` |
+| A type that joins other types can't have methods. In `Json: Null, number`, a `5` doesn't know that it is a `Json`, so nothing would find them. | `Program::method` |
 | Open types, `Pair<T>`, are not followed: they fit everywhere. | `Checker::inside` |
 
 ## Answers that the interpreter needed
@@ -186,6 +206,6 @@ These were not in the specification:
 ## Easy to change
 
 - Open types, `Pair<T>`: `Parser::angled`, and the two fields called `open` in the tree.
-- Where methods stand: `Parser::type_definition`, `Parser::choices`, and `starts_method` in `src/layout.rs`.
+- Where methods stand: `Parser::at_method`, `Parser::owner` and `Program::method`.
 - `"{x:?}"`: `Parser::hole`, and `as_data` in the tree.
 - The longest line for a `for` or an `if`: `WIDTH` in `src/format.rs`.
