@@ -671,3 +671,25 @@ main = () => print!(f(1))
 >>>
 1: `f` calls itself with a new type every time
    2: because of this call
+
+--- nothing is wrong when a function goes through many types
+turn = (n, a, b, c, d, e, f, z) => if n == 0 then a else turn(n - 1, b, c, d, e, f, "end", z)
+same = (z) => turn(9, 1, 2, 3, 4, 5, 6, z) == "end"?
+arms = (z) => turn(9, 1, 2, 3, 4, 5, 6, z) |> { n: int => "int", s: string => s }
+run = (n, value, step) => if n == 0 then value else run(n - 1, step(value), step)
+next = (step) => run(3, 0, step) == "end"?
+fails = (n, a, b, c, d, e, z) =>
+    a != "end" or "bad"?
+    if n == 0 then a else fails(n - 1, b, c, d, e, "end", z)?
+use = (z) => fails(9, "1", "2", "3", "4", "5", z) |> { _ => "ok", problem? => problem }
+late = (n, a, b, c, d, e, z) => if n == 0 then a else late(n - 1, b, c, d, e, [z], z)
+first = (z) => late(9, 1, 2, 3, 4, 5, z) |> { n: int => "int", [] => "none", else [x, ...] => "some" }
+run_last = (n, value, step) => if n == 0 then "end" else run_last(n - 1, step(value), step)
+export main = () =>
+    print!(same(1) or "no")
+    print!(arms(1))
+    print!(first("x"))
+    print!(use(1))
+    print!(next((v) => "end") or "no")
+    print!(run_last(5, 1, (v) => v))
+>>>

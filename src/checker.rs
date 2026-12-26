@@ -546,11 +546,9 @@ impl<'p> Checker<'p> {
         let from_unknown =
             |ty: &Type| matches!(ty, Type::Unknown(unknown) if matches!(**unknown, Unknown::Call(..)));
         let enough = if key.arguments.iter().any(from_unknown) { 2 } else { DIFFERENT_OPEN_CALLS };
-        if is_open
-            && same.len() >= enough
-            && let Some(first) = same.first()
-        {
-            return self.table.get(first).cloned().unwrap_or_else(Outcome::never);
+        if is_open && same.len() >= enough {
+            // More could come, and a mistake must not be seen where there is none.
+            return Outcome { gives: Type::Any, ..Outcome::broken() };
         }
         if same.len() >= DIFFERENT_CALLS {
             self.fault(

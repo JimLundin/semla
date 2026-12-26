@@ -190,7 +190,7 @@ impl<'p> Checker<'p> {
             Type::Joined(parts) => {
                 let mut shown: Vec<String> = Vec::new();
                 for ty in parts.iter() {
-                    let text = self.show(ty, letters);
+                    let text = if *ty == Type::Any { "..".to_string() } else { self.show(ty, letters) };
                     // An unknown type that is used as a list looks like any other list.
                     if !shown.contains(&text) {
                         shown.push(text);

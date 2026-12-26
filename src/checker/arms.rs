@@ -144,6 +144,9 @@ impl<'p> Checker<'p> {
         if let Some(missing) = self.missing(&all, types) {
             self.fault(span, say!("no arm takes ", missing.join(" and ")));
         }
+        if types.iter().any(|ty| self.has_any(ty)) {
+            return;
+        }
         for (at, (arm, line)) in lines.iter().enumerate() {
             if arm.is_else {
                 let others = lines.iter().filter(|(other, _)| !std::ptr::eq(*other, *arm));
@@ -184,7 +187,7 @@ impl<'p> Checker<'p> {
             let stays = match reason {
                 Reason::Type(ty) => {
                     let lines = self.lines_for(&others, ty);
-                    self.missing(&lines, std::slice::from_ref(ty)).is_some()
+                    self.has_any(ty) || self.missing(&lines, std::slice::from_ref(ty)).is_some()
                 }
                 _ => true,
             };
@@ -362,7 +365,9 @@ impl<'p> Checker<'p> {
                         let mut taken = Vec::new();
                         let wanted_parts = self.parts(&wanted);
                         for part in self.parts(&ty) {
-                            if self.fits(&part, &wanted, false) {
+                            if part == Type::Any {
+                                taken.push(wanted.clone());
+                            } else if self.fits(&part, &wanted, false) {
                                 taken.push(part);
                             } else if part == Type::Number && wanted_parts.contains(&Type::Int) {
                                 taken.push(Type::Int);
@@ -375,7 +380,7 @@ impl<'p> Checker<'p> {
                     let parts = self.parts(&ty);
                     let mut left = Vec::new();
                     for part in &parts {
-                        if self.missing(others, std::slice::from_ref(part)).is_some() {
+                        if self.has_any(part) || self.missing(others, std::slice::from_ref(part)).is_some() {
                             left.push(part.clone());
                         }
                     }

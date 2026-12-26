@@ -215,6 +215,18 @@ impl<'p> Checker<'p> {
         }
     }
 
+    /// Whether something in it is too deep to follow.
+    pub(super) fn has_any(&self, ty: &Type) -> bool {
+        match self.settled(ty) {
+            Type::Any => true,
+            Type::List(item) => self.has_any(&item),
+            Type::Map(both) | Type::Entry(both) => self.has_any(&both.0) || self.has_any(&both.1),
+            Type::Record(record) => record.fields.iter().any(|(_, ty)| self.has_any(ty)),
+            Type::Joined(parts) => parts.iter().any(|ty| self.has_any(ty)),
+            _ => false,
+        }
+    }
+
     pub(super) fn has_unknown(&self, ty: &Type) -> bool {
         let around = |around: &[Slot]| around.iter().any(|slot| self.has_unknown(&slot.ty));
         match self.settled(ty) {
@@ -391,11 +403,16 @@ impl<'p> Checker<'p> {
     /// The type of something that comes from several places.
     pub(super) fn join(&mut self, types: impl IntoIterator<Item = Type>) -> Type {
         let mut parts = Vec::new();
+        // It fits everywhere, but what is known besides it still has to be right.
+        let mut any = None;
         for ty in types {
             match self.settled(&ty) {
-                Type::Joined(more) => parts.extend(more.iter().cloned()),
+                Type::Joined(more) => {
+                    any = any.or(more.contains(&Type::Any).then_some(Type::Any));
+                    parts.extend(more.iter().filter(|part| **part != Type::Any).cloned());
+                }
                 Type::Never => {}
-                Type::Any => return Type::Any,
+                Type::Any => any = Some(Type::Any),
                 other => parts.push(other),
             }
         }
@@ -421,7 +438,7 @@ impl<'p> Checker<'p> {
                 }
             }
             if parts.len() >= before || parts.len() < 2 {
-                return Type::joined(parts);
+                return Type::joined(parts.into_iter().chain(any));
             }
         }
     }

@@ -58,7 +58,7 @@ cheap = (items«: [A]») => for item«: A» in items and item.price«: number» 
 «  where A has price: number»
 ```
 
-`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `or fails with string` and `reaches net` say how a call can fail and what it does outside. `! ..` means that it depends on the function that is sent in. A long record is shown inside a line with only the names of its fields.
+`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `or fails with string` and `reaches net` say how a call can fail and what it does outside. `..` in a type stands for what the checker didn't follow. `! ..` means that it depends on the function that is sent in. A long record is shown inside a line with only the names of its fields.
 
 ## What the formatter does
 
@@ -90,7 +90,7 @@ These were not in the rules:
 | Answer | Where |
 | --- | --- |
 | A function that is made in a function and called there needs its `!`. Only what was sent in needs none. | `Checker::call` |
-| When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed. The rules stop at the first, but then `items.fold(0, ..)` over prices gives an `int`. | `DIFFERENT_OPEN_CALLS` |
+| When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed. After that anything can come out, shown as `..`, so that there is no error where there is no mistake. | `DIFFERENT_OPEN_CALLS` |
 | Methods can't be added to one part of a joined type. In `Json: { Null } \| number & (..)` they would belong to `number`, where nothing finds them. | `ty` in `src/program.rs` |
 | Open types, `Pair<T>`, are not followed: they fit everywhere. | `Checker::inside` |
 
