@@ -85,7 +85,9 @@ cheap = items«: [K] -> A» => for [key«: K»] -> item«: A» in items when ite
 
 ## What the formatter does
 
-It decides spaces, indentation, and the columns of short arms and of the parts of a value. A `when` or a `for` keeps the layout that it was written in: its words are either all on one line or each on a line of its own, and the same goes for its `and`s. If a line gets longer than 100 signs, it is broken up. Other line breaks, comments and single empty lines stay where they are.
+It decides spaces, indentation, and the columns of short arms and of the parts of a value. A `when` or a `for` keeps the layout that it was written in: its words are either all on one line or each on a line of its own, and the same goes for its `and`s. Other line breaks, comments and single empty lines stay where they are.
+
+A line that is longer than 60 signs is broken, first at the outermost place: the words of a `when` or a `for`, after `=>` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer.
 
 After a value that has its parts on lines further in, it puts an empty line before the next statement. Leaving that out is no error.
 

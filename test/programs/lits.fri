@@ -31,8 +31,14 @@ both =
     Yes => "yes"
     No  => "no"
 export main = () =>
-    for _ -> w in (0 -> "small", 1 -> "large", 2 -> "odd") then terminal.print!("{w} {size(w)}")
-    for _ -> n in (0 -> 0, 1 -> 1, 2 -> 7) then terminal.print!(many(n))
+    for _ -> w in (
+        0 -> "small"
+        1 -> "large"
+        2 -> "odd"
+    ) then
+        terminal.print!("{w} {size(w)}")
+    for _ -> n in (0 -> 0, 1 -> 1, 2 -> 7) then
+        terminal.print!(many(n))
     terminal.print!((Some -> 0).inside())
     terminal.print!((Some -> 5).inside())
     terminal.print!((Written -> "key").word())

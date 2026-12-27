@@ -44,15 +44,33 @@ Shelf.take = (shelf, order) =>
 
 export main = () =>
     orders = (
-        1 -> Order -> (guest -> "Ann", drink -> "tea", price -> 25)
-        2 -> Order -> (guest -> "Bo", drink -> "latte", price -> 45)
-        3 -> Order -> (guest -> "Ann", drink -> "latte", price -> 45)
+        1 -> Order -> (
+            guest -> "Ann"
+            drink -> "tea"
+            price -> 25
+        )
+        2 -> Order -> (
+            guest -> "Bo"
+            drink -> "latte"
+            price -> 45
+        )
+        3 -> Order -> (
+            guest -> "Ann"
+            drink -> "latte"
+            price -> 45
+        )
     )
     a = total(orders)
     b = total(())
     c = bills(orders)
     d = by_price(orders)
     f = by_price(())
-    e = when serve(Shelf -> ("tea" -> 5, "latte" -> 1), orders) then _ => "ok" else why => why
+    e =
+        when serve(
+            Shelf -> ("tea" -> 5, "latte" -> 1)
+            orders
+        )
+        then _ => "ok"
+        else why => why
     g = bills(())
     terminal.print!("{a:?} {b:?} {c:?} {d:?} {f:?} {g:?} {e}")

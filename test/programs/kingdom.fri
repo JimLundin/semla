@@ -1,6 +1,7 @@
 import terminal
 
-// A turn-based game: players have cities, and cities have stores and work.
+// A turn-based game: players have cities, and cities have
+// stores and work.
 World ->
     turn -> Int
     [String] -> Player
@@ -8,13 +9,17 @@ World ->
 World.harvest = (world, who, where, amount) =>
     player = world[who] or "there is no player {who}"?
     city = player[where] or "{who} has no city {where}"?
-    richer = Player -> ([where] -> city.store("grain", amount), ...player)
+    richer = Player -> (
+        [where] -> city.store("grain", amount)
+        ...player
+    )
     World -> ([who] -> richer, ...world)
 
 World.end_turn = world =>
     World ->
         turn -> world.turn + 1
-        for [i] -> player in world then [i] -> player.end_turn()
+        for [i] -> player in world
+        then [i] -> player.end_turn()
 
 Player ->
     gold -> Int
@@ -23,7 +28,11 @@ Player ->
 Player.end_turn = player =>
     Player ->
         gold -> player.gold
-        for [i] -> city in player then [i] -> City -> (work -> city.work.end_turn(), ...city)
+        for [i] -> city in player
+        then [i] -> City -> (
+            work -> city.work.end_turn()
+            ...city
+        )
 
 City ->
     people -> Int
@@ -47,22 +56,42 @@ Work.end_turn =
     Idle => Idle
     Building -> project =>
         left = project.left - project.crew
-        when left <= 0 then Idle else Building -> (left -> left, ...project)
+        when left <= 0
+        then Idle
+        else Building -> (left -> left, ...project)
     Training -> course =>
-        when course.left <= 1 then Idle else Training -> (left -> course.left - 1, ...course)
+        when course.left <= 1
+        then Idle
+        else
+            Training -> (left -> course.left - 1, ...course)
 
 export main = () =>
-    wall = Building -> (what -> "wall", left -> 5, crew -> 3)
+    wall = Building -> (
+        what -> "wall"
+        left -> 5
+        crew -> 3
+    )
     guards = Training -> (unit -> "guard", left -> 1)
     world = World ->
         turn -> 1
         "Ann" -> Player ->
-            gold    -> 10
-            "Lund"  -> City -> (people -> 40, work -> wall, "grain" -> 5)
-            "Ystad" -> City -> (people -> 12, work -> guards)
+            gold -> 10
+            "Lund" -> City -> (
+                people  -> 40
+                work    -> wall
+                "grain" -> 5
+            )
+            "Ystad" -> City -> (
+                people -> 12
+                work   -> guards
+            )
         "Bo" -> Player -> (gold -> 3)
 
-    for _ -> (0 -> who, 1 -> where) in (0 -> (0 -> "Ann", 1 -> "Lund"), 1 -> (0 -> "Ann", 1 -> "Malmo"), 2 -> (0 -> "Cia", 1 -> "Lund")) then
+    for _ -> (0 -> who, 1 -> where) in (
+        0 -> (0 -> "Ann", 1 -> "Lund")
+        1 -> (0 -> "Ann", 1 -> "Malmo")
+        2 -> (0 -> "Cia", 1 -> "Lund")
+    ) then
         when world.harvest(who, where, 7)
         then next => terminal.print!("{next.end_turn():?}")
         else problem => terminal.print!(problem)

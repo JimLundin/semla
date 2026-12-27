@@ -5,7 +5,9 @@ import terminal
 // tries again until it works; the last error is passed on
 retry = (tries, step) =>
     when step!() else problem =>
-        when tries > 1 then retry!(tries - 1, step)? else problem?
+        when tries > 1
+        then retry!(tries - 1, step)?
+        else problem?
 
 load = url =>
     page = retry!(5, () => net.get!(url)?)?

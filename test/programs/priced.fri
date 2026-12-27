@@ -4,5 +4,7 @@
 export price: This => Number
 
 export total = things =>
-    prices = for [i] -> thing in things then [i] -> thing.price()
+    prices =
+        for [i] -> thing in things
+        then [i] -> thing.price()
     prices.sum()

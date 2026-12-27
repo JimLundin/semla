@@ -1,4 +1,5 @@
-// Turns notes written in Markdown into web pages, with an index and a check for broken links.
+// Turns notes written in Markdown into web pages, with an
+// index and a check for broken links.
 import file
 import terminal
 
@@ -15,7 +16,10 @@ Note.links = note =>
 
 Note.save = note =>
     title = html(note.title.chars())
-    file.write!("{note.name}.html", "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}") or NotSaved -> note.name?
+    file.write!(
+        "{note.name}.html"
+        "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}"
+    ) or NotSaved -> note.name?
 
 // where a line stands: in a list or not
 Place <-
@@ -51,15 +55,24 @@ SiteError.explain =
 // splits at the first place where mark stands
 cut = (chars, mark) =>
     size = mark.len()
-    spots = for _ -> i in 0..chars.len() when chars.skip(i).keep(size).join("") == mark
+    spots =
+        for _ -> i in 0..chars.len()
+        when chars.skip(i).keep(size).join("") == mark
     spot = spots.first()?
-    (before -> chars.keep(spot), after -> chars.skip(spot + size))
+    (
+        before -> chars.keep(spot)
+        after  -> chars.skip(spot + size)
+    )
 
 // reads a link whose [ has already been read
 read_link = chars =>
     label = cut(chars, "](")?
     target = cut(label.after, ")")?
-    (label -> label.before, target -> target.before.join(""), after -> target.after)
+    (
+        label  -> label.before
+        target -> target.before.join("")
+        after  -> target.after
+    )
 
 escape =
     "&"  => "&amp;"
@@ -70,10 +83,12 @@ escape =
 html =
     () => ""
     ([_] -> "`", ...rest) => marked(rest, "`", "code")
-    ([_] -> "*", [_] -> "*", ...rest) => marked(rest, "**", "b")
+    ([_] -> "*", [_] -> "*", ...rest) =>
+        marked(rest, "**", "b")
     ([_] -> "[", ...rest) =>
         when read_link(rest)
-        then link => "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
+        then link =>
+            "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
         else plain("[", rest)
     ...([_] -> c, ...rest) => plain(escape(c), rest)
 
@@ -82,7 +97,8 @@ plain = (start, rest) =>
 
 marked = (rest, mark, tag) =>
     when cut(rest, mark)
-    then found => "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
+    then found =>
+        "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
     else plain(mark, rest)
 
 outside = target =>
@@ -95,13 +111,15 @@ targets =
     () => ()
     ([at] -> "[", ...rest) =>
         when read_link(rest)
-        then link => ([at] -> link.target, ...targets(link.after))
+        then link =>
+            ([at] -> link.target, ...targets(link.after))
         else targets(rest)
     ...([_] -> _, ...rest) => targets(rest)
 
 block = line => when line.chars() then
     () => Empty
-    ([_] -> "#", [_] -> "#", [_] -> " ", ...words) => Heading -> words
+    ([_] -> "#", [_] -> "#", [_] -> " ", ...words) =>
+        Heading -> words
     ([_] -> "-", [_] -> " ", ...words) => Item -> words
     ...words => Words -> words
 
@@ -109,28 +127,40 @@ tagged = (tag, inside) =>
     "<{tag}>{inside}</{tag}>\n"
 
 body = lines =>
-    blocks = for [i] -> line in lines then [i] -> block(line)
+    blocks =
+        for [i] -> line in lines
+        then [i] -> block(line)
     all =
         for _ -> now in blocks
-        from (text -> text, place -> place) = (text -> "", place -> Outside)
+        from (text -> text, place -> place) = (
+            text  -> ""
+            place -> Outside
+        )
         then last ->
-            text  -> "{text}{between(place, now.place())}{now.show()}"
+            text ->
+                "{text}{between(place, now.place())}{now.show()}"
             place -> now.place()
 
     "{all.last.text}{between(all.last.place, Outside)}"
 
 // a list starts at its first item and ends after its last
-between = (before, now) => when (before -> before, now -> now) then
-    (before -> Outside, now -> Inside) => "<ul>\n"
-    (before -> Inside, now -> Outside) => "</ul>\n"
-    ... => ""
+between = (before, now) =>
+    when (before -> before, now -> now) then
+        (before -> Outside, now -> Inside) => "<ul>\n"
+        (before -> Inside, now -> Outside) => "</ul>\n"
+        ... => ""
 
 read_note = name =>
     written = file.read!("{name}.md") or NoFile -> name?
     lines = written.split("\n")
     first = lines.first() or ""
-    ([_] -> "#", [_] -> " ", ...title) = first.chars() or NoTitle -> name?
-    Note -> (name -> name, title -> title.join(""), lines -> lines.skip(1))
+    ([_] -> "#", [_] -> " ", ...title) = first.chars()
+        or NoTitle -> name?
+    Note -> (
+        name  -> name
+        title -> title.join("")
+        lines -> lines.skip(1)
+    )
 
 broken_links = notes =>
     names = for [i] -> note in notes then [i] -> note.name
@@ -138,15 +168,26 @@ broken_links = notes =>
         and [j] -> target in note.links()
     when not outside(target)
         and not names.contains(target)
-    then [(i -> i, j -> j)] -> (note -> note.name, target -> target)
+    then [(i -> i, j -> j)] -> (
+        note   -> note.name
+        target -> target
+    )
 
 index = notes =>
     sorted = notes.sort((a, b) => a.title < b.title?)
-    lines = for [i] -> note in sorted then [i] -> "- [{note.title}]({note.name})"
-    Note -> (name -> "index", title -> "All notes", lines -> lines)
+    lines =
+        for [i] -> note in sorted
+        then [i] -> "- [{note.title}]({note.name})"
+    Note -> (
+        name  -> "index"
+        title -> "All notes"
+        lines -> lines
+    )
 
 build = names =>
-    notes = for [i] -> name in names then [i] -> read_note!(name)?
+    notes =
+        for [i] -> name in names
+        then [i] -> read_note!(name)?
     index(notes).save!()?
     for _ -> note in notes then note.save!()?
     broken_links(notes)
@@ -157,7 +198,11 @@ tell =
         terminal.print!("{link.note} links to {link.target}, which is missing")
 
 export main = () =>
-    for _ -> names in (0 -> (0 -> "bread", 1 -> "soup"), 1 -> (0 -> "bread", 1 -> "cake"), 2 -> (0 -> "shopping")) then
+    for _ -> names in (
+        0 -> (0 -> "bread", 1 -> "soup")
+        1 -> (0 -> "bread", 1 -> "cake")
+        2 -> (0 -> "shopping")
+    ) then
         when build!(names)
         then broken => tell!(broken)
         else problem => terminal.print!(problem.explain())

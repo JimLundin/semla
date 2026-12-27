@@ -3,15 +3,21 @@ import terminal
 StockError <-
     Unknown
     Short -> Int
-read = n => when n == 0 then "nothing there"? else "some text"
-from_code = code => when code == 1 then Unknown else "no such code"?
+read = n =>
+    when n == 0
+    then "nothing there"?
+    else "some text"
+from_code = code =>
+    when code == 1
+    then Unknown
+    else "no such code"?
 show = n =>
     when read(n)
     then text => terminal.print!("text: {text}")
     else problem => terminal.print!("problem: {problem}")
     when from_code(n)
     then
-        Unknown       => terminal.print!("the code means Unknown")
+        Unknown => terminal.print!("the code means Unknown")
         Short -> have => terminal.print!("short {have}")
     else terminal.print!("bad code")
 export main = () =>

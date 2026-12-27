@@ -14,7 +14,8 @@ order = name =>
     count <= 5 or TooMany -> count?
     price * count
 
-// takes the value and the failure; the effect goes on to the caller
+// takes the value and the failure; the effect goes on to
+// the caller
 bill = name =>
     when order!(name)
     then kronor => "{kronor} kr"

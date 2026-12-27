@@ -7,7 +7,8 @@ Problem ->
 apply = (n, change) => change(n)
 
 parse = (line, word) =>
-    when word.to_int() else about => Problem -> (line -> line, about -> about)?
+    when word.to_int()
+    else about => Problem -> (line -> line, about -> about)?
 
 // two checks before the real work, without nesting
 share = (total, people) =>
@@ -33,7 +34,8 @@ export main = () =>
     for _ -> word in (0 -> "7", 1 -> "x") then
         when parse(3, word)
         then n => terminal.print!("read {n}")
-        else p => terminal.print!("line {p.line}: {p.about}")
+        else p =>
+            terminal.print!("line {p.line}: {p.about}")
     for _ -> people in (0 -> 3, 1 -> 0, 2 -> 11) then
         when share(10, people)
         then each => terminal.print!("{each}")

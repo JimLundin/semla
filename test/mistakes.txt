@@ -697,7 +697,7 @@ main = () =>
 >>>
 5: what the trait `price` gives has to be `Number`, but this is `String`
 10: `total` doesn't work with `[String] -> Cup`: `Cup` doesn't keep the trait `price`
-   priced.fri:7: it goes wrong here
+   priced.fri:9: it goes wrong here
 11: `total` doesn't work with `[String] -> Book | Pen`: each side of `+` has to be `Number`, but this is `Number | String`
 
 --- nothing

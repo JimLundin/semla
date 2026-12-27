@@ -43,7 +43,14 @@ export main = () =>
     more = Prices -> ([drink] -> 25, ...prices)    // the key is what drink holds
     a = nut.name                                // a field, always there
     c = prices["tea"] or 0                      // a key, may be missing
-    w = World -> (turn -> 1, "ann" -> Player -> (name -> "Ann"))
-    j = Object -> ("a" -> Whole -> 5, "b" -> Text -> "x", "c" -> Null)
+    w = World -> (
+        turn  -> 1
+        "ann" -> Player -> (name -> "Ann")
+    )
+    j = Object -> (
+        "a" -> Whole -> 5
+        "b" -> Text -> "x"
+        "c" -> Null
+    )
     i = Invoice -> (number -> 7)
     terminal.print!("{nut:?} {bolt:?} {fewer:?} {paid:?} {more:?} {w:?} {j:?} {i:?} {a} {c}")

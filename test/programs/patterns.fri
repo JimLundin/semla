@@ -1,6 +1,7 @@
 import terminal
 
-// Patterns after `or` and `else`, in steps, in keys and inside each other.
+// Patterns after `or` and `else`, in steps, in keys and
+// inside each other.
 Problem <-
     Down
     Status -> Int
@@ -40,7 +41,10 @@ some = n =>
     when load(n)
     else
         Status -> 404 => 0
-        ...why        => when why == Down or why == Text -> "bad" then -1 else 1
+        ...why =>
+            when why == Down or why == Text -> "bad"
+            then -1
+            else 1
 partly = n =>
     when load(n)
     else
@@ -55,7 +59,9 @@ piped = n =>
     x * 2
 
 shape = line =>
-    (0 -> a, 1 -> b) = line.split(",") or line.split(";") or "{line} has no two parts"?
+    (0 -> a, 1 -> b) = line.split(",")
+        or line.split(";")
+        or "{line} has no two parts"?
     "{a}{b.len()}"
 
 pair = line =>
@@ -102,10 +108,19 @@ export main = () =>
     c = pair("x,y") or "nothing"
     d = pair("x") or "nothing"
     map = ("a" -> Status -> 3, "b" -> Down)
-    e = for [i] -> key in (0 -> "a", 1 -> "b", 2 -> "c") then [i] -> value(map, key) or 0
+    e =
+        for [i] -> key in (0 -> "a", 1 -> "b", 2 -> "c")
+        then [i] -> value(map, key) or 0
     terminal.print!("{a} {b} {c} {d} {e:?} {typed(4)}")
-    f = for [i] -> r in (0 -> Good -> (0 -> Red), 1 -> Good -> (0 -> Green, 1 -> Red), 2 -> Bad -> Status -> 404, 3 -> Bad -> Down, 4 -> Good -> ()) then
-        [i] -> deep(r)
+    f =
+        for [i] -> r in (
+            0 -> Good -> (0 -> Red)
+            1 -> Good -> (0 -> Green, 1 -> Red)
+            2 -> Bad -> Status -> 404
+            3 -> Bad -> Down
+            4 -> Good -> ()
+        )
+        then [i] -> deep(r)
     colors = counted(([Red] -> 3, [Green] -> 4))
     s = second((0 -> 5, 1 -> 6))
     terminal.print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")

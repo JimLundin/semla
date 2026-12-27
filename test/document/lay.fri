@@ -8,7 +8,9 @@ Order ->
     items -> [String] -> Item
 
 prices = stock =>
-    for [name] -> item in stock when item.price > 0 then [name] -> item.price
+    for [name] -> item in stock
+    when item.price > 0
+    then [name] -> item.price
 
 cheap = orders =>
     for [who] -> order in orders
@@ -21,5 +23,8 @@ export main = () =>
     nut = Item -> (name -> "nut", price -> 3)
     bolt = Item -> (name -> "bolt", price -> 4)
     d = prices(("a" -> nut))
-    c = cheap(("ann" -> Order -> (items -> ("a" -> nut, "b" -> bolt))))
+    c = cheap(("ann" -> Order -> (items -> (
+        "a" -> nut
+        "b" -> bolt
+    ))))
     terminal.print!("{d:?} {c:?}")

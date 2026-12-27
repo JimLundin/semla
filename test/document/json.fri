@@ -5,7 +5,9 @@ String.text = word => "\"{word}\""
 Number.text = n => "{n}"
 
 [].text = map =>
-    all = for [key] -> value in map then [key] -> "{key.text()}: {value.text()}"
+    all =
+        for [key] -> value in map
+        then [key] -> "{key.text()}: {value.text()}"
     inside = all.join(", ")
     "{{{inside}}}"
 

@@ -14,12 +14,17 @@ Delivery <-
     Waiting
     Sent -> String
 
-load = name => when name == "a" then "text" else Status -> name.len()?
+load = name =>
+    when name == "a"
+    then "text"
+    else Status -> name.len()?
 
 one = name => load(name) or "nothing"               // leaves the reason alone
 two = name => when load(name) else why => "sorry: {why:?}"
 three = name =>
-    text = when load(name) else why => Bad -> (name -> name, why -> why)?
+    text =
+        when load(name)
+        else why => Bad -> (name -> name, why -> why)?
     text
 
 four = name =>
@@ -32,16 +37,19 @@ five = name =>
     when load(name)
     then text => terminal.print!(text)
     else
-        Down           => terminal.print!("no network")
-        Status -> code => terminal.print!("the server said {code}")
+        Down => terminal.print!("no network")
+        Status -> code =>
+            terminal.print!("the server said {code}")
 
 read = line =>
-    (before -> name, after -> price) = line.cut(",") or Shape -> line?
+    (before -> name, after -> price) = line.cut(",")
+        or Shape -> line?
     "{name} costs {price}"
 
 // leaves out what isn't sent
 towns = deliveries =>
-    for [name] -> Sent -> town in deliveries then [name] -> town
+    for [name] -> Sent -> town in deliveries
+    then [name] -> town
 
 place = delivery => when delivery then
     Sent -> town => town

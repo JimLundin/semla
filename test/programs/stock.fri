@@ -19,11 +19,16 @@ Stock.take = (stock, name, n) =>
         Stock ->
             for [i] -> item in stock
             when item.name == name
-            then [i] -> Item -> (count -> item.count - n, ...item)
+            then [i] -> Item -> (
+                count -> item.count - n
+                ...item
+            )
             else [i] -> item
 
 Stock.value = stock =>
-    worths = for [i] -> item in stock then [i] -> item.worth()
+    worths =
+        for [i] -> item in stock
+        then [i] -> item.worth()
     worths.sum()
 
 private Stock.find = (stock, name) =>

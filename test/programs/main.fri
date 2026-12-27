@@ -10,8 +10,16 @@ report = (shop, name, n) =>
 
 export main = () =>
     shop = stock.Stock -> (
-        0 -> stock.Item -> (name -> "bolt", count -> 10, price -> 2)
-        1 -> stock.Item -> (name -> "nut", count -> 3, price -> 1)
+        0 -> stock.Item -> (
+            name  -> "bolt"
+            count -> 10
+            price -> 2
+        )
+        1 -> stock.Item -> (
+            name  -> "nut"
+            count -> 3
+            price -> 1
+        )
     )
     terminal.print!(report(shop, "bolt", 4))
     terminal.print!(report(shop, "nut", 5))

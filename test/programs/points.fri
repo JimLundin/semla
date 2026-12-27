@@ -1,4 +1,5 @@
-// A point times a number is a point, but a point times a point is a number.
+// A point times a number is a point, but a point times a
+// point is a number.
 import terminal
 
 export Point ->

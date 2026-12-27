@@ -41,7 +41,8 @@ f =
     ...n  => "many"
 g =
     0 => "none"
-    "a long text that is written" => "much further to the right"
+    "a long text that is written" =>
+        "much further to the right"
 h =
     0 => "none"
     12 =>
@@ -100,7 +101,10 @@ f = a => when a > 0 then "more" else "none"
 g = xs => for [i] -> x in xs when x > 1 and x < 5 then [i] -> x
 >>>
 f = a => when a > 0 then "more" else "none"
-g = xs => for [i] -> x in xs when x > 1 and x < 5 then [i] -> x
+g = xs =>
+    for [i] -> x in xs
+    when x > 1 and x < 5
+    then [i] -> x
 
 --- lines stay
 f = a =>
@@ -178,10 +182,13 @@ f = (a, b) =>
     else b.and_the_last_long_thing(a)
 g = xs =>
     for [i] -> x in xs
-    when x.something_long_to_look_at(b) > 1000 and x.another_long_thing(b) > 5
+    when x.something_long_to_look_at(b) > 1000
+        and x.another_long_thing(b) > 5
     then [i] -> x
 h = xs => for [i] -> x in xs then
-    x.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
+    x.something_long_to_look_at(b)
+        .and_something_more(b)
+        .and_the_last_long_thing(a)
 
 --- comments
 // first
@@ -276,3 +283,119 @@ j = m =>
     )
     then [n] ->
         when n > 1 then all.a else 2
+
+--- long: a value, a loop, a choice
+f = (first, second) =>
+    prices = ("tea" -> 25, "coffee" -> 30, "chocolate" -> 45)
+    nut = Item -> (name -> "nut", price -> 5, parts -> (0 -> "shell", 1 -> "seed"))
+    costs = for [name] -> count in order when price = prices[name] then [name] -> count * price
+    for [person] -> bill in costs then terminal.print!("{person} pays {bill} kr")
+    kind = when costs.sum() > 100 and first > 10 then "a lot of money" else "not that much"
+    costs
+>>>
+f = (first, second) =>
+    prices = (
+        "tea"       -> 25
+        "coffee"    -> 30
+        "chocolate" -> 45
+    )
+    nut = Item -> (
+        name  -> "nut"
+        price -> 5
+        parts -> (0 -> "shell", 1 -> "seed")
+    )
+    costs =
+        for [name] -> count in order
+        when price = prices[name]
+        then [name] -> count * price
+    for [person] -> bill in costs then
+        terminal.print!("{person} pays {bill} kr")
+    kind =
+        when costs.sum() > 100 and first > 10
+        then "a lot of money"
+        else "not that much"
+    costs
+
+--- long: the outermost place first
+f = x => higher(for [i] -> item in x then [i] -> item.price, lowest(x, 1000), 12)
+g = (state, tasks) => terminal.print!(show_all((0 -> state.next, 1 -> tasks.len(), 2 -> 0)))
+h = text => text.cut(",") or text.cut(";") or "there is no mark in {text}"?
+i = board => board.place(board.best(turn).spot, turn).tally(computer, turn.other())
+j = (a, b) => a.length * a.width * a.height + b.length * b.width * b.height
+k = line_of_the_file =>
+    (0 -> day, 1 -> kind, 2 -> written) = line_of_the_file.split(",")
+    day
+>>>
+f = x => higher(
+    for [i] -> item in x then [i] -> item.price
+    lowest(x, 1000)
+    12
+)
+g = (state, tasks) => terminal.print!(show_all((
+    0 -> state.next
+    1 -> tasks.len()
+    2 -> 0
+)))
+h = text => text.cut(",")
+    or text.cut(";")
+    or "there is no mark in {text}"?
+i = board => board.place(board.best(turn).spot, turn)
+    .tally(computer, turn.other())
+j = (a, b) => a.length * a.width * a.height
+    + b.length * b.width * b.height
+k = line_of_the_file =>
+    (0 -> day, 1 -> kind, 2 -> written) =
+        line_of_the_file.split(",")
+    day
+
+--- long: arms
+f = x => when x then
+    Circle -> circle => 3.14159 * circle.radius * circle.radius * 1000
+    Box -> box => Box -> (style -> box.style.thicken(by), size -> 3, ...box)
+    Dot => 0
+>>>
+f = x => when x then
+    Circle -> circle =>
+        3.14159 * circle.radius * circle.radius * 1000
+    Box -> box => Box -> (
+        style -> box.style.thicken(by)
+        size  -> 3
+        ...box
+    )
+    Dot => 0
+
+--- long: types
+export answer!: ((verb -> String, path -> String, body -> String), Int, String) => ()
+>>>
+export answer!: (
+    (verb -> String, path -> String, body -> String)
+    Int
+    String
+) => ()
+
+--- long: nothing to break
+f = () =>
+    terminal.print!("a text that is longer than the line can be stays as it is")
+    a_name_that_goes_on_and_on = another_name_that_goes_on_and_on
+>>>
+f = () =>
+    terminal.print!("a text that is longer than the line can be stays as it is")
+    a_name_that_goes_on_and_on =
+        another_name_that_goes_on_and_on
+
+--- long: a part on a line of its own, and comments
+f = () => add(1, // one
+    a_long_name_for_a_function(2, 3), a_long_name_for_a_function(4, 5))
+g = x =>
+    when x > 1 then "a text that takes some room here" // more
+    else "another text that takes room"
+>>>
+f = () => add(
+    1 // one
+    a_long_name_for_a_function(2, 3)
+    a_long_name_for_a_function(4, 5)
+)
+g = x =>
+    when x > 1
+    then "a text that takes some room here" // more
+    else "another text that takes room"
