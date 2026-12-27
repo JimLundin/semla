@@ -19,7 +19,11 @@ type t = {
   program : Program.t;
   tops : (place, Value.t Lazy.t) Hashtbl.t;  (** the values at the top of all files, by the place of their name *)
   picked : (int * Program.owner * string, Program.pick) Hashtbl.t;  (** the methods found so far, for each file *)
+  wait : wait;
 }
+
+(** Does a call that something else waits for. A web page has little room for those, so it makes some here. *)
+and wait = (unit -> Value.t) -> Value.t
 
 let is_library run (place : place) = (Program.file run.program place).is_library
 
@@ -348,7 +352,7 @@ and call run ~last place (f : Value.t) args =
   | Outside effect_ -> Effect.perform (Reach { effect_; args; from = place })
   | Function { arms; around } when last -> body run around arms args
   | Function { arms; around } -> (
-      try body run around arms args with
+      try run.wait (fun () -> body run around arms args) with
       | Left reason -> raise (Failed reason)
       | Stack_overflow ->
           Diagnostic.error place "too many calls are waiting for each other"
@@ -454,10 +458,10 @@ and loop run env place loops ask carry ({ then_; else_; with_ } as branches) =
 type outcome = (unit, Diagnostic.t) result
 
 (** Works out the values at the top of all files, in order, so that every one is there from the start. *)
-let start program =
+let start ?(wait : wait = fun go -> go ()) program =
   (* A stack without end takes a long time to fill, since the garbage collector goes through all of it. *)
   Gc.set { (Gc.get ()) with stack_limit = 10_000_000; minor_heap_size = 1_000_000 };
-  let run = { program; tops = Hashtbl.create 64; picked = Hashtbl.create 64 } in
+  let run = { program; tops = Hashtbl.create 64; picked = Hashtbl.create 64; wait } in
   let items = List.concat_map (fun file -> program.files.(file).items) program.order in
   let add (item : item) =
     match item.item with
@@ -502,11 +506,11 @@ let call_top run world (name : name) =
       call run ~last:false name.at (Lazy.force (Hashtbl.find run.tops name.at)) [])
 
 (** Runs [main]. What comes out is a mistake in the program that only shows when it runs. *)
-let run program world : outcome =
+let run ?wait program world : outcome =
   let main = Program.main_file program in
   match Names.find_opt "main" main.top with
   | Some (Value { called; at; _ }) ->
-      let run = start program in
+      let run = start ?wait program in
       Result.bind (work_out_values run world) (fun () -> call_top run world { name = called; at })
   | _ ->
       let place : place = { file = List.nth program.order (List.length program.order - 1); start = 0; stop = 0 } in
