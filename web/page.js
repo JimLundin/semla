@@ -39,9 +39,15 @@ const fresh = (example) => Object.fromEntries(Object.entries(examples[example].f
 const files = () => (state.files[state.example] ??= fresh(state.example));
 const mainFile = () => Object.keys(files()).find(isCode);
 
+// An example that nobody changed is left out, so that it follows the language.
+function changes() {
+  const isChanged = ([example, files]) => JSON.stringify(files) !== JSON.stringify(fresh(example));
+  return { ...state, files: Object.fromEntries(Object.entries(state.files).filter(isChanged)) };
+}
+
 function keep() {
   try {
-    localStorage.setItem(place, JSON.stringify(state));
+    localStorage.setItem(place, JSON.stringify(changes()));
   } catch {}
 }
 
@@ -528,7 +534,7 @@ async function begin(kept) {
 }
 
 const hot = window.claude?.hot;
-hot?.snapshot(() => state);
+hot?.snapshot(changes);
 if (hot?.ready) hot.ready((kept) => begin(kept?.files ? kept : null));
 else begin(hot?.data?.files ? hot.data : null);
 }
