@@ -1,4 +1,5 @@
 // An order from a shop, and changes deep inside it.
+import terminal
 
 Order ->
     id -> Int
@@ -112,9 +113,9 @@ export main = () =>
 
     parcel«: Delivery» = Sent -> (carrier -> "Post", tracking -> "A1", days -> 2)
     changed«: Order» = order.fix_postcode("22222")«: Order».send("lamp", parcel)«: Order».delay("A1", 3)
-    for _ -> line«: Line» in changed.lines«: [Line]» then print!(line.describe()«: String»)
-    print!("{changed.customer«: (address, name)».address«: (street, town)».town«: (name, postcode)».postcode«: String»}, {changed.total()«: Number»} to pay")
+    for _ -> line«: Line» in changed.lines«: [Line]» then terminal.print!(line.describe()«: String»)
+    terminal.print!("{changed.customer«: (address, name)».address«: (street, town)».town«: (name, postcode)».postcode«: String»}, {changed.total()«: Number»} to pay")
     changed.remind()«: Order ? String» |>
-        reminded«: Order» => print!(reminded.payment«: Payment».describe()«: String»)
-        problem«: String»? => print!(problem)
+        reminded«: Order» => terminal.print!(reminded.payment«: Payment».describe()«: String»)
+        problem«: String»? => terminal.print!(problem)
 «main: () => () ! terminal»

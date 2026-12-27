@@ -1,4 +1,5 @@
 // A drawing with layers, shapes and groups of shapes.
+import terminal
 
 Drawing ->
     title -> String
@@ -93,4 +94,4 @@ export main = () =>
         .on_layer("sky", shape => shape.thicken(2))
     for _ -> layer in changed.layers
         and _ -> shape in layer.shapes
-    then print!("{layer.name}: {shape.area()} {shape:?}")
+    then terminal.print!("{layer.name}: {shape.area()} {shape:?}")

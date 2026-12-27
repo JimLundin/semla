@@ -1,5 +1,6 @@
 import file
 import net
+import terminal
 
 NetError <-
     Down
@@ -36,9 +37,9 @@ explain = (url, name) =>
         Missing -> file => "file: {file}"
         else            => "something else"
 export main = () =>
-    print!(explain!("a.com", "a.txt"))
-    print!(explain!("a.com", ""))
-    print!(explain!("old", "a.txt"))
+    terminal.print!(explain!("a.com", "a.txt"))
+    terminal.print!(explain!("a.com", ""))
+    terminal.print!(explain!("old", "a.txt"))
     load_all!([], "a.txt") |>
-        pages    => print!("{pages:?}")
-        problem? => print!("stopped: {problem:?}")
+        pages    => terminal.print!("{pages:?}")
+        problem? => terminal.print!("stopped: {problem:?}")

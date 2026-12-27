@@ -1,6 +1,7 @@
 // A café reads its orders from files, and prints a receipt for each.
 import file
 import priced
+import terminal
 
 Size <-
     Small
@@ -76,5 +77,5 @@ export main = () =>
     shelf = Shelf -> ("tea" -> 5, "coffee" -> 2)
     for _ -> name in ["ann.txt", "bo.txt", "cia.txt", "dan.txt"] then
         receipt!(shelf, name) |>
-            rows     => for _ -> row in rows then print!(row)
-            problem? => print!(problem.explain())
+            rows     => for _ -> row in rows then terminal.print!(row)
+            problem? => terminal.print!(problem.explain())

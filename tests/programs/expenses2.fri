@@ -1,6 +1,7 @@
 // Reads expenses from a file, turns them into kronor and writes a summary.
 import file
 import net
+import terminal
 
 Expense ->
     day -> String
@@ -68,7 +69,7 @@ show = name =>
             Unknown -> currency => "no rate for {currency}"
             NoFile -> path      => "can't find {path}"
             Full                => "can't save the report"
-    print!("== {name}\n{text}")
+    terminal.print!("== {name}\n{text}")
 
 export main = () =>
     for _ -> name in ["january", "february", "march", "april", "may"] then show!(name)

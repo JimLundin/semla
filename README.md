@@ -114,7 +114,7 @@ A `for` goes through keys and values, and gives a map:
 ```
 for [name] -> count in shelf then [name] -> count * 2
 for _ -> count in shelf and count < 3        // without `then`: the rows that pass, as they were
-for [name] -> count in shelf then print!("{name}: {count}")
+for [name] -> count in shelf then terminal.print!("{name}: {count}")
 ```
 
 - After `then` stands a key and a value, or something that gives nothing. The key is always written out, so `_` can't stand there.
@@ -128,7 +128,7 @@ A function with one parameter has no brackets, `item => item.cost`, and neither 
 
 ## Imports
 
-Lists, maps, texts and numbers have methods, so `list`, `text` and `math` are not imported. The parts of the library that reach outside the program are: `file`, `input`, `net` and `server`.
+Lists, maps, texts and numbers have methods, so `list`, `text` and `math` are not imported. The parts of the library that reach outside the program are: `terminal`, `file`, `input`, `net` and `server`. So a program that prints starts with `import terminal`, and only `assert` is there without an import. The names stand in `LIBRARY` in `src/program.rs`.
 
 ## Methods and traits
 

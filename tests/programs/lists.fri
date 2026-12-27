@@ -1,4 +1,5 @@
 // Taking lists apart and putting them together with ...
+import terminal
 
 first =
     []          => "empty"?
@@ -50,12 +51,12 @@ show = items =>
 
 export main = () =>
     none = []
-    print!(show([first([3, 1, 2]) or 0, last([3, 1, 2]) or 0, last(none) or 0]))
-    print!(show(reverse([1, 2, 3])))
-    print!(show(sort([3, 1, 2, 3, 0], (a, b) => a < b?)))
-    for _ -> line in ["add bolt nut", "list", ""] then print!(run(line))
-    print!(ends([1, 2, 3, 4]))
-    print!(ends([1]))
+    terminal.print!(show([first([3, 1, 2]) or 0, last([3, 1, 2]) or 0, last(none) or 0]))
+    terminal.print!(show(reverse([1, 2, 3])))
+    terminal.print!(show(sort([3, 1, 2, 3, 0], (a, b) => a < b?)))
+    for _ -> line in ["add bolt nut", "list", ""] then terminal.print!(run(line))
+    terminal.print!(ends([1, 2, 3, 4]))
+    terminal.print!(ends([1]))
     bolt = (name -> "bolt", count -> 2)
     more = (count -> 5, ...bolt)
-    print!("{more.name} {more.count} {bolt.count}")
+    terminal.print!("{more.name} {more.count} {bolt.count}")

@@ -1,6 +1,7 @@
 // A web server that keeps notes and saves them after every change.
 import file
 import server
+import terminal
 
 State ->
     notes -> [Int] -> String
@@ -61,7 +62,7 @@ State.serve = state =>
         state.handle(request) or problem =>
             (state -> state, status -> problem.status(), body -> problem.explain())
     trouble = if reply.state != state then reply.state.save!() else ""
-    if trouble != "" then print!(trouble)
+    if trouble != "" then terminal.print!(trouble)
     server.answer!(request, reply.status, reply.body)
     reply.state.serve!()
 

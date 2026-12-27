@@ -142,8 +142,9 @@ struct Formatter<'a> {
     body_end: Vec<Option<usize>>,
     /// For each `and`, `then` and `else` of an `if` or `for`: where that starts, and the extra indent.
     step_of: Vec<Option<(usize, usize)>>,
-    /// The tokens that start a line right after a value with its parts on lines further in.
-    after_value: Vec<bool>,
+    /// For each token that starts a statement right after a value, the `->` that the parts of the value
+    /// stand after.
+    after_value: Vec<Vec<usize>>,
 }
 
 impl<'a> Formatter<'a> {
@@ -170,13 +171,12 @@ impl<'a> Formatter<'a> {
                 step_of[step] = Some((head.start, 0));
             }
         }
-        let first: Vec<bool> = tokens.iter().map(|token| token.first).collect();
-        let mut after_value = vec![false; tokens.len()];
+        let first = tokens.iter().map(|token| token.first).collect();
+        let mut after_value = vec![Vec::new(); tokens.len()];
         for body in &parsed.marks.bodies {
             // An empty line was asked for between statements only, not between the parts of a value.
-            if body.kind == BodyKind::Held && first[body.opener + 1] && parsed.marks.steps.contains(&body.end)
-            {
-                after_value[body.end] = true;
+            if body.kind == BodyKind::Held && parsed.marks.steps.contains(&body.end) {
+                after_value[body.end].push(body.opener);
             }
         }
         Formatter { source, parsed, tokens, heads, first, after_comment, body_end, step_of, after_value }
@@ -259,7 +259,9 @@ impl<'a> Formatter<'a> {
             }
             let mut commented = false;
             // Comments at the level of the next statement belong to it, so the empty line comes first.
-            let mut needs_empty = self.after_value.get(token) == Some(&true);
+            let values = self.after_value.get(token);
+            let mut needs_empty =
+                values.is_some_and(|values| values.iter().any(|value| self.starts_line(value + 1)));
             while let Some(comment) = comments.next_if(|comment| comment.before == token) {
                 let text = &self.source[comment.span.start..comment.span.end];
                 match lines.last_mut() {

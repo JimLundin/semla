@@ -1,3 +1,5 @@
+import terminal
+
 StockError <-
     Unknown
     Short -> Int
@@ -5,12 +7,12 @@ read = n => if n == 0 then "nothing there"? else "some text"
 from_code = code => if code == 1 then Unknown else "no such code"?
 show = n =>
     read(n) |>
-        text     => print!("text: {text}")
-        problem? => print!("problem: {problem}")
+        text     => terminal.print!("text: {text}")
+        problem? => terminal.print!("problem: {problem}")
     from_code(n) |>
         code => code |>
-            Unknown       => print!("the code means Unknown")
-            Short -> have => print!("short {have}")
-        ? => print!("bad code")
+            Unknown       => terminal.print!("the code means Unknown")
+            Short -> have => terminal.print!("short {have}")
+        ? => terminal.print!("bad code")
 export main = () =>
     for _ -> n in [0, 1] then show!(n)

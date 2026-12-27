@@ -1,4 +1,6 @@
 // Every way to take a reason, or to leave it alone.
+import terminal
+
 Outer <-
     Wrapped -> Problem
 Problem <-
@@ -81,15 +83,15 @@ export main = () =>
     a«: [String] -> Int» = keyed(["1", "x"])
     b«: [String] -> String» = keyed_why(["1", "x"])
     c«: [Int] -> Int» = keyed_arms([0, 1, 2])
-    print!("{a:?} {b:?} {c:?}")
+    terminal.print!("{a:?} {b:?} {c:?}")
     h«: Int | String» = line(0)«: Int ? Outer» or
         why«: Outer» => "{why:?}"
-    print!(h)
+    terminal.print!(h)
     d«: [[Int]] -> Int» = nested([[1, 2], [3]])
-    print!("{d:?} {skip(0)«: Int | String»} {skip(1)«: Int | String»} {skip(2)«: Int | String»}")
+    terminal.print!("{d:?} {skip(0)«: Int | String»} {skip(1)«: Int | String»} {skip(2)«: Int | String»}")
     e«: Int | Problem» = passed(0, n«: Int» => load(n)«: Int ? Problem»?)
     f«: Int | String» = passed_or(0, n«: Int» => load(n)«: Int ? Problem»?)
     i«: Int | String» = apart([2])
     g«: String» = passed_if(0, n«: Int» => load(n)«: Int ? Problem»?)
-    print!("{deep(0)«: Int»} {deep(1)«: Int»} {inside(0)«: String»} {inside(1)«: String»} {e:?} {f} {g} {i}")
+    terminal.print!("{deep(0)«: Int»} {deep(1)«: Int»} {inside(0)«: String»} {inside(1)«: String»} {e:?} {f} {g} {i}")
 «main: () => () ! terminal»

@@ -1,4 +1,5 @@
 // Reads and writes JSON.
+import terminal
 
 Json <-
     Null
@@ -122,8 +123,8 @@ write_json =
 
 show = text =>
     read_json(text) |>
-        json     => print!(write_json(json))
-        problem? => print!("problem: {problem}")
+        json     => terminal.print!(write_json(json))
+        problem? => terminal.print!("problem: {problem}")
 
 export main = () =>
     show!(r#"{ "name": "bolt", "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}, "note": null }"#)

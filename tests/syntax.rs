@@ -305,6 +305,11 @@ y = Item ->
 z = 1
 ";
     formats(source, expected);
+    // A row of a loop with one value has no parts.
+    formats(
+        "x = () =>\n    a = for [i] -> n in b then\n        [i] ->\n            if n > 1 then\n                2\n            else\n                3\n    a\n",
+        "",
+    );
     // Without the empty line it means the same.
     assert!(rostfri::parse(source).is_ok());
 }

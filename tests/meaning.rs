@@ -30,7 +30,9 @@ fn run_with(files: &[(&str, &str)], check: impl Fn(&Program) -> Vec<Problem>) ->
     };
     let mut read = |path: &Path| {
         let file = files.iter().find(|(name, _)| Path::new(name) == path);
-        file.map(|(_, text)| text.to_string()).ok_or("no such file".to_string())
+        // At the end, so that the lines keep their numbers.
+        let import = |text: &str| if text.contains("terminal.") { "\nimport terminal\n" } else { "" };
+        file.map(|(_, text)| format!("{text}{}", import(text))).ok_or("no such file".to_string())
     };
     let sources = load(Path::new(files[0].0), &mut read).map_err(shown)?;
     let program = Program::new(&sources).map_err(shown)?;
@@ -49,7 +51,7 @@ fn run(source: &str) -> Result<String, String> {
 
 /// What an expression gives, written as data.
 fn value(expression: &str) -> String {
-    let source = format!("export main = () =>\n    x = {expression}\n    print!(\"{{x:?}}\")\n");
+    let source = format!("export main = () =>\n    x = {expression}\n    terminal.print!(\"{{x:?}}\")\n");
     match run(&source) {
         Ok(output) => output.trim_end().to_string(),
         Err(error) => error,
@@ -137,9 +139,9 @@ quarter = n => half(half(n)?)?
 export main = () =>
     for _ -> n in [8, 6] then
         quarter(n) |>
-            part    => print!(\"{part}\")
-            reason? => print!(reason)
-    print!(\"{quarter(5) or 0}\")
+            part    => terminal.print!(\"{part}\")
+            reason? => terminal.print!(reason)
+    terminal.print!(\"{quarter(5) or 0}\")
 ");
     assert_eq!(output.unwrap(), "2\n3 is odd\n0\n");
 }
@@ -148,15 +150,20 @@ export main = () =>
 fn failures_that_nothing_takes_care_of() {
     let half = "half = n => if n % 2 == 0 then n / 2 else \"odd\"?\n\n";
     stops(
-        &format!("{half}export main = () =>\n    x = half(3)\n    print!(\"{{x}}\")\n"),
+        &format!("{half}export main = () =>\n    x = half(3)\n    terminal.print!(\"{{x}}\")\n"),
         "a.fri 4: this failed with \"odd\"",
     );
     stops(&format!("{half}export main = () =>\n    half(3)\n"), "a.fri 4: this failed with \"odd\"");
     stops(&format!("{half}export main = () =>\n    half(3)?\n"), "`main` failed with \"odd\"");
-    stops("export main = () =>\n    x = [1][4]\n    print!(\"{x}\")\n", "a.fri 2: this failed, and nothing");
+    stops(
+        "export main = () =>\n    x = [1][4]\n    terminal.print!(\"{x}\")\n",
+        "a.fri 2: this failed, and nothing",
+    );
     // A failure on the last line, passed on through functions that don't mark it.
     stops(
-        &format!("{half}middle = n => half(n)\n\nexport main = () => print!(\"{{middle(3) or 0}}\")\n"),
+        &format!(
+            "{half}middle = n => half(n)\n\nexport main = () => terminal.print!(\"{{middle(3) or 0}}\")\n"
+        ),
         "a.fri 3: this failed with \"odd\"",
     );
 }
@@ -208,12 +215,12 @@ export main = () =>
     empty = 1 > 2 |>
         _ => \"yes\"
         ? => \"no\"
-    print!(\"{names:?} {skipped:?} {not_there:?} {last:?} {twice} {outer:?} {empty}\")
+    terminal.print!(\"{names:?} {skipped:?} {not_there:?} {last:?} {twice} {outer:?} {empty}\")
     all = pages(ns)
     found = numbers([\"1\", \"x\"])
     each = codes(ns)
     large = big([[1, 2], [3]])
-    print!(\"{all:?} {found:?} {each:?} {large:?}\")
+    terminal.print!(\"{all:?} {found:?} {each:?} {large:?}\")
 ");
     let expected =
         "[\"down\", 1, \"status 500\"] [1] (0 -> 0, 2 -> 2) Status -> 500 8 (n -> 0, why -> Down) no
@@ -233,7 +240,7 @@ fn arms_take_a_value_apart() {
         ("[1][3] or 4", &["n => n * 2"], "8"),
     ] {
         let source = format!(
-            "export main = () =>\n    x = {value} |>\n        {}\n    print!(\"{{x:?}}\")\n",
+            "export main = () =>\n    x = {value} |>\n        {}\n    terminal.print!(\"{{x:?}}\")\n",
             arms.join("\n        ")
         );
         assert_eq!(run(&source).unwrap(), format!("{expected}\n"), "{source}");
@@ -256,7 +263,7 @@ fn an_or_belongs_to_the_value_before_it() {
 fn a_test_can_reach_outside() {
     let source = "
 load = n =>
-    print!(\"loading {n}\")
+    terminal.print!(\"loading {n}\")
     if n > 1 then n else \"{n} is too small\"?
 
 export main = () =>
@@ -265,9 +272,9 @@ export main = () =>
         b = load!(1)?
         a + b
     both!() |>
-        sum  => print!(\"{sum}\")
-        why? => print!(why)
-    if load!(3) and load!(0) then print!(\"both\") else print!(\"not both\")
+        sum  => terminal.print!(\"{sum}\")
+        why? => terminal.print!(why)
+    if load!(3) and load!(0) then terminal.print!(\"both\") else terminal.print!(\"not both\")
 ";
     assert_eq!(
         run(source).unwrap(),
@@ -279,7 +286,7 @@ export main = () =>
 fn a_question_mark_leaves_the_function() {
     // Nothing in the same function takes it, also not an `or` around it.
     stops(
-        "f = () =>\n    x = ([1][4]?) or 2\n    x\n\nexport main = () =>\n    x = f()\n    print!(\"{x}\")\n",
+        "f = () =>\n    x = ([1][4]?) or 2\n    x\n\nexport main = () =>\n    x = f()\n    terminal.print!(\"{x}\")\n",
         "a.fri 6: this failed",
     );
 }
@@ -287,18 +294,21 @@ fn a_question_mark_leaves_the_function() {
 #[test]
 fn mistakes_that_a_type_checker_would_find() {
     let main = |line: &str| format!("export main = () =>\n    {line}\n");
-    stops(&main("print!(1 + \"a\")"), "a.fri 2: a number is needed here, but this is");
-    stops(&main("print!([1])"), "a text or a number is needed here");
-    stops(&main("if 1 < \"a\" then print!(\"x\")"), "have no order");
-    stops(&main("print(\"x\")"), "this reaches outside the program");
+    stops(&main("terminal.print!(1 + \"a\")"), "a.fri 2: a number is needed here, but this is");
+    stops(&main("terminal.print!([1])"), "a text or a number is needed here");
+    stops(&main("if 1 < \"a\" then terminal.print!(\"x\")"), "have no order");
+    stops(&main("terminal.print(\"x\")"), "this reaches outside the program");
     stops(&main("\"a\".len!()"), "this doesn't reach outside the program");
-    stops(&main("print!((a -> 1).b)"), "has no field `b`");
-    stops(&main("print!(\"a\".shout())"), "has no method `shout`");
-    stops(&main("x = 3 |>\n        1 => \"one\"\n    print!(x)"), "no arm fits 3");
-    stops(&main("x = 3 |>\n        n: Int => \"a\"\n        3 => \"b\"\n    print!(x)"), "two arms fit 3");
-    stops(&main("print!(\"{for _ -> n in 3:?}\")"), "a list or a map is needed here");
+    stops(&main("terminal.print!((a -> 1).b)"), "has no field `b`");
+    stops(&main("terminal.print!(\"a\".shout())"), "has no method `shout`");
+    stops(&main("x = 3 |>\n        1 => \"one\"\n    terminal.print!(x)"), "no arm fits 3");
     stops(
-        "f = (a, b) => a\n\nexport main = () => print!(f(1))\n",
+        &main("x = 3 |>\n        n: Int => \"a\"\n        3 => \"b\"\n    terminal.print!(x)"),
+        "two arms fit 3",
+    );
+    stops(&main("terminal.print!(\"{for _ -> n in 3:?}\")"), "a list or a map is needed here");
+    stops(
+        "f = (a, b) => a\n\nexport main = () => terminal.print!(f(1))\n",
         "this function takes 2 values, but gets 1 value",
     );
     stops(&main("assert(1 == 2)"), "this isn't so");
@@ -306,15 +316,16 @@ fn mistakes_that_a_type_checker_would_find() {
 
 #[test]
 fn mistakes_that_show_before_anything_runs() {
-    let main = |line: &str| format!("export main = () =>\n    print!(\"started\")\n    {line}\n");
-    stops(&main("print!(name)"), "a.fri 3: there is nothing called `name` here");
-    stops(&main("print!(\"{1 / 0}\")"), "a.fri 3: ");
-    stops("a = 1\na = 2\n\nexport main = () => print!(\"{a}\")\n", "a.fri 2: ");
-    stops("P -> (x -> Int)\n\nexport main = () => print!(\"{P -> (y -> 1):?}\")\n", "a.fri 3: ");
-    stops("import other\n\nexport main = () => print!(other.f())\n", "other.fri can't be read");
+    let main = |line: &str| format!("export main = () =>\n    terminal.print!(\"started\")\n    {line}\n");
+    stops(&main("terminal.print!(name)"), "a.fri 3: there is nothing called `name` here");
+    stops(&main("terminal.print!(\"{1 / 0}\")"), "a.fri 3: ");
+    stops("a = 1\na = 2\n\nexport main = () => terminal.print!(\"{a}\")\n", "a.fri 2: ");
+    stops("P -> (x -> Int)\n\nexport main = () => terminal.print!(\"{P -> (y -> 1):?}\")\n", "a.fri 3: ");
+    stops("import other\n\nexport main = () => terminal.print!(other.f())\n", "other.fri can't be read");
     let circle = [("a.fri", "import b\nexport x = b.y\n"), ("b.fri", "import a\nexport y = a.x\n")];
     assert!(run_files(&circle).unwrap_err().contains("b.fri 1: these files import each other in a circle"));
-    let hidden = [("a.fri", "import b\nexport main = () => print!(\"{b.y}\")\n"), ("b.fri", "y = 1\n")];
+    let hidden =
+        [("a.fri", "import b\nexport main = () => terminal.print!(\"{b.y}\")\n"), ("b.fri", "y = 1\n")];
     assert!(run_files(&hidden).unwrap_err().starts_with("a.fri 2: "));
 }
 
@@ -332,8 +343,8 @@ odd =
     else n => even(n - 1)
 
 export main = () =>
-    print!(\"{count(1000000, 0)}\")
-    print!(even(300001))
+    terminal.print!(\"{count(1000000, 0)}\")
+    terminal.print!(even(300001))
 ";
     assert_eq!(run(source).unwrap(), "500000500000\nodd\n");
 }
@@ -341,10 +352,10 @@ export main = () =>
 #[test]
 fn calls_that_wait_for_each_other_come_to_an_end() {
     stops(
-        "deep = n => 1 + deep(n + 1)\n\nexport main = () => print!(\"{deep(0)}\")\n",
+        "deep = n => 1 + deep(n + 1)\n\nexport main = () => terminal.print!(\"{deep(0)}\")\n",
         "too many calls are waiting",
     );
-    let source = "deep = n => if n == 0 then 0 else 1 + deep(n - 1)\n\nexport main = () => print!(\"{deep(50000)}\")\n";
+    let source = "deep = n => if n == 0 then 0 else 1 + deep(n - 1)\n\nexport main = () => terminal.print!(\"{deep(50000)}\")\n";
     assert_eq!(run(source).unwrap(), "50000\n");
 }
 
@@ -395,9 +406,9 @@ Cell.show.text =
 
 export main = () =>
     nut = stock.Item -> (name -> "nut", count -> 3)
-    print!(show.write([Free, "a", 2.5, nut, [1, 2], stock.Room -> stock.Shelf -> [nut]]))
-    print!(show.write(("a" -> [Cross], "b" -> [])))
-    print!(nut.text())
+    terminal.print!(show.write([Free, "a", 2.5, nut, [1, 2], stock.Room -> stock.Shelf -> [nut]]))
+    terminal.print!(show.write(("a" -> [Cross], "b" -> [])))
+    terminal.print!(nut.text())
 "#;
     let expected = "[., 'a', 2.5, 3 nut, [1, 2], [3 nut]]\n'a': [x], 'b': []\n3 nut\n";
     assert_eq!(check_and_run(&[("a.fri", main), SHOW, STOCK]).unwrap(), expected);
@@ -407,14 +418,15 @@ export main = () =>
 fn a_type_has_the_methods_of_what_it_is_made_from() {
     let source = "Box -> [Int]\nBox.top = box => box[0] or 0\nShelf -> Box\n\
         Shelf.all = shelf => shelf.top() + shelf.len()\n\
-        export main = () => print!((Shelf -> Box -> [3, 4]).all())\n";
+        export main = () => terminal.print!((Shelf -> Box -> [3, 4]).all())\n";
     assert_eq!(check_and_run(&[("a.fri", source)]).unwrap(), "5\n");
 }
 
 #[test]
 fn a_method_stands_with_its_type_or_its_trait() {
     let main = |lines: &str, call: &str| {
-        let source = format!("import show\nimport stock\n{lines}\nexport main = () => print!({call})\n");
+        let source =
+            format!("import show\nimport stock\n{lines}\nexport main = () => terminal.print!({call})\n");
         let other = ("log.fri", "export text: This => String\nString.text = word => word\n");
         let twice = ("twice.fri", "export twice = x => x.text()\n");
         let own = ("own.fri", "export Own -> (a -> Int)\nOwn.text = own => \"own\"\n");

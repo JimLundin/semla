@@ -1,4 +1,6 @@
 // A small kiosk: what is on the shelf, what it costs, and what was ordered.
+import terminal
+
 Item ->
     count -> Int
     price -> Int
@@ -34,11 +36,11 @@ export main = () =>
 
     lines = ("Ann" -> "tea 2, cake 1", "Bo" -> "coffee 1, tea 1, cake lots")
     orders = for [i] -> line in lines then [i] -> read_order(line)
-    print!("orders: {orders:?}")
+    terminal.print!("orders: {orders:?}")
 
     bills = for [i] -> order in orders then [i] -> shelf.cost(order)
-    for [person] -> bill in bills then print!("{person} pays {bill} kr")
+    for [person] -> bill in bills then terminal.print!("{person} pays {bill} kr")
 
     after = orders.fold(shelf, (left, order) => left.sell(order))
-    for [name] -> item in after then print!("{name}: {item:?}")
-    for [name] -> item in after.low() then print!("only {item.count} {name} left")
+    for [name] -> item in after then terminal.print!("{name}: {item:?}")
+    for [name] -> item in after.low() then terminal.print!("only {item.count} {name} left")

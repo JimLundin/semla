@@ -1,4 +1,6 @@
 // Patterns after `or` and `else`, in steps, in keys and inside each other.
+import terminal
+
 Problem <-
     Down
     Status -> Int
@@ -82,17 +84,17 @@ export main = () =>
     partlys = for [i] -> n in 0..2 then [i] -> partly(n) or
         why => why
     pipeds = for [i] -> n in 0..4 then [i] -> piped(n)
-    print!("{ones:?} {chains:?} {agains:?}")
-    print!("{somes:?} {partlys:?} {pipeds:?}")
+    terminal.print!("{ones:?} {chains:?} {agains:?}")
+    terminal.print!("{somes:?} {partlys:?} {pipeds:?}")
     a = told(() => shape("a;bc")?)
     b = told(() => shape("abc")?)
     c = pair("x,y") or "nothing"
     d = pair("x") or "nothing"
     map = ("a" -> Status -> 3, "b" -> Down)
     e = for [i] -> key in ["a", "b", "c"] then [i] -> value(map, key) or 0
-    print!("{a} {b} {c} {d} {e:?} {typed(4)}")
+    terminal.print!("{a} {b} {c} {d} {e:?} {typed(4)}")
     f = for [i] -> r in [Good -> [Red], Good -> [Green, Red], Bad -> Status -> 404, Bad -> Down, Good -> []] then
         [i] -> deep(r)
     colors = counted(([Red] -> 3, [Green] -> 4))
     s = second([5, 6])
-    print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")
+    terminal.print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")

@@ -1,5 +1,6 @@
 import net
 import file
+import terminal
 
 // tries again until it works; the last error is passed on
 retry = (tries, step) =>
@@ -14,6 +15,6 @@ load = url =>
 export main = () =>
     for _ -> url in ["a.com", "b.com"] then
         load!(url) |>
-            page     => print!(page)
-            problem? => print!("{url}: {problem}")
-    print!("done")
+            page     => terminal.print!(page)
+            problem? => terminal.print!("{url}: {problem}")
+    terminal.print!("done")

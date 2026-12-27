@@ -1,5 +1,6 @@
 // Noughts and crosses, played by the same solver.
 import solve
+import terminal
 
 Cell <-
     Free
@@ -44,5 +45,5 @@ export main = () =>
     // Cross has two in a row, and it is Cross's turn
     cells = [Cross, Cross, Free, Nought, Nought, Free, Free, Free, Free]
     solve.best(Board -> (cells -> cells, turn -> Cross)) |>
-        next => print!("{next.cells:?}")
-        ?    => print!("no move")
+        next => terminal.print!("{next.cells:?}")
+        ?    => terminal.print!("no move")

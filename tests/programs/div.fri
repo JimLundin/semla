@@ -1,3 +1,5 @@
+import terminal
+
 gcd = (a, b) => a.remainder(b) |>
     rest => gcd(b, rest)
     ?    => a
@@ -6,4 +8,4 @@ export main = () =>
     h = gcd(7, 0)
     second = ["a", "b", "c"][1] or "nothing"
     ninth = ["a", "b", "c"][9] or "nothing"
-    print!("{g} {h} {second:?} {ninth:?}")
+    terminal.print!("{g} {h} {second:?} {ninth:?}")

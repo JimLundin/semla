@@ -1,4 +1,6 @@
 // A turn-based game: players have cities, and cities have stores and work.
+import terminal
+
 World ->
     turn -> Int
     [String] -> Player
@@ -62,5 +64,5 @@ export main = () =>
 
     for _ -> [who, where] in [["Ann", "Lund"], ["Ann", "Malmo"], ["Cia", "Lund"]] then
         world.harvest(who, where, 7) |>
-            next     => print!("{next.end_turn():?}")
-            problem? => print!(problem)
+            next     => terminal.print!("{next.end_turn():?}")
+            problem? => terminal.print!(problem)

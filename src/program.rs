@@ -117,7 +117,7 @@ pub const MATH: usize = 2;
 
 /// The modules that come with the language. The first three also hold the methods of lists, texts and
 /// numbers.
-const LIBRARY: [(&str, &str, Natives); 7] = [
+const LIBRARY: [(&str, &str, Natives); 8] = [
     ("list", include_str!("library/list.fri"), &[("len", Native::ListLen), ("join", Native::Join)]),
     (
         "text",
@@ -141,6 +141,7 @@ const LIBRARY: [(&str, &str, Natives); 7] = [
             ("abs", Native::Abs),
         ],
     ),
+    ("terminal", "", &[("print", Native::Print)]),
     ("file", "", &[("read", Native::ReadFile), ("write", Native::WriteFile)]),
     ("input", "", &[("line", Native::ReadLine)]),
     ("net", "", &[("get", Native::Get)]),
@@ -864,11 +865,7 @@ impl<'p> Resolver<'_, 'p> {
         let meaning = local
             .or_else(|| self.module().names.get(name).copied())
             .or_else(|| self.module().native(name).map(Meaning::Native))
-            .or(match name {
-                "print" => Some(Meaning::Native(Native::Print)),
-                "assert" => Some(Meaning::Native(Native::Assert)),
-                _ => None,
-            });
+            .or_else(|| (name == "assert").then_some(Meaning::Native(Native::Assert)));
         match meaning {
             Some(meaning) => {
                 self.meanings.insert(id, meaning);
@@ -876,6 +873,8 @@ impl<'p> Resolver<'_, 'p> {
             None => {
                 let error = Diagnostic::new(span, format!("there is nothing called `{name}` here"));
                 self.errors.push(match name {
+                    "print" => error
+                        .help("write `terminal.print!(..)`, and `import terminal` at the top of the file"),
                     "true" | "false" => error.help("a test succeeds or fails; it gives no value"),
                     _ if LIBRARY.iter().any(|(library, ..)| *library == name) => {
                         error.help(format!("write `import {name}` at the top of the file"))

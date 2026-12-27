@@ -1,4 +1,6 @@
 // Every way to take a reason, or to leave it alone.
+import terminal
+
 Outer <-
     Wrapped -> Problem
 Problem <-
@@ -68,14 +70,14 @@ export main = () =>
     a = keyed(["1", "x"])
     b = keyed_why(["1", "x"])
     c = keyed_arms([0, 1, 2])
-    print!("{a:?} {b:?} {c:?}")
+    terminal.print!("{a:?} {b:?} {c:?}")
     h = line(0) or
         why => "{why:?}"
-    print!(h)
+    terminal.print!(h)
     d = nested([[1, 2], [3]])
-    print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
+    terminal.print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
     e = passed(0, n => load(n)?)
     f = passed_or(0, n => load(n)?)
     i = apart([2])
     g = passed_if(0, n => load(n)?)
-    print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")
+    terminal.print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")

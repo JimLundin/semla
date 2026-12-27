@@ -1,3 +1,5 @@
+import terminal
+
 Problem ->
     line -> Int
     about -> String
@@ -23,23 +25,23 @@ export main = () =>
     add = x => x + step
     a = apply(1, add)
     b = add(5)
-    print!("{a} {b}")
+    terminal.print!("{a} {b}")
 
-    say = name => print!("hello {name}")
+    say = name => terminal.print!("hello {name}")
     say!("Jim")
 
     for _ -> word in ["7", "x"] then
         parse(3, word) |>
-            n  => print!("read {n}")
-            p? => print!("line {p.line}: {p.about}")
+            n  => terminal.print!("read {n}")
+            p? => terminal.print!("line {p.line}: {p.about}")
     for _ -> people in [3, 0, 11] then
         share(10, people) |>
-            each     => print!("{each}")
-            problem? => print!(problem)
+            each     => terminal.print!("{each}")
+            problem? => terminal.print!(problem)
     attempt = () =>
-        print!("trying")
+        terminal.print!("trying")
         n = busy(1)?
         n
     try_twice!(attempt) |>
-        n     => print!("{n}")
-        code? => print!("error {code}")
+        n     => terminal.print!("{n}")
+        code? => terminal.print!("error {code}")

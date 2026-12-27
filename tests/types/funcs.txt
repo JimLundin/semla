@@ -1,3 +1,5 @@
+import terminal
+
 Problem ->
     line -> Int
     about -> String
@@ -28,24 +30,24 @@ export main = () =>
     add = x«: Int» => x + step«: Int»
     a«: Int» = apply(1, add)
     b«: Int» = add(5)
-    print!("{a} {b}")
+    terminal.print!("{a} {b}")
 
-    say = name«: String» => print!("hello {name}")
+    say = name«: String» => terminal.print!("hello {name}")
     say!("Jim")«: () ! terminal»
 
     for _ -> word«: String» in ["7", "x"] then
         parse(3, word)«: Int ? Problem» |>
-            n«: Int»  => print!("read {n}")
-            p«: Problem»? => print!("line {p.line«: Int»}: {p.about«: String»}")
+            n«: Int»  => terminal.print!("read {n}")
+            p«: Problem»? => terminal.print!("line {p.line«: Int»}: {p.about«: String»}")
     for _ -> people«: Int» in [3, 0, 11] then
         share(10, people)«: Number ? String» |>
-            each«: Number»     => print!("{each}")
-            problem«: String»? => print!(problem)
+            each«: Number»     => terminal.print!("{each}")
+            problem«: String»? => terminal.print!(problem)
     attempt = () =>
-        print!("trying")
+        terminal.print!("trying")
         n«: Int» = busy(1)«: Int ? Int»?
         n
     try_twice!(attempt)«: Int ? Int ! terminal» |>
-        n«: Int»     => print!("{n}")
-        code«: Int»? => print!("error {code}")
+        n«: Int»     => terminal.print!("{n}")
+        code«: Int»? => terminal.print!("error {code}")
 «main: () => () ! terminal»

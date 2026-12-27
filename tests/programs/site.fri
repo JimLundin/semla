@@ -1,5 +1,6 @@
 // Turns notes written in Markdown into web pages, with an index and a check for broken links.
 import file
+import terminal
 
 Note ->
     name -> String
@@ -147,12 +148,12 @@ build = names =>
     broken_links(notes)
 
 tell =
-    [] => print!("Done.")
+    [] => terminal.print!("Done.")
     else broken => for _ -> link in broken then
-        print!("{link.note} links to {link.target}, which is missing")
+        terminal.print!("{link.note} links to {link.target}, which is missing")
 
 export main = () =>
     for _ -> names in [["bread", "soup"], ["bread", "cake"], ["shopping"]] then
         build!(names) |>
             broken   => tell!(broken)
-            problem? => print!(problem.explain())
+            problem? => terminal.print!(problem.explain())

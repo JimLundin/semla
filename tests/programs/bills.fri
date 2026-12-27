@@ -1,4 +1,5 @@
 // Shared bills: who paid what, and who owes whom.
+import terminal
 
 Bill ->
     payer -> String
@@ -56,13 +57,14 @@ report = lines =>
     bills = for [i] -> line in lines then [i] -> read_bill(line)?
     owed = balances(bills)?
     sum = [...owed].sum()
-    for [name] -> amount in owed then print!("{name}: {amount} or {amount.decimals(2)} kr")
-    print!("sum {sum}")
-    for _ -> p in owed.settle() then print!("{p.from} pays {p.to} {p.amount.decimals(2)} kr")
+    for [name] -> amount in owed then terminal.print!("{name}: {amount} or {amount.decimals(2)} kr")
+    terminal.print!("sum {sum}")
+    for _ -> p in owed.settle() then
+        terminal.print!("{p.from} pays {p.to} {p.amount.decimals(2)} kr")
 
 export main = () =>
     for _ -> lines in [["Ann;100;Ann,Bo,Cia", "Bo;59.90;Ann,Bo", "Cia;0.1;Bo,Cia,Ann"], ["Ann;ten;Bo"], ["Ann;10;"], ["Ann;10"]] then
         report!(lines) |>
             _                => ()
-            line: LineError? => print!(line.explain())
-            else text?       => print!(text)
+            line: LineError? => terminal.print!(line.explain())
+            else text?       => terminal.print!(text)

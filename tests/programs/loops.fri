@@ -1,3 +1,5 @@
+import terminal
+
 Order ->
     items -> [Item]
 Item ->
@@ -23,12 +25,12 @@ failed = word => word.to_int() |>
     problem? => problem
 show = url =>
     fetch_retry(5, url) |>
-        page     => print!(page.text)
-        problem? => print!("{url}: {problem}")
+        page     => terminal.print!(page.text)
+        problem? => terminal.print!("{url}: {problem}")
 show_numbers = words =>
     read_all(words) |>
-        numbers  => print!("{numbers:?}")
-        problem? => print!(problem)
+        numbers  => terminal.print!("{numbers:?}")
+        problem? => terminal.print!(problem)
 gcd = (a, b) => a.remainder(b) |>
     rest => gcd(b, rest)
     ?    => a
@@ -57,4 +59,4 @@ export main = () =>
     zeros = read_or_zero(["1", "two", "3", "four"])
     wrong = problems(["1", "two", "3", "four"])
     g = gcd(48, 18)
-    print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
+    terminal.print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")

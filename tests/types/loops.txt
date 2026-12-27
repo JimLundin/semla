@@ -1,3 +1,5 @@
+import terminal
+
 Order ->
     items -> [Item]
 Item ->
@@ -29,13 +31,13 @@ failed = word«: String» => word.to_int()«: Int ? String» |>
 «failed: String => String ? ()»
 show = url«: String» =>
     fetch_retry(5, url)«: (text -> String) ? String» |>
-        page«: (text -> String)»     => print!(page.text«: String»)
-        problem«: String»? => print!("{url}: {problem}")
+        page«: (text -> String)»     => terminal.print!(page.text«: String»)
+        problem«: String»? => terminal.print!("{url}: {problem}")
 «show: String => () ! terminal»
 show_numbers = words«: [K] -> String» =>
     read_all(words)«: [K] -> Int ? String» |>
-        numbers«: [K] -> Int»  => print!("{numbers:?}")
-        problem«: String»? => print!(problem)
+        numbers«: [K] -> Int»  => terminal.print!("{numbers:?}")
+        problem«: String»? => terminal.print!(problem)
 «show_numbers: [K] -> String => () ! terminal»
 gcd = (a«: Number», b«: Number») => a.remainder(b)«: Number ? String» |>
     rest«: Number» => gcd(b, rest)«: Number»
@@ -67,5 +69,5 @@ export main = () =>
     zeros«: [Int]» = read_or_zero(["1", "two", "3", "four"])
     wrong«: [Int] -> String» = problems(["1", "two", "3", "four"])
     g«: Int» = gcd(48, 18)
-    print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
+    terminal.print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
 «main: () => () ! terminal»

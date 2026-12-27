@@ -1,3 +1,5 @@
+import terminal
+
 Maybe <-
     Some -> Int
     None
@@ -29,10 +31,10 @@ both =
     Yes => "yes"
     No  => "no"
 export main = () =>
-    for _ -> w in ["small", "large", "odd"] then print!("{w} {size(w)}")
-    for _ -> n in [0, 1, 7] then print!(many(n))
-    print!((Some -> 0).inside())
-    print!((Some -> 5).inside())
-    print!((Written -> "key").word())
-    print!((Written -> "lamp").word())
-    print!(both(Yes))
+    for _ -> w in ["small", "large", "odd"] then terminal.print!("{w} {size(w)}")
+    for _ -> n in [0, 1, 7] then terminal.print!(many(n))
+    terminal.print!((Some -> 0).inside())
+    terminal.print!((Some -> 5).inside())
+    terminal.print!((Written -> "key").word())
+    terminal.print!((Written -> "lamp").word())
+    terminal.print!(both(Yes))

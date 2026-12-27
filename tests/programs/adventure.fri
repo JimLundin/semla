@@ -1,6 +1,7 @@
 // A small text adventure: rooms, things to carry, and a saved game.
 import file
 import input
+import terminal
 
 Room ->
     about -> String
@@ -86,7 +87,7 @@ Game.play_line = (game, line) =>
     turn =
         game.play(line) or problem =>
             (game -> game, says -> "Sorry, {problem}.")
-    print!(turn.says)
+    terminal.print!(turn.says)
     next = turn.game
     if next.gate == Open then next else next.play_all!()
 
@@ -120,8 +121,13 @@ from_text = saved =>
 export main = () =>
     game = new_game().play_all!()
     file.write!("game.txt", game.to_text()) |>
-        _        => print!("Saved.")
-        problem? => print!("Couldn't save: {problem}")
+        _        => terminal.print!("Saved.")
+        problem? => terminal.print!("Couldn't save: {problem}")
     from_text(game.to_text()) |>
-        again    => print!(if Game -> (gate -> Open, ...again) == game then "true" else "false")
-        problem? => print!(problem)
+        again => terminal.print!(
+            if Game -> (gate -> Open, ...again) == game then
+                "true"
+            else
+                "false"
+        )
+        problem? => terminal.print!(problem)

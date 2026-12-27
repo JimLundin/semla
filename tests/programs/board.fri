@@ -1,4 +1,5 @@
 // Noughts and crosses. The computer looks at every possible game.
+import terminal
 
 Cell <-
     Free
@@ -87,7 +88,7 @@ Board.play = (board, turn) => board.outcome() |>
     Going =>
         choice = board.best(turn)
         next = board.place(choice.spot, turn)
-        print!(next.draw())
+        terminal.print!(next.draw())
         next.play!(turn.other())
     else => ()
 
@@ -99,4 +100,4 @@ export main = () =>
     games = empty.all_games(Nought, Cross)
     lost = for _ -> g in games and g < 0
     won = for _ -> g in games and g > 0
-    print!("{games.len()} games, won {won.len()}, lost {lost.len()}")
+    terminal.print!("{games.len()} games, won {won.len()}, lost {lost.len()}")

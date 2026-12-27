@@ -1,4 +1,5 @@
 import stock
+import terminal
 
 report = (shop, name, n) =>
     shop.take(name, n) |>
@@ -11,9 +12,9 @@ export main = () =>
         stock.Item -> (name -> "bolt", count -> 10, price -> 2)
         stock.Item -> (name -> "nut", count -> 3, price -> 1)
     ]
-    print!(report(shop, "bolt", 4))
-    print!(report(shop, "nut", 5))
-    print!(report(shop, "gear", 1))
+    terminal.print!(report(shop, "bolt", 4))
+    terminal.print!(report(shop, "nut", 5))
+    terminal.print!(report(shop, "gear", 1))
 
 test_unknown_item = () =>
     (stock.Stock -> []).take("gear", 1) |>

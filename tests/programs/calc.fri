@@ -1,4 +1,5 @@
 // A calculator: turns text into tokens, then works out the value.
+import terminal
 
 Token <-
     Num -> Int
@@ -71,5 +72,5 @@ calculate = written =>
 export main = () =>
     for _ -> written in ["2 * (3 + 4) - 5", "10 - 3 - 2", "2 * (3 + 4", "7 +", "2 3"] then
         calculate(written) |>
-            value    => print!("{written} = {value}")
-            problem? => print!("{written}: {problem}")
+            value    => terminal.print!("{written} = {value}")
+            problem? => terminal.print!("{written}: {problem}")

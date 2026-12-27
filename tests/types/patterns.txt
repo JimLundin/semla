@@ -1,4 +1,6 @@
 // Patterns after `or` and `else`, in steps, in keys and inside each other.
+import terminal
+
 Problem <-
     Down
     Status -> Int
@@ -100,18 +102,18 @@ export main = () =>
     partlys«: [Int | Problem]» = for [i«: Int»] -> n«: Int» in 0..2 then [i] -> partly(n)«: Int ? Problem» or
         why«: Problem» => why
     pipeds«: [Int]» = for [i«: Int»] -> n«: Int» in 0..4 then [i] -> piped(n)
-    print!("{ones:?} {chains:?} {agains:?}")
-    print!("{somes:?} {partlys:?} {pipeds:?}")
+    terminal.print!("{ones:?} {chains:?} {agains:?}")
+    terminal.print!("{somes:?} {partlys:?} {pipeds:?}")
     a«: String» = told(() => shape("a;bc")«: String ? String»?)
     b«: String» = told(() => shape("abc")«: String ? String»?)
     c«: String» = pair("x,y")«: String ? ()» or "nothing"
     d«: String» = pair("x")«: String ? ()» or "nothing"
     map«: [String] -> Problem» = ("a" -> Status -> 3, "b" -> Down)
     e«: [Int]» = for [i«: Int»] -> key«: String» in ["a", "b", "c"] then [i] -> value(map, key)«: Int ? String» or 0
-    print!("{a} {b} {c} {d} {e:?} {typed(4)«: Int»}")
+    terminal.print!("{a} {b} {c} {d} {e:?} {typed(4)«: Int»}")
     f«: [String]» = for [i«: Int»] -> r«: Reply» in [Good -> [Red], Good -> [Green, Red], Bad -> Status -> 404, Bad -> Down, Good -> []] then
         [i] -> deep(r)
     colors«: [Color] -> Int» = counted(([Red] -> 3, [Green] -> 4))
     s«: [Int] -> Int» = second([5, 6])
-    print!("{f:?} {colors:?} {s:?} {als(3)«: Int»} {als(10)«: Int»}")
+    terminal.print!("{f:?} {colors:?} {s:?} {als(3)«: Int»} {als(10)«: Int»}")
 «main: () => () ! terminal»

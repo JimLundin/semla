@@ -1,3 +1,5 @@
+import terminal
+
 NetError <-
     Down
     Status -> Int
@@ -17,10 +19,10 @@ small =
 export main = () =>
     for _ -> n in [0, 1, 2, 3] then
         load(n) |>
-            page          => print!(page)
-            Down? | Full? => print!("try later")
-            else ?        => print!("broken")
-    for _ -> d in ["sat", "mon"] then print!(day(d))
+            page          => terminal.print!(page)
+            Down? | Full? => terminal.print!("try later")
+            else ?        => terminal.print!("broken")
+    for _ -> d in ["sat", "mon"] then terminal.print!(day(d))
     a = if small(1) then "true" else "false"
     b = if small(7) then "true" else "false"
-    print!("{a} {b}")
+    terminal.print!("{a} {b}")

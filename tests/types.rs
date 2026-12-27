@@ -77,9 +77,11 @@ fn mistakes_are_found_where_they_are_made() {
         let (name, rest) = part.split_once('\n').unwrap();
         let (program, _) = rest.split_once("\n>>>").unwrap();
         let program = format!("{program}\n");
+        // At the end, so that the lines keep their numbers.
+        let import = if program.contains("terminal.") { "import terminal\n" } else { "" };
         now.push_str(&format!("\n--- {name}\n{program}>>>\n"));
         // In the folder with the programs, so that it can import them.
-        let problems = match check_file(&folder("programs/a.fri"), &program) {
+        let problems = match check_file(&folder("programs/a.fri"), &format!("{program}{import}")) {
             Ok(checked) => checked.problems,
             Err(problems) => problems,
         };

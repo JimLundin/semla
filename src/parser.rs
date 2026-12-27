@@ -70,7 +70,7 @@ pub(crate) enum BodyKind {
     Arms,
     /// What a type holds, or what it can be.
     Type,
-    /// What a value holds.
+    /// What a value holds: its parts, on lines further in or not.
     Held,
 }
 
@@ -1386,9 +1386,13 @@ impl<'a> Parser<'a> {
     /// `->`, and the value of a field or a key.
     fn held(&mut self) -> Result<Expr> {
         let opener = self.expect(Kind::Holds, "`->`")?.token;
+        let mut kind = BodyKind::Held;
         let value = if self.is(Kind::Indent) {
             let start = self.pieces[self.at + 1].span;
             let mut parts = self.held_in_lines()?;
+            if let [Part::Value(_)] = &parts[..] {
+                kind = BodyKind::Steps;
+            }
             match &parts[..] {
                 [Part::Value(_) | Part::Rows(_)] => match parts.pop() {
                     Some(Part::Value(value) | Part::Rows(value)) => value,
@@ -1399,7 +1403,7 @@ impl<'a> Parser<'a> {
         } else {
             self.expression()?
         };
-        self.body_mark(opener, BodyKind::Held);
+        self.body_mark(opener, kind);
         Ok(value)
     }
 

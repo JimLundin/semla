@@ -1,3 +1,5 @@
+import terminal
+
 Size <-
     Small
     Large
@@ -22,5 +24,5 @@ export main = () =>
     outer1 = ([a] -> 1, [a.remove("nut")] -> 2)
     outer2 = ([b.remove("nut")] -> 2, [b] -> 1)
     assert(outer1 == outer2)
-    for [name] -> n in a then print!("{name}: {n}")
-    print!("all map checks passed")
+    for [name] -> n in a then terminal.print!("{name}: {n}")
+    terminal.print!("all map checks passed")
