@@ -1,5 +1,3 @@
-(** What patterns say about a value, and what their names get. *)
-
 open Syntax
 open Types
 open State
@@ -8,7 +6,6 @@ module Names = Program.Names
 
 type env = slot Names.t
 
-(** The key and the value of what a loop or a pattern goes through. *)
 let items c ~wrong t =
   let one part =
     match (base c part, Cover.map_of c part) with
@@ -39,23 +36,23 @@ let is_for c part (p : pattern) =
       | None -> true
       | Some wanted -> fits c part wanted || List.mem part (parts c wanted) || (part = Number && wanted = Int))
 
-(** What the patterns in one place say about the value there. [`All] of the values have to fit one of them,
-    [`All_but_rest] says that another arm takes what is left, and with [`Some] the others go somewhere else.
-    Gives the parts of the type that should fit, but don't. *)
 let look_at ?(what = "") c (patterns : pattern list) t look =
   let typed = List.filter (fun p -> not (takes_all p)) patterns in
-  let names_type = List.exists (fun (p : pattern) -> match p.takes with Any _ | Named_as _ -> true | _ -> false) typed in
+  let names_type =
+    List.exists (fun (p : pattern) -> match p.takes with Any _ | Named_as _ -> true | _ -> false) typed
+  in
   if typed = [] || (names_type && look = `All_but_rest) then []
-  else (
+  else
     let wanted = List.filter_map (Cover.type_of_pattern c) typed in
     (* With [n: Int], the value can be anything else too. *)
     let settles = not (names_type && look = `Some) in
     let learn = function
       | Unknown (Reason_of _) -> ()
+      (* The names of its fields are asked for one by one. *)
+      | Unknown _ when List.exists Cover.has_fields typed -> ()
       | Unknown u when settles ->
-          if List.exists Cover.has_fields typed then () (* its names are asked for one by one *)
-          else if List.for_all (function Map _ -> true | _ -> false) wanted then ask c u Has_items
-          else settle c u (join c wanted)
+          let is_map = function Map _ -> true | _ -> false in
+          if List.for_all is_map wanted then ask c u Has_items else settle c u (join c wanted)
       | _ -> ()
     in
     let all = parts c t in
@@ -65,11 +62,12 @@ let look_at ?(what = "") c (patterns : pattern list) t look =
     if look = `Some && List.length others < List.length all then []
     else
       let message = if what = "" then "no pattern here is for " else "no arm takes " ^ what in
-      List.iter (fun part -> fault c (List.hd typed).from (fun show -> message ^ show (Is part))) others;
-      others)
+      List.iter
+        (fun part ->
+          fault c (Must.first typed ~why:"some pattern asks for a type").from (fun show -> message ^ show (Is part)))
+        others;
+      others
 
-(** Adds the names of a pattern. Also tells whether some value of the type fits. [others] are the arms beside one
-    with [...], which take their values before it. *)
 let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool =
   match p.takes with
   | Any None -> (env, true)
@@ -95,7 +93,7 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
           match (inside, holds) with
           | Some inside, Some holds ->
               let held = written c holds in
-              ignore (look_at c [ inside ] held `Some);
+              let (_ : Types.t list) = look_at c [ inside ] held `Some in
               (fst (bind c env inside held), fits)
           | _ -> (env, fits))
       | _ -> (env, true))
@@ -109,7 +107,9 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
           let env =
             match at with
             | First first ->
-                if fits then ignore (look_at c [ first ] key `Some);
+                (if fits then
+                   let (_ : Types.t list) = look_at c [ first ] key `Some in
+                   ());
                 fst (bind c env first key)
             | At_number _ | At_text _ ->
                 let wanted = match at with At_number _ -> Number | _ -> Text in
@@ -118,7 +118,9 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
                 env
             | At_field _ -> env
           in
-          if fits then ignore (look_at c [ inside ] item `Some);
+          (if fits then
+             let (_ : Types.t list) = look_at c [ inside ] item `Some in
+             ());
           fst (bind c env inside item)
         in
         let env = List.fold_left slot env slots in
@@ -156,7 +158,7 @@ and bind_fields c env p t slots others =
               | None -> None)
         in
         let held = join c (List.filter_map one (parts c t)) in
-        ignore (look_at c [ inside ] held `Some);
+        let (_ : Types.t list) = look_at c [ inside ] held `Some in
         fst (bind c env inside held)
     | _ ->
         fault_ c p.from "fields and keys can't stand in the same pattern";
@@ -175,9 +177,8 @@ and bind_fields c env p t slots others =
   in
   keep c env others (join c (List.filter_map rest (parts c t)))
 
-(** What is left of a type for a pattern such as [n: Int], and whether anything is. *)
 and narrowed c p t =
-  let wanted = Option.get (Cover.type_of_pattern c p) in
+  let wanted = Must.some (Cover.type_of_pattern c p) ~why:"the pattern says a type" in
   match settled c t with
   | t when is_open t -> (wanted, true)
   | t when fits c t wanted -> (t, true)
@@ -191,7 +192,6 @@ and narrowed c p t =
       let taken = List.filter_map one (parts c t) in
       (join c taken, taken <> [])
 
-(** How it fails if a value doesn't fit a pattern, if there can be such a value. *)
 let misfits c p t =
   if takes_all p then None
   else if has_any c t then Some (Open None)

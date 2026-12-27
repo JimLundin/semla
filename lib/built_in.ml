@@ -1,13 +1,9 @@
-(** The functions that can't be written in Rostfri itself. *)
-
 open Value
 
-(** A call that no program should make, and that the checker doesn't find. *)
 exception Wrong of { message : string; help : string option }
 
 let fail reason = raise (Failed (Text reason))
 
-(** Where [mark] stands in the text from [start] on. *)
 let rec find text mark start =
   let length = String.length mark in
   if start + length > String.length text then None

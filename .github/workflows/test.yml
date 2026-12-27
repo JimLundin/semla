@@ -9,14 +9,37 @@ permissions:
   contents: read
 
 jobs:
+  # Today's development version of OCaml, and the newest release of everything else.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # The compiler is built again once a day, and kept until the day after.
+      - id: today
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       - uses: ocaml/setup-ocaml@v3
         with:
-          ocaml-compiler: "5.3"
+          ocaml-compiler: ocaml-variants.5.7.0+trunk
+          cache-prefix: nightly-${{ steps.today.outputs.date }}
       - run: opam install . --deps-only
+      - run: opam exec -- ocamlc -version
+      - run: opam exec -- dune build
+      - run: opam exec -- dune test
+
+  # The linters read what a compiler writes down about the code, and only know released compilers.
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: "5.5"
+      - run: opam install . --deps-only
+      - run: opam install ocamlformat.0.30.0 zanuda dead_code_analyzer
+      - run: opam exec -- dune build @fmt
+      - run: opam exec -- ./lint.sh
+      # What it can do has to work with a released compiler too.
       - run: opam exec -- dune build
       - run: opam exec -- dune test

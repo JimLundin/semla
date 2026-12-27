@@ -14,4 +14,4 @@ let () =
     let text = In_channel.with_open_bin path In_channel.input_all in
     quoted (Filename.basename path) ^ ": " ^ quoted text
   in
-  print_endline ("{" ^ String.concat ",\n" (List.map one (List.tl (Array.to_list Sys.argv))) ^ "}")
+  print_endline ("{" ^ String.concat ",\n" (List.map one (List.drop 1 (Array.to_list Sys.argv))) ^ "}")

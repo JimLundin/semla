@@ -2,8 +2,6 @@
 
 open Types
 
-type expr = Syntax.expr
-
 (** A function or a value, with the types that it is worked out for. *)
 type key = { code : callee; takes : Types.t list }
 
@@ -15,7 +13,7 @@ type fault = {
   place : place;
   say : (piece -> string) -> string;
   help : string option;
-  about : (expr * Types.t) option;  (** the expression whose type is wrong, and which part of its type *)
+  about : (Syntax.expr * Types.t) option;  (** the expression whose type is wrong, and which part of its type *)
 }
 
 (** What is shown after a place in the program. *)
@@ -30,7 +28,7 @@ type hint = {
 type work = {
   mutable faults : fault list;  (** the last one comes first, as in the other lists *)
   mutable notes : (place * string * bool) list;  (** what isn't needed, or is needed after all *)
-  mutable calls : (key * expr) list;
+  mutable calls : (key * Syntax.expr) list;
   mutable made : callee list;  (** the functions that are written inside it *)
   hints : (int, hint) Hashtbl.t;
   seen : (int, Types.t) Hashtbl.t;  (** the type of every expression *)
@@ -40,8 +38,8 @@ type work = {
 type frame = {
   key : key;
   file : int;
-  mutable at : expr;  (** the call that is being worked out *)
-  mutable sent : expr list;  (** what that call sends *)
+  mutable at : Syntax.expr;  (** the call that is being worked out *)
+  mutable sent : Syntax.expr list;  (** what that call sends *)
   mutable leaves : Reasons.t;
   mutable reaches : Reaches.t;
   mutable so_far : (string option * Types.t) list;
@@ -51,7 +49,11 @@ type frame = {
 }
 
 (** A function or a value in the program. *)
-type code = { value : expr; title : string; home : int  (** the one at the top of a file that it is written in *) }
+type code = {
+  value : Syntax.expr;
+  title : string;
+  home : int;  (** the one at the top of a file that it is written in *)
+}
 
 (** A method, and the type that it gets first. *)
 type found =
@@ -87,7 +89,7 @@ type checker = {
   mutable apply : checker -> Types.t -> Types.t list -> outcome;  (** calls a function. The checker puts it here *)
 }
 
-let frame c = List.hd c.stack
+let frame c = Must.first c.stack ~why:"something is being worked out"
 let here c = (frame c).file
 
 let ask c unknown ask =

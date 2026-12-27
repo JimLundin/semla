@@ -1,29 +1,52 @@
-(** Cuts a file into tokens and comments. *)
-
 type kind =
   | Name of string  (** starts with a small letter, or is [_] *)
   | Capital of string  (** a type or a choice *)
   | Number of string
   | Text  (** [".."] *)
   | Raw_text of int  (** [r".."] or [r#".."#], with the number of [#] *)
-  | Import | Export | Private
-  | When | Then | Else | With
-  | For | In | From
-  | And | Or | Not
-  | Open_round | Close_round
-  | Open_square | Close_square
-  | Open_curly | Close_curly
+  | Import
+  | Export
+  | Private
+  | When
+  | Then
+  | Else
+  | With
+  | For
+  | In
+  | From
+  | And
+  | Or
+  | Not
+  | Open_round
+  | Close_round
+  | Open_square
+  | Close_square
+  | Open_curly
+  | Close_curly
   | Comma
   | Colon
   | Is  (** [=] *)
   | Gives  (** [=>] *)
   | Holds  (** [->] *)
   | One_of  (** [<-] *)
-  | Ampersand | Bar
-  | Question | Bang
-  | Dot | Up_to | Rest
-  | Plus | Minus | Star | Slash | Percent
-  | Equal | Not_equal | Less | Greater | Less_or_equal | Greater_or_equal
+  | Ampersand
+  | Bar
+  | Question
+  | Bang
+  | Dot
+  | Up_to
+  | Rest
+  | Plus
+  | Minus
+  | Star
+  | Slash
+  | Percent
+  | Equal
+  | Not_equal
+  | Less
+  | Greater
+  | Less_or_equal
+  | Greater_or_equal
 
 type token = {
   kind : kind;
@@ -32,29 +55,62 @@ type token = {
   column : int;  (** signs before it on its line *)
 }
 
-type comment = {
-  at : Source.place;
-  own_line : bool;
-  column : int;
-  before : int;  (** the number of tokens before it *)
-}
-
+type comment = { at : Source.place; own_line : bool; column : int; before : int  (** the number of tokens before it *) }
 type t = { tokens : token array; comments : comment list }
 
 let opens = function Open_round | Open_square | Open_curly -> true | _ -> false
 let closes = function Close_round | Close_square | Close_curly -> true | _ -> false
 
 let words =
-  [ ("import", Import); ("export", Export); ("private", Private); ("when", When); ("then", Then); ("else", Else);
-    ("with", With); ("for", For); ("in", In); ("and", And); ("or", Or); ("not", Not) ]
+  [
+    ("import", Import);
+    ("export", Export);
+    ("private", Private);
+    ("when", When);
+    ("then", Then);
+    ("else", Else);
+    ("with", With);
+    ("for", For);
+    ("in", In);
+    ("and", And);
+    ("or", Or);
+    ("not", Not);
+  ]
 
 (** Longest first, so that [...] isn't read as [..] and [.]. *)
 let marks =
-  [ ("...", Rest); ("..", Up_to); ("=>", Gives); ("->", Holds); ("<-", One_of); ("==", Equal); ("!=", Not_equal);
-    ("<=", Less_or_equal); (">=", Greater_or_equal); ("(", Open_round); (")", Close_round); ("[", Open_square);
-    ("]", Close_square); ("{", Open_curly); ("}", Close_curly); (",", Comma); (":", Colon); ("=", Is);
-    ("&", Ampersand); ("|", Bar); ("?", Question); ("!", Bang); (".", Dot); ("+", Plus); ("-", Minus); ("*", Star);
-    ("/", Slash); ("%", Percent); ("<", Less); (">", Greater) ]
+  [
+    ("...", Rest);
+    ("..", Up_to);
+    ("=>", Gives);
+    ("->", Holds);
+    ("<-", One_of);
+    ("==", Equal);
+    ("!=", Not_equal);
+    ("<=", Less_or_equal);
+    (">=", Greater_or_equal);
+    ("(", Open_round);
+    (")", Close_round);
+    ("[", Open_square);
+    ("]", Close_square);
+    ("{", Open_curly);
+    ("}", Close_curly);
+    (",", Comma);
+    (":", Colon);
+    ("=", Is);
+    ("&", Ampersand);
+    ("|", Bar);
+    ("?", Question);
+    ("!", Bang);
+    (".", Dot);
+    ("+", Plus);
+    ("-", Minus);
+    ("*", Star);
+    ("/", Slash);
+    ("%", Percent);
+    ("<", Less);
+    (">", Greater);
+  ]
 
 (* A sign outside of ASCII is taken for a letter. *)
 let is_digit c = c >= '0' && c <= '9'
@@ -64,9 +120,7 @@ let in_word c = is_letter c || is_digit c || c = '_'
 (** Whether a word starts with a capital, also one such as [Å]. *)
 let is_capital word =
   (word.[0] >= 'A' && word.[0] <= 'Z')
-  || String.length word > 1
-     && word.[0] = '\xC3'
-     && (word.[1] >= '\x80' && word.[1] <= '\x9E' && word.[1] <> '\x97')
+  || (String.length word > 1 && word.[0] = '\xC3' && word.[1] >= '\x80' && word.[1] <= '\x9E' && word.[1] <> '\x97')
 
 (** The place after all signs that fit, from [at]. *)
 let rec skip fits text at stop = if at < stop && fits text.[at] then skip fits text (at + 1) stop else at
@@ -85,8 +139,7 @@ let text_end text at stop =
   in
   go (at + 1)
 
-let starts_with mark text at stop =
-  at + String.length mark <= stop && String.sub text at (String.length mark) = mark
+let starts_with mark text at stop = at + String.length mark <= stop && String.sub text at (String.length mark) = mark
 
 (** [from] is only a word where a pattern comes after it, as in [from sum = 0]. Anywhere else it is a name. *)
 let mark_from tokens =
@@ -100,9 +153,10 @@ let mark_from tokens =
     | Open_round -> next.place.start > tokens.(at).place.stop
     | _ -> false
   in
-  Array.mapi (fun at token -> if token.kind = Name "from" && is_word at then { token with kind = From } else token) tokens
+  Array.mapi
+    (fun at token -> if token.kind = Name "from" && is_word at then { token with kind = From } else token)
+    tokens
 
-(** Reads one part of a file, such as a value inside a text. *)
 let read_part ~file text start stop =
   let tokens = ref [] and count = ref 0 and comments = ref [] in
   let line = ref start and first = ref true in
@@ -115,7 +169,10 @@ let read_part ~file text start stop =
     stop
   in
   let unclosed at ending =
-    Diagnostic.error (place at (at + 1)) "this text is never closed" ~help:("end it with " ^ ending ^ " on the same line")
+    Diagnostic.error
+      (place at (at + 1))
+      "this text is never closed"
+      ~help:("end it with " ^ ending ^ " on the same line")
   in
   let comment at =
     let stop = skip (fun c -> c <> '\n') text at stop in
@@ -184,12 +241,10 @@ let read_part ~file text start stop =
             at + 1
         | ' ' -> at + 1
         | '\r' when starts_with "\r\n" text at stop -> at + 1
-        | '\t' -> Diagnostic.error (place at (at + 1)) "a tab can't be used here" ~help:"use four spaces for each step in"
+        | '\t' ->
+            Diagnostic.error (place at (at + 1)) "a tab can't be used here" ~help:"use four spaces for each step in"
         | '/' when starts_with "//" text at stop -> comment at
-        | '"' -> (
-            match text_end text at stop with
-            | Some ending -> push Text at ending
-            | None -> unclosed at "`\"`")
+        | '"' -> ( match text_end text at stop with Some ending -> push Text at ending | None -> unclosed at "`\"`")
         | 'r' when is_raw at -> raw_text at
         | c when is_digit c -> number at
         | c when is_letter c || c = '_' -> word at

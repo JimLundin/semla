@@ -2,4 +2,4 @@
  (name main)
  (public_name rostfri)
  (package rostfri)
- (libraries rostfri unix))
+ (libraries rostfri strict unix))

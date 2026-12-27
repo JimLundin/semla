@@ -1,9 +1,3 @@
-(** Finds where a value was made that turned out to be of the wrong type.
-
-    A mistake often shows far from where it was made: a function gives a text instead of a number, and the error is
-    in the line that adds it up. From the line with the error, this goes back through names, calls and branches to
-    the expression that made the value. *)
-
 open Syntax
 open Types
 open State
@@ -13,10 +7,7 @@ let farthest = 40
 
 (** Whether a type is [bad], or has it as a part. *)
 let rec holds t bad =
-  match (t, bad) with
-  | _, Joined all -> List.exists (holds t) all
-  | Joined all, _ -> List.mem bad all
-  | _ -> t = bad
+  match (t, bad) with _, Joined all -> List.exists (holds t) all | Joined all, _ -> List.mem bad all | _ -> t = bad
 
 (** Whether [bad] is somewhere inside a type. *)
 let rec contains t bad = holds t bad || match t with Map (_, value) -> contains value bad | _ -> false
@@ -44,9 +35,7 @@ let rec of_rows (e : expr) =
 let rec step_back c (key, (e : expr)) bad =
   let same = Option.map (fun e -> ((key, e), bad)) in
   let inside all =
-    match bad with
-    | Map (_, item) -> Option.map (fun e -> ((key, e), item)) (only_one c key item all)
-    | _ -> None
+    match bad with Map (_, item) -> Option.map (fun e -> ((key, e), item)) (only_one c key item all) | _ -> None
   in
   match e.it with
   | Name _ -> ( match Program.meaning c.program e with Some (Local from) -> same from | _ -> None)
@@ -54,7 +43,7 @@ let rec step_back c (key, (e : expr)) bad =
   | Block _ -> same (Some (Checker.last_of e))
   | Or (first, second) -> same (only_one c key bad [ first; second ])
   | When { ask; branches = { then_; else_; _ } } ->
-      let value = if then_ = None then [ (List.nth ask (List.length ask - 1)).value ] else [] in
+      let value = if then_ = None then [ (Must.last ask ~why:"a question has a part").value ] else [] in
       let given = List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_) in
       same (only_one c key bad (value @ given))
   | For { branches = { then_; else_; _ }; _ } ->
@@ -63,7 +52,8 @@ let rec step_back c (key, (e : expr)) bad =
   | Access (value, name) -> (
       let rec made steps ((key, (e : expr)) as place) =
         match type_of c key e with
-        | Some t when steps > 0 -> ( match step_back c place t with Some (next, _) -> made (steps - 1) next | None -> place)
+        | Some t when steps > 0 -> (
+            match step_back c place t with Some (next, _) -> made (steps - 1) next | None -> place)
         | _ -> place
       in
       let key, whole = made farthest (key, value) in
@@ -87,7 +77,6 @@ let rec step_back c (key, (e : expr)) bad =
       | _ -> None)
   | _ -> None
 
-(** Where a value was made, or the part of it that has the type [bad]. *)
 let find c key e bad =
   let rec go steps place bad =
     match if steps = 0 then None else step_back c place bad with
@@ -96,11 +85,14 @@ let find c key e bad =
   in
   go farthest (key, e) bad
 
-(** Goes back from what a call was sent to where it was made. *)
 let find_sent c caller (call : expr) called bad =
   match call.it with
   | Call { f; args; _ } -> (
-      let sent = match f.it with Access (value, _) when List.length called.takes > List.length args -> value :: args | _ -> args in
+      let sent =
+        match f.it with
+        | Access (value, _) when List.length called.takes > List.length args -> value :: args
+        | _ -> args
+      in
       if List.length sent <> List.length called.takes then None
       else
         match List.filter (fun (_, t) -> contains t bad) (List.combine sent called.takes) with

@@ -1,6 +1,5 @@
-(lang dune 3.20)
+(lang dune 3.24)
 
-(using directory-targets 0.1)
 
 (name rostfri)
 
@@ -11,5 +10,5 @@
  (synopsis "The Rostfri language: a parser, a formatter, a type checker and an interpreter")
  (depends
   (ocaml
-   (>= 5.3))
+   (>= 5.5))
   zarith))

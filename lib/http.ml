@@ -1,6 +1,3 @@
-(** Requests and answers as they are sent between a browser and a program. *)
-
-(** What has come in so far. *)
 type read =
   | Whole of World.request
   | More of { needed : int; waits : bool }
@@ -15,7 +12,10 @@ let longest_head = 100_000
 let too_long = Refused (413, "This is too long.")
 let not_understood = Refused (400, "This is no request.")
 
-let lines text = String.split_on_char '\n' text |> List.map (fun line -> if String.ends_with ~suffix:"\r" line then String.sub line 0 (String.length line - 1) else line)
+let lines text =
+  String.split_on_char '\n' text
+  |> List.map (fun line ->
+      if String.ends_with ~suffix:"\r" line then String.sub line 0 (String.length line - 1) else line)
 
 (** What stands before the first of these signs, and after it. *)
 let cut text sign =
@@ -37,7 +37,8 @@ let rec pieces text at found =
       if not (is_all is_hex size && String.length size < 8) then `Wrong
       else
         match (int_of_string ("0x" ^ size), stop + 2) with
-        | 0, start -> if Built_in.find text "\r\n" start = None then `More else `Whole (String.concat "" (List.rev found))
+        | 0, start ->
+            if Built_in.find text "\r\n" start = None then `More else `Whole (String.concat "" (List.rev found))
         | size, start when String.length text >= start + size + 2 ->
             pieces text (start + size + 2) (String.sub text start size :: found)
         | _ -> `More)
@@ -54,15 +55,19 @@ let read text =
   | Some stop -> (
       let start = stop + 4 in
       let head, named =
-        match lines (String.sub text 0 stop) with [] -> ("", []) | first :: rest -> (first, List.filter_map (fun line -> cut line ':') rest)
+        match lines (String.sub text 0 stop) with
+        | [] -> ("", [])
+        | first :: rest -> (first, List.filter_map (fun line -> cut line ':') rest)
       in
       let find wanted =
-        List.find_map (fun (name, value) -> if String.lowercase_ascii name = wanted then Some (String.trim value) else None) named
+        List.find_map
+          (fun (name, value) -> if String.lowercase_ascii name = wanted then Some (String.trim value) else None)
+          named
       in
       let waits = Option.map String.lowercase_ascii (find "expect") = Some "100-continue" in
       let has = String.length text - start in
       match (String.split_on_char ' ' head, find "transfer-encoding", find "content-length") with
-      | ([ _; path; _ ], _, _) when not (String.is_valid_utf_8 path) -> not_understood
+      | [ _; path; _ ], _, _ when not (String.is_valid_utf_8 path) -> not_understood
       | [ verb; path; _ ], None, None -> with_body verb path ""
       | [ verb; path; _ ], None, Some length ->
           if not (is_all is_digit length) then not_understood
@@ -97,7 +102,6 @@ let status_name = function
   | 503 -> "Service Unavailable"
   | _ -> "Status"
 
-(** An answer to a request with this [verb], after which nothing more comes. *)
 let answer ~verb ~status body =
   let has_body = status >= 200 && status <> 204 && status <> 304 in
   let head =

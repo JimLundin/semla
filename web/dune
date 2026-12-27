@@ -3,21 +3,29 @@
 
 (executable
  (name pack)
- (modules pack))
+ (modules pack)
+ (libraries strict))
 
 (rule
  (with-stdout-to
   examples.json
-  (run ./pack.exe %{dep:../test/programs/kiosk.fri} %{dep:../test/programs/words.fri}
-   %{dep:../test/document/channels.fri} %{dep:../test/programs/cafe.fri} %{dep:../test/programs/priced.fri}
-   %{dep:../test/programs/calc.fri} %{dep:../test/programs/adventure.fri} %{dep:../test/programs/crosses.fri}
+  (run
+   ./pack.exe
+   %{dep:../test/programs/kiosk.fri}
+   %{dep:../test/programs/words.fri}
+   %{dep:../test/document/channels.fri}
+   %{dep:../test/programs/cafe.fri}
+   %{dep:../test/programs/priced.fri}
+   %{dep:../test/programs/calc.fri}
+   %{dep:../test/programs/adventure.fri}
+   %{dep:../test/programs/crosses.fri}
    %{dep:../test/programs/solve.fri})))
 
 (executable
  (name web)
  (modules web)
  (modes byte)
- (libraries rostfri js_of_ocaml zarith_stubs_js))
+ (libraries rostfri strict js_of_ocaml zarith_stubs_js))
 
 ; Effects as stack switching in wasm, for the browsers that have it.
 
@@ -26,8 +34,14 @@
   native.js
   (dir native.assets))
  (action
-  (run wasm_of_ocaml --effects=native -o native.js %{lib:zarith_stubs_js:runtime.js}
-   %{lib:zarith_stubs_js:runtime.wat} %{dep:web.bc})))
+  (run
+   wasm_of_ocaml
+   --effects=native
+   -o
+   native.js
+   %{lib:zarith_stubs_js:runtime.js}
+   %{lib:zarith_stubs_js:runtime.wat}
+   %{dep:web.bc})))
 
 ; The same for all others, with every function written so that it can be stopped halfway.
 
@@ -36,8 +50,14 @@
   cps.js
   (dir cps.assets))
  (action
-  (run wasm_of_ocaml --effects=cps -o cps.js %{lib:zarith_stubs_js:runtime.js}
-   %{lib:zarith_stubs_js:runtime.wat} %{dep:web.bc})))
+  (run
+   wasm_of_ocaml
+   --effects=cps
+   -o
+   cps.js
+   %{lib:zarith_stubs_js:runtime.js}
+   %{lib:zarith_stubs_js:runtime.wat}
+   %{dep:web.bc})))
 
 (alias
  (name web)

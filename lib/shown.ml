@@ -1,9 +1,6 @@
-(** A program with its types in it: what every name is, and the whole type under each function. *)
-
 open Types
 open State
 
-(** Something to show after a byte in the file. A whole type stands on lines of its own, as far in as [from]. *)
 type insert = { at : int; text : string; from : int; own_line : bool }
 
 (** What the unknown types in a text must have, one line for each. *)
@@ -28,7 +25,9 @@ let asked c (l : Show.letters) =
     let is_round = List.mem u l.round in
     let subject = if is_round then Show.letter l u ~is_key:false else shown in
     let says =
-      (if has = [] then [] else [ "has " ^ String.concat " and " has ]) @ (if is_round then [ "is " ^ shown ] else []) @ can
+      (if has = [] then [] else [ "has " ^ String.concat " and " has ])
+      @ (if is_round then [ "is " ^ shown ] else [])
+      @ can
     in
     if says = [] then None else Some (subject ^ " " ^ String.concat ", and " says)
   in
@@ -44,8 +43,8 @@ let asked c (l : Show.letters) =
 
 (** [cheap: [K] -> A => [K] -> A], and under it what [A] must have. It gets its letters before what is inside. *)
 let describe c l key =
-  let outcome = Hashtbl.find c.table key in
-  let { value; title; _ } = Hashtbl.find c.codes key.code.id in
+  let outcome = Must.find c.table key ~why:"it was worked out" in
+  let { value; title; _ } = Must.find c.codes key.code.id ~why:"it was worked out" in
   let name = String.sub title 1 (String.length title - 2) in
   let is_function = Checker.arms_of value <> None in
   let whole = if is_function then Show.function_ c l key.takes outcome else Show.show c l outcome.gives in
@@ -60,10 +59,12 @@ let hints_in c own =
       match Hashtbl.find_opt hints at with
       | None -> hint
       | Some (all : hint) ->
-          { types = all.types @ hint.types;
+          {
+            types = all.types @ hint.types;
             fails = Reasons.union all.fails hint.fails;
             reaches = Reaches.union all.reaches hint.reaches;
-            known = all.known }
+            known = all.known;
+          }
     in
     Hashtbl.replace hints at all
   in
@@ -86,7 +87,10 @@ let hints_in c own =
 let of_hint c l (hint : hint) =
   let types = List.filter (( <> ) Never) (List.map (settled c) hint.types) in
   (* A function that is written here says all that there is to say. *)
-  let is_there = function Function codes -> List.exists (function Signature _ -> false | _ -> true) codes | _ -> false in
+  let is_there = function
+    | Function codes -> List.exists (function Signature _ -> false | _ -> true) codes
+    | _ -> false
+  in
   let shown = Show.distinct (List.map (Show.show c l) (List.filter (fun t -> not (is_there t)) types)) in
   let shown =
     match shown with
@@ -101,7 +105,6 @@ let of_hint c l (hint : hint) =
   if rest = "" && (hint.known || type_ = "") then None
   else Some (": " ^ (if type_ = "" then "a function" else type_) ^ rest)
 
-(** Everything there is to show in a file. *)
 let inserts c file =
   let of_item (key, (item : Syntax.item)) =
     if not (Hashtbl.mem c.table key) then []
@@ -109,21 +112,17 @@ let inserts c file =
       let l = Show.letters () in
       let { start = from; stop; _ } : place = item.place in
       let text = describe c l key in
-      let hints = List.sort compare (List.of_seq (Hashtbl.to_seq_keys (hints_in c key))) in
-      let all = hints_in c key in
-      let one at = Option.map (fun text -> { at; text; from; own_line = false }) (of_hint c l (Hashtbl.find all at)) in
+      let hints = List.sort (fun (a, _) (b, _) -> Int.compare a b) (List.of_seq (Hashtbl.to_seq (hints_in c key))) in
+      let one (at, hint) = Option.map (fun text -> { at; text; from; own_line = false }) (of_hint c l hint) in
       List.filter_map one hints @ [ { at = stop; text; from; own_line = true } ]
   in
   let inserts = List.concat_map of_item (Checker.own_keys c file) in
   List.stable_sort (fun a b -> compare (a.at, a.own_line) (b.at, b.own_line)) inserts
 
-(** The file with all of it written in. [mark] is put around what isn't there, and [paint] shows the file itself. *)
 let write ~mark ~(paint : Diagnostic.paint) (file : Source.t) number inserts =
   let out = Buffer.create (2 * String.length file.text) in
   let copy start stop = Buffer.add_string out (paint file { file = number; start; stop }) in
-  let end_of_line from =
-    Option.value (String.index_from_opt file.text from '\n') ~default:(String.length file.text)
-  in
+  let end_of_line from = Option.value (String.index_from_opt file.text from '\n') ~default:(String.length file.text) in
   let write_below insert =
     let line = Source.line_at file.text insert.from in
     let margin = String.length line - String.length (Source.without_margin line) in

@@ -1,6 +1,6 @@
 (** Rostfri inside a web page. [worker.js] calls the functions at the end, and the page never waits for them. *)
 
-open Rostfri
+open! Rostfri
 open Js_of_ocaml
 
 (* What a function here tells the page: [on "print" text] and so on. *)
@@ -42,13 +42,15 @@ let world files : World.t =
     tell "write" (name ^ "\n" ^ text);
     Ok ()
   in
-  { print;
+  {
+    print;
     read_line = (fun () -> Effect.perform Line);
     read_file = read files;
     write_file;
     get = (fun _ -> Error "this page can't reach the network");
     next_request = (fun _ -> Error "a server can't run on this page");
-    answer = (fun _ ~status:_ _ -> ()) }
+    answer = (fun _ ~status:_ _ -> ());
+  }
 
 (* --- calls that wait for each other *)
 
@@ -140,7 +142,7 @@ let check given main =
   List.iter one errors;
   Option.iter
     (fun ((program : Program.t), checker) ->
-      let file = List.nth program.order (List.length program.order - 1) in
+      let file = Must.last program.order ~why:"a program has a file" in
       let mark text = "\027[2m" ^ text ^ "\027[22m" in
       tell "types" (Shown.write ~mark ~paint:(Color.paint ()) sources.(file) file (Shown.inserts checker file)))
     found
@@ -157,12 +159,14 @@ let () =
   let f = Js.Unsafe.inject in
   let functions =
     Js.Unsafe.obj
-      [| ("listen", f (Js.wrap_callback listen));
-         ("run", f (Js.wrap_callback run));
-         ("line", f (Js.wrap_callback line));
-         ("check", f (Js.wrap_callback check));
-         ("color", f (Js.wrap_callback color));
-         ("format", f (Js.wrap_callback format)) |]
+      [|
+        ("listen", f (Js.wrap_callback listen));
+        ("run", f (Js.wrap_callback run));
+        ("line", f (Js.wrap_callback line));
+        ("check", f (Js.wrap_callback check));
+        ("color", f (Js.wrap_callback color));
+        ("format", f (Js.wrap_callback format));
+      |]
   in
   (* Starting takes a moment, so [worker.js] is told when everything is there. *)
   Js.Unsafe.meth_call Js.Unsafe.global "started" [| functions |]

@@ -1,10 +1,3 @@
-(** Turns new lines and indentation into pieces that the parser can read.
-
-    - A line that starts where the one before it started does what a comma does: [Next].
-    - A line further in opens a body after [=>], [->], [<-], [then], [else] and [with], and after [=] if it is an
-      arm: [Indent] and [Outdent].
-    - Any other line further in goes on with the line above, and so does one that starts with a dot. *)
-
 open Lexer
 
 type shape = Token of kind | Next | Indent | Outdent | End
@@ -28,7 +21,6 @@ type frame = {
   base : int;  (** where the line that opened it starts *)
 }
 
-(** Whether an arm starts at this token: a pattern, and [=>] on the same line. *)
 let arm_ahead tokens index =
   let rec go at depth =
     at < Array.length tokens
@@ -43,10 +35,7 @@ let arm_ahead tokens index =
   in
   go index 0
 
-let closer = function
-  | Open_round -> (Close_round, ")")
-  | Open_square -> (Close_square, "]")
-  | _ -> (Close_curly, "}")
+let closer = function Open_round -> (Close_round, ")") | Open_square -> (Close_square, "]") | _ -> (Close_curly, "}")
 
 let arrange text ~stop (tokens : token array) =
   let count = Array.length tokens in
@@ -59,7 +48,7 @@ let arrange text ~stop (tokens : token array) =
   let end_place = match tokens with [||] -> 0 | _ -> tokens.(0).place.file in
   let end_place : Source.place = { file = end_place; start = stop; stop } in
   let written index = Source.slice text tokens.(index).place in
-  let top () = List.hd !frames in
+  let top () = Must.first !frames ~why:"the frame of the file is never closed" in
   let is_body () = match !frames with { bracket = None; _ } :: _ :: _ -> true | _ -> false in
 
   let mark shape token =
@@ -73,7 +62,7 @@ let arrange text ~stop (tokens : token array) =
     pieces := { shape; place; token; level = false } :: !pieces
   in
   let close_body token =
-    frames := List.tl !frames;
+    frames := List.drop 1 !frames;
     mark Outdent token
   in
   let astray (token : token) =
@@ -98,8 +87,9 @@ let arrange text ~stop (tokens : token array) =
     if index = 0 then (
       if token.column > 0 then Diagnostic.error token.place "the first line can't be indented";
       false)
-    else if closes token.kind then false
     else
+      (not (closes token.kind))
+      &&
       let before = tokens.(index - 1).kind in
       if opens_body before then (
         let top = top () in
@@ -149,7 +139,7 @@ let arrange text ~stop (tokens : token array) =
            Diagnostic.error place
              (Printf.sprintf "`%s` can't close `%s` from line %d" (written index) (written opener) line)
              ~help:(Printf.sprintf "a `%s` is missing before it" sign));
-        frames := List.tl !frames;
+        frames := List.drop 1 !frames;
         partner.(opener) <- index;
         partner.(index) <- opener
   in
@@ -181,8 +171,7 @@ let arrange text ~stop (tokens : token array) =
     close_body count
   done;
   Option.iter
-    (fun opener ->
-      Diagnostic.error tokens.(opener).place (Printf.sprintf "this `%s` is never closed" (written opener)))
+    (fun opener -> Diagnostic.error tokens.(opener).place (Printf.sprintf "this `%s` is never closed" (written opener)))
     (top ()).bracket;
   mark End count;
   { pieces = Array.of_list (List.rev !pieces); starts_item; partner }

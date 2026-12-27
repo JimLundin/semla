@@ -1,4 +1,4 @@
-open Rostfri
+open! Rostfri
 
 let usage =
   {|How to use rostfri:
@@ -33,14 +33,12 @@ let checked path =
       (files, program, checker, Report.all checker roots)
 
 let without_mistakes path =
-  match checked path with
-  | files, program, _, [] -> (files, program)
-  | files, _, _, errors -> mistakes files errors
+  match checked path with files, program, _, [] -> (files, program) | files, _, _, errors -> mistakes files errors
 
 (* Each command gives whether all is as it should be. *)
 
 let check path =
-  ignore (without_mistakes path);
+  let (_ : Source.t array * Program.t) = without_mistakes path in
   true
 
 let run path =
@@ -62,7 +60,7 @@ let test path =
 (** Shows the types also when there are mistakes, since they help to find them. *)
 let types path =
   let files, program, checker, errors = checked path in
-  let file = List.nth program.order (List.length program.order - 1) in
+  let file = Must.last program.order ~why:"a program has a file" in
   let paint = paint_for stdout in
   let mark text = if paint = None then "«" ^ text ^ "»" else "\027[2;3m" ^ text ^ "\027[22;23m" in
   let paint = Option.value paint ~default:Diagnostic.plain in
@@ -100,9 +98,10 @@ let tree path =
       true
   | Error errors -> mistakes [| { name = path; text } |] errors
 
-let () =
+(* The only place where the program ends by itself. *)
+let[@alert "-banned"] () =
   let command =
-    match List.tl (Array.to_list Sys.argv) with
+    match List.drop 1 (Array.to_list Sys.argv) with
     | [ "run"; file ] -> Some (run, [ file ])
     | "test" :: files -> Some (test, files)
     | "check" :: files -> Some (check, files)

@@ -1,6 +1,6 @@
 (library
  (name rostfri)
- (libraries zarith))
+ (libraries strict zarith))
 
 ; The part of the language that is written in Rostfri itself goes into the program.
 

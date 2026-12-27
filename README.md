@@ -15,9 +15,10 @@ rostfri tree FILES              show how a file is read
 
 ## Building it
 
-It needs OCaml 5.3 or later with [opam](https://opam.ocaml.org), and GMP for the exact numbers:
+It is written with the development version of OCaml, 5.7, and also works with 5.5. It needs [opam](https://opam.ocaml.org), and GMP for the exact numbers:
 
 ```text
+opam switch create rostfri ocaml-variants.5.7.0+trunk
 opam install . --deps-only
 dune build
 dune test
@@ -31,6 +32,7 @@ dune exec rostfri -- run FILE
 `web/` is a page where programs can be written and run, with this code compiled to wasm. It isn't a part of `dune build`, since it needs more:
 
 - `js_of_ocaml` and `wasm_of_ocaml-compiler` 6.5 from opam
+- OCaml 5.6 at the newest (`5.6.0~alpha1` works), since `ppxlib`, which `js_of_ocaml` needs, doesn't take 5.7 yet
 - [Binaryen](https://github.com/WebAssembly/binaryen/releases). Version 133 works, 123 is too old for native effects
 - `zarith_stubs_js` from [its repository](https://github.com/janestreet/zarith_stubs_js), since version 0.17 has nothing for wasm yet: `opam pin add zarith_stubs_js.v0.18.0 https://github.com/janestreet/zarith_stubs_js.git`
 
@@ -72,6 +74,7 @@ A program goes through these files in `lib/`, from top to bottom:
 | `value.ml`, `number.ml` | what a program works with, and exact numbers of any size |
 | `built_in.ml`, `library/*.fri` | the functions that come with the language, in OCaml and in Rostfri |
 | `world.ml`, `http.ml` | all that a program can reach with `!`. `bin/outside.ml` is the real terminal, files and network |
+| `must.ml` | values that are always there, and the reason |
 | `diagnostic.ml`, `color.ml` | errors as they are shown, and the colors in a terminal, the same as in VS Code |
 | `tree.ml` | the tree as text |
 
@@ -90,6 +93,30 @@ Most tests are small programs in a text file, with what comes out under each of 
 | `output.txt` | what the programs in `programs/` and the examples from the specification, `document/`, print in a made-up world |
 
 `formatting.ml` changes spaces, line breaks and comments at random, and checks that the formatter keeps what a program means. `changes.ml` changes one word at a time, and compares the checker with what happens when the program runs. It only runs when asked, because a person has to read what it finds.
+
+## The rules for the OCaml code
+
+GitHub checks all of these on every push. The first three also stop `dune build` and `dune test`.
+
+| Rule | Where |
+| --- | --- |
+| Every warning of the compiler is an error, besides a few that say nothing about a mistake | `dune` |
+| Functions that can stop the program or do something else than it seems, such as `List.hd`, `Option.get`, `Hashtbl.find`, `failwith` and `==`, can't be used. `Must` takes a value that is always there, and says why | `strict/strict.mli`, `lib/must.mli` |
+| Every file has an interface, besides four that are mostly types | `test/interfaces.ml` |
+| The code is in the layout of `ocamlformat` | `.ocamlformat` |
+| Nothing is exported that nothing uses, and [Zanuda](https://github.com/Kakadu/zanuda) finds nothing. The rules of Zanuda that are off are listed with the reason | `lint.sh` |
+
+`dune fmt` puts everything in the right layout. The linters don't know the development version of OCaml yet, so they and `ocamlformat` get a compiler of their own:
+
+```text
+opam switch create rostfri-lint 5.5.2
+opam install . --deps-only
+opam install ocamlformat.0.30.0 zanuda dead_code_analyzer
+opam exec -- dune fmt
+opam exec -- ./lint.sh
+```
+
+The compiler on GitHub is built from OCaml's newest code once a day. So a check can fail because OCaml changed, and not this code.
 
 ## How types are shown
 
