@@ -1,11 +1,6 @@
 ; The page where Rostfri can be tried, in wasm. Only `dune build @web` makes it, since it needs more than the rest:
 ; wasm_of_ocaml, Binaryen and zarith_stubs_js.
 
-(rule
- (alias default)
- (action
-  (progn)))
-
 (executable
  (name pack)
  (modules pack))
@@ -22,7 +17,6 @@
  (name web)
  (modules web)
  (modes byte)
- (optional)
  (libraries rostfri js_of_ocaml zarith_stubs_js))
 
 ; Effects as stack switching in wasm, for the browsers that have it.

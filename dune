@@ -1,3 +1,13 @@
 ; The Rust code has its own folder for what it builds.
 
 (data_only_dirs target src tests)
+
+; All but the page in web/, which needs more tools than the rest.
+
+(alias
+ (name default)
+ (deps
+  (alias_rec lib/all)
+  (alias_rec bin/all)
+  (alias_rec test/all)
+  (alias install)))
