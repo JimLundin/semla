@@ -1,0 +1,44 @@
+import terminal
+
+Order ->
+    guest -> String
+    drink -> String
+    price -> Int
+
+// one value for the whole map
+total = orders =>
+    for _ -> order in orders
+    from sum = 0
+    then sum + order.price
+
+// only some of the rows
+dear = orders =>
+    for _ -> order in orders
+    from count = 0
+    when order.price > 30
+    then count + 1
+
+// one value for each guest
+bills = orders =>
+    for _ -> order in orders
+    from sum = 0
+    then [order.guest] -> sum + order.price
+
+// stops at the first drink that is sold out
+serve = (shelf, orders) =>
+    for _ -> order in orders
+    from left = shelf
+    when left[order.drink] or 0 > 0
+    then ([order.drink] -> left[order.drink] or 0 - 1, ...left)
+    else "no {order.drink} for {order.guest}"?
+
+export main = () =>
+    orders = (
+        1 -> Order -> (guest -> "Ann", drink -> "tea", price -> 25)
+        2 -> Order -> (guest -> "Bo", drink -> "latte", price -> 45)
+        3 -> Order -> (guest -> "Ann", drink -> "latte", price -> 45)
+    )
+    terminal.print!("{total(orders)} {total(())} {dear(orders)} {bills(orders):?}")
+    when serve(("tea" -> 5, "latte" -> 1), orders)
+    then _ => terminal.print!("served")
+    else problem => terminal.print!(problem)

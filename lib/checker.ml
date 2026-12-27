@@ -27,6 +27,9 @@ let deepest_result = 10
 (** How often all of the work is repeated at most. *)
 let rounds = 30
 
+(** How many types a loop with [from] may go through, before what it has so far stays the same. *)
+let rounds_of_loop = 8
+
 let good t = (t, Reasons.empty)
 let union_all = List.fold_left Reasons.union Reasons.empty
 
@@ -76,9 +79,12 @@ let reason_type c fails =
   let one = function Plain -> nothing | Because t -> t | Open (Some u) -> Unknown (Reason_of u) | Open None -> Any in
   join c (List.map one (Reasons.elements fails))
 
-let is_data c (e : expr) t =
+let has_function c t =
   let is_function t = match settled c t with Function _ -> true | _ -> false in
-  if List.exists is_function (match settled c t with Joined all -> all | t -> [ t ]) then
+  List.exists is_function (match settled c t with Joined all -> all | t -> [ t ])
+
+let is_data c (e : expr) t =
+  if has_function c t then
     fault_ c e.place "a function can't be stored"
 
 let printed c (e : expr) t =
@@ -102,7 +108,7 @@ let number_of c types =
 let hint_end c (e : expr) t =
   match e.it with
   | Record (_ :: _) | Make _ | Calculate _ -> hint c e.place t
-  | Row (_, ({ it = Record (_ :: _) | Make _ | Calculate _; _ } as value)) -> (
+  | Row { value = { it = Record (_ :: _) | Make _ | Calculate _; _ } as value; _ } -> (
       match settled c t with Rows (_, t) -> hint c value.place t | _ -> ())
   | _ -> ()
 
@@ -225,7 +231,8 @@ let rec work_out c code_ takes =
 and work_through c key known =
   let { value; _ } = code c key.code.id in
   let frame =
-    { key; file = value.place.file; at = value; sent = []; leaves = Reasons.empty; reaches = Reaches.empty; work = new_work () }
+    { key; file = value.place.file; at = value; sent = []; leaves = Reasons.empty; reaches = Reaches.empty; carried = Never;
+      work = new_work () }
   in
   c.stack <- frame :: c.stack;
   let env = Names.of_list key.code.around in
@@ -437,9 +444,10 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       ignore (fail c (Reasons.elements fails));
       good t
   | When { ask; branches } -> when_ c env ask branches
-  | For { loops; ask; branches } -> for_ c env e loops ask branches
-  | Row (key, value) ->
+  | For { loops; carry; ask; branches } -> for_ c env e loops carry ask branches
+  | Row { key; value; from } ->
       let key = data c env key in
+      let env = Option.fold from ~none:env ~some:(fun names -> held c env names (frame c).carried) in
       let t, fails = expr c env value in
       is_data c value t;
       (Rows (key, t), fails)
@@ -1014,7 +1022,95 @@ and answer c env used (effect_ : signature Program.named) place arms_ =
       if not (Reasons.is_empty more) then
         fault c place (fun show -> Printf.sprintf "this has %s, and `%s` doesn't say so" (show (Fails more)) name)
 
-and for_ c env (e : expr) loops ask { then_; else_; with_ } =
+(** Adds the names after [from]. They have to fit everything that the loop can have so far. *)
+and held c env names t =
+  let others = Patterns.look_at c [ names ] t `Some in
+  (match Patterns.misfits c names t with
+  | Some Plain when others = [] && not (List.exists is_open (parts c t)) ->
+      fault c names.from (fun show -> "this has to fit all that the loop can have so far, which is " ^ show (Is t))
+  | _ -> ());
+  fst (Patterns.bind c env names t)
+
+(** Works out what a loop with [from] has at the end. Each row starts with what an earlier one gave, so this goes on
+    until a row gives nothing new. Only what the last round finds counts. *)
+and until_same c place start one_round =
+  let frame = frame c in
+  let { faults; notes; calls; made; hints; _ } = frame.work in
+  let hints = Hashtbl.copy hints and { leaves; reaches; _ } = frame in
+  let again () =
+    frame.work.faults <- faults;
+    frame.work.notes <- notes;
+    frame.work.calls <- calls;
+    frame.work.made <- made;
+    Hashtbl.reset frame.work.hints;
+    Hashtbl.iter (Hashtbl.replace frame.work.hints) hints;
+    frame.leaves <- leaves;
+    frame.reaches <- reaches
+  in
+  let from_function = function Unknown (Called _) -> true | _ -> false in
+  let rec go round now =
+    let given, fails = one_round now in
+    let given = deep c given in
+    let next = deep c (join c [ now; given ]) in
+    if next = now then (now, given, fails)
+    else (
+      again ();
+      if has_unknown c next && round >= if exists c from_function next then 2 else different_open_calls then
+        (* As for a function that calls itself: what is known, together with something open. *)
+        let now = join c [ Any; start ] in
+        let given, fails = one_round now in
+        (join c [ now; given ], given, fails)
+      else if round >= rounds_of_loop then (
+        fault_ c place "what this loop has so far gets a new type in every row";
+        (Never, Never, Reasons.empty))
+      else go (round + 1) next)
+  in
+  go 1 (deep c start)
+
+and for_ c env (e : expr) loops carry ask ({ then_; _ } as branches) =
+  let place = match then_ with Some (Gives e) -> e.place | _ -> e.place in
+  let map_of = function Never, _ -> nothing | key, value -> Map (key, value) in
+  let is_mixed = function Joined all -> List.exists (function Rows _ -> true | _ -> false) all | _ -> false in
+  let mixed () = fault_ c place "this gives a key and a value for some rows, but not for all of them" in
+  let first start =
+    let t = data c env start in
+    if has_function c t then Never else t
+  in
+  match carry with
+  | None -> (
+      let t, fails = one_row c env e loops ask branches in
+      match t with
+      | Rows (key, value) -> (map_of (key, value), fails)
+      | t when gives_nothing c t -> (nothing, fails)
+      | t when is_mixed t -> mixed (); (Never, fails)
+      | _ ->
+          fault_ c place "after `then` stands a key and a value, `[key] -> value`"
+            ~help:"without a key, a loop only does something, and gives nothing";
+          (Never, fails))
+  | Some { names; start } when branches_give_row branches ->
+      let outer = (frame c).carried and keys = ref Never in
+      let round now =
+        (frame c).carried <- now;
+        match one_row c env e loops ask branches with
+        | Rows (key, value), fails -> keys := key; (value, fails)
+        | Never, fails -> (Never, fails)
+        | _, fails -> mixed (); (Never, fails)
+      in
+      let _, given, fails = until_same c names.from (first start) round in
+      (frame c).carried <- outer;
+      (map_of (!keys, given), fails)
+  | Some { names; start } ->
+      let round now =
+        let t, fails = one_row c env e loops ask branches ~carried:(names, now) in
+        let last = match then_ with Some (Gives e) -> e | _ -> e in
+        is_data c last t;
+        (t, fails)
+      in
+      let now, _, fails = until_same c names.from (first start) round in
+      (now, fails)
+
+(** What the branches of a loop give for a row, with what stands after [from] and its type. *)
+and one_row ?carried c env (e : expr) loops ask { then_; else_; with_ } =
   let row env ({ key; item; source } : loop) =
     let t = sure c env source in
     let key_type, item_type = goes_through c source t in
@@ -1028,7 +1124,10 @@ and for_ c env (e : expr) loops ask { then_; else_; with_ } =
   let outer, rows, (inside, t, fails) =
     with_answers c env with_ (fun () ->
         let env, rows = List.fold_left_map row env loops in
-        (env, rows, if ask = [] then (env, Never, Reasons.empty) else question c env ask ~is_test:true))
+        (* With arms after [then], the question can also be there for its value. *)
+        let is_test = match then_ with Some (Arms _) -> false | _ -> true in
+        let env = Option.fold carried ~none:env ~some:(fun (names, t) -> held c env names t) in
+        (env, rows, if ask = [] then (env, Never, Reasons.empty) else question c env ask ~is_test))
   in
   caught c fails;
   let place = if ask = [] then e.place else place_of_question ask in
@@ -1049,21 +1148,7 @@ and for_ c env (e : expr) loops ask { then_; else_; with_ } =
     | Some _ when ask <> [] -> otherwise c outer place given fails else_ ~has_then:true
     | _ -> good Never
   in
-  let place = match then_ with Some (Gives e) -> e.place | _ -> e.place in
-  let t =
-    match join c [ given; other ] with
-    | Rows (Never, _) -> nothing
-    | Rows (key, value) -> Map (key, value)
-    | t when gives_nothing c t -> nothing
-    | Joined all when List.exists (function Rows _ -> true | _ -> false) all ->
-        fault_ c place "this gives a key and a value for some rows, but not for all of them";
-        Never
-    | _ ->
-        fault_ c place "after `then` stands a key and a value, `[key] -> value`"
-          ~help:"without a key, a loop only does something, and gives nothing";
-        Never
-  in
-  (t, Reasons.union left more)
+  (join c [ given; other ], Reasons.union left more)
 
 (* --- lines and arms *)
 
@@ -1209,7 +1294,8 @@ let promises_key file = { code = { id = -1 - file; around = [] }; takes = [] }
 let work_out_promises c file =
   let e = { id = -1 - file; place = { file; start = 0; stop = 0 }; it = Record [] } in
   let work = new_work () in
-  c.stack <- [ { key = promises_key file; file; at = e; sent = []; leaves = Reasons.empty; reaches = Reaches.empty; work } ];
+  c.stack <- [ { key = promises_key file; file; at = e; sent = []; leaves = Reasons.empty; reaches = Reaches.empty;
+        carried = Never; work } ];
   promises c file;
   c.stack <- [];
   Hashtbl.replace c.finished (promises_key file) work

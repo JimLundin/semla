@@ -1207,3 +1207,127 @@ main = () => terminal.print!(1)
 6: this never fails, so its `else` is never used
 7: this always succeeds, so it is no test
 8: this always succeeds, so it is no test
+
+--- from, types
+f = m => for _ -> n in m from sum = "" then sum + n
+g = m => for _ -> n in m from sum = () then (a -> sum)
+i = m => for _ -> n in m from f = (x => x) then f
+j = m => for _ -> n in m from (a -> a) = 0 then (a -> a)
+k = m => for _ -> n in m from sum = 0 then (a -> sum)
+main = () =>
+    m = ("a" -> 1)
+    a = f(m)
+    c = i(m)
+    terminal.print!("{a} {c(1)} {g(m):?} {k(m):?}")
+    terminal.print!("{j(m):?}")
+>>>
+1: each side of `+` has to be `Number`, but this is `Number | String`
+2: what this loop has so far gets a new type in every row
+3: a function can't be stored
+4: this has to fit all that the loop can have so far, which is `Int | (a -> never)`
+5: what this loop has so far gets a new type in every row
+
+--- from, fits only some
+State <-
+    Open -> Int
+    Closed
+f = m => for _ -> n in m from Open -> count = Open -> 0 when n > 3 then Closed else Open -> count + 1
+main = () =>
+    a = f(("a" -> 1))
+    terminal.print!("{a:?}")
+>>>
+4: this has to fit all that the loop can have so far, which is `State`
+
+--- from, keys
+f = m => for [k] -> n in m from sum = 0 when sum < 3 then [k] -> sum + n
+g = m => for [k] -> n in m from sum = 0 then [sum] -> n
+h = m => for [k] -> n in m from sum = 0 when n > 3 then [k] -> sum + n else sum
+i = m => for [k] -> n in m from sum = 0 when n > 3 then [k] -> sum + n else 7
+main = () =>
+    a = i(("a" -> 1))
+    b = h(("a" -> 1))
+    terminal.print!("{a:?} {b:?}")
+>>>
+1: there is nothing called `sum` here
+2: there is nothing called `sum` here
+3: there is nothing called `sum` here
+
+--- from, a failure
+f = m => for _ -> w in m from sum = 0 then sum + w.to_int()
+g = m => for _ -> w in m from sum = 0 when w.to_int() then n => sum + n
+h = (m, start) => for _ -> n in m from sum = start.to_int() then sum + n
+main = () =>
+    a = g(("a" -> "1"))
+    b = h(("a" -> 1), "2")
+    c = f(("a" -> "1"))
+    terminal.print!("{a} {b} {c}")
+>>>
+1: nothing takes care of `? String`
+3: nothing takes care of `? String`
+
+--- from, else without when
+f = m => for _ -> n in m from sum = 0 then sum + n else 3
+>>>
+1: this loop has no `when`, so its `else` is never used
+
+--- from, a key in some rows
+f = m => for [k] -> n in m from sum = 0 when n > 3 then [k] -> sum + n else 7
+main = () =>
+    a = f(("a" -> 1))
+    terminal.print!("{a:?}")
+>>>
+1: this gives a key and a value for some rows, but not for all of them
+
+--- from, after when
+f = m => for _ -> n in m when n > 1 from sum = 0 then sum + n
+>>>
+1: `from` stands before `when`
+
+--- from, twice
+f = m =>
+    for _ -> n in m
+    from sum = 0
+    from count = 0
+    then sum + n
+>>>
+4: a loop has one `from`
+
+--- from, before a loop
+f = m => for _ -> n in m from sum = 0 and _ -> k in m then sum + n
+>>>
+1: a loop can't stand after `from`
+
+--- from, before a test
+f = m => for _ -> n in m from sum = 0 and n > 1 then sum + n
+>>>
+1: a test in a loop starts with `when`
+
+--- from, without then
+f = m => for _ -> n in m from sum = 0
+>>>
+2: expected `then`, but the file ends
+
+--- from, without a loop
+f = m =>
+    from sum = 0
+    sum
+>>>
+2: expected a value, but there is `from`
+
+--- from, a name of its own
+f = (from, to) => (from -> from, to -> to)
+main = () =>
+    p = f(1, 2)
+    (from -> from, ...) = p
+    terminal.print!("{from} {p.from}")
+>>>
+
+--- from, a start from the loop
+f = m => for _ -> n in m from sum = n then sum + n
+>>>
+1: there is nothing called `n` here
+
+--- from, a name twice
+f = m => for _ -> n in m from n = 0 then n + 1
+>>>
+1: `n` already has a value here

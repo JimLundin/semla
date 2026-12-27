@@ -1,8 +1,9 @@
 import terminal
 
-count = words => words.fold((), (counts, word) =>
-    ([word] -> counts[word] or 0 + 1, ...counts)
-)
+count = words =>
+    for _ -> word in words
+    from n = 0
+    then [word] -> n + 1
 
 export main = () =>
     text = "the cat and the dog and the bird"

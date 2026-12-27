@@ -371,7 +371,11 @@ let look_up program (path : path) =
   found
 
 (** What is being read: the names from around each function are collected on the way. *)
-type reader = { program : t; mutable uses : Name_set.t }
+type reader = {
+  program : t;
+  mutable uses : Name_set.t;
+  mutable each_key : string list;  (** the names after [from] in a loop that keeps a value for each key *)
+}
 
 let rec ty r ?(this = false) (t : ty) =
   let ty = ty r ~this in
@@ -482,21 +486,33 @@ and expr r scope (e : expr) =
             ~help:(Printf.sprintf "use `a.%s(b)`, which fails if `b` is 0" word)
       in
       (match operator with Divide -> instead "divide" | Remainder -> instead "remainder" | _ -> ())
-  | Lookup (a, b) | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) | Row (a, b) ->
+  | Lookup (a, b) | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) ->
       expr scope a;
       expr scope b
   | Negate value | Not value | Fail value | Pass value | Fits (_, value) -> expr scope value
   | When { ask; branches } ->
       let inside = checks r scope ask in
       branches_ r ~then_:inside ~else_:scope ~with_:scope branches
-  | For { loops; ask; branches } ->
+  | Row { key; value; from } ->
+      expr scope key;
+      let outer = r.each_key in
+      r.each_key <- [];
+      expr (Option.fold from ~none:scope ~some:(pattern r scope)) value;
+      r.each_key <- outer
+  | For { loops; carry; ask; branches } ->
+      Option.iter (fun (carry : carry) -> expr scope carry.start) carry;
       let loop scope ({ key; item; source } : loop) =
         expr scope source;
         pattern r (pattern r scope key) item
       in
       let row = List.fold_left loop scope loops in
+      let each_key = branches_give_row branches in
+      let row = match carry with Some { names; _ } when not each_key -> pattern r row names | _ -> row in
+      let outer = r.each_key in
+      r.each_key <- (match carry with Some { names; _ } when each_key -> names_in names | _ -> []);
       let inside = checks r row ask in
-      branches_ r ~then_:inside ~else_:row ~with_:scope branches
+      branches_ r ~then_:inside ~else_:row ~with_:scope branches;
+      r.each_key <- outer
   | Function arms ->
       let before = r.uses in
       r.uses <- Name_set.empty;
@@ -526,6 +542,8 @@ and name_ r scope e name =
   | None ->
       let help =
         match name with
+        | _ when List.mem name r.each_key ->
+            Some (Printf.sprintf "every key has its own `%s`, so it only stands after the `->`" name)
         | "true" | "false" -> Some "a test succeeds or fails; it gives no value"
         | "if" | "is" | "match" -> Some "a question is written `when count > 0 then .. else ..`"
         | _ when List.mem_assoc name library && not (List.mem name [ "map"; "text"; "number" ]) ->
@@ -663,7 +681,7 @@ and steps r scope = function
       steps r scope rest
 
 let resolve program (item : item) =
-  let r = { program; uses = Name_set.empty } in
+  let r = { program; uses = Name_set.empty; each_key = [] } in
   match item.item with
   | Import _ -> ()
   | Type (_, definition) -> ty r definition

@@ -39,7 +39,7 @@ type t = {
   after_comment : bool array;  (** the tokens right after a comment, which always start a line *)
   body_end : int option array;  (** for a token with a body after it, such as [=>]: the first token after the body *)
   step_of : (int * int) option array;
-      (** for the [and], [then] and so on of a [when] or a [for]: where that starts, and how much further in this is *)
+      (** for the [and], [from], [then] and so on of a [when] or a [for]: where that starts, and how much further in this is *)
   after_value : int list array;  (** for a statement right after a value: the [->] before the parts of the value *)
 }
 
@@ -57,9 +57,9 @@ let prepare source (parsed : Parser.parsed) =
     marks.bodies;
   let step_of = Array.make count None in
   List.iter
-    (fun ({ start; ask; ands; words; _ } : Parser.head) ->
+    (fun ({ start; parts; ands; words; _ } : Parser.head) ->
       List.iter (fun token -> step_of.(token) <- Some (start, step)) ands;
-      List.iter (fun token -> step_of.(token) <- Some (start, 0)) (Option.to_list ask @ words))
+      List.iter (fun token -> step_of.(token) <- Some (start, 0)) (parts @ words))
     marks.heads;
   { source; parsed; tokens;
     heads = List.sort (fun (a : Parser.head) (b : Parser.head) -> compare a.start b.start) marks.heads;
@@ -308,7 +308,7 @@ let break_before f token =
 let improve f lines (head : Parser.head) =
   let after_body = after_body f head in
   let is_free token = not (List.mem token after_body || f.after_comment.(token)) in
-  let words = List.sort compare (Option.to_list head.ask @ head.words) in
+  let words = List.sort compare (head.parts @ head.words) in
   let change value tokens =
     let wrong = List.filter (fun token -> f.breaks.(token) <> value) tokens in
     List.iter (fun token -> f.breaks.(token) <- value) wrong;

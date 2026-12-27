@@ -36,7 +36,7 @@ let arm_ahead tokens index =
     &&
     match tokens.(at).kind with
     | Gives when depth = 0 -> true
-    | (Or | When | For | Then | Else | With | Is | Comma) when depth = 0 -> false
+    | (Or | When | For | From | Then | Else | With | Is | Comma) when depth = 0 -> false
     | kind when opens kind -> go (at + 1) (depth + 1)
     | kind when closes kind -> depth > 0 && go (at + 1) (depth - 1)
     | _ -> go (at + 1) depth

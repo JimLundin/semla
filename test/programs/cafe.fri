@@ -40,11 +40,8 @@ Shelf.sell = (shelf, drink) =>
     else
         Shelf -> ([drink.name] -> left - drink.count, ...shelf)
 
-Shelf.sell_all = (shelf, drinks) => when drinks then
-    () => shelf
-    ([_] -> drink, ...rest) =>
-        next = shelf.sell(drink)?
-        next.sell_all(rest)?
+Shelf.sell_all = (shelf, drinks) =>
+    for _ -> drink in drinks from left = shelf then left.sell(drink)?
 
 // "2 tea" or "1 large coffee"
 read_drink = line => when line.split(" ") then

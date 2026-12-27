@@ -212,3 +212,12 @@ r#"a "quoted" word"#
     1: expected a value, but there is `...`
 a -> b
     1: expected a new line, but there is `->`
+
+--- from in a loop
+for _ -> n in m from sum = 0 then sum + n
+for [k] -> n in m from (a -> a) = b or c when n > a then [k] -> a else [k] -> 0
+>>>
+for _ -> n in m from sum = 0 then sum + n
+    (for (in _ n m) (from sum 0) (then (+ sum n)))
+for [k] -> n in m from (a -> a) = b or c when n > a then [k] -> a else [k] -> 0
+    (for (in k n m) (from (map (a a)) (or b c)) (when (> n a)) (then (row k a)) (else (row k 0)))

@@ -87,7 +87,7 @@ and of_tokens ~file text tokens =
     | Number _ -> is Number
     | Capital _ -> is Type
     | Name _ -> if is_function tokens at then is Function else []
-    | Import | Export | Private | When | Then | Else | With | For | In | And | Or | Not | Question | Bang -> is Keyword
+    | Import | Export | Private | When | Then | Else | With | For | In | From | And | Or | Not | Question | Bang -> is Keyword
     | _ -> []
   in
   List.concat (List.mapi one (Array.to_list tokens))

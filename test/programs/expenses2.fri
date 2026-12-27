@@ -34,16 +34,14 @@ fetch_rate = currency =>
     page.to_int() or Unknown -> currency?
 
 fetch_rates = expenses =>
-    currencies = expenses.fold((), (seen, e) =>
-        ([e.currency] -> (), ...seen)
-    )
+    currencies = for _ -> e in expenses from _ = () then [e.currency] -> ()
     for [currency] -> _ in currencies then [currency] -> fetch_rate!(currency)?
 
-totals = (expenses, rates) => expenses.fold((), (found, expense) =>
-    rate = rates[expense.currency] or 0
-    before = found[expense.kind] or 0
-    ([expense.kind] -> before + expense.amount * rate, ...found)
-)
+totals = (expenses, rates) =>
+    for _ -> expense in expenses
+    from sum = 0
+    when rates[expense.currency]
+    then rate => [expense.kind] -> sum + expense.amount * rate
 
 summary = found =>
     kinds = for [kind] -> amount in found then [kind] -> (kind -> kind, amount -> amount)

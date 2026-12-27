@@ -54,7 +54,11 @@ balances = bills =>
         for [i] -> bill in bills
             and [j] -> part in bill.changes()?
         then [(i -> i, j -> j)] -> part
-    changes.fold(Balances -> (), (owed, part) => owed.change(part.name, part.by))
+    sums =
+        for _ -> part in changes
+        from sum = 0
+        then [part.name] -> sum + part.by
+    Balances -> sums
 
 report = lines =>
     bills = for [i] -> line in lines then [i] -> read_bill(line)?

@@ -16,7 +16,7 @@ type body = { opener : int; stop : int; kind : body_is }
 (** A [when] or a [for], as places in the list of tokens. *)
 type head = {
   start : int;
-  ask : int option;  (** the [when] of a [for] *)
+  parts : int list;  (** the [from] and the [when] of a [for] *)
   ands : int list;
   words : int list;  (** its [then], [else] and [with], as they were written *)
   stop : int;  (** the first token after it *)
@@ -39,10 +39,14 @@ type parsed = { items : item list; lexed : Lexer.t; layout : Layout.t; marks : m
 type context = {
   after_word : bool;  (** on the same line as a [then], [else] or [with], where another [when] can't stand *)
   in_section : bool;  (** there, one of these words that starts a line belongs to the outer [when] *)
-  gives_row : bool;  (** the last thing that a loop does, so it can be [[key] -> value] *)
+  row : row_rule;  (** the last thing that a loop does, so it can be [[key] -> value] *)
 }
 
-let afresh = { after_word = false; in_section = false; gives_row = false }
+and row_rule =
+  | No_row
+  | Row_here of pattern option  (** and what stands after the [from] of the loop *)
+
+let afresh = { after_word = false; in_section = false; row = No_row }
 
 type t = {
   file : int;
@@ -119,6 +123,7 @@ let unexpected p wanted =
   let help =
     match following with
     | Token In -> Some "`in` only stands in a `for`; `names.contains(name)` asks if a value is there"
+    | Token From -> Some "`from` only stands in a `for`, after all of its loops"
     | Token And when piece.shape = Next -> Some "a line that starts with `and` stands four spaces further in"
     | Token _ when p.asked = p.at && piece.shape <> Next ->
         Some "`?` ends an expression; give the value a name first, or put it in `( )`"
@@ -215,9 +220,9 @@ let finds p first others =
   go p.at 0
 
 (** Whether this gives a value a name, or takes it apart: [pattern = ..]. *)
-let at_binding p = finds p Is [ Gives; When; For; Then; Else; With; And; Or; In ]
+let at_binding p = finds p Is [ Gives; When; For; Then; Else; With; And; Or; In; From ]
 
-let at_loop p = finds p In [ Gives; When; For; Then; Else; With; And; Or; Is ]
+let at_loop p = finds p In [ Gives; When; For; Then; Else; With; And; Or; Is; From ]
 
 (** Whether [[key] ->] comes, [steps] further on. *)
 let at_key p steps = ahead p steps = Token Open_square && after_partner p steps = Token Holds
@@ -858,13 +863,14 @@ and key_and_value p =
 and result p =
   let start = here p in
   if at_row p 0 then (
-    if not p.context.gives_row then
+    if p.context.row = No_row then
       Diagnostic.error start "a key and a value only stand in `( )`, or after `then` and `else` in a loop"
         ~help:"put a map in `( )`";
     let key, value = key_and_value p in
-    make p start (Row (key, value)))
+    let from = match p.context.row with Row_here names -> names | No_row -> None in
+    make p start (Row { key; value; from }))
   else (
-    (if p.context.gives_row then
+    (if p.context.row <> No_row then
        match (ahead p 0, ahead p 1) with
        | Token (Name "_"), Token Holds ->
            Diagnostic.error start "the key is always written out here"
@@ -901,9 +907,9 @@ and when_ p =
   if p.context.after_word then second_when p start head
   else
     let ask, ands = question_parts p in
-    let branches, words = branches p head ~gives_row:p.context.gives_row in
+    let branches, words = branches p head ~row:p.context.row in
     if words = [] then unexpected p "`then`, `else` or `with`";
-    p.marks.heads <- { start = head; ask = None; ands; words; stop = p.last + 1 } :: p.marks.heads;
+    p.marks.heads <- { start = head; parts = []; ands; words; stop = p.last + 1 } :: p.marks.heads;
     make p start (When { ask; branches })
 
 (** After a [then] on the same line stands only [when x then], with its arms on lines further in. *)
@@ -916,19 +922,19 @@ and second_when p start head =
   let word = (piece p).token in
   if not (is p Then && ahead p 1 = Indent) then refuse ();
   skip p;
-  let then_ = branch p word { afresh with gives_row = p.context.gives_row } in
+  let then_ = branch p word { afresh with row = p.context.row } in
   (match then_ with Gives _ -> refuse () | Arms _ -> ());
-  p.marks.heads <- { start = head; ask = None; ands; words = [ word ]; stop = p.last + 1 } :: p.marks.heads;
+  p.marks.heads <- { start = head; parts = []; ands; words = [ word ]; stop = p.last + 1 } :: p.marks.heads;
   make p start (When { ask; branches = { then_ = Some then_; else_ = None; with_ = [] } })
 
 (** The words [then], [else] and [with] that belong to the [when] or [for] at the token [head]. *)
-and branches p head ~gives_row =
+and branches p head ~row =
   let is_ours () =
     let piece = piece p in
     let first = p.tokens.(piece.token).first in
     (not first) || ((not p.context.in_section) && ((not piece.level) || p.tokens.(head).first))
   in
-  let context = { afresh with gives_row } in
+  let context = { afresh with row } in
   let rec go (found : branches) words =
     let word = piece p in
     let again word_ =
@@ -1021,22 +1027,42 @@ and for_ p =
     else (List.rev found, ands)
   in
   let loops, loop_ands = loops_ [] [] in
-  let on_next_line = is_new_line (piece p) && ahead p 1 = Token When in
-  if on_next_line && p.tokens.(head).first && not p.context.in_section then skip p;
-  let ask_at = if is p When then Some (advance p) else None in
-  let ask, ands = if ask_at = None then ([], []) else question_parts p in
+  (* These words may also stand on a line that starts where the loop does. *)
+  let eat_word kind =
+    let on_next_line = is_new_line (piece p) && ahead p 1 = Token kind in
+    if on_next_line && p.tokens.(head).first && not p.context.in_section then skip p;
+    if is p kind then [ (advance p).token ] else []
+  in
+  let from_at = eat_word From in
+  let carry = if from_at = [] then None else Some (carry p) in
+  let ask_at = eat_word When in
+  let ask, ands = if ask_at = [] then ([], []) else question_parts p in
+  if eat_word From <> [] then
+    Diagnostic.error p.tokens.(p.last).place
+      (if carry = None then "`from` stands before `when`" else "a loop has one `from`")
+      ?help:(if carry = None then None else Some "to keep several values, use a map, `from (count -> count, sum -> sum) = ..`");
   (if is p When then
      Diagnostic.error (here p) "a loop has one `when`" ~help:"write `and` before the next test");
-  let branches, words = branches p head ~gives_row:true in
+  let branches, words = branches p head ~row:(Row_here (Option.map (fun carry -> carry.names) carry)) in
   let is_else word = p.tokens.(word).kind = Else in
   (if ask = [] then
      let refuse word = Diagnostic.error p.tokens.(word).place "this loop has no `when`, so its `else` is never used" in
      Option.iter refuse (List.find_opt is_else words));
-  if branches.then_ = None && List.length loops > 1 then unexpected p "`then`";
-  let ask_at = Option.map (fun (piece : Layout.piece) -> piece.token) ask_at in
+  if branches.then_ = None && (carry <> None || List.length loops > 1) then unexpected p "`then`";
   p.marks.heads <-
-    { start = head; ask = ask_at; ands = List.rev_append loop_ands ands; words; stop = p.last + 1 } :: p.marks.heads;
-  make p start (For { loops; ask; branches })
+    { start = head; parts = from_at @ ask_at; ands = List.rev_append loop_ands ands; words; stop = p.last + 1 } :: p.marks.heads;
+  make p start (For { loops; carry; ask; branches })
+
+(** [sum = 0], after [from]. *)
+and carry p : carry =
+  let names = pattern p in
+  need p Is "`=`";
+  let start = test p in
+  (if is p And then
+     let word = advance p in
+     if at_loop p then Diagnostic.error word.place "a loop can't stand after `from`" ~help:"put all loops before the `from`"
+     else Diagnostic.error word.place "a test in a loop starts with `when`");
+  { names; start }
 
 and loop p =
   let key =
@@ -1126,7 +1152,7 @@ and body p =
   need p Gives "`=>`";
   body_after p opener Other_body @@ fun () ->
   if ahead p 0 = Indent then (
-    let context = { afresh with gives_row = p.context.gives_row } in
+    let context = { afresh with row = p.context.row } in
     let start = p.tokens.((piece p).token).place in
     match within p context (fun () -> on_lines p (fun () -> step p)) with
     | [ Do value ] -> value

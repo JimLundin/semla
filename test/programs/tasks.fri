@@ -43,15 +43,14 @@ State.step = (state, line) =>
     command = read_command(line)?
     state.run!(command)?
 
-State.run_all = (state, lines) => when lines then
-    () => ()
-    ([_] -> line, ...rest) =>
-        next =
-            when state.step!(line)
-            else problem =>
-                terminal.print!(problem)
-                state
-        next.run_all!(rest)
+State.run_all = (start, lines) =>
+    for _ -> line in lines
+    from state = start
+    when state.step!(line)
+    then next => next
+    else problem =>
+        terminal.print!(problem)
+        state
 
 Command <-
     Add -> String
@@ -72,4 +71,5 @@ read_command = line =>
 
 export main = () =>
     lines = (0 -> "add buy milk", 1 -> "add call Ann", 2 -> "done 1", 3 -> "done 9", 4 -> "done x", 5 -> "fly", 6 -> "add", 7 -> "show")
-    (State -> (tasks -> (), next -> 1)).run_all!(lines)
+    _ = (State -> (tasks -> (), next -> 1)).run_all!(lines)
+    ()

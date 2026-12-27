@@ -8,7 +8,7 @@ type kind =
   | Raw_text of int  (** [r".."] or [r#".."#], with the number of [#] *)
   | Import | Export | Private
   | When | Then | Else | With
-  | For | In
+  | For | In | From
   | And | Or | Not
   | Open_round | Close_round
   | Open_square | Close_square
@@ -87,6 +87,20 @@ let text_end text at stop =
 
 let starts_with mark text at stop =
   at + String.length mark <= stop && String.sub text at (String.length mark) = mark
+
+(** [from] is only a word where a pattern comes after it, as in [from sum = 0]. Anywhere else it is a name. *)
+let mark_from tokens =
+  let is_word at =
+    at + 1 < Array.length tokens
+    &&
+    let next = tokens.(at + 1) in
+    match next.kind with
+    | _ when next.first -> false
+    | Name _ | Capital _ -> true
+    | Open_round -> next.place.start > tokens.(at).place.stop
+    | _ -> false
+  in
+  Array.mapi (fun at token -> if token.kind = Name "from" && is_word at then { token with kind = From } else token) tokens
 
 (** Reads one part of a file, such as a value inside a text. *)
 let read_part ~file text start stop =
@@ -182,6 +196,6 @@ let read_part ~file text start stop =
         | _ -> mark at)
   in
   go start;
-  { tokens = Array.of_list (List.rev !tokens); comments = List.rev !comments }
+  { tokens = mark_from (Array.of_list (List.rev !tokens)); comments = List.rev !comments }
 
 let read ~file text = read_part ~file text 0 (String.length text)

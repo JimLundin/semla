@@ -35,7 +35,7 @@ let of_branch = function Gives e -> [ e ] | Arms all -> of_arms all
 (** What the rows of a loop hold, also when a [when] picks the row. *)
 let rec of_rows (e : expr) =
   match (Checker.last_of e).it with
-  | Row (_, value) -> [ value ]
+  | Row { value; _ } -> [ value ]
   | When { branches = { then_; else_; _ }; _ } ->
       List.concat_map of_rows (List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_))
   | _ -> []
@@ -57,6 +57,8 @@ let rec step_back c (key, (e : expr)) bad =
       let value = if then_ = None then [ (List.nth ask (List.length ask - 1)).value ] else [] in
       let given = List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_) in
       same (only_one c key bad (value @ given))
+  | For { carry = Some { start; _ }; branches = { then_; else_; _ } as branches; _ } when not (branches_give_row branches) ->
+      same (only_one c key bad (start :: List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_)))
   | For { branches = { then_; else_; _ }; _ } ->
       inside (List.concat_map of_rows (List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_)))
   | Record all -> inside (List.filter_map (function Key_is (_, value) -> Some value | _ -> None) all)

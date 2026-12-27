@@ -227,3 +227,50 @@ f = () =>
 f = when
 >>>
 2: expected a value, but the file ends
+
+--- from
+f = m => for _ -> n in m   from sum=0  then sum+n
+g = m =>
+  for _ -> n in m
+        and _ -> k in m
+      from (a->a,b->b)=(a->0,b->0) when n > k
+      then (a -> a + 1, b -> b)
+h = m =>
+    for _ -> n in m from sum = 0
+    // only some
+    when n > 1 then sum + n
+i = m =>
+    for _ -> a_long_name in m from another_long_name = 0 when a_long_name > another_long_name then another_long_name
+j = m =>
+    for _ -> n in m
+    from all = (
+        a -> 0,
+        b -> 1
+    )
+    then [n] -> all.a
+>>>
+f = m => for _ -> n in m from sum = 0 then sum + n
+g = m =>
+    for _ -> n in m
+        and _ -> k in m
+    from (a -> a, b -> b) = (a -> 0, b -> 0)
+    when n > k
+    then (a -> a + 1, b -> b)
+h = m =>
+    for _ -> n in m
+    from sum = 0
+    // only some
+    when n > 1
+    then sum + n
+i = m =>
+    for _ -> a_long_name in m
+    from another_long_name = 0
+    when a_long_name > another_long_name
+    then another_long_name
+j = m =>
+    for _ -> n in m
+    from all = (
+        a -> 0
+        b -> 1
+    )
+    then [n] -> all.a

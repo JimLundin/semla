@@ -248,10 +248,16 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
       match answering run env with_ (fun () -> question run env ask) with
       | inside, found -> branch run ~last inside found (Option.value then_ ~default:(Arms []))
       | exception Failed reason -> Option.fold else_ ~none:Value.nothing ~some:(branch run ~last env reason))
-  | For { loops; ask; branches } -> loop run env e.place loops ask branches
-  | Row (key, item) ->
+  | For { loops; carry; ask; branches } -> loop run env e.place loops carry ask branches
+  | Row { key; value = item; from } ->
       let key = value key in
-      Value.of_rows (Rows.singleton key (value item))
+      let item : Value.t =
+        match from with
+        | None -> value item
+        (* The loop knows what this key has so far. *)
+        | Some names -> Function { arms = [ { at = names.from; rest = false; choices = [ [ names ] ]; body = item } ]; around = env }
+      in
+      Value.of_rows (Rows.singleton key item)
   | Function arms -> Function { arms; around = env }
   | Block all -> steps run ~last env all
 
@@ -391,15 +397,36 @@ and answering : 'a. t -> Value.t Names.t -> answer list -> (unit -> 'a) -> 'a =
         (* A [?] in the arm fails the call that asked. *)
         | exception (Left reason | Failed reason) -> Effect.Deep.discontinue k (Failed reason))
 
-and loop run env place loops ask { then_; else_; with_ } =
+and loop run env place loops carry ask ({ then_; else_; with_ } as branches) =
   let rows = ref Rows.empty in
+  let each_key = branches_give_row branches in
+  (* With [from], what the loop has so far. For each key, it is in [rows]. *)
+  let now = ref (Option.fold carry ~none:Value.nothing ~some:(fun carry -> eval run env carry.start)) in
+  let start = !now in
+  let add_to rows key (item : Value.t) =
+    match (carry, item) with
+    | Some _, Function { arms; around } ->
+        let so_far = Option.value (Rows.find_opt key rows) ~default:start in
+        let env, e = choose run around arms [ so_far ] in
+        Rows.add key (eval run env e) rows
+    | _ -> add_row run place rows key item
+  in
   let add (value : Value.t) =
     match value with
-    | Map { rows = more; _ } -> rows := Rows.fold (fun key item rows -> add_row run place rows key item) more !rows
+    | _ when carry <> None && not each_key -> now := value
+    | Map { rows = more; _ } -> rows := Rows.fold (fun key item rows -> add_to rows key item) more !rows
     | _ -> ()
   in
   let ask_for env go = answering run env with_ go in
   let row outer as_it_was =
+    let outer =
+      match carry with
+      | Some { names; _ } when not each_key -> (
+          match bind run outer names !now with
+          | Some env -> env
+          | None -> Diagnostic.error names.from "what the loop has so far doesn't fit this")
+      | _ -> outer
+    in
     match ask_for env (fun () -> question run outer ask) with
     | inside, found -> add (Option.fold then_ ~none:as_it_was ~some:(branch run ~last:false inside found))
     | exception Failed reason -> Option.iter (fun else_ -> add (branch run ~last:false outer reason else_)) else_
@@ -414,7 +441,7 @@ and loop run env place loops ask { then_; else_; with_ } =
         Rows.iter one (Value.rows (ask_for env (fun () -> eval run inside source)))
   in
   through env Value.nothing loops;
-  Value.of_rows !rows
+  if carry <> None && not each_key then !now else Value.of_rows !rows
 
 (* --- whole programs *)
 

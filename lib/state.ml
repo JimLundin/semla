@@ -44,6 +44,7 @@ type frame = {
   mutable sent : expr list;  (** what that call sends *)
   mutable leaves : Reasons.t;
   mutable reaches : Reaches.t;
+  mutable carried : Types.t;  (** what the loop around this has so far for a key *)
   work : work;
 }
 

@@ -110,18 +110,17 @@ tagged = (tag, inside) =>
 
 body = lines =>
     blocks = for [i] -> line in lines then [i] -> block(line)
-    parts(blocks, Outside)
+    all =
+        for _ -> now in blocks
+        from (text -> text, place -> place) = (text -> "", place -> Outside)
+        then (text -> "{text}{between(place, now.place())}{now.show()}", place -> now.place())
+    "{all.text}{between(all.place, Outside)}"
 
 // a list starts at its first item and ends after its last
-parts = (blocks, before) => when blocks then
-    () => when before == Inside then "</ul>\n" else ""
-    ([_] -> now, ...rest) =>
-        place = now.place()
-        start = when (now -> place, before -> before) then
-            (now -> Inside, before -> Outside) => "<ul>\n"
-            (now -> Outside, before -> Inside) => "</ul>\n"
-            ... => ""
-        "{start}{now.show()}{parts(rest, place)}"
+between = (before, now) => when (before -> before, now -> now) then
+    (before -> Outside, now -> Inside) => "<ul>\n"
+    (before -> Inside, now -> Outside) => "</ul>\n"
+    ... => ""
 
 read_note = name =>
     written = file.read!("{name}.md") or NoFile -> name?

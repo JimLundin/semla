@@ -533,3 +533,150 @@ import server
 >>>
 It stops:
 2: 70000 can't be a port
+
+--- from in a loop
+Drink ->
+    name  -> String
+    price -> Int
+
+Order ->
+    guest -> String
+    drink -> Drink
+    count -> Int
+
+dear = menu =>
+    for _ -> drink in menu
+    from sum = 0
+    when drink.price > 30
+    then sum + drink.price
+
+owed = orders =>
+    for _ -> order in orders
+    from sum = 0
+    then [order.guest] -> sum + order.count * order.drink.price
+
+
+both = (menu, orders) =>
+    for _ -> d in menu
+        and _ -> o in orders
+    from all = 0
+    when o.drink == d
+    then all + o.count
+
+sums = menu =>
+    for _ -> d in menu
+    from (many -> many, dear -> dear) = (many -> 0, dear -> 0)
+    when d.price > 30
+    then (many -> many + 1, dear -> dear + 1)
+    else (many -> many + 1, dear -> dear)
+
+typed = words =>
+    for _ -> w in words
+    from sum = 0
+    when w.to_int()
+    then n => sum + n
+    else _ =>
+        terminal.print!("skip {w}")
+        sum
+
+strict = words =>
+    for _ -> w in words from sum = 0 when w.to_int()? then n => sum + n
+
+export main = () =>
+    tea = Drink -> (name -> "tea", price -> 25)
+    latte = Drink -> (name -> "latte", price -> 45)
+    menu = ("a" -> tea, "b" -> latte)
+    orders = (
+        "x" -> Order -> (guest -> "Ann", drink -> tea, count -> 2),
+        "y" -> Order -> (guest -> "Bo", drink -> latte, count -> 1),
+        "z" -> Order -> (guest -> "Ann", drink -> latte, count -> 1)
+    )
+
+    terminal.print!("{dear(menu)}")
+    for [guest] -> sum in owed(orders) then terminal.print!("{guest} {sum}")
+    terminal.print!("{both(menu, orders)} {dear(())}")
+    s = sums(menu)
+    terminal.print!("{s.many} {s.dear}")
+    words = ("p" -> "3", "q" -> "x", "r" -> "4")
+    counted = typed!(words)
+    terminal.print!("{counted}")
+    terminal.print!("{strict(words) or 99}")
+>>>
+45
+Ann 95
+Bo 45
+4 0
+2 1
+skip x
+7
+99
+
+--- from and with
+how_many!: String => Int
+
+count = drinks =>
+    for _ -> drink in drinks
+    from sum = 0
+    when how_many!(drink)
+    then n => sum + n
+
+export main = () =>
+    drinks = ("a" -> "tea", "b" -> "milk")
+    all =
+        when count!(drinks)
+        with how_many!(drink) => drink.len()
+    terminal.print!("{all}")
+    here =
+        for _ -> drink in drinks
+        from sum = 0
+        when how_many!(drink)
+        then n => sum + n
+        with how_many!(_) => 4
+    terminal.print!("{here}")
+>>>
+7
+8
+
+--- fold written with from
+fold = (items, start, step) =>
+    for _ -> item in items from so_far = start then step(so_far, item)
+sum = items =>
+    for _ -> n in items from so_far = 0 then so_far + n
+join = (items, mark) =>
+    all = for _ -> item in items from (text -> text, gap -> gap) = (text -> "", gap -> "") then (text -> "{text}{gap}{item}", gap -> mark)
+    all.text
+largest =
+    () => "empty"?
+    ([_] -> first, ...rest) => for _ -> n in rest from top = first when n > top then n
+export main = () =>
+    m = ("a" -> 3, "b" -> 9, "c" -> 4)
+    j = join(m, ", ")
+    terminal.print!("{sum(m)} {j} {largest(m) or 0} {fold(m, 1, (a, b) => a * b)}")
+>>>
+16 3, 9, 4 9 108
+
+--- from, with rounds and own names
+half = m => for _ -> n in m from sum = 0 then sum + n / 2
+seen = m => for _ -> w in m from all = () then ([w] -> 1, ...all)
+twice = m => for [k] -> n in m from sum = 0 when n > 1 then ["big"] -> sum + n else ["small"] -> sum + 1
+find = (m, from) =>
+    for _ -> n in m from left = from
+    when left - n >= 0 then left - n else "only {left} left"?
+in_turn = m =>
+    for _ -> row in m from all = 0
+    then all + (for _ -> n in row from sum = 0 then sum + n)
+export main = () =>
+    all = ("a" -> 1, "b" -> 2, "c" -> 3)
+    words = ("a" -> "x", "b" -> "y")
+    terminal.print!("{half(all)} {seen(words):?} {seen(()):?}")
+    terminal.print!("{twice(all):?} {twice(()):?}")
+    terminal.print!("{find(all, 6) or 9}")
+    terminal.print!(when find(all, 4) then n => "{n}" else why => why)
+    rows = ("a" -> all, "b" -> ("x" -> 3))
+    terminal.print!("{in_turn(rows)}")
+>>>
+3 ("x" -> 1, "y" -> 1) ()
+("big" -> 5, "small" -> 1) ()
+0
+only 1 left
+9

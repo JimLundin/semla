@@ -41,6 +41,6 @@ export main = () =>
     bills = for [i] -> order in orders then [i] -> shelf.cost(order)
     for [person] -> bill in bills then terminal.print!("{person} pays {bill} kr")
 
-    after = orders.fold(shelf, (left, order) => left.sell(order))
+    after = for _ -> order in orders from left = shelf then left.sell(order)
     for [name] -> item in after then terminal.print!("{name}: {item:?}")
     for [name] -> item in after.low() then terminal.print!("only {item.count} {name} left")

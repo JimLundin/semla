@@ -335,6 +335,10 @@ small
 the server said 2
 nothing sorry: Status -> 1 Bad -> (name -> "bb", why -> Status -> 2) the server said 2 a costs b Shape -> "a" ("ann" -> "Lund") not sent yet
 
+--- document/from.fri
+115 0 2 ("Ann" -> 70, "Bo" -> 45)
+no latte for Ann
+
 --- document/func.fri
 not found, status 5, due in 30 days, &lt;, 3 tea left, longer
 ann is first, with coffee, nobody, 2 of tea, due of in 30 days
