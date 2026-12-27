@@ -24,3 +24,13 @@
     -principal
     -open
     Strict))))
+
+; All but the page in web/, which needs more tools than the rest.
+
+(alias
+ (name default)
+ (deps
+  (alias_rec lib/all)
+  (alias_rec bin/all)
+  (alias_rec test/all)
+  (alias install)))

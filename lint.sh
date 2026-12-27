@@ -9,9 +9,10 @@ set -eu
 cd "$(dirname "$0")"
 
 # In a folder of its own, since the everyday build comes from another compiler. Zanuda only looks in `_build`.
+# The page in web/ is left out, since it needs more tools than the rest.
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
-git ls-files -z --cached --others --exclude-standard | xargs -0 cp --parents -t "$copy"
+git ls-files -z --cached --others --exclude-standard -- . ':!web' | xargs -0 cp --parents -t "$copy"
 cd "$copy"
 dune build --root . @check
 
