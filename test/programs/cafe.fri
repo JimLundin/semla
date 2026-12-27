@@ -1,4 +1,5 @@
-// A café reads its orders from files, and prints a receipt for each.
+// A café reads its orders from files, and prints a receipt
+// for each.
 import file
 import priced
 import terminal
@@ -26,9 +27,10 @@ OrderError <-
         left -> Int
 
 OrderError.explain =
-    NoFile -> name     => "there is no {name}"
+    NoFile -> name => "there is no {name}"
     Unreadable -> line => "can't read this line: {line}"
-    SoldOut -> drink   => "only {drink.left} {drink.name} left"
+    SoldOut -> drink =>
+        "only {drink.left} {drink.name} left"
 
 Shelf -> [String] -> Int
 
@@ -38,7 +40,10 @@ Shelf.sell = (shelf, drink) =>
     when left < drink.count then
         SoldOut -> (name -> drink.name, left -> left)?
     else
-        Shelf -> ([drink.name] -> left - drink.count, ...shelf)
+        Shelf -> (
+            [drink.name] -> left - drink.count
+            ...shelf
+        )
 
 Shelf.sell_all = (shelf, drinks) =>
     sold =
@@ -64,17 +69,31 @@ cell =
 
 receipt = (shelf, name) =>
     text = file.read!(name) or NoFile -> name?
-    drinks = for [i] -> line in text.split("\n") when line != "" then [i] -> read_drink(line)?
+    drinks =
+        for [i] -> line in text.split("\n")
+        when line != ""
+        then [i] -> read_drink(line)?
     left = shelf.sell_all(drinks)?
-    kinds = for [drink] -> count in left when count > 0 then [drink] -> drink
+    kinds =
+        for [drink] -> count in left
+        when count > 0
+        then [drink] -> drink
     still = kinds.join(", ")
-    sold = for [i] -> drink in drinks then [i] -> "{cell(drink.name)}: {cell(drink.price())}\n"
+    sold =
+        for [i] -> drink in drinks
+        then [i] ->
+            "{cell(drink.name)}: {cell(drink.price())}\n"
     each = sold.join("")
     "{each}total: {cell(priced.total(drinks))}\nstill on the shelf: {still}"
 
 export main = () =>
     shelf = Shelf -> ("tea" -> 5, "coffee" -> 2)
-    for _ -> name in (0 -> "ann.txt", 1 -> "bo.txt", 2 -> "cia.txt", 3 -> "dan.txt") then
+    for _ -> name in (
+        0 -> "ann.txt"
+        1 -> "bo.txt"
+        2 -> "cia.txt"
+        3 -> "dan.txt"
+    ) then
         when receipt!(shelf, name)
         then text => terminal.print!(text)
         else problem => terminal.print!(problem.explain())

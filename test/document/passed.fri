@@ -9,7 +9,10 @@ free = name => 0
 always = f => when f("tea") then n => "{n} kr"
 
 // an else, so f may fail, and doesn't have to
-maybe = f => when f("cake") then n => "{n} kr" else why => why
+maybe = f =>
+    when f("cake")
+    then n => "{n} kr"
+    else why => why
 
 export main = () =>
     a = always(free)

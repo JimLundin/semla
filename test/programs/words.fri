@@ -8,6 +8,9 @@ count = words =>
 export main = () =>
     text = "the cat and the dog and the bird"
     counts = count(text.split(" "))
-    words = for [word] -> n in counts then [word] -> (word -> word, n -> n)
+    words =
+        for [word] -> n in counts
+        then [word] -> (word -> word, n -> n)
     ranked = words.sort((a, b) => a.n > b.n?)
-    for _ -> one in ranked.keep(2) then terminal.print!("{one.word}: {one.n}")
+    for _ -> one in ranked.keep(2) then
+        terminal.print!("{one.word}: {one.n}")

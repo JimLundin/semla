@@ -645,10 +645,14 @@ and made p =
   let value =
     match ahead p 0 with
     | Indent -> held_lines p opener
-    | Token (When | For) -> expression p
-    | _ -> if at_made p then made p else sum p
+    | Token (When | For) -> held_here p opener (fun () -> expression p)
+    | _ -> held_here p opener (fun () -> if at_made p then made p else sum p)
   in
   make p start (Make (path, Some value))
+
+(** What a name holds, on the same line. The formatter may put it on lines further in, where a loop is a part. *)
+and held_here p opener read =
+  body_after p opener (if ahead p 0 = Token For then Held_body else Other_body) read
 
 (** What a name holds, on lines further in: fields and keys, or one value. *)
 and held_lines p opener =
@@ -670,7 +674,7 @@ and held_lines p opener =
 and held p =
   let opener = (piece p).token in
   need p Holds "`->`";
-  if ahead p 0 = Indent then held_lines p opener else expression p
+  if ahead p 0 = Indent then held_lines p opener else held_here p opener (fun () -> expression p)
 
 and sum p =
   let start = here p in

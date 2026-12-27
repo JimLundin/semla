@@ -29,7 +29,9 @@ load_all = (urls, name) =>
     for [i] -> url in urls then [i] -> load!(url, name)?
 retry = (tries, step) =>
     when step!() else error =>
-        when tries > 1 then retry!(tries - 1, step)? else error?
+        when tries > 1
+        then retry!(tries - 1, step)?
+        else error?
 explain = (url, name) =>
     when retry!(5, () => load!(url, name)?)
     else

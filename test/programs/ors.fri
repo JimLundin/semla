@@ -23,7 +23,8 @@ export main = () =>
         else
             Down | Full => terminal.print!("try later")
             ...         => terminal.print!("broken")
-    for _ -> d in (0 -> "sat", 1 -> "mon") then terminal.print!(day(d))
+    for _ -> d in (0 -> "sat", 1 -> "mon") then
+        terminal.print!(day(d))
     a = when small(1) then "true" else "false"
     b = when small(7) then "true" else "false"
     terminal.print!("{a} {b}")

@@ -15,7 +15,10 @@ Order ->
 
 // four levels down: order, customer, address, town
 Order.fix_postcode = (order, postcode) =>
-    Order -> (customer.address.town.postcode -> postcode, ...order)
+    Order -> (
+        customer.address.town.postcode -> postcode
+        ...order
+    )
 
 Order.send = (order, product, sent) =>
     lines =
@@ -27,16 +30,25 @@ Order.send = (order, product, sent) =>
 
 Order.delay = (order, tracking, days) =>
     lines = for [i] -> line in order.lines then
-        [i] -> Line -> (delivery -> line.delivery.delay(tracking, days), ...line)
+        [i] -> Line -> (
+            delivery -> line.delivery.delay(tracking, days)
+            ...line
+        )
     Order -> (lines -> lines, ...order)
 
 Order.remind = order =>
-    Invoice -> invoice = order.payment or "order {order.id} has no invoice"?
-    reminded = Invoice -> (reminders -> invoice.reminders + 1, ...invoice)
+    Invoice -> invoice = order.payment
+        or "order {order.id} has no invoice"?
+    reminded = Invoice -> (
+        reminders -> invoice.reminders + 1
+        ...invoice
+    )
     Order -> (payment -> reminded, ...order)
 
 Order.total = order =>
-    costs = for [i] -> line in order.lines then [i] -> line.cost()
+    costs =
+        for [i] -> line in order.lines
+        then [i] -> line.cost()
     costs.sum()
 
 Line ->
@@ -48,7 +60,8 @@ Line ->
 Line.cost = line =>
     line.price * line.count - line.delivery.refund()
 
-Line.describe = line => "{line.product} {line.delivery.describe()}"
+Line.describe = line =>
+    "{line.product} {line.delivery.describe()}"
 
 Delivery <-
     Waiting
@@ -60,21 +73,26 @@ Delivery <-
         reason -> String
         refund -> Number
 
-Delivery.delay = (delivery, tracking, days) => when delivery then
-    Sent -> parcel =>
-        when parcel.tracking == tracking then
-            Sent -> (days -> parcel.days + days, ...parcel)
-        else
-            delivery
-    ... => delivery
+Delivery.delay = (delivery, tracking, days) =>
+    when delivery then
+        Sent -> parcel =>
+            when parcel.tracking == tracking then
+                Sent -> (
+                    days -> parcel.days + days
+                    ...parcel
+                )
+            else
+                delivery
+        ... => delivery
 
 Delivery.refund =
     Returned -> back => back.refund
     ...              => 0
 
 Delivery.describe =
-    Waiting          => "is waiting"
-    Sent -> parcel   => "comes with {parcel.carrier} in {parcel.days} days"
+    Waiting => "is waiting"
+    Sent -> parcel =>
+        "comes with {parcel.carrier} in {parcel.days} days"
     Returned -> back => "came back: {back.reason}"
 
 Payment <-
@@ -88,25 +106,54 @@ Payment <-
         reminders -> Int = 0
 
 Payment.describe =
-    Unpaid             => "not paid"
-    Card -> card       => "paid with card {card.last_digits} on {card.day}"
-    Invoice -> invoice => "invoice {invoice.number}, due in {invoice.days} days"
+    Unpaid => "not paid"
+    Card -> card =>
+        "paid with card {card.last_digits} on {card.day}"
+    Invoice -> invoice =>
+        "invoice {invoice.number}, due in {invoice.days} days"
 
 export main = () =>
     town = (name -> "Lund", postcode -> "22100")
     order = Order ->
         id -> 7
-        customer -> (name -> "Ann", address -> (street -> "Main Street 1", town -> town))
+        customer -> (
+            name -> "Ann"
+            address -> (
+                street -> "Main Street 1"
+                town   -> town
+            )
+        )
         lines -> (
-            0 -> Line -> (product -> "lamp", price -> 40, count -> 1, delivery -> Waiting)
-            1 -> Line -> (product -> "chair", price -> 25.5, count -> 4, delivery -> Returned -> (reason -> "too low", refund -> 51))
+            0 -> Line -> (
+                product  -> "lamp"
+                price    -> 40
+                count    -> 1
+                delivery -> Waiting
+            )
+            1 -> Line -> (
+                product -> "chair"
+                price -> 25.5
+                count -> 4
+                delivery -> Returned -> (
+                    reason -> "too low"
+                    refund -> 51
+                )
+            )
         )
         payment -> Invoice -> (number -> 31, days -> 30)
 
-    parcel = Sent -> (carrier -> "Post", tracking -> "A1", days -> 2)
-    changed = order.fix_postcode("22222").send("lamp", parcel).delay("A1", 3)
-    for _ -> line in changed.lines then terminal.print!(line.describe())
+    parcel = Sent -> (
+        carrier  -> "Post"
+        tracking -> "A1"
+        days     -> 2
+    )
+    changed = order.fix_postcode("22222")
+        .send("lamp", parcel)
+        .delay("A1", 3)
+    for _ -> line in changed.lines then
+        terminal.print!(line.describe())
     terminal.print!("{changed.customer.address.town.postcode}, {changed.total()} to pay")
     when changed.remind()
-    then reminded => terminal.print!(reminded.payment.describe())
+    then reminded =>
+        terminal.print!(reminded.payment.describe())
     else problem => terminal.print!(problem)

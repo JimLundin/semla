@@ -31,7 +31,8 @@ first = orders => when orders then
 
 order = text =>
     when text.cut(" ")
-    then (before -> count, after -> drink) => "{count} of {drink}"
+    then (before -> count, after -> drink) =>
+        "{count} of {drink}"
     else _ => "can't read it"
 
 export main = () =>
@@ -40,7 +41,10 @@ export main = () =>
     c = describe(Invoice -> (number -> 1))
     e = escape("<")
     g = state("tea", 3)
-    d = when longer("abc", "ab") then "longer" else "shorter"
+    d =
+        when longer("abc", "ab")
+        then "longer"
+        else "shorter"
     h = first(("bo" -> "tea", "ann" -> "coffee"))
     i = order("2 tea")
     terminal.print!("{a}, {b}, {c}, {e}, {g}, {d}")

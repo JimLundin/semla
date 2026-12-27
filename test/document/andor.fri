@@ -6,7 +6,10 @@ Menu <-
 Count <-
     Odd -> Int
 
-cost = name => when name == "tea" then 20 else NoPrice -> name?
+cost = name =>
+    when name == "tea"
+    then 20
+    else NoPrice -> name?
 even = n => when n > 10 then n else Odd -> n?
 
 export main = () =>
@@ -20,5 +23,8 @@ export main = () =>
         else
             NoPrice -> name => "no price for {name}"
             Odd -> n        => "odd {n}"
-    last = when cost("tea") and even(12) then n => "{n}" else why => "{why:?}"
+    last =
+        when cost("tea") and even(12)
+        then n => "{n}"
+        else why => "{why:?}"
     terminal.print!("{out}, {both}, {last}")

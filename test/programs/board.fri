@@ -1,4 +1,5 @@
-// Noughts and crosses. The computer looks at every possible game.
+// Noughts and crosses. The computer looks at every possible
+// game.
 import terminal
 
 Cell <-
@@ -32,7 +33,12 @@ Board.free = board =>
     for [spot] -> Free in board then [spot] -> spot
 
 Board.outcome = board =>
-    rows = for [j] -> line in lines then [j] -> for [k] -> i in line then [k] -> board.cell(i)
+    rows =
+        for [j] -> line in lines
+        then [j] ->
+            for [k] -> i in line
+            then [k] -> board.cell(i)
+
     winners =
         for [i] -> row in rows
             and [j] -> mark in (0 -> Cross, 1 -> Nought)
@@ -40,7 +46,10 @@ Board.outcome = board =>
         then [(i -> i, j -> j)] -> mark
     when winners then
         ([_] -> winner, ...) => Won -> winner
-        () => when board.free().len() == 0 then Draw else Going
+        () =>
+            when board.free().len() == 0
+            then Draw
+            else Going
 
 Board.score = (board, player) => when board.outcome() then
     Won -> winner => when winner == player then 1 else -1
@@ -54,12 +63,16 @@ Board.best = (board, player) =>
         for _ -> spot in board.free()
         from found = (spot -> -1, score -> -2)
         then best ->
-            when found.score == 1 then found else board.better(player, spot, found)
+            when found.score == 1
+            then found
+            else board.better(player, spot, found)
     tried.best
 
 Board.better = (board, player, spot, found) =>
     mine = -board.place(spot, player).score(player.other())
-    when mine > found.score then (spot -> spot, score -> mine) else found
+    when mine > found.score
+    then (spot -> spot, score -> mine)
+    else found
 
 Board.draw = board =>
     signs =
@@ -69,25 +82,36 @@ Board.draw = board =>
         else [spot] -> mark.sign()
     signs.join("")
 
-// every way the other player can answer; counts how the games ended for the computer
-Board.tally = (board, computer, turn) => when board.outcome() then
-    Won -> winner =>
-        won = when winner == computer then 1 else 0
-        (games -> 1, won -> won, lost -> 1 - won)
-    Draw => (games -> 1, won -> 0, lost -> 0)
-    Going =>
-        when turn == computer then
-            board.place(board.best(turn).spot, turn).tally(computer, turn.other())
-        else
-            board.tally_next(computer, turn)
+// every way the other player can answer; counts how the
+// games ended for the computer
+Board.tally = (board, computer, turn) =>
+    when board.outcome() then
+        Won -> winner =>
+            won = when winner == computer then 1 else 0
+            (games -> 1, won -> won, lost -> 1 - won)
+        Draw => (games -> 1, won -> 0, lost -> 0)
+        Going =>
+            when turn == computer then
+                board.place(board.best(turn).spot, turn)
+                    .tally(computer, turn.other())
+            else
+                board.tally_next(computer, turn)
 
-add = (a, b) => (games -> a.games + b.games, won -> a.won + b.won, lost -> a.lost + b.lost)
+add = (a, b) => (
+    games -> a.games + b.games
+    won   -> a.won + b.won
+    lost  -> a.lost + b.lost
+)
 
 Board.tally_next = (board, computer, turn) =>
     games =
         for _ -> spot in board.free()
         from sum = (games -> 0, won -> 0, lost -> 0)
-        then all -> add(sum, board.place(spot, turn).tally(computer, turn.other()))
+        then all -> add(
+            sum
+            board.place(spot, turn)
+                .tally(computer, turn.other())
+        )
     games.all
 
 Board.play = (board, turn) => when board.outcome() then
@@ -98,7 +122,16 @@ Board.play = (board, turn) => when board.outcome() then
         next.play!(turn.other())
     ... => ()
 
-lines = (0 -> (0 -> 0, 1 -> 1, 2 -> 2), 1 -> (0 -> 3, 1 -> 4, 2 -> 5), 2 -> (0 -> 6, 1 -> 7, 2 -> 8), 3 -> (0 -> 0, 1 -> 3, 2 -> 6), 4 -> (0 -> 1, 1 -> 4, 2 -> 7), 5 -> (0 -> 2, 1 -> 5, 2 -> 8), 6 -> (0 -> 0, 1 -> 4, 2 -> 8), 7 -> (0 -> 2, 1 -> 4, 2 -> 6))
+lines = (
+    0 -> (0 -> 0, 1 -> 1, 2 -> 2)
+    1 -> (0 -> 3, 1 -> 4, 2 -> 5)
+    2 -> (0 -> 6, 1 -> 7, 2 -> 8)
+    3 -> (0 -> 0, 1 -> 3, 2 -> 6)
+    4 -> (0 -> 1, 1 -> 4, 2 -> 7)
+    5 -> (0 -> 2, 1 -> 5, 2 -> 8)
+    6 -> (0 -> 0, 1 -> 4, 2 -> 8)
+    7 -> (0 -> 2, 1 -> 4, 2 -> 6)
+)
 
 export main = () =>
     empty = Board -> for [j] -> i in 0..9 then [j] -> Free

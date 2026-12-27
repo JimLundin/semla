@@ -9,14 +9,18 @@ State <-
     Done
 
 cheap = prices =>
-    for [name] -> price in prices when price < 25 then [name] -> price
+    for [name] -> price in prices
+    when price < 25
+    then [name] -> price
 
 doubled = prices =>
     for [name] -> price in prices then [name] -> price * 2
 
 // what each thing in the order costs
 costs = (order, prices) =>
-    for [name] -> count in order when price = prices[name] then [name] -> count * price
+    for [name] -> count in order
+    when price = prices[name]
+    then [name] -> count * price
 
 // every name gets a line, also the ones that have no price
 labels = (order, prices) =>
@@ -41,9 +45,13 @@ finish = (tasks, name) =>
 Shelf -> [String] -> Int
 
 Shelf.sell = (shelf, order) =>
-    Shelf -> for [name] -> count in shelf then [name] -> count - order[name] or 0
+    Shelf ->
+        for [name] -> count in shelf
+        then [name] -> count - order[name] or 0
 
-kept = prices => for [name] -> price in prices when price < 25
+kept = prices =>
+    for [name] -> price in prices
+    when price < 25
 
 export main = () =>
     prices = ("tea" -> 20, "coffee" -> 30)
@@ -53,7 +61,10 @@ export main = () =>
     c = costs(order, prices)
     l = labels(order, prices)
     d = pairs(("a" -> 1, "b" -> 2), ("x" -> 2, "y" -> 3))
-    e = finish(("mon" -> Task -> (name -> "wash", state -> Todo)), "wash")
+    e = finish(
+        ("mon" -> Task -> (name -> "wash", state -> Todo))
+        "wash"
+    )
     f = (Shelf -> ("tea" -> 5, "nut" -> 2)).sell(order)
     g = kept(prices)
     terminal.print!("{a:?}\n{b:?}\n{c:?}\n{l:?}\n{d:?}\n{e:?}\n{f:?}\n{g:?}")

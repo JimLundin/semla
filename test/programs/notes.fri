@@ -1,4 +1,5 @@
-// A web server that keeps notes and saves them after every change.
+// A web server that keeps notes and saves them after every
+// change.
 import file
 import server
 import terminal
@@ -11,13 +12,22 @@ State.find = (state, id) =>
     state.notes[id] or Missing -> id?
 
 State.all = state =>
-    lines = for [id] -> note in state.notes then [id] -> "{id}. {note}"
-    (state -> state, status -> 200, body -> lines.join("; "))
+    lines =
+        for [id] -> note in state.notes
+        then [id] -> "{id}. {note}"
+    (
+        state  -> state
+        status -> 200
+        body   -> lines.join("; ")
+    )
 
 State.add = (state, body) =>
     body != "" or Empty?
     id = state.next
-    changed = State -> (notes -> ([id] -> body, ...state.notes), next -> id + 1)
+    changed = State -> (
+        notes -> ([id] -> body, ...state.notes)
+        next  -> id + 1
+    )
     (state -> changed, status -> 201, body -> "{id}")
 
 State.show = (state, id) =>
@@ -27,30 +37,43 @@ State.show = (state, id) =>
 State.change = (state, id, body) =>
     old = state.find(id)?
     body != "" or Empty?
-    changed = State -> (notes -> ([id] -> body, ...state.notes), ...state)
+    changed = State -> (
+        notes -> ([id] -> body, ...state.notes)
+        ...state
+    )
     (state -> changed, status -> 200, body -> "was: {old}")
 
 State.remove = (state, id) =>
     old = state.find(id)?
-    changed = State -> (notes -> state.notes.remove(id), ...state)
-    (state -> changed, status -> 200, body -> "removed: {old}")
+    changed = State -> (
+        notes -> state.notes.remove(id)
+        ...state
+    )
+    (
+        state  -> changed
+        status -> 200
+        body   -> "removed: {old}"
+    )
 
-State.handle = (state, request) => when request.path.split("/") then
-    (0 -> "", 1 -> "notes") => when request.verb then
-        "GET"   => state.all()
-        "POST"  => state.add(request.body)?
-        ...verb => NotAllowed -> verb?
-    (0 -> "", 1 -> "notes", 2 -> written) =>
-        id = read_id(written)?
-        when request.verb then
-            "GET"    => state.show(id)?
-            "PUT"    => state.change(id, request.body)?
-            "DELETE" => state.remove(id)?
-            ...verb  => NotAllowed -> verb?
-    ... => NoPage?
+State.handle = (state, request) =>
+    when request.path.split("/") then
+        (0 -> "", 1 -> "notes") => when request.verb then
+            "GET"   => state.all()
+            "POST"  => state.add(request.body)?
+            ...verb => NotAllowed -> verb?
+        (0 -> "", 1 -> "notes", 2 -> written) =>
+            id = read_id(written)?
+            when request.verb then
+                "GET"    => state.show(id)?
+                "PUT"    => state.change(id, request.body)?
+                "DELETE" => state.remove(id)?
+                ...verb  => NotAllowed -> verb?
+        ... => NoPage?
 
 State.save = state =>
-    lines = for [id] -> note in state.notes then [id] -> "{id} {note}"
+    lines =
+        for [id] -> note in state.notes
+        then [id] -> "{id} {note}"
     when file.write!("notes.txt", lines.join("\n"))
     then ""
     else problem => "couldn't save: {problem}"
@@ -60,8 +83,15 @@ State.serve = state =>
     request = server.next!(8080)
     reply =
         when state.handle(request) else problem =>
-            (state -> state, status -> problem.status(), body -> problem.explain())
-    trouble = when reply.state != state then reply.state.save!() else ""
+            (
+                state  -> state
+                status -> problem.status()
+                body   -> problem.explain()
+            )
+    trouble =
+        when reply.state != state
+        then reply.state.save!()
+        else ""
     when trouble != "" then terminal.print!(trouble)
     server.answer!(request, reply.status, reply.body)
     reply.state.serve!()

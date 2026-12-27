@@ -1,28 +1,49 @@
-// What every map has. What makes one value of a map goes through all of it.
+// What every map has. What makes one value of a map goes
+// through all of it.
 
 [].len = items =>
-    result = for _ -> _ in items from count = 0 then all -> count + 1
+    result =
+        for _ -> _ in items
+        from count = 0
+        then all -> count + 1
     result.all
 
-// goes through a map in the order of its keys, and carries one value along
+// goes through a map in the order of its keys, and carries
+// one value along
 [].fold = (items, start, step) =>
-    result = for _ -> item in items from so_far = start then all -> step(so_far, item)
+    result =
+        for _ -> item in items
+        from so_far = start
+        then all -> step(so_far, item)
     result.all
 
 [].sum = numbers =>
-    result = for _ -> n in numbers from total = 0 then all -> total + n
+    result =
+        for _ -> n in numbers
+        from total = 0
+        then all -> total + n
     result.all
 
 [].contains = (items, wanted) =>
-    result = for _ -> item in items when item == wanted from found = 0 then found -> 1
+    result =
+        for _ -> item in items
+        when item == wanted
+        from found = 0
+        then found -> 1
     result.found == 1?
     ()
 
 [].join = (texts, between) =>
     result =
         for _ -> part in texts
-        from (text -> text, mark -> mark) = (text -> "", mark -> "")
-        then all -> (text -> "{text}{mark}{part}", mark -> between)
+        from (text -> text, mark -> mark) = (
+            text -> ""
+            mark -> ""
+        )
+        then all -> (
+            text -> "{text}{mark}{part}"
+            mark -> between
+        )
     result.all.text
 
 [].first =
@@ -31,32 +52,51 @@
 
 // both leave every value its key
 [].skip = (items, n) => when items then
-    ([_] -> _, ...rest) => when n > 0 then rest.skip(n - 1) else items
+    ([_] -> _, ...rest) =>
+        when n > 0
+        then rest.skip(n - 1)
+        else items
     () => ()
 
 [].keep = (items, n) => when items then
-    ([key] -> item, ...rest) => when n > 0 then ([key] -> item, ...rest.keep(n - 1)) else ()
+    ([key] -> item, ...rest) =>
+        when n > 0
+        then ([key] -> item, ...rest.keep(n - 1))
+        else ()
     () => ()
 
-// the keys are whole numbers from 0, so `start` must have such keys already
+// the keys are whole numbers from 0, so `start` must have
+// such keys already
 add_all = (start, items) =>
     result =
         for _ -> item in items
         from so_far = (count -> start.len(), made -> start)
-        then all -> (count -> so_far.count + 1, made -> (...so_far.made, [so_far.count] -> item))
+        then all -> (
+            count -> so_far.count + 1
+            made -> (...so_far.made, [so_far.count] -> item)
+        )
     result.all.made
 
-[].push = (items, item) => add_all(add_all((), items), (0 -> item))
+[].push = (items, item) =>
+    add_all(add_all((), items), (0 -> item))
 
 // values that are equal keep their order
 [].sort = (items, before) => when items then
     () => ()
     ([_] -> middle, ...rest) =>
-        smaller = for [at] -> item in rest when before(item, middle) then [at] -> item
-        others = for [at] -> item in rest when not before(item, middle) then [at] -> item
+        smaller =
+            for [at] -> item in rest
+            when before(item, middle)
+            then [at] -> item
+        others =
+            for [at] -> item in rest
+            when not before(item, middle)
+            then [at] -> item
         start = add_all(smaller.sort(before), (0 -> middle))
         add_all(start, others.sort(before))
 
 // what is left keeps its key
 [].remove = (items, key) =>
-    for [at] -> item in items when at != key then [at] -> item
+    for [at] -> item in items
+    when at != key
+    then [at] -> item

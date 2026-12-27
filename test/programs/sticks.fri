@@ -4,7 +4,10 @@ import terminal
 
 Sticks -> Int
 
-Sticks.solve.moves = left => for [i] -> n in 1..4 when n <= left then [i] -> Sticks -> left - n
+Sticks.solve.moves = left =>
+    for [i] -> n in 1..4
+    when n <= left
+    then [i] -> Sticks -> left - n
 Sticks.solve.result = _ => -1
 
 export main = () =>

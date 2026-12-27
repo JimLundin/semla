@@ -1,4 +1,5 @@
-// A calculator: turns text into tokens, then works out the value.
+// A calculator: turns text into tokens, then works out the
+// value.
 import terminal
 
 Token <-
@@ -21,7 +22,8 @@ read_tokens =
 read_number = (at, n, chars) =>
     next = chars.first() or ""
     when next.to_int()
-    then digit => read_number(at, n * 10 + digit, chars.skip(1))
+    then digit =>
+        read_number(at, n * 10 + digit, chars.skip(1))
     else ([at] -> Num -> n, ...read_tokens(chars))
 
 next_name =
@@ -35,7 +37,10 @@ single =
         Sign -> "(" =>
             inside = sums(rest)?
             when next_name(inside.rest) == ")" then
-                (value -> inside.value, rest -> inside.rest.skip(1))
+                (
+                    value -> inside.value
+                    rest  -> inside.rest.skip(1)
+                )
             else
                 "a ) is missing"?
         ...Sign -> s => "did not expect {s}"?
@@ -43,7 +48,10 @@ single =
 more_products = left => when next_name(left.rest) then
     "*" =>
         right = single(left.rest.skip(1))?
-        more_products((value -> left.value * right.value, rest -> right.rest))?
+        more_products((
+            value -> left.value * right.value
+            rest  -> right.rest
+        ))?
     ... => left
 
 products = tokens =>
@@ -53,10 +61,16 @@ products = tokens =>
 more_sums = left => when next_name(left.rest) then
     "+" =>
         right = products(left.rest.skip(1))?
-        more_sums((value -> left.value + right.value, rest -> right.rest))?
+        more_sums((
+            value -> left.value + right.value
+            rest  -> right.rest
+        ))?
     "-" =>
         right = products(left.rest.skip(1))?
-        more_sums((value -> left.value - right.value, rest -> right.rest))?
+        more_sums((
+            value -> left.value - right.value
+            rest  -> right.rest
+        ))?
     ... => left
 
 sums = tokens =>
@@ -67,10 +81,18 @@ calculate = written =>
     result = sums(read_tokens(written.chars()))?
     when result.rest then
         () => result.value
-        ([_] -> token, ...) => "did not expect {token.name()}"?
+        ([_] -> token, ...) =>
+            "did not expect {token.name()}"?
 
 export main = () =>
-    for _ -> written in (0 -> "2 * (3 + 4) - 5", 1 -> "10 - 3 - 2", 2 -> "2 * (3 + 4", 3 -> "7 +", 4 -> "2 3") then
+    for _ -> written in (
+        0 -> "2 * (3 + 4) - 5"
+        1 -> "10 - 3 - 2"
+        2 -> "2 * (3 + 4"
+        3 -> "7 +"
+        4 -> "2 3"
+    ) then
         when calculate(written)
         then value => terminal.print!("{written} = {value}")
-        else problem => terminal.print!("{written}: {problem}")
+        else problem =>
+            terminal.print!("{written}: {problem}")

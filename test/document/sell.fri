@@ -10,7 +10,9 @@ sell = (shelf, name, n) =>
     left - n
 
 buy = (shelf, name, n) =>
-    when sell(shelf, name, n) then left => "{left} left" else "no sale"
+    when sell(shelf, name, n)
+    then left => "{left} left"
+    else "no sale"
 
 ask = (shelf, name, n) =>
     when sell(shelf, name, n)

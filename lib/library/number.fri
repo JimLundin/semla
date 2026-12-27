@@ -14,4 +14,6 @@ Number.decimals = (amount, places) =>
     whole = signs.keep(signs.len() - places).join("")
     rest = signs.skip(signs.len() - places).join("")
     minus = when rounded < 0 then "-" else ""
-    when places == 0 then "{minus}{whole}" else "{minus}{whole}.{rest}"
+    when places == 0
+    then "{minus}{whole}"
+    else "{minus}{whole}.{rest}"

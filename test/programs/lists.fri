@@ -14,7 +14,8 @@ reverse = items =>
     for [place] -> item in items then [-place] -> item
 
 sorted = items =>
-    for [place] -> item in items then [(item -> item, place -> place)] -> item
+    for [place] -> item in items
+    then [(item -> item, place -> place)] -> item
 
 words = line =>
     line != "" or "empty line"?
@@ -48,10 +49,25 @@ show = items =>
 
 export main = () =>
     none = ()
-    terminal.print!(show((0 -> first((0 -> 3, 1 -> 1, 2 -> 2)) or 0, 1 -> last((0 -> 3, 1 -> 1, 2 -> 2)) or 0, 2 -> last(none) or 0)))
+    terminal.print!(show((
+        0 -> first((0 -> 3, 1 -> 1, 2 -> 2)) or 0
+        1 -> last((0 -> 3, 1 -> 1, 2 -> 2)) or 0
+        2 -> last(none) or 0
+    )))
     terminal.print!(show(reverse((0 -> 1, 1 -> 2, 2 -> 3))))
-    terminal.print!(show(sorted((0 -> 3, 1 -> 1, 2 -> 2, 3 -> 3, 4 -> 0))))
-    for _ -> line in (0 -> "add bolt nut", 1 -> "list", 2 -> "") then terminal.print!(run(line))
+    terminal.print!(show(sorted((
+        0 -> 3
+        1 -> 1
+        2 -> 2
+        3 -> 3
+        4 -> 0
+    ))))
+    for _ -> line in (
+        0 -> "add bolt nut"
+        1 -> "list"
+        2 -> ""
+    ) then
+        terminal.print!(run(line))
     terminal.print!(ends((0 -> 1, 1 -> 2, 2 -> 3, 3 -> 4)))
     terminal.print!(ends((0 -> 1)))
     bolt = (name -> "bolt", count -> 2)

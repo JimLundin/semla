@@ -1,6 +1,7 @@
 import terminal
 
-// A small kiosk: what is on the shelf, what it costs, and what was ordered.
+// A small kiosk: what is on the shelf, what it costs, and
+// what was ordered.
 Item ->
     count -> Int
     price -> Int
@@ -10,7 +11,10 @@ Shelf -> [String] -> Item
 // takes an order off the shelf
 Shelf.sell = (shelf, order) => Shelf ->
     for [name] -> item in shelf then
-        [name] -> Item -> (count -> item.count - order[name] or 0, ...item)
+        [name] -> Item -> (
+            count -> item.count - order[name] or 0
+            ...item
+        )
 
 // what is about to run out
 Shelf.low = shelf =>
@@ -25,7 +29,10 @@ read_order = line =>
 
 // what an order costs
 Shelf.cost = (shelf, order) =>
-    costs = for [name] -> count in order when item = shelf[name] then [name] -> count * item.price
+    costs =
+        for [name] -> count in order
+        when item = shelf[name]
+        then [name] -> count * item.price
     costs.sum()
 
 export main = () =>
@@ -34,13 +41,26 @@ export main = () =>
         "coffee" -> Item -> (count -> 2, price -> 25)
         "cake"   -> Item -> (count -> 4, price -> 30)
 
-    lines = ("Ann" -> "tea 2, cake 1", "Bo" -> "coffee 1, tea 1, cake lots")
-    orders = for [i] -> line in lines then [i] -> read_order(line)
+    lines = (
+        "Ann" -> "tea 2, cake 1"
+        "Bo"  -> "coffee 1, tea 1, cake lots"
+    )
+    orders =
+        for [i] -> line in lines
+        then [i] -> read_order(line)
     terminal.print!("orders: {orders:?}")
 
-    bills = for [i] -> order in orders then [i] -> shelf.cost(order)
-    for [person] -> bill in bills then terminal.print!("{person} pays {bill} kr")
+    bills =
+        for [i] -> order in orders
+        then [i] -> shelf.cost(order)
+    for [person] -> bill in bills then
+        terminal.print!("{person} pays {bill} kr")
 
-    after = orders.fold(shelf, (left, order) => left.sell(order))
-    for [name] -> item in after then terminal.print!("{name}: {item:?}")
-    for [name] -> item in after.low() then terminal.print!("only {item.count} {name} left")
+    after = orders.fold(
+        shelf
+        (left, order) => left.sell(order)
+    )
+    for [name] -> item in after then
+        terminal.print!("{name}: {item:?}")
+    for [name] -> item in after.low() then
+        terminal.print!("only {item.count} {name} left")
