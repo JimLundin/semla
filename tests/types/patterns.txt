@@ -77,10 +77,10 @@ deep = r«: Reply» => r |>
     else                 => "else"
 «deep: Reply => String»
 
-counted = counts«: [A]» => for [Red] -> n«: A» in counts
-«counted: [A] => [Color] -> A»
-second = xs«: [A]» => for 1 -> x«: A» in xs
-«second: [A] => [Number] -> A»
+counted = counts«: [Color] -> A» => for [Red] -> n«: A» in counts
+«counted: [Color] -> A => [Color] -> A»
+second = xs«: [Number] -> A» => for 1 -> x«: A» in xs
+«second: [Number] -> A => [Number] -> A»
 whole = n«: Number» => if n > 9 then n else Low?
 «whole: Number => Number ? Size»
 als = n«: Number» => whole(n)«: Number ? Size» |>

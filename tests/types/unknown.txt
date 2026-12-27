@@ -37,3 +37,8 @@ apply = (items«: [A]», start«: B», step«: C») => items |>
 
 join = (shelf«: [K] -> A», other«: [K2] -> B») => (for [name«: K»] -> count«: A» in shelf, ...other)«: [K | K2] -> A | B»
 «join: ([K] -> A, [K2] -> B) => [K | K2] -> A | B»
+
+cost = (prices«: [String] -> Number», order«: [K] -> Number») =>
+    costs«: [K] -> Number» = for [name«: K»] -> count«: Number» in order and price«: Number» = prices[name]«: Number ? ()» then [name] -> count * price
+    costs.sum()«: Number» + prices["bag"]«: Number ? ()» or 0«: Number»
+«cost: ([String] -> Number, [K] -> Number) => Number»

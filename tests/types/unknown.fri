@@ -24,3 +24,7 @@ apply = (items, start, step) => items |>
     [item, ...rest] => apply(rest, step(start, item), step)
 
 join = (shelf, other) => (for [name] -> count in shelf, ...other)
+
+cost = (prices, order) =>
+    costs = for [name] -> count in order and price = prices[name] then [name] -> count * price
+    costs.sum() + prices["bag"] or 0

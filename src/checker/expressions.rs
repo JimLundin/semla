@@ -102,10 +102,7 @@ impl<'p> Checker<'p> {
     /// What a loop gives for one row. `row` is what the last of its loops goes through.
     fn outcome(&mut self, gives: &'p Gives, row: &(Type, Type), env: &mut Env) -> (Type, Failures) {
         match gives {
-            Gives::Same(_) => {
-                self.keys_count(&row.0);
-                (Type::Entry(Rc::new(row.clone())), Failures::new())
-            }
+            Gives::Same(_) => (Type::Entry(Rc::new(row.clone())), Failures::new()),
             Gives::Keyed { key, value } => {
                 let key = self.data(key, env);
                 let (ty, fails) = self.expr(value, env);
@@ -307,7 +304,11 @@ impl<'p> Checker<'p> {
                 (self.join([a, b]), fails)
             }
             ExprKind::For { steps, gives } => {
-                let (row, is_list) = self.steps(steps, env);
+                let (source, row) = self.steps(steps, env);
+                if let Gives::Same(_) = **gives {
+                    self.keys_count(&source);
+                }
+                let is_list = self.parts(&source).iter().all(|ty| matches!(self.base(ty), Type::List(_)));
                 let (ty, fails) = self.outcome(gives, &row, env);
                 env.truncate(names);
                 let made = self.collected(gives.span(), &ty);
@@ -612,33 +613,29 @@ impl<'p> Checker<'p> {
     // --- loops, conditions and bodies
 
     /// The keys of something are used. If its type isn't known, it is shown as a map from now on.
-    fn keys_count(&mut self, key: &Type) {
-        for part in self.parts(key) {
-            if let Type::Unknown(unknown) = part
-                && let Unknown::Key(of) = &*unknown
-            {
-                self.ask(of, Ask::Keys);
+    fn keys_count(&mut self, ty: &Type) {
+        for part in self.parts(ty) {
+            if let Type::Unknown(unknown) = part {
+                self.ask(&unknown, Ask::Keys);
             }
         }
     }
 
-    /// The head of a `for`. Its names stay in `env`. Gives the key and the value of the last loop in it,
-    /// and whether that loop goes through a list.
-    fn steps(&mut self, steps: &'p [HeadStep], env: &mut Env) -> ((Type, Type), bool) {
-        let mut last = ((Type::Never, Type::Never), false);
+    /// The head of a `for`. Its names stay in `env`. Gives what the last loop in it goes through, and the key
+    /// and the value there.
+    fn steps(&mut self, steps: &'p [HeadStep], env: &mut Env) -> (Type, (Type, Type)) {
+        let mut last = (Type::Never, (Type::Never, Type::Never));
         for step in steps {
             match step {
                 HeadStep::Loop { key, pattern, source } => {
                     let ty = self.sure(source, env);
                     let (key_type, item) = self.items(source.span, &ty);
-                    let parts = self.parts(&ty);
                     if !matches!(key.kind, PatternKind::Any { ty: None }) {
-                        self.keys_count(&key_type);
+                        self.keys_count(&ty);
                     }
                     self.picked_out(key, &key_type, env, false);
                     self.picked_out(pattern, &item, env, false);
-                    let is_list = parts.iter().all(|part| matches!(self.base(part), Type::List(_)));
-                    last = ((key_type, item), is_list);
+                    last = (ty, (key_type, item));
                 }
                 HeadStep::Match { pattern, value } => {
                     let names = env.len();
@@ -799,7 +796,7 @@ impl<'p> Checker<'p> {
                 return ty;
             } else {
                 let (key, value) = self.items(span, &ty);
-                self.keys_count(&key);
+                self.keys_count(&ty);
                 keys.push(key);
                 values.push(value);
             }
