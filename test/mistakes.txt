@@ -1,0 +1,1209 @@
+Small programs, and all mistakes that are found in them: the line, the message, and under it the
+other lines that the error shows. A program that prints gets an `import terminal` after its last
+line. After a change on purpose, `dune promote` writes this file again.
+
+--- basics
+Item -> (name -> String, count -> Int = "none")
+size = items => items.len()
+double = n => n * 2
+main = () =>
+    terminal.print!(size(("tea" -> 1)))
+    terminal.print!(size(3))
+    a = Item -> (name -> "nut", count -> double(2))
+    b = Item -> (name -> "nut", count -> double(2.5))
+    terminal.print!(a.count + b.count)
+>>>
+1: `count` has to be `Int`, but this is `String`
+6: `size` doesn't work with `Int`: `Int` has no method `len`
+   2: it goes wrong here
+8: `count` has to be `Int`, but this is `Number`
+   3: the `Number` is made here
+
+--- fold
+main = () =>
+    a = ("a" -> 1, "b" -> 2).fold(0, (sum, n) => sum + n / 2)
+    b = ("a" -> "x", "b" -> "y").fold((), (all, w) => (...all, [w] -> w))
+    terminal.print!(a)
+    terminal.print!(b.join(" "))
+>>>
+
+--- mixed
+Cell -> Number | String
+Row -> (cells -> [String] -> Cell)
+show =
+    n: Number => n.decimals(2)
+    s: String => s
+main = () =>
+    row = Row -> (cells -> ("a" -> 1, "b" -> "x"))
+    for _ -> c in row.cells then terminal.print!(show(c))
+    mixed = when row.cells.len() > 1 then 1 else "none"
+    terminal.print!(mixed)
+    terminal.print!(mixed + 1)
+>>>
+11: each side of `+` has to be `Number`, but this is `Int | String`
+   9: the `String` is made here
+
+--- variants
+Json <-
+    Null
+    Text -> String
+read = word => when word == "null" then Null else Text -> word
+main = () =>
+    x = read("a")
+    terminal.print!("{x:?}")
+>>>
+
+--- failures
+Problem <-
+    Empty
+    Long -> Int
+check = word =>
+    word != "" or Empty?
+    word.len() < 9 or Long -> word.len()?
+    word
+a = word =>
+    when check(word) else Empty => "-"
+b = word => check(word)
+c = n => n + 1 or 0
+d = n => when n + 1 then m => m else 0
+e = n => when n > 0 else why => why
+f = word => when word.to_int() then "number" else "word"
+main = () => terminal.print!(1)
+>>>
+9: no arm takes the failure `Long -> _`
+10: nothing takes care of `? Problem`
+11: this never fails, so the `or` is never used
+12: this never fails, so its `else` is never used
+13: the reason is always empty here, so there is nothing to take
+
+--- passed on
+twice = step =>
+    step()
+    step()
+half = n => n.divide(2)
+main = () =>
+    twice!(() => terminal.print!("hi"))
+    twice(() => terminal.print!("hi"))
+    twice(() => "3".to_int()?)
+>>>
+4: nothing takes care of `? String`
+7: this call has `! terminal.print`, so it needs a `!`
+8: `twice` doesn't work with a function: nothing takes care of `? String`
+   2: it goes wrong here
+
+--- a passed function decides if else is needed
+prices = ("tea" -> 20)
+find = name => prices[name] or "no {name}"?
+free = name => 0
+always = f => when f("tea") then n => "{n} kr"
+maybe = f => when f("cake") then n => "{n} kr" else why => why
+main = () =>
+    terminal.print!(always(free))
+    terminal.print!(always(find))
+    terminal.print!(maybe(find))
+    terminal.print!(maybe(free))
+>>>
+8: `always` doesn't work with a function: this can fail and gives `String`, but there is no `else`
+   4: it goes wrong here
+
+--- arms
+Light <-
+    Red
+    Green
+go =
+    (Red, 0) => "a"
+    (Green, _) => "b"
+turn =
+    Red => Green
+    Green => Red
+    ... => Red
+kind =
+    n: Int => "whole"
+    ...n: Number => "broken"
+only =
+    n: Int => "whole"
+main = () =>
+    terminal.print!(go(Red, 1))
+    terminal.print!(when turn(Red) then
+        Red => 1
+        Green => 2)
+    terminal.print!(kind(1.5))
+    terminal.print!(only(1.5))
+>>>
+4: no arm takes `Red` and an `Int`
+10: the other arms leave nothing for `...`
+22: `only` doesn't work with `Number`: no arm takes a number that isn't whole
+   14: it goes wrong here
+
+--- names nobody calls
+f = x =>
+    a = x + 1
+    b = x.split(",")
+    "{a} {b.len()}"
+g = x => x.lenght()
+h = x => x.name + 1
+main = () => terminal.print!(1)
+>>>
+3: `Number` has no method `split`
+5: nothing in the program has a method `lenght`
+6: nothing in the program has a field `name`
+
+--- key
+main = () =>
+    xs = (0 -> "a", 1 -> "b")
+    terminal.print!(xs[1.5] or "-")
+    prices = ("tea" -> 20)
+    terminal.print!(prices[1] or 0)
+>>>
+3: the key has to be `Int`, but this is `Number`
+5: the key has to be `String`, but this is `Int`
+
+--- empty
+total = xs => xs.fold(0, (a, b) => a + b)
+first_or = xs => when xs.len() > 0 then xs else ()
+main = () =>
+    terminal.print!(total(()))
+    terminal.print!(first_or((0 -> 1)).len())
+    some = when total(()) == 0 then 5 else ()
+    terminal.print!(some + 1)
+>>>
+7: each side of `+` has to be `Number`, but this is `Int | ()`
+   6: the `()` is made here
+
+--- unused
+main = () =>
+    ("tea" -> 1).len()
+    terminal.print!(1)
+>>>
+2: nothing uses this value, which is `Int`
+
+--- mixed map where wanted
+Cell -> Number | String
+Row -> (cells -> [Int] -> Cell)
+cell =
+    n: Number => "n"
+    s: String => s
+main = () =>
+    r = Row -> (cells -> (0 -> 1, 1 -> "x"))
+    for _ -> c in r.cells then terminal.print!(cell(c))
+    for _ -> c in (0 -> 1, 1 -> "x") then terminal.print!(cell(c))
+>>>
+
+--- mixed map where not wanted
+Row -> (cells -> [Int] -> String)
+main = () =>
+    r = Row -> (cells -> (0 -> 1, 1 -> "x"))
+    terminal.print!(r.cells.join(""))
+>>>
+3: `cells` has to be `[Int] -> String`, but this is `[Int] -> Int | String`
+
+--- mixed used as number
+main = () =>
+    xs = (0 -> 1, 1 -> "x")
+    for _ -> x in xs then terminal.print!(x + 1)
+>>>
+3: each side of `+` has to be `Number`, but this is `Int | String`
+
+--- key with half
+at = (xs, n) => xs[n / 2] or 0
+main = () => terminal.print!(at((0 -> 1, 1 -> 2), 2))
+>>>
+1: the key has to be `Int`, but this is `Number`
+   2: because of this call
+
+--- grows
+f = (x, n) => when n == 0 then 0 else f(("in" -> x), n - 1)
+main = () => terminal.print!(f(1, 3))
+>>>
+1: `f` calls itself with a new type every time
+   2: because of this call
+
+--- result grows
+f = n => when n == 0 then () else ("in" -> f(n - 1))
+main = () => terminal.print!(f(3).len())
+>>>
+1: the type of what this gives never ends
+
+--- two that call each other
+even = n => when n == 0 then "yes" else odd(n - 1)
+odd = n => when n == 0 then "no" else even(n - 1)
+main = () => terminal.print!(even(4))
+>>>
+
+--- never ends
+loop = n => loop(n + 1)
+main = () => terminal.print!(loop(1))
+>>>
+
+--- several parameters, one missing
+Light <-
+    Red
+    Green
+go =
+    (Red, 0) => "a"
+    (Red, n) => "b"
+    (Green, _) => "c"
+stop =
+    (Red, 0) => "a"
+    (Green, _) => "c"
+main = () => terminal.print!("{go(Red, 1)}{stop(Green, 1)}")
+>>>
+6: this arm takes a value that another arm takes too
+8: no arm takes `Red` and an `Int`
+
+--- several parameters, with the rest
+Light <-
+    Red
+    Green
+go =
+    (Red, 0) => "a"
+    ...(Red, n) => "b"
+    (Green, _) => "c"
+main = () => terminal.print!(go(Red, 1))
+>>>
+
+--- int doubles
+double = x => x * 2
+Item -> (count -> Int)
+main = () =>
+    a = Item -> (count -> double(2))
+    b = Item -> (count -> double(2.5))
+    terminal.print!(a.count + b.count)
+>>>
+5: `count` has to be `Int`, but this is `Number`
+   1: the `Number` is made here
+
+--- int and number arms
+a =
+    n: Int => "int"
+    n: Number => "number"
+b =
+    n: Int => "int"
+    ...n: Number => "number"
+c =
+    n: Int => "int"
+d =
+    n: Int => "int"
+    ... => "other"
+main = () =>
+    terminal.print!(a(1))
+    terminal.print!(b(1.5))
+    terminal.print!(c(1.5))
+    terminal.print!(d("x"))
+>>>
+3: this arm takes a value that another arm takes too
+15: `c` doesn't work with `Number`: no arm takes a number that isn't whole
+   7: it goes wrong here
+
+--- grows through methods
+A -> (x -> Int)
+A.m = (a, x, other) => other.n(("in" -> x), a)
+B -> (x -> Int)
+B.n = (b, x, other) => other.m(("in" -> x), b)
+main = () => (A -> (x -> 1)).m(1, B -> (x -> 2))
+>>>
+4: `A.m` calls itself with a new type every time
+   2: because of this call
+   5: because of this call
+
+--- a function that gives a function
+adder = n => m => n + m
+main = () =>
+    f = adder(2)
+    terminal.print!(f(3))
+    terminal.print!(f("a"))
+>>>
+5: this function doesn't work with `String`: each side of `+` has to be `Number`, but this is `String`
+   1: it goes wrong here
+
+--- a function in a map
+main = () =>
+    xs = ("a" -> n => n + 1)
+    terminal.print!(xs.len())
+>>>
+2: a function can't be stored
+
+--- a reason may be left alone
+main = () =>
+    when "3".to_int() then terminal.print!("a")
+    xs = for [i] -> w in ("a" -> "1") when n = w.to_int() then [i] -> n
+    terminal.print!("{xs:?}")
+>>>
+
+--- a reason that is always empty
+D <-
+    Sent -> Int
+    Lost
+p = n => when n > 0 then n else ()?
+a = n => when p(n) else why => why
+c = map => when map["x"] else why => why
+d = xs => when xs.first() else
+    why => why
+e = n =>
+    when n > 0 then
+        _ => "yes"
+    else why => why
+main = () => terminal.print!(1)
+>>>
+5: the reason is always empty here, so there is nothing to take
+6: the reason is always empty here, so there is nothing to take
+12: the reason is always empty here, so there is nothing to take
+
+--- a word that is never used
+One <-
+    Only -> Int
+b = xs => for [i] -> x in xs when y = x then [i] -> y
+c = ns => for [i] -> n in ns when Only -> x = Only -> n then [i] -> x
+d = n => when n else why => 2
+e = n => when n then x => x else 2
+f = n => n or 2
+g = n => when n + 1 then x => x
+h = n => when n + 1 with terminal.print!(_) => ()
+i = () => when ()? then x => 1 else 2
+main = () => terminal.print!(1)
+>>>
+4: this pattern always fits, so it picks nothing out
+5: this never fails, so its `else` is never used
+6: this never fails, so its `else` is never used
+7: this never fails, so the `or` is never used
+9: nothing here has `! terminal.print`, so this arm is never used
+10: this never fails, so its `else` is never used
+
+--- arms for the reason
+Problem <-
+    Down
+    Status -> Int
+Other <-
+    Up
+load = n =>
+    n != 0 or Down?
+    n != 2 or Status -> 500?
+    n
+a = n => when load(n) else Down => 0
+b = n => when load(n)
+    then x => x
+    else Down => 0
+c = n => when load(n) else
+    Down => 0
+    Status -> _ => 1
+    ... => 2
+d = n => when load(n) else
+    why => 1
+    ... => 2
+e = n => when load(n) else
+    Down => 0
+    Up => 1
+    ... => 2
+f = n => when n > 5 and load(n) else
+    Down => 0
+    Status -> c => c
+g = n => when load(n) else
+    Status -> 404 => 0
+    ...Status -> _ => 1
+    ... => 2
+main = () => terminal.print!(1)
+>>>
+10: no arm takes the failure `Status -> _`
+11: no arm takes the failure `Status -> _`
+17: the other arms leave nothing for `...`
+20: the other arms leave nothing for `...`
+23: nothing that comes here fits this arm
+26: no arm takes the failure `()`
+31: this arm takes a value that another arm takes too
+
+--- the wrong type in place of a failure
+Problem <-
+    Down
+    Status -> Int
+load = n => when n > 1 then n else Down?
+a = n => when load(n) else why => why
+b = ns => for [i] -> n in ns then [i] -> (when load(n) else why => why)
+c = ns => for [i] -> n in ns when x = load(n) then [n] -> x else 0
+main = () =>
+    xs = b(("a" -> 1))
+    terminal.print!("{a(1) + 1} {xs.sum()}")
+    ys = c((0 -> 1))
+    terminal.print!("{ys:?}")
+>>>
+7: this gives a key and a value for some rows, but not for all of them
+10: each side of `+` has to be `Number`, but this is `Int | Problem`
+   5: the `Problem` is made here
+10: `[].sum` doesn't work with `[String] -> Int | Problem`: each side of `+` has to be `Number`, but this is `Int | Problem`
+   6: the `[String] -> Int | Problem` is made here
+
+--- a failure after a reason
+f = w => when w.to_int() else why => why.to_int()
+g = w =>
+    when f(w) else why => "{why}!"?
+    1
+main = () => terminal.print!(f("1"))
+>>>
+1: nothing takes care of `? String`
+
+--- a pattern for a reason
+Problem <-
+    Down
+    Status -> Int
+Other <-
+    Up
+load = n =>
+    n != 0 or Down?
+    n != 2 or Status -> 500?
+    n
+b = n => when load(n) else Up => 0
+c = n => when load(n) else why => 0
+d = n => when n > 0 else Down => 0
+main = () => terminal.print!(1)
+>>>
+10: no arm takes the failure `Problem`
+12: no arm takes the failure `()`
+
+--- a pattern in a line
+Only <-
+    One -> Int
+Many <-
+    Two -> Int
+    Three
+a = line =>
+    (before -> x, after -> y) = line.cut(",")
+    x.join(y)
+b = m =>
+    Two -> n = m or 3?
+    n
+c = o =>
+    One -> n = o
+    n
+d = o =>
+    One -> n = o or 3?
+    n
+e = o =>
+    One -> n = o?
+    n
+f = m =>
+    One -> n = Two -> m?
+    n
+g = (map, key) =>
+    ("tea" -> x) = map[key] or ("tea" -> 1, "nut" -> 2)
+    x
+h = m =>
+    Two -> n = m
+    Three = m or Three
+    n
+main = () => terminal.print!(1)
+>>>
+7: nothing takes care of `? String`
+8: `String` has no method `join`
+16: this never fails, so the `or` is never used
+25: this pattern may not fit
+28: this pattern may not fit
+29: this pattern may not fit
+
+--- patterns that go deeper
+Color <-
+    Red
+    Green
+Reply <-
+    Good -> [Int] -> Color
+    Bad -> Int | String
+a =
+    Good -> ([_] -> Red, ...) => 1
+    Good -> ([_] -> Green, ...) => 2
+    Bad -> _ => 3
+b =
+    Good -> () => 0
+    Good -> ([_] -> Red, ...) => 1
+    Good -> ([_] -> Green, ...) => 2
+    Bad -> n: Int => 3
+    Bad -> s: String => 4
+c =
+    Good -> ([_] -> Red, ...) => 1
+    Good -> ([_] -> _, [_] -> Red) => 2
+    ... => 3
+d =
+    Good -> ([_] -> 3) => 1
+    ... => 3
+e = xs => for [i] -> Bad -> n: Int in xs then [i] -> n
+main = () => terminal.print!("{b(Good -> ())}")
+>>>
+7: no arm takes `Good -> _` with an empty map in it
+19: this arm takes a value that another arm takes too
+22: no pattern here is for `Color`
+
+--- maps in arms
+a =
+    () => "none"
+    ("tea" -> n) => "only tea"
+    ("tea" -> n, ...) => "tea"
+    ... => "other"
+b =
+    ("tea" -> n, ...) => "tea"
+    ("nut" -> n, ...) => "nut"
+    ... => "other"
+c =
+    () => 0
+    ("tea" -> n) => n
+d =
+    () => 0
+    ([_] -> n, ...rest) => n + d(rest)
+e =
+    ("tea" -> n, "nut" -> m) => n + m
+    ("tea" -> n) => n
+    ... => 0
+f =
+    (name -> n, ...) => n
+main = () => terminal.print!(d(("tea" -> 1)))
+>>>
+4: this arm takes a value that another arm takes too
+8: this arm takes a value that another arm takes too
+10: no arm takes a map with another key
+
+--- a pattern for a key
+a = xs => for ["x"] -> n in xs
+b = xs => for [k: Int] -> n in xs then [k] -> k + n
+main = () =>
+    x = a((0 -> 1, 1 -> 2))
+    y = b((0 -> 1, 1 -> 2))
+    terminal.print!("{x:?} {y:?}")
+>>>
+1: no pattern here is for `Int`
+   4: because of this call
+
+--- a failure that is not answered
+half = word => word.to_int() / 2
+add = word => 1 + word.to_int()
+send = word => half(word.to_int())
+main = () => terminal.print!(half("3"))
+>>>
+1: nothing takes care of `? String`
+1: `Int` has no method `to_int`
+   3: because of this call
+2: nothing takes care of `? String`
+3: nothing takes care of `? String`
+
+--- needless
+f = n => n?
+g = n => (n + 1) or 0
+i = n => when n + 1 then 1 else 2
+j = n => when n == n then 1
+main = () => terminal.print!(1)
+>>>
+2: this never fails, so the `or` is never used
+3: this never fails, so its `else` is never used
+4: this can fail and gives `Int`, but there is no `else`
+
+--- a type in an arm for reasons
+f = n => when n > 0 else Bad => 2
+Bad <-
+    Bad2
+main = () => terminal.print!(f(1))
+>>>
+1: `Bad` is a type, not a choice
+
+--- passed function that fails
+twice = step =>
+    a = step()
+    b = step()
+    a + b
+safe = step => step() or 0
+main = () =>
+    terminal.print!(twice(() => 1))
+    terminal.print!(twice(() => "1".to_int()?))
+    terminal.print!(safe(() => "1".to_int()?))
+    terminal.print!(safe(() => 1))
+>>>
+8: `twice` doesn't work with a function: nothing takes care of `? String`
+   2: it goes wrong here
+
+--- effects
+import file
+a = () => file.read("x")
+b = () => file.read!("x")?
+c = () => b()?
+d = n => terminal.print!(n)
+e = x => d!(x)
+f = n => sum!(n)
+sum = n => n + 1
+main = () => e!(1)
+>>>
+2: this call has `! file.read`, so it needs a `!`
+2: nothing takes care of `? String`
+4: this call has `! file.read`, so it needs a `!`
+7: this never reaches outside the program, so it needs no `!`
+
+--- effect through a function
+each = (xs, go) => for [i] -> x in xs then [i] -> go(x)
+main = () =>
+    each!(("a" -> 1), x => terminal.print!(x))
+    each(("a" -> 1), x => terminal.print!(x))
+    xs = each(("a" -> 1), x => x + 1)
+    terminal.print!(xs.len())
+>>>
+4: this call has `! terminal.print`, so it needs a `!`
+
+--- answers to effects
+import file
+ask!: String => Int
+tell!: String => ()
+try!: String => Int ? String
+f = () => ask!("a")
+g = () => when f!() with ask!(_) => 3
+h = () => when f!() with ask!(_) => "no"
+i = () => when f!() with ask!(_) => "no"?
+j = () => when try!("a") else 0 with try!(_) => "no"?
+k = () => when try!("a") else 0 with try!(_) => 3?
+l = () => when f!() with tell!(_) => ()
+m = () => when ask!("b") + ask!("c") with
+    ask!("b") => 1
+    ask!("c") => 2
+n = () => when f!() with ask!(n: Int) => 1
+o = () => when file.read!("x") else "none" with file.read!(name) => name
+p = () => when f!() with ask!(_) => ask!("again")
+main = () =>
+    terminal.print!(g())
+    terminal.print!(p())
+>>>
+7: the answer to `ask` has to be `Int`, but this is `String`
+8: this has `? String`, and `ask` doesn't say so
+10: this has `? Int`, and `try` doesn't say so
+11: nothing here has `! tell`, so this arm is never used
+13: no arm takes any other `String`
+15: no pattern here is for `String`
+18: nothing answers `ask!`
+20: this call has `! ask`, so it needs a `!`
+
+--- main fails
+main = () => terminal.print!("a".to_int()?)
+>>>
+1: `main` can't have `? String`
+
+--- main asks
+ask!: String => Int
+main = () => terminal.print!(ask!("a"))
+>>>
+2: nothing answers `ask!`
+
+--- trait
+import priced
+Book -> (cost -> Number)
+Book.priced.price = b => b.cost
+Pen -> (cost -> String)
+Pen.priced.price = b => b.cost
+Cup -> (cost -> Number)
+Cup.price = b => b.cost
+main = () =>
+    terminal.print!(priced.total(("a" -> Book -> (cost -> 1))))
+    terminal.print!(priced.total(("a" -> Cup -> (cost -> 1))))
+    terminal.print!(priced.total(("a" -> Book -> (cost -> 1), "b" -> Pen -> (cost -> "a"))))
+>>>
+5: what the trait `price` gives has to be `Number`, but this is `String`
+10: `total` doesn't work with `[String] -> Cup`: `Cup` doesn't keep the trait `price`
+   priced.fri:7: it goes wrong here
+11: `total` doesn't work with `[String] -> Book | Pen`: each side of `+` has to be `Number`, but this is `Number | String`
+
+--- nothing
+f = n => when n > 0 then n else ()
+g = () => ()
+a = x => when x == 0 then () else ("a" -> 1)
+main = () =>
+    terminal.print!(f(1) + 1)
+    terminal.print!(a(1).len() + g().len())
+>>>
+5: each side of `+` has to be `Number`, but this is `Int | ()`
+   1: the `()` is made here
+
+--- the rest with nothing left
+Light <-
+    Red
+    Green
+f =
+    Red => 1
+    Green => 2
+    ... => 3
+main = () => terminal.print!(f(Red))
+>>>
+7: the other arms leave nothing for `...`
+
+--- json rest
+Missing <-
+    Unknown
+Phone -> Missing | String | List
+List -> [Int] -> Phone
+f =
+    Unknown => "-"
+    s: String => s
+    ...rest => "{rest.len()}"
+main = () => terminal.print!(f((0 -> "a", 1 -> Unknown)))
+>>>
+
+--- not a choice of it
+Light <-
+    Red
+    Green
+f =
+    Red => 1
+    Green => 2
+g =
+    Red => 1
+    3 => 2
+    ... => 1
+main = () => terminal.print!(f("Red"))
+>>>
+11: `f` doesn't work with `String`: no pattern here is for `String`
+   5: it goes wrong here
+
+--- contradiction in a function
+f = x =>
+    a = x + 1
+    b = x.split(",")
+    "{a}{b.len()}"
+main = () => terminal.print!(1)
+>>>
+3: `Number` has no method `split`
+
+--- contradiction in a function 2
+f = x =>
+    a = x + 1
+    when x == "a" then a else 0
+main = () => terminal.print!(1)
+>>>
+3: `Number` and `String` can never be equal
+
+--- test on sort
+main = () =>
+    xs = (0 -> "b", 1 -> "a")
+    ys = xs.sort((a, b) =>
+        x = a.to_int()?
+        y = b.to_int()?
+        x < y?)
+    terminal.print!(ys.len())
+>>>
+
+--- picked by the type
+Point -> (x -> Number, y -> Number)
+Point.times =
+    (p, n: Number) => Point -> (x -> p.x * n, y -> p.y * n)
+    (p, q: Point) => p.x * q.x + p.y * q.y
+main = () =>
+    p = Point -> (x -> 1, y -> 2)
+    terminal.print!(p.times(p))
+    terminal.print!(p.times(2).x)
+    terminal.print!(p.times(2))
+    terminal.print!(p.times("a"))
+    q = when p.x > 0 then p else 3
+    terminal.print!(p.times(q))
+>>>
+9: only text and numbers can stand in a text, and this is `Point`
+   3: the `Point` is made here
+10: `Point.times` doesn't work with `Point`, `String`: no pattern here is for `String`
+   3: it goes wrong here
+12: only text and numbers can stand in a text, and this is `Point`
+   3: the `Point` is made here
+
+--- tree
+Tree -> (name -> String, below -> [Int] -> Tree)
+count = tree => 1 + (for [i] -> t in tree.below then [i] -> count(t)).sum()
+names = tree =>
+    below = for [i] -> t in tree.below then [i] -> names(t)
+    inside = below.join(" ")
+    "{tree.name} {inside}"
+main = () =>
+    t = Tree -> (name -> "a", below -> (0 -> Tree -> (name -> "b", below -> ())))
+    terminal.print!(count(t))
+    terminal.print!(names(t))
+>>>
+
+--- function parameter with a type
+use = (f: (Int => String), n) => f(n)
+main = () =>
+    terminal.print!(use(n => "{n}", 1))
+    terminal.print!(use(n => n + 1, 1))
+    terminal.print!(use(s => s.trim(), 1))
+>>>
+4: `use` doesn't work with a function, `Int`: no pattern here is for a function
+   1: it goes wrong here
+5: `Int` has no method `trim`
+   1: because of this call
+   5: because of this call
+
+--- doubling
+a = x => (0 -> x, 1 -> x)
+b = x => "{a(x).len()}{a((0 -> x)).len()}"
+c = x => "{b(x)}{b((0 -> x))}"
+d = x => "{c(x)}{c((0 -> x))}"
+e = x => "{d(x)}{d((0 -> x))}"
+main = () => terminal.print!(e(1))
+>>>
+
+--- never a value
+f = n => "no"?
+main = () => when f(1)
+    then x => terminal.print!(x.foo)
+    else terminal.print!("no")
+>>>
+2: this always fails, so its `then` is never used
+
+--- field on either
+A -> (name -> String, x -> Int)
+B -> (name -> String, y -> Int)
+name = v => v.name
+main = () =>
+    both = (0 -> A -> (name -> "a", x -> 1), 1 -> B -> (name -> "b", y -> 2))
+    for _ -> v in both then terminal.print!(name(v))
+    for _ -> v in both then terminal.print!(v.x)
+>>>
+7: `B` has no field `x`
+
+--- plain does not become a type
+Board -> [Int] -> Int
+Board.top = b => b[0] or 0
+f = b: Board => b.top()
+g = xs: ([Int] -> Int) => xs.len()
+main = () =>
+    terminal.print!(f(Board -> (0 -> 1)))
+    terminal.print!(g(Board -> (0 -> 1)))
+    terminal.print!(f((0 -> 1)))
+>>>
+8: `f` doesn't work with `[Int] -> Int`: no pattern here is for `[Int] -> Int`
+   3: it goes wrong here
+
+--- choices as failures
+Bad <-
+    Empty
+    Long -> Int
+check = w =>
+    w != "" or Empty?
+    w.len() < 9 or Long -> w.len()?
+    w
+a = w => when check(w) else
+    Empty => "e"
+    Long -> n => "{n}"
+b = w => when check(w) else Empty => "e"
+c = w => check(w)
+d = w => when check(w) else problem => problem?
+main = () => terminal.print!(a("x"))
+>>>
+11: no arm takes the failure `Long -> _`
+12: nothing takes care of `? Bad`
+
+--- one line for each problem
+import net
+retry = (tries, step) =>
+    when step!() else problem =>
+        when tries > 1 then retry!(tries - 1, step)? else problem?
+load = url =>
+    page = retry!(5, () => net.get!(url)?)?
+    page
+main = () =>
+    for _ -> url in (0 -> 1, 1 -> "b") when page = load!(url) then terminal.print!(page)
+    when load!(1)
+    then page => terminal.print!(page)
+    else ()
+>>>
+9: `load` doesn't work with `Int | String`: what this takes has to be `String`, but this is `Int | String`
+   6: it goes wrong here
+10: `load` doesn't work with `Int`: what this takes has to be `String`, but this is `Int`
+   6: it goes wrong here
+
+--- methods on a type with a plain value in it
+Word <-
+    Null
+Json -> Word | Number
+
+Json.show =
+    Null => "null"
+    n: Number => "{n}"
+Kind -> Json | Other
+Kind.show = k => "kind"
+Other <-
+    Known
+Other.show = o => "other"
+main = () => terminal.print!(Null.show())
+>>>
+5: a type joined with `|` can't have methods
+9: a type joined with `|` can't have methods
+
+--- no part has the method
+Word <-
+    Null
+Json -> Word | Number
+f = json: Json => json.to_int()
+g = x => x.to_int()
+export main = () =>
+    terminal.print!(f(Null)?)
+    terminal.print!(g(3)?)
+    terminal.print!((0 -> 1, 1 -> "x").to_int())
+>>>
+4: `Json` has no method `to_int`
+5: nothing takes care of `? String`
+5: `Int` has no method `to_int`
+   8: because of this call
+9: `[Int] -> Int | String` has no method `to_int`
+
+--- a function that takes itself
+f = m => m(m)
+g = m => ("a" -> m, ...m(("b" -> m)))
+>>>
+
+--- a type that holds itself in arms
+Word <-
+    Written -> Word
+    Blank
+f =
+    Written -> Blank => 1
+    ...Written -> w => 2
+    Blank => 3
+main = () => terminal.print!(f(Written -> Written -> Blank))
+>>>
+
+--- a failure taken twice
+Bad <-
+    Low
+    High
+f = n => when n > 1 then n else Low?
+main = () =>
+    when f(1) then _ => () else
+        problem => ()
+        ... => ()
+    when f(1) then _ => () else
+        Low => ()
+        Low => ()
+        High => ()
+>>>
+8: the other arms leave nothing for `...`
+11: this arm takes a value that another arm takes too
+
+--- where the value was made
+count = word => word
+total = words =>
+    counts = for [i] -> word in words then [i] -> count(word)
+    first = counts[0] or 0
+    first * 2
+main = () => terminal.print!(total((0 -> "a")))
+>>>
+5: each side of `*` has to be `Number`, but this is `Int | String`
+   4: the `String` is made here
+   6: because of this call
+
+--- not a request
+import server
+main = () =>
+    request = server.next!(80)
+    server.answer!(request, 200, "yes")
+    server.answer!((path -> "/"), 200, "yes")
+>>>
+5: what this takes has to be `(body -> String, path -> String, verb -> String)`, but this is `(path -> String)`
+
+--- calls itself with a new type
+f = x => f(("in" -> x))
+main = () => terminal.print!(f(1))
+>>>
+1: `f` calls itself with a new type every time
+   2: because of this call
+
+--- nothing is wrong when a function goes through many types
+turn = (n, a, b, c, d, e, f, z) => when n == 0 then a else turn(n - 1, b, c, d, e, f, "end", z)
+same = z => turn(9, 1, 2, 3, 4, 5, 6, z) == "end"?
+arms = z => when turn(9, 1, 2, 3, 4, 5, 6, z) then
+    n: Int => "int"
+    s: String => s
+run = (n, value, step) => when n == 0 then value else run(n - 1, step(value), step)
+next = step => run(3, 0, step) == "end"?
+fails = (n, a, b, c, d, e, z) =>
+    a != "end" or "bad"?
+    when n == 0 then a else fails(n - 1, b, c, d, e, "end", z)?
+use = z => when fails(9, "1", "2", "3", "4", "5", z)
+    then _ => "ok"
+    else problem => problem
+late = (n, a, b, c, d, e, z) => when n == 0 then a else late(n - 1, b, c, d, e, ("in" -> z), z)
+first = z => when late(9, 1, 2, 3, 4, 5, z) then
+    n: Int => "int"
+    () => "none"
+    ...([_] -> x, ...) => "some"
+run_last = (n, value, step) => when n == 0 then "end" else run_last(n - 1, step(value), step)
+export main = () =>
+    terminal.print!(same(1) or "no")
+    terminal.print!(arms(1))
+    terminal.print!(first("x"))
+    terminal.print!(use(1))
+    terminal.print!(next(v => "end") or "no")
+    terminal.print!(run_last(5, 1, v => v))
+>>>
+
+--- several arms with the rest
+Problem <-
+    Down
+    Status -> Int
+a =
+    Status -> 404 => 0
+    ...Status -> _ => 1
+    ... => 2
+b =
+    Status -> 404 => 0
+    Down => 1
+    ...Status -> n => n
+main = () => terminal.print!("{a(Down)} {b(Down)}")
+>>>
+7: this arm takes a value that another arm takes too
+
+--- types that say too much or too little
+Id -> Int | Number
+Way -> [Int] -> Int | Number
+main = () => terminal.print!(1)
+>>>
+1: `Number` takes every `Int` already
+2: `Number` takes every `Int` already
+
+--- types that are not there
+Cell -> Free | Cross
+main = () => 1
+>>>
+1: there is no type or choice called `Free`
+1: there is no type or choice called `Cross`
+
+--- a loop without a key
+Shelf -> [String] -> Int
+a = xs => for _ -> x in xs then x + 1
+d = shelf: Shelf => Shelf -> for [name] -> count in shelf then [count] -> name
+main = () => terminal.print!("{a((0 -> 1))}")
+>>>
+2: after `then` stands a key and a value, `[key] -> value`
+3: what `Shelf` holds has to be `[String] -> Int`, but this is `[Int] -> String`
+
+--- maps from loops
+Prices -> [String] -> Number
+halved = prices: Prices => Prices ->
+    for [name] -> price in prices then [name] -> price / 2
+    "extra" -> 5
+both = prices: Prices => for [name] -> price in prices then [name] -> price
+numbered = prices: Prices => for [name] -> price in prices then [price] -> name
+texts = prices: Prices => (for [name] -> price in prices then [name] -> "{price}").join(", ")
+main = () =>
+    all = halved(Prices -> ("tea" -> 3))
+    terminal.print!(texts(all))
+    terminal.print!(texts(both(all)))
+    terminal.print!(texts(numbered(all)))
+>>>
+11: `texts` doesn't work with `[String] -> Number`: no pattern here is for `[String] -> Number`
+   7: it goes wrong here
+12: `texts` doesn't work with `[Number] -> String`: no pattern here is for `[Number] -> String`
+   7: it goes wrong here
+
+--- a loop with every word
+stock = ("tea" -> 3, "nut" -> 0)
+a = for [name] -> count in stock when count > 0 then [name] -> count else [name] -> "none"
+c = for [name] -> count in stock when count + 1 then [name] -> count
+d = for [name] -> count in stock when count > 0 then [name] -> count else [1] -> 0
+main = () =>
+    terminal.print!((a["tea"] or 0) + 1)
+    terminal.print!((d["tea"] or 0) + 1)
+>>>
+3: this always succeeds, so it is no test
+6: each side of `+` has to be `Number`, but this is `Int | String`
+
+--- a loop with else and without when
+stock = ("tea" -> 3)
+b = for [name] -> count in stock then [name] -> count else [name] -> 0
+main = () => terminal.print!(b.len())
+>>>
+2: this loop has no `when`, so its `else` is never used
+
+--- a method of a type with a map in it
+Shelf -> [String] -> Int
+Box -> Shelf
+Shelf.low = shelf => for _ -> count in shelf when count < 3
+main = () =>
+    box = Box -> Shelf -> ("tea" -> 2)
+    terminal.print!("{box.low():?}")
+    terminal.print!(box["tea"] or 0 + 1)
+    terminal.print!(box["tea"].low())
+>>>
+8: nothing takes care of `? ()`
+8: `Int` has no method `low`
+
+--- the library has no imports
+import list
+import file
+main = () => terminal.print!(1)
+>>>
+1: list.fri can't be read: there is no such file
+
+--- rows in a type with only fields
+Item -> (name -> String, count -> Int)
+a = shelf => Item -> (name -> "a", count -> 1, for [name] -> count in shelf)
+b = shelf => Item -> for [name] -> count in shelf
+c = Item -> (0 -> 1)
+main = () => terminal.print!(1)
+>>>
+2: only another `Item` fits here, and this is `[K] -> A`
+3: what `Item` holds has to be `(count -> Int, name -> String)`, but this is `[K] -> A`
+4: `Item` needs `count` and `name`
+4: `Item` has only fields, and no keys
+
+--- a key without brackets
+a = prices => for [name] -> price in prices then name -> price
+b = prices => for name -> price in prices then _ -> price
+c = x => x == f(1) or z == 1
+main = () => terminal.print!(1)
+>>>
+1: a key that comes from a value stands in `[ ]`
+2: the key of a loop stands in `[ ]`
+3: a comparison has two sides
+
+--- print without its import
+main = () => print!("a")
+>>>
+1: there is nothing called `print` here
+
+--- names
+a = nope
+a = 2
+b = x => (x, y) => x
+c = Nope -> 5
+d = shop.thing
+e = x: Thing => x
+f = 5.nope()
+main = () => 1
+>>>
+2: `a` already has a meaning in this file
+1: there is nothing called `nope` here
+3: `x` already has a value here
+4: there is no type or choice called `Nope`
+5: there is nothing called `shop` here
+6: there is no type or choice called `Thing`
+
+--- an if
+a = x => if x > 1 then 2 else 3
+b = x =>
+    if x > 1
+    then 2
+    else 3
+main = () => 1
+>>>
+1: expected a new line, but there is `x`
+3: expected the end of the line, but there is `x`
+
+--- a match
+c = x => match x then 1 => 2
+>>>
+1: expected a new line, but there is `x`
+
+--- a pipe
+b = x => x |> y => y
+>>>
+1: expected `=>`, but there is `|`
+
+--- questions
+prices = ("tea" -> 20, "nut" -> 5)
+a = name => when price = prices[name] and price > 5 then price else 0
+b = name => when prices[name] and prices["nut"] then n => n + 1 else 0
+c = name => when prices[name] or prices["nut"] then n => n + 1 else 0
+d = name => when not prices[name] then 0
+e = name => when prices[name] or 5 then n => n else 3
+f = name => when prices[name] and 5 then n => n else 3
+g = name => when not 5 then 1 else 2
+main = () => terminal.print!(1)
+>>>
+5: this can fail and gives `Int`, but there is no `else`
+6: this never fails, so its `else` is never used
+7: this always succeeds, so it is no test
+8: this always succeeds, so it is no test

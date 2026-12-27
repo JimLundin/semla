@@ -1,0 +1,100 @@
+// A drawing with layers, shapes and groups of shapes.
+import terminal
+
+Drawing ->
+    title -> String
+    layers -> [Int] -> Layer
+
+Drawing.on_layer = (drawing, name, step) =>
+    layers =
+        for [i] -> layer in drawing.layers
+        when layer.name == name
+        then [i] -> layer.change(step)
+        else [i] -> layer
+    Drawing -> (layers -> layers, ...drawing)
+
+Sight <-
+    Shown
+    Hidden
+
+Layer ->
+    name -> String
+    sight -> Sight = Shown
+    shapes -> [Int] -> Shape
+
+Layer.change = (layer, step) =>
+    Layer -> (shapes -> for [i] -> shape in layer.shapes then [i] -> step(shape), ...layer)
+
+Shape <-
+    Circle ->
+        center -> Point
+        radius -> Number
+        style -> Style
+    Box ->
+        corner -> Point
+        width -> Number
+        height -> Number
+        style -> Style
+    Label ->
+        at -> Point
+        says -> String
+        color -> Color
+    Group -> [Int] -> Shape
+
+// the same change for every kind of shape, also inside groups
+Shape.paint = (shape, color) => when shape then
+    Circle -> circle => Circle -> (style.fill -> color, ...circle)
+    Box -> box       => Box -> (style.fill -> color, ...box)
+    Label -> label   => Label -> (color -> color, ...label)
+    Group -> shapes  => Group -> for [i] -> inner in shapes then [i] -> inner.paint(color)
+
+Shape.thicken = (shape, by) => when shape then
+    Circle -> circle => Circle -> (style -> circle.style.thicken(by), ...circle)
+    Box -> box       => Box -> (style -> box.style.thicken(by), ...box)
+    Label -> _       => shape
+    Group -> shapes  => Group -> for [i] -> inner in shapes then [i] -> inner.thicken(by)
+
+Shape.area =
+    Circle -> circle => 3.14159 * circle.radius * circle.radius
+    Box -> box       => box.width * box.height
+    Label -> _       => 0
+    Group -> shapes  =>
+        areas = for [i] -> inner in shapes then [i] -> inner.area()
+        areas.sum()
+
+Point ->
+    x -> Number
+    y -> Number
+
+Style ->
+    fill  -> Color
+    border ->
+        color -> Color
+        width -> Number
+
+Style.thicken = (style, by) => Style -> (border.width -> style.border.width + by, ...style)
+
+Color ->
+    red -> Int
+    green -> Int
+    blue -> Int
+
+export main = () =>
+    black = Color -> (red -> 0, green -> 0, blue -> 0)
+    red = Color -> (red -> 255, green -> 0, blue -> 0)
+    plain = Style -> (fill -> black, border -> (color -> black, width -> 1))
+    sun = Circle -> (center -> Point -> (x -> 5, y -> 5), radius -> 2, style -> plain)
+    house = Group -> (
+        0 -> Box -> (corner -> Point -> (x -> 0, y -> 0), width -> 4, height -> 3, style -> plain)
+        1 -> Label -> (at -> Point -> (x -> 1, y -> 1), says -> "home", color -> black)
+    )
+    drawing = Drawing -> (title -> "Home", layers -> (
+        0 -> Layer -> (name -> "sky", shapes -> (0 -> sun))
+        1 -> Layer -> (name -> "ground", shapes -> (0 -> house))
+    ))
+    changed = drawing
+        .on_layer("ground", shape => shape.paint(red))
+        .on_layer("sky", shape => shape.thicken(2))
+    for _ -> layer in changed.layers
+        and _ -> shape in layer.shapes
+    then terminal.print!("{layer.name}: {shape.area()} {shape:?}")

@@ -375,7 +375,8 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
             step_from (Item u)
         | _ ->
             let wanted, item = goes_through c map part in
-            if wanted <> Never then must c key key_type wanted "the key";
+            (* An unknown key can still turn out to be this one. *)
+            if not (wanted = Never || is_open (settled c wanted)) then must c key key_type wanted "the key";
             item
       in
       let t = join c (List.map one (parts c t)) in
@@ -417,7 +418,7 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       (join c [ a; b ], left)
   | Fits (pattern, value) ->
       let t, fails = expr c env value in
-      Patterns.look_at c [ pattern ] t `Some;
+      ignore (Patterns.look_at c [ pattern ] t `Some);
       (t, Reasons.union fails (Reasons.of_list (Option.to_list (Patterns.misfits c pattern t))))
   | Fail { it = Record []; _ } -> fail c [ Plain ]
   | Fail value ->
@@ -787,8 +788,9 @@ and method_ c (name : name) t value args =
   let outcomes = List.map one all in
   (if !without <> [] then
      let without = if List.length !without = List.length all then settled c t else joined !without in
+     let is_trait = own_trait c name.name <> None in
      fault c name.at ~about:(value, without) (fun show ->
-         if own_trait c name.name <> None then
+         if is_trait then
            Printf.sprintf "%s doesn't keep the trait `%s`" (show (Is without)) name.name
          else Printf.sprintf "%s has no method `%s`" (show (Is without)) name.name));
   if outcomes = [] then broken
@@ -898,7 +900,7 @@ and question c env (ask : check list) ~is_test =
 
 (** Adds the names of a pattern that picks out what fits. *)
 and picked_out c env pattern t ~can_fail =
-  Patterns.look_at c [ pattern ] t `Some;
+  ignore (Patterns.look_at c [ pattern ] t `Some);
   let env, _ = Patterns.bind c env pattern t in
   if not (takes_all pattern) then
     needless c pattern.from
@@ -1103,10 +1105,10 @@ and arms c place all ?(what = "") ?(whole = false) env types =
   let takes_rest = List.exists (List.for_all Cover.is_all) lines in
   let learn at t =
     let column = List.filter_map (fun line -> List.nth line at) lines in
-    Patterns.look_at c column t (if takes_rest then `All_but_rest else `All)
+    let others = Patterns.look_at c column t (if takes_rest then `All_but_rest else `All) ~what in
+    joined (List.filter (fun part -> not (List.mem part others)) (parts c t))
   in
-  List.iteri learn types;
-  covered c place what (List.map (fun arm -> (arm, lines_of arm)) all) types;
+  covered c place what (List.map (fun arm -> (arm, lines_of arm)) all) (List.mapi learn types);
   let one arm =
     let others = List.concat_map (fun other -> if other == arm then [] else lines_of other) all in
     let bind_all patterns =
@@ -1143,19 +1145,20 @@ and covered c place what all types =
   | Some missing -> fault_ c place "no arm takes %s%s" what (String.concat " and " missing)
   | None -> ());
   if not (List.exists (has_any c) types) then
-    let one before (arm, own) =
-      let is_rest = arm.rest || arm.choices = [] in
-      (if is_rest then
-         let others = List.concat_map (fun (other, lines) -> if other == arm then [] else lines) all in
+    let is_rest arm = arm.rest || arm.choices = [] in
+    let one (before, rests) (arm, own) =
+      let overlap line = List.exists (fun other -> Cover.both_take c other line types) in
+      let beside = if is_rest arm then rests else before in
+      (if List.exists (fun line -> overlap line beside) own then
+         fault_ c arm.at "this arm takes a value that another arm takes too"
+       else if is_rest arm then
+         let others = List.concat_map (fun (other, lines) -> if is_rest other then [] else lines) all in
          needless c arm.at
            (others <> [] && Cover.missing c others types = None)
-           "the other arms leave nothing for `...`"
-       else
-         let overlap line = List.exists (fun other -> Cover.both_take c other line types) before in
-         if List.exists overlap own then fault_ c arm.at "this arm takes a value that another arm takes too");
-      if is_rest then before else before @ own
+           "the other arms leave nothing for `...`");
+      if is_rest arm then (before, rests @ own) else (before @ own, rests)
     in
-    ignore (List.fold_left one [] all)
+    ignore (List.fold_left one ([], []) all)
 
 (* --- all of the work *)
 

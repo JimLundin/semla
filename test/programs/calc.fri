@@ -1,0 +1,76 @@
+// A calculator: turns text into tokens, then works out the value.
+import terminal
+
+Token <-
+    Num -> Int
+    Sign -> String
+
+Token.name =
+    Num -> _  => "number"
+    Sign -> s => s
+
+read_tokens =
+    () => ()
+    ([_] -> " ", ...rest) => read_tokens(rest)
+    ...([at] -> c, ...rest) =>
+        when c.to_int()
+        then digit => read_number(at, digit, rest)
+        else ([at] -> Sign -> c, ...read_tokens(rest))
+
+// goes on with a number for as long as there are digits
+read_number = (at, n, chars) =>
+    next = chars.first() or ""
+    when next.to_int()
+    then digit => read_number(at, n * 10 + digit, chars.skip(1))
+    else ([at] -> Num -> n, ...read_tokens(chars))
+
+next_name =
+    ()           => "end"
+    ([_] -> token, ...) => token.name()
+
+single =
+    () => "something is missing at the end"?
+    ([_] -> token, ...rest) => when token then
+        Num -> n     => (value -> n, rest -> rest)
+        Sign -> "(" =>
+            inside = sums(rest)?
+            when next_name(inside.rest) == ")" then
+                (value -> inside.value, rest -> inside.rest.skip(1))
+            else
+                "a ) is missing"?
+        ...Sign -> s => "did not expect {s}"?
+
+more_products = left => when next_name(left.rest) then
+    "*" =>
+        right = single(left.rest.skip(1))?
+        more_products((value -> left.value * right.value, rest -> right.rest))?
+    ... => left
+
+products = tokens =>
+    left = single(tokens)?
+    more_products(left)?
+
+more_sums = left => when next_name(left.rest) then
+    "+" =>
+        right = products(left.rest.skip(1))?
+        more_sums((value -> left.value + right.value, rest -> right.rest))?
+    "-" =>
+        right = products(left.rest.skip(1))?
+        more_sums((value -> left.value - right.value, rest -> right.rest))?
+    ... => left
+
+sums = tokens =>
+    left = products(tokens)?
+    more_sums(left)?
+
+calculate = written =>
+    result = sums(read_tokens(written.chars()))?
+    when result.rest then
+        ()                  => result.value
+        ([_] -> token, ...) => "did not expect {token.name()}"?
+
+export main = () =>
+    for _ -> written in (0 -> "2 * (3 + 4) - 5", 1 -> "10 - 3 - 2", 2 -> "2 * (3 + 4", 3 -> "7 +", 4 -> "2 3") then
+        when calculate(written)
+        then value   => terminal.print!("{written} = {value}")
+        else problem => terminal.print!("{written}: {problem}")

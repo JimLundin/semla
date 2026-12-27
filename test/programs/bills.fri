@@ -1,0 +1,74 @@
+// Shared bills: who paid what, and who owes whom.
+import terminal
+
+Bill ->
+    payer -> String
+    amount -> Number
+    sharers -> [Int] -> String
+
+// the payer gets the whole amount back, and everyone who shares owes a part
+Bill.changes = bill =>
+    share = bill.amount.divide(bill.sharers.len())?
+    owe = for [i] -> name in bill.sharers then [i + 1] -> (name -> name, by -> -share)
+    (0 -> (name -> bill.payer, by -> bill.amount), ...owe)
+
+LineError <-
+    Shape -> String
+    Amount -> String
+    Nobody -> String
+
+LineError.explain =
+    Shape -> line     => "a line needs payer;amount;sharers: {line}"
+    Amount -> written => "{written} is not an amount"
+    Nobody -> line    => "nobody shares {line}"
+
+// what each person is owed; below 0 means that they owe
+Balances -> [String] -> Number
+
+Balances.change = (owed, name, by) =>
+    Balances -> ([name] -> owed[name] or 0 + by, ...owed)
+
+// one payment at a time, from whoever owes most to whoever is owed most
+Balances.settle = (owed, step) =>
+    people = for [name] -> sum in owed then [name] -> (name -> name, sum -> sum)
+    sorted = people.sort((a, b) => a.sum < b.sum?)
+    when sorted.skip(sorted.len() - 1) then
+        ([_] -> high) =>
+            low = sorted.first() or high
+            amount = when -low.sum < high.sum then -low.sum else high.sum
+            left = owed.change(low.name, amount).change(high.name, -amount)
+            when high.sum == 0 then
+                ()
+            else
+                ([step] -> (from -> low.name, to -> high.name, amount -> amount), ...left.settle(step + 1))
+        ... => ()
+
+read_bill = line =>
+    (0 -> payer, 1 -> written, 2 -> sharers) = line.split(";") or Shape -> line?
+    amount = written.to_number() or Amount -> written?
+    sharers != "" or Nobody -> line?
+    Bill -> (payer -> payer, amount -> amount, sharers -> sharers.split(","))
+
+balances = bills =>
+    changes =
+        for [i] -> bill in bills
+            and [j] -> part in bill.changes()?
+        then [(i -> i, j -> j)] -> part
+    changes.fold(Balances -> (), (owed, part) => owed.change(part.name, part.by))
+
+report = lines =>
+    bills = for [i] -> line in lines then [i] -> read_bill(line)?
+    owed = balances(bills)?
+    sum = owed.sum()
+    for [name] -> amount in owed then terminal.print!("{name}: {amount} or {amount.decimals(2)} kr")
+    terminal.print!("sum {sum}")
+    for _ -> p in owed.settle(0) then
+        terminal.print!("{p.from} pays {p.to} {p.amount.decimals(2)} kr")
+
+export main = () =>
+    for _ -> lines in (0 -> (0 -> "Ann;100;Ann,Bo,Cia", 1 -> "Bo;59.90;Ann,Bo", 2 -> "Cia;0.1;Bo,Cia,Ann"), 1 -> (0 -> "Ann;ten;Bo"), 2 -> (0 -> "Ann;10;"), 3 -> (0 -> "Ann;10")) then
+        when report!(lines)
+        then ()
+        else
+            line: LineError => terminal.print!(line.explain())
+            ...text         => terminal.print!(text)

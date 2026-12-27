@@ -1,0 +1,49 @@
+// Noughts and crosses, played by the same solver.
+import solve
+import terminal
+
+Cell <-
+    Free
+    Cross
+    Nought
+
+Cell.other =
+    Cross => Nought
+    ... => Cross
+
+Board ->
+    cells -> [Int] -> Cell
+    turn -> Cell
+
+// has the player who moved last won?
+Board.lost = board =>
+    last = board.turn.other()
+    full = for _ -> line in lines when board.owns(line, last)
+    full.len() > 0?
+
+Board.owns = (board, line, player) =>
+    others =
+        for _ -> i in line
+        when cell = board.cells[i] or Free
+            and cell != player
+    others.len() == 0?
+
+Board.solve.moves = board =>
+    when board.lost() then
+        ()
+    else
+        for [spot] -> Free in board.cells then [spot] -> Board -> (
+            cells -> ([spot] -> board.turn, ...board.cells)
+            turn  -> board.turn.other()
+        )
+
+Board.solve.result = board => when board.lost() then -1 else 0
+
+lines = (0 -> (0 -> 0, 1 -> 1, 2 -> 2), 1 -> (0 -> 3, 1 -> 4, 2 -> 5), 2 -> (0 -> 6, 1 -> 7, 2 -> 8), 3 -> (0 -> 0, 1 -> 3, 2 -> 6), 4 -> (0 -> 1, 1 -> 4, 2 -> 7), 5 -> (0 -> 2, 1 -> 5, 2 -> 8), 6 -> (0 -> 0, 1 -> 4, 2 -> 8), 7 -> (0 -> 2, 1 -> 4, 2 -> 6))
+
+export main = () =>
+    // Cross has two in a row, and it is Cross's turn
+    cells = (0 -> Cross, 1 -> Cross, 2 -> Free, 3 -> Nought, 4 -> Nought, 5 -> Free, 6 -> Free, 7 -> Free, 8 -> Free)
+    when solve.best(Board -> (cells -> cells, turn -> Cross))
+    then next => terminal.print!("{next.cells:?}")
+    else terminal.print!("no move")

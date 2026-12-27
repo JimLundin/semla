@@ -1,0 +1,18 @@
+(executable
+ (name mistakes)
+ (modules mistakes)
+ (libraries rostfri))
+
+(rule
+ (deps
+  mistakes.txt
+  (glob_files programs/*.fri))
+ (action
+  (with-stdout-to
+   mistakes.out
+   (run ./mistakes.exe))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff mistakes.txt mistakes.out)))

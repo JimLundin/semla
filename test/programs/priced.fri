@@ -1,0 +1,8 @@
+// Anything that can be sold.
+
+// what it costs, in kronor
+export price: This => Number
+
+export total = things =>
+    prices = for [i] -> thing in things then [i] -> thing.price()
+    prices.sum()

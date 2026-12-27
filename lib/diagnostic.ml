@@ -49,3 +49,12 @@ let render ?paint files error =
   ^ show (error.place, "")
   ^ help
   ^ String.concat "" (List.map show error.notes)
+
+(** The error in short: one line for the message, and one for each note. The name of [file] is left out. *)
+let in_lines ~file:name (files : Source.t array) error =
+  let line ((place : Source.place), message) =
+    let file = files.(place.file) in
+    let number = string_of_int (fst (Source.position file.text place.start)) in
+    (if file.name = name then number else file.name ^ ":" ^ number) ^ ": " ^ message
+  in
+  line (error.place, error.message) :: List.map (fun note -> "   " ^ line note) error.notes

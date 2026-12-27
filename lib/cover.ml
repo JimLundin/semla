@@ -11,7 +11,8 @@ type line = pattern option list
 (** What makes one kind of value different from the others of its type, as far as the patterns can tell. *)
 type test =
   | Choice_number of int
-  | Length of int * bool  (** a map with this many keys. The last one stands for all larger ones *)
+  | Length of { count : int; more : bool; others : bool }
+      (** a map with this many keys, or more. [others]: some keys are written out, and these are any others *)
   | Fields
   | Written_out of string
   | Whole  (** any other [Int] *)
@@ -36,6 +37,8 @@ let has_fields (p : pattern) =
   | Map_is { slots; _ } -> List.exists (function At_field _, _ -> true | _ -> false) slots
   | _ -> false
 
+let is_written = function (At_number _ | At_text _), _ -> true | _ -> false
+
 (** The type that a pattern asks for, if it isn't just a name. *)
 let type_of_pattern c (p : pattern) =
   match p.takes with
@@ -46,13 +49,26 @@ let type_of_pattern c (p : pattern) =
   | Choice_is (path, _) -> (
       match Program.find c.program path with Some (Choice found) -> Some (Named found.is.of_type) | _ -> Some Never)
 
+(** An unknown type is a map, if only patterns for maps look at it. *)
+let as_map c (patterns : line) t =
+  let is_map (p : pattern) = match p.takes with Map_is _ -> not (has_fields p) | _ -> false in
+  match (settled c t, List.filter (fun p -> not (is_all p)) patterns) with
+  | Unknown u, (_ :: _ as looks) when List.for_all (Option.fold ~none:false ~some:is_map) looks ->
+      Map (step_from (Key u), step_from (Item u))
+  | _ -> t
+
 (** The kinds of value of a type, as far as these patterns can tell them apart. *)
 let kinds c (patterns : line) t =
+  let t = as_map c patterns t in
   let patterns = List.filter_map Fun.id patterns in
   let written pick = List.sort_uniq compare (List.filter_map (fun (p : pattern) -> pick p.takes) patterns) in
   let longest =
     let slots (p : pattern) = match p.takes with Map_is { slots; _ } -> Some (List.length slots) | _ -> None in
     match List.filter_map slots patterns with [] -> None | all -> Some (List.fold_left max 0 all)
+  in
+  let writes_keys =
+    let has_written (p : pattern) = match p.takes with Map_is { slots; _ } -> List.exists is_written slots | _ -> false in
+    List.exists has_written patterns
   in
   let of_part part =
     let kind ?(holds = []) test = { part; test; holds } in
@@ -78,7 +94,8 @@ let kinds c (patterns : line) t =
         [ kind Fields ~holds:(List.map snd (fst (Option.get (record_of c part)))) ]
     | Some longest, Some (key, value) ->
         List.init (longest + 2) (fun length ->
-            kind (Length (length, length > longest)) ~holds:(List.concat (List.init length (fun _ -> [ key; value ]))))
+            let test = Length { count = length; more = length > longest; others = writes_keys } in
+            kind test ~holds:(List.concat (List.init length (fun _ -> [ key; value ]))))
     | _ -> of_other ()
   in
   List.concat_map of_part (parts c t)
@@ -124,7 +141,7 @@ let inside c (pattern : pattern option) kind : line option =
               if List.for_all is_there slots && (others <> None_left || count = List.length fields) then
                 Some (List.map of_field fields)
               else None
-          | Length (length, _) when length = count || (length > count && others <> None_left) ->
+          | Length { count = length; _ } when length = count || (length > count && others <> None_left) ->
               (* If a key that is written out is there, is never sure. *)
               let slot = function First key, item -> Some [ Some key; Some item ] | _ -> None in
               let all = List.map slot slots in
@@ -146,10 +163,10 @@ let show_kind c kind held =
       | [] -> Printf.sprintf "`%s`" name
       | [ "_" ] -> Printf.sprintf "`%s -> _`" name
       | held -> Printf.sprintf "`%s -> _` with %s in it" name (String.concat " and " held))
-  | Length (0, _), _ -> "an empty map"
-  | Length (1, false), _ -> "a map with 1 key"
-  | Length (length, false), _ -> Printf.sprintf "a map with %d keys" length
-  | Length (length, true), _ -> Printf.sprintf "a map with %d or more keys" length
+  | Length { count = 0; _ }, _ -> "an empty map"
+  | Length { count = 1; more = false; others }, _ -> if others then "a map with another key" else "a map with 1 key"
+  | Length { count; more; others }, _ ->
+      Printf.sprintf "a map with %d%s%s keys" count (if more then " or more" else "") (if others then " other" else "")
   | Fields, _ when List.for_all (( = ) "_") held -> quoted kind.part
   | Fields, _ ->
       let field (name, _) text = if text = "_" then None else Some (Printf.sprintf "%s in `%s`" text name) in
@@ -196,14 +213,14 @@ let rec missing c (lines : line list) types =
 let rec both_take c (a : line) (b : line) types =
   match (a, b, types) with
   | p :: a, q :: b, t :: rest when is_all p && is_all q -> kinds c [] t <> [] && both_take c a b rest
-  | Some { takes = Map_is x; _ } :: a, Some { takes = Map_is y; _ } :: b, t :: rest
+  | (Some { takes = Map_is x; _ } as p) :: a, (Some { takes = Map_is y; _ } as q) :: b, t :: rest
     when List.exists is_written (x.slots @ y.slots) ->
       let overlap part =
         match map_of c part with
         | None -> false
         | Some (key, item) -> maps_overlap c (x.slots, x.others) (y.slots, y.others) key item
       in
-      List.exists overlap (parts c t) && both_take c a b rest
+      List.exists overlap (parts c (as_map c [ p; q ] t)) && both_take c a b rest
   | p :: a, q :: b, t :: rest ->
       let of_kind kind =
         match (inside c p kind, inside c q kind) with
@@ -212,8 +229,6 @@ let rec both_take c (a : line) (b : line) types =
       in
       List.exists of_kind (kinds c [ p; q ] t)
   | _ -> true
-
-and is_written = function (At_number _ | At_text _), _ -> true | _ -> false
 
 (** Whether some map has all the keys that both patterns want. *)
 and maps_overlap c (xs, x_others) (ys, y_others) key item =

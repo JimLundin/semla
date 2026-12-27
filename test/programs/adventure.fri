@@ -1,0 +1,131 @@
+// A small text adventure: rooms, things to carry, and a saved game.
+import file
+import input
+import terminal
+
+Room ->
+    about -> String
+    exits -> [Int] -> Exit
+
+Room.exit = (room, way) =>
+    fits = for _ -> exit in room.exits when exit.way == way
+    fits.first() or "you can't go {way}"?
+
+Room.ways = room =>
+    for [i] -> exit in room.exits then [i] -> exit.way
+
+Exit ->
+    way -> String
+    to -> String
+
+Gate <-
+    Closed
+    Open
+
+Game ->
+    here -> String
+    bag  -> [Int] -> String
+    lying -> [String] -> [Int] -> String
+    gate -> Gate = Closed
+
+Game.room = game =>
+    rooms[game.here] or "there is no such room"?
+
+Game.things = game =>
+    game.lying[game.here] or ()
+
+Game.look = game =>
+    room = game.room()?
+    "{room.about} You see {listed(game.things())}. You can go {listed(room.ways())}."
+
+Game.go = (game, way) =>
+    room = game.room()?
+    exit = room.exit(way)?
+    moved = Game -> (here -> exit.to, ...game)
+    says = moved.look()?
+    (game -> moved, says -> says)
+
+Game.take = (game, thing) =>
+    found = game.things()
+    found.contains(thing) or "there is no {thing} here"?
+    left = for _ -> t in found when t != thing
+    after = Game -> (bag -> ([game.bag.len()] -> thing, ...game.bag), lying -> ([game.here] -> left, ...game.lying), ...game)
+    (game -> after, says -> "You take the {thing}.")
+
+Game.unlock = game =>
+    game.here == "garden" or "there is nothing to unlock here"?
+    game.bag.contains("key") or "you need a key"?
+    (game -> Game -> (gate -> Open, ...game), says -> "The gate opens. You are out!")
+
+Game.play = (game, line) => when line.split(" ") then
+    (0 -> "look") =>
+        says = game.look()?
+        (game -> game, says -> says)
+    (0 -> "bag") =>
+        (game -> game, says -> "You carry {listed(game.bag)}.")
+    (0 -> "unlock")           => game.unlock()?
+    (0 -> "go", 1 -> way)     => game.go(way)?
+    (0 -> "take", 1 -> thing) => game.take(thing)?
+    ...([_] -> word, ...)     => "I don't understand {word}"?
+    ()                        => "say something"?
+
+Game.to_text = game =>
+    bag = game.bag.join(",")
+    lying =
+        for [room] -> found in game.lying
+        when things = found.join(",")
+        then [room] -> "{room}={things}"
+    rooms = lying.join("\n")
+    "{game.here}\n{bag}\n{rooms}"
+
+// one line after another, until the gate is open or there are no more lines
+Game.play_all = game =>
+    when input.line!() then line => game.play_line!(line) else game
+
+Game.play_line = (game, line) =>
+    turn =
+        when game.play(line) else problem =>
+            (game -> game, says -> "Sorry, {problem}.")
+    terminal.print!(turn.says)
+    next = turn.game
+    when next.gate == Open then next else next.play_all!()
+
+rooms = (
+    "hall" -> Room -> (about -> "A cold hall.", exits -> (0 -> Exit -> (way -> "north", to -> "library"), 1 -> Exit -> (way -> "east", to -> "garden")))
+    "library" -> Room -> (about -> "Dust and books.", exits -> (0 -> Exit -> (way -> "south", to -> "hall")))
+    "garden" -> Room -> (about -> "A locked gate leads out.", exits -> (0 -> Exit -> (way -> "west", to -> "hall")))
+)
+
+new_game = () =>
+    lying = ("library" -> (0 -> "key", 1 -> "book"), "hall" -> (0 -> "lamp"))
+    Game -> (here -> "hall", bag -> (), lying -> lying)
+
+listed =
+    () => "nothing"
+    ([_] -> only) => only
+    ...all =>
+        size = all.len() - 1
+        start = all.keep(size).join(", ")
+        last = all.skip(size).join("")
+        "{start} and {last}"
+
+names = written =>
+    for _ -> name in written.split(",") when name != ""
+
+from_text = saved =>
+    ([_] -> here, [_] -> bag, ...lines) = saved.split("\n") or "the saved game is too short"?
+    lying = for _ -> line in lines then when line.split("=") then
+        (0 -> room, 1 -> written) => [room] -> names(written)
+        ...                       => "bad line in the saved game: {line}"?
+    Game -> (here -> here, bag -> names(bag), lying -> lying)
+
+export main = () =>
+    game = new_game().play_all!()
+    when file.write!("game.txt", game.to_text())
+    then terminal.print!("Saved.")
+    else problem => terminal.print!("Couldn't save: {problem}")
+    when from_text(game.to_text())
+    then again =>
+        same = when Game -> (gate -> Open, ...again) == game then "true" else "false"
+        terminal.print!(same)
+    else problem => terminal.print!(problem)

@@ -40,11 +40,13 @@ let is_for c part (p : pattern) =
       | Some wanted -> fits c part wanted || List.mem part (parts c wanted) || (part = Number && wanted = Int))
 
 (** What the patterns in one place say about the value there. [`All] of the values have to fit one of them,
-    [`All_but_rest] says that another arm takes what is left, and with [`Some] the others go somewhere else. *)
-let look_at c (patterns : pattern list) t look =
+    [`All_but_rest] says that another arm takes what is left, and with [`Some] the others go somewhere else.
+    Gives the parts of the type that should fit, but don't. *)
+let look_at ?(what = "") c (patterns : pattern list) t look =
   let typed = List.filter (fun p -> not (takes_all p)) patterns in
   let names_type = List.exists (fun (p : pattern) -> match p.takes with Any _ | Named_as _ -> true | _ -> false) typed in
-  if typed <> [] && not (names_type && look = `All_but_rest) then (
+  if typed = [] || (names_type && look = `All_but_rest) then []
+  else (
     let wanted = List.filter_map (Cover.type_of_pattern c) typed in
     (* With [n: Int], the value can be anything else too. *)
     let settles = not (names_type && look = `Some) in
@@ -60,9 +62,11 @@ let look_at c (patterns : pattern list) t look =
     List.iter learn all;
     let fits_none part = not (part = Never || is_open part || List.exists (is_for c part) typed) in
     let others = List.filter fits_none (parts c t) in
-    if look <> `Some || List.length others = List.length all then
-      let place = (List.hd typed).from in
-      List.iter (fun part -> fault c place (fun show -> "no pattern here is for " ^ show (Is part))) others)
+    if look = `Some && List.length others < List.length all then []
+    else
+      let message = if what = "" then "no pattern here is for " else "no arm takes " ^ what in
+      List.iter (fun part -> fault c (List.hd typed).from (fun show -> message ^ show (Is part))) others;
+      others)
 
 (** Adds the names of a pattern. Also tells whether some value of the type fits. [others] are the arms beside one
     with [...], which take their values before it. *)
@@ -91,7 +95,7 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
           match (inside, holds) with
           | Some inside, Some holds ->
               let held = written c holds in
-              look_at c [ inside ] held `Some;
+              ignore (look_at c [ inside ] held `Some);
               (fst (bind c env inside held), fits)
           | _ -> (env, fits))
       | _ -> (env, true))
@@ -105,7 +109,7 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
           let env =
             match at with
             | First first ->
-                if fits then look_at c [ first ] key `Some;
+                if fits then ignore (look_at c [ first ] key `Some);
                 fst (bind c env first key)
             | At_number _ | At_text _ ->
                 let wanted = match at with At_number _ -> Number | _ -> Text in
@@ -114,7 +118,7 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
                 env
             | At_field _ -> env
           in
-          if fits then look_at c [ inside ] item `Some;
+          if fits then ignore (look_at c [ inside ] item `Some);
           fst (bind c env inside item)
         in
         let env = List.fold_left slot env slots in
@@ -152,7 +156,7 @@ and bind_fields c env p t slots others =
               | None -> None)
         in
         let held = join c (List.filter_map one (parts c t)) in
-        look_at c [ inside ] held `Some;
+        ignore (look_at c [ inside ] held `Some);
         fst (bind c env inside held)
     | _ ->
         fault_ c p.from "fields and keys can't stand in the same pattern";

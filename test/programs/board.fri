@@ -1,0 +1,104 @@
+// Noughts and crosses. The computer looks at every possible game.
+import terminal
+
+Cell <-
+    Free
+    Cross
+    Nought
+
+Cell.other =
+    Cross => Nought
+    ... => Cross
+
+Cell.sign =
+    Free   => "."
+    Cross  => "x"
+    Nought => "o"
+
+Outcome <-
+    Won -> Cell
+    Draw
+    Going
+
+Board -> [Int] -> Cell
+
+Board.cell = (board, spot) =>
+    board[spot] or Free
+
+Board.place = (board, spot, player) =>
+    Board -> ([spot] -> player, ...board)
+
+Board.free = board =>
+    for [spot] -> Free in board then [spot] -> spot
+
+Board.outcome = board =>
+    rows = for [j] -> line in lines then [j] -> for [k] -> i in line then [k] -> board.cell(i)
+    winners =
+        for [i] -> row in rows
+            and [j] -> mark in (0 -> Cross, 1 -> Nought)
+        when row == (0 -> mark, 1 -> mark, 2 -> mark)
+        then [(i -> i, j -> j)] -> mark
+    when winners then
+        ([_] -> winner, ...) => Won -> winner
+        ()                   => when board.free().len() == 0 then Draw else Going
+
+Board.score = (board, player) => when board.outcome() then
+    Won -> winner => when winner == player then 1 else -1
+    Draw          => 0
+    Going =>
+        reply = board.best(player)
+        reply.score
+
+Board.best = (board, player) =>
+    board.best_of(player, board.free(), (spot -> -1, score -> -2))
+
+// looks no further once it has found a win
+Board.best_of = (board, player, spots, found) => when spots then
+    () => found
+    ([_] -> spot, ...rest) =>
+        after = board.place(spot, player)
+        mine = -after.score(player.other())
+        next = when mine > found.score then (spot -> spot, score -> mine) else found
+        when mine == 1 then next else board.best_of(player, rest, next)
+
+Board.draw = board =>
+    signs =
+        for [spot] -> mark in board
+        when spot == 2 or spot == 5
+        then [spot] -> "{mark.sign()}/"
+        else [spot] -> mark.sign()
+    signs.join("")
+
+// every way the other player can answer; counts how the games ended for the computer
+Board.tally = (board, computer, turn) => when board.outcome() then
+    Won -> winner =>
+        won = when winner == computer then 1 else 0
+        (games -> 1, won -> won, lost -> 1 - won)
+    Draw => (games -> 1, won -> 0, lost -> 0)
+    Going =>
+        when turn == computer then
+            board.place(board.best(turn).spot, turn).tally(computer, turn.other())
+        else
+            board.tally_next(computer, turn)
+
+Board.tally_next = (board, computer, turn) =>
+    board.free().fold((games -> 0, won -> 0, lost -> 0), (all, spot) =>
+        one = board.place(spot, turn).tally(computer, turn.other())
+        (games -> all.games + one.games, won -> all.won + one.won, lost -> all.lost + one.lost)
+    )
+
+Board.play = (board, turn) => when board.outcome() then
+    Going =>
+        choice = board.best(turn)
+        next = board.place(choice.spot, turn)
+        terminal.print!(next.draw())
+        next.play!(turn.other())
+    ... => ()
+
+lines = (0 -> (0 -> 0, 1 -> 1, 2 -> 2), 1 -> (0 -> 3, 1 -> 4, 2 -> 5), 2 -> (0 -> 6, 1 -> 7, 2 -> 8), 3 -> (0 -> 0, 1 -> 3, 2 -> 6), 4 -> (0 -> 1, 1 -> 4, 2 -> 7), 5 -> (0 -> 2, 1 -> 5, 2 -> 8), 6 -> (0 -> 0, 1 -> 4, 2 -> 8), 7 -> (0 -> 2, 1 -> 4, 2 -> 6))
+
+export main = () =>
+    empty = Board -> for [j] -> i in 0..9 then [j] -> Free
+    empty.play!(Cross)
+    all = empty.tally(Nought, Cross)
+    terminal.print!("{all.games} games, won {all.won}, lost {all.lost}")

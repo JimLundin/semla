@@ -1,0 +1,47 @@
+import terminal
+
+Problem ->
+    line -> Int
+    about -> String
+
+apply = (n, change) => change(n)
+
+parse = (line, word) =>
+    when word.to_int() else about => Problem -> (line -> line, about -> about)?
+
+// two checks before the real work, without nesting
+share = (total, people) =>
+    people != 0 or "nobody to share with"?
+    total >= people or "not enough for {people}"?
+    half = total / 2
+    half + people
+
+try_twice = step => step!() or step!()?
+
+busy = n => when n > 0 then 404? else n
+
+export main = () =>
+    step = 10
+    add = x => x + step
+    a = apply(1, add)
+    b = add(5)
+    terminal.print!("{a} {b}")
+
+    say = name => terminal.print!("hello {name}")
+    say!("Jim")
+
+    for _ -> word in (0 -> "7", 1 -> "x") then
+        when parse(3, word)
+        then n => terminal.print!("read {n}")
+        else p => terminal.print!("line {p.line}: {p.about}")
+    for _ -> people in (0 -> 3, 1 -> 0, 2 -> 11) then
+        when share(10, people)
+        then each    => terminal.print!("{each}")
+        else problem => terminal.print!(problem)
+    attempt = () =>
+        terminal.print!("trying")
+        n = busy(1)?
+        n
+    when try_twice!(attempt)
+    then n    => terminal.print!("{n}")
+    else code => terminal.print!("error {code}")

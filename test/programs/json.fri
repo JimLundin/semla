@@ -1,0 +1,141 @@
+// Reads and writes JSON.
+import terminal
+
+Json <-
+    Null
+    True
+    False
+    Object -> [String] -> Json
+    Whole -> Number
+    Text -> String
+    List -> [Int] -> Json
+
+peek = text =>
+    text.first() or "the end"
+
+trim =
+    ([_] -> " ", ...rest)  => trim(rest)
+    ([_] -> "\n", ...rest) => trim(rest)
+    ...text       => text
+
+unescape =
+    "n"    => "\n"
+    "t"    => "\t"
+    ...c => c
+
+read_text =
+    () => "a text is never closed"?
+    ([_] -> "\"", ...rest) => (value -> "", rest -> rest)
+    ([_] -> "\\", [_] -> c, ...rest) =>
+        more = read_text(rest)?
+        (value -> "{unescape(c)}{more.value}", rest -> more.rest)
+    ...([_] -> c, ...rest) =>
+        more = read_text(rest)?
+        (value -> "{c}{more.value}", rest -> more.rest)
+
+digits =
+    ([at] -> c, ...rest) =>
+        when "-0123456789.".contains(c) then ([at] -> c, ...digits(rest)) else ()
+    ()           => ()
+
+read_number = text =>
+    found = digits(text)
+    n = found.join("").to_number()?
+    (value -> Whole -> n, rest -> text.skip(found.len()))
+
+read_word = (text, word, meaning) =>
+    size = word.chars().len()
+    when text.keep(size).join("") == word then
+        (value -> meaning, rest -> text.skip(size))
+    else
+        "expected {word}"?
+
+read_items = (found, text) =>
+    item = read_value(text)?
+    all = ([found.len()] -> item.value, ...found)
+    when trim(item.rest) then
+        ([_] -> ",", ...rest) => read_items(all, rest)?
+        ([_] -> "]", ...rest) => (value -> List -> all, rest -> rest)
+        ...rest               => "expected , or ] but found {peek(rest)}"?
+
+expect = (text, wanted) =>
+    rest = trim(text)
+    c = peek(rest)
+    when c == wanted then rest.skip(1) else "expected {wanted} but found {c}"?
+
+read_fields = (found, text) =>
+    start = expect(text, "\"")?
+    name = read_text(start)?
+    after = expect(name.rest, ":")?
+    item = read_value(after)?
+    all = ([name.value] -> item.value, ...found)
+    when trim(item.rest) then
+        ([_] -> ",", ...rest)  => read_fields(all, rest)?
+        ([_] -> r"}", ...rest) => (value -> Object -> (...all), rest -> rest)
+        ...rest                => "expected a comma or closing brace but found {peek(rest)}"?
+
+read_value = text =>
+    start = trim(text)
+    when start then
+        ([_] -> r"{", ...rest) => when trim(rest) then
+            ([_] -> r"}", ...after) => (value -> Object -> (), rest -> after)
+            ...inside               => read_fields((), inside)?
+        ([_] -> "[", ...rest)  => when trim(rest) then
+            ([_] -> "]", ...after) => (value -> List -> (), rest -> after)
+            ...inside              => read_items((), inside)?
+        ([_] -> "\"", ...rest) =>
+            found = read_text(rest)?
+            (value -> Text -> found.value, rest -> found.rest)
+        ([_] -> "t", ...)      => read_word(start, "true", True)?
+        ([_] -> "f", ...)      => read_word(start, "false", False)?
+        ([_] -> "n", ...)      => read_word(start, "null", Null)?
+        ...                    => read_number(start)?
+
+read_json = text =>
+    found = read_value(text.chars())?
+    when trim(found.rest) then
+        ()  => found.value
+        ... => "there is something after the end"?
+
+quote = text =>
+    safe = for [i] -> c in text.chars() then
+        [i] -> when c then
+            "\"" | "\\" => "\\{c}"
+            "\n"        => "\\n"
+            ...         => c
+    inside = safe.join("")
+    "\"{inside}\""
+
+write_json =
+    Null => "null"
+    True => "true"
+    False => "false"
+    Whole -> n => "{n}"
+    Text -> text => quote(text)
+    List -> items =>
+        parts = for [i] -> item in items then [i] -> write_json(item)
+        inside = parts.join(", ")
+        "[{inside}]"
+    Object -> fields =>
+        parts = for [name] -> value in fields then
+            [name] -> "{quote(name)}: {write_json(value)}"
+        inside = parts.join(", ")
+        "{{{inside}}}"
+
+show = text =>
+    when read_json(text)
+    then json    => terminal.print!(write_json(json))
+    else problem => terminal.print!("problem: {problem}")
+
+export main = () =>
+    show!(r#"{ "name": "bolt", "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}, "note": null }"#)
+    show!(r#"["a \"quoted\" word", [], {}]"#)
+    show!("[1, 2")
+    show!(r#"{"a" 1}"#)
+    show!("[tru]")
+    show!("1 2")
+
+test_order_does_not_matter = () =>
+    a = read_json(r#"{"a": 1, "b": 2}"#)?
+    b = read_json(r#"{"b": 2, "a": 1}"#)?
+    assert(a == b)

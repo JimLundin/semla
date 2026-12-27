@@ -1,0 +1,20 @@
+import file
+import net
+import terminal
+
+// tries again until it works; the last error is passed on
+retry = (tries, step) =>
+    when step!() else problem =>
+        when tries > 1 then retry!(tries - 1, step)? else problem?
+
+load = url =>
+    page = retry!(5, () => net.get!(url)?)?
+    file.write!("cache.txt", page)?
+    page
+
+export main = () =>
+    for _ -> url in (0 -> "a.com", 1 -> "b.com") then
+        when load!(url)
+        then page    => terminal.print!(page)
+        else problem => terminal.print!("{url}: {problem}")
+    terminal.print!("done")

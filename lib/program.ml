@@ -395,7 +395,12 @@ let rec ty r ?(this = false) (t : ty) =
       in
       ignore (List.fold_left row [] rows)
   | Choices all -> List.iter (fun (choice : Syntax.choice) -> Option.iter ty choice.holds) all
-  | Either all -> List.iter ty all
+  | Either all ->
+      let is wanted (t : Syntax.ty) = t.is = wanted in
+      (match List.find_opt (is Int) all with
+      | Some int when List.exists (is Number) all -> error_ r.program int.place "`Number` takes every `Int` already"
+      | _ -> ());
+      List.iter ty all
   | Function s -> signature r ~this s
 
 and signature r ?(this = false) { takes; gives; fails; reaches } =
