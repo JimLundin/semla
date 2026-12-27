@@ -26,6 +26,27 @@ dune exec rostfri -- run FILE
 
 `dune install` puts `rostfri` where opam keeps its programs. A program that uses `net.get!` also needs `curl`. A server that a program starts can only be reached from the same computer.
 
+## The page
+
+`web/` is a page where programs can be written and run, with this code compiled to wasm. It isn't a part of `dune build`, since it needs more:
+
+- `js_of_ocaml` and `wasm_of_ocaml-compiler` 6.5 from opam
+- [Binaryen](https://github.com/WebAssembly/binaryen/releases). Version 133 works, 123 is too old for native effects
+- `zarith_stubs_js` from [its repository](https://github.com/janestreet/zarith_stubs_js), since version 0.17 has nothing for wasm yet: `opam pin add zarith_stubs_js.v0.18.0 https://github.com/janestreet/zarith_stubs_js.git`
+
+`dune build @web` then puts everything in `_build/default/web/`. A server has to send it, a file that is opened from the disk can't load wasm.
+
+There are two builds. `native` uses stack switching in wasm, which Chrome only has when `chrome://flags/#enable-experimental-webassembly-stack-switching` is on. `cps` is for all others: Chrome 119, Firefox 122, Safari 18.2 and later. The page takes `native` where it can.
+
+| File in `web/` | What it does |
+| --- | --- |
+| `web.ml` | what the page can ask for. Waiting for a line is an effect, so a program can stop there until the line comes |
+| `worker.js` | runs that beside the page, so that a program without end can be stopped |
+| `page.js`, `page.css`, `index.html` | the page |
+| `pack.ml` | puts the examples from `test/` in one file |
+
+A page has no network, no server and only the files that it shows. A call that others wait for gets a new stack every 200 calls, and at 30,000 (`native`) or 200,000 (`cps`) of them the program is stopped.
+
 ## How it is built
 
 A program goes through these files in `lib/`, from top to bottom:

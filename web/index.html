@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Rostfri playground</title>
+<meta name="claude:search" content="A playground for the Rostfri programming language. Write or pick a program, run it in the browser, answer it when it asks for a line, and see its mistakes and worked-out types while typing. A code editor beside an output pane, in steel and white.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<link rel="stylesheet" href="page.css"></head><body>
+<header>
+  <h1>Rostfri</h1>
+  <label>Program <select id="example"></select></label>
+  <span class="space"></span>
+  <button id="again" title="Put this example back as it was">Start over</button>
+  <button id="format" title="Put the file in the standard layout">Format</button>
+  <button id="run" class="main" title="Ctrl or Cmd and Enter">Run</button>
+</header>
+<main>
+  <section class="pane" aria-label="The program">
+    <div class="tabs" id="files"></div>
+    <div class="scroll" id="editor">
+      <pre id="lines" aria-hidden="true"></pre>
+      <div id="sheet"><pre id="colors" aria-hidden="true"></pre><textarea id="code" aria-label="Code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div>
+    </div>
+    <p id="about"></p>
+  </section>
+  <section class="pane" aria-label="What comes out" id="result">
+    <div class="tabs" role="tablist" id="views">
+      <button role="tab" id="tab-output" aria-controls="output">Output</button>
+      <button role="tab" id="tab-types" aria-controls="types">Types</button>
+      <button role="tab" id="tab-mistakes" aria-controls="mistakes">Mistakes</button>
+    </div>
+    <div class="scroll" role="tabpanel" id="output" aria-labelledby="tab-output">
+      <pre id="printed" aria-live="polite"></pre>
+      <form id="ask" hidden>
+        <label for="line">The program waits for a line</label>
+        <input id="line" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+        <button class="main">Send</button>
+        <button type="button" id="no-more">No more lines</button>
+      </form>
+      <p id="status">Loading Rostfri</p>
+    </div>
+    <div class="scroll" role="tabpanel" id="types" aria-labelledby="tab-types" hidden></div>
+    <div class="scroll" role="tabpanel" id="mistakes" aria-labelledby="tab-mistakes" hidden></div>
+    <footer>
+      <span id="engine"></span>
+      <label id="pick" hidden>Effects <select id="build"><option value="native">native</option><option value="cps">fallback</option></select></label>
+      <details id="how" hidden><summary>Turn on native effects</summary>
+        <p>Needs Chrome on a computer or on Android. Copy this address into a new tab, choose Enabled, and restart Chrome:</p>
+        <p><code id="flag">chrome://flags/#enable-experimental-webassembly-stack-switching</code> <button id="copy">Copy</button></p>
+      </details>
+    </footer>
+  </section>
+</main>
+<script src="page.js"></script>
+</body></html>
