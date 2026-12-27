@@ -30,9 +30,9 @@ Shelf.cost = (shelf, order) =>
 
 export main = () =>
     shelf = Shelf ->
-        "tea" -> Item -> (count -> 5, price -> 20)
+        "tea"    -> Item -> (count -> 5, price -> 20)
         "coffee" -> Item -> (count -> 2, price -> 25)
-        "cake" -> Item -> (count -> 4, price -> 30)
+        "cake"   -> Item -> (count -> 4, price -> 30)
 
     lines = ("Ann" -> "tea 2, cake 1", "Bo" -> "coffee 1, tea 1, cake lots")
     orders = for [i] -> line in lines then [i] -> read_order(line)

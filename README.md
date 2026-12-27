@@ -62,7 +62,7 @@ cheap = items«: [K] -> A» => for _ -> item«: A» in items and item.price«: N
 
 ## What the formatter does
 
-It decides spaces, indentation, the column of the `=>` of short arms, and the lines of every `for` and `if`. It leaves other line breaks, comments and single empty lines where they are, and takes away commas at the end of a line that a new line makes unnecessary. It doesn't look inside texts.
+It decides spaces, indentation, the columns of short arms and of the parts of a value, such as `"tea" -> 5`, and the lines of every `for` and `if`. It leaves other line breaks, comments and single empty lines where they are, and takes away commas at the end of a line that a new line makes unnecessary. It doesn't look inside texts.
 
 After a value that has its parts on lines further in, it puts an empty line before the next statement. Leaving that out is no error. It doesn't do this between the parts of one value, between arms, or after the last statement of a body.
 

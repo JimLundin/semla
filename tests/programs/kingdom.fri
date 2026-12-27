@@ -57,8 +57,8 @@ export main = () =>
     world = World ->
         turn -> 1
         "Ann" -> Player ->
-            gold -> 10
-            "Lund" -> City -> (people -> 40, work -> wall, "grain" -> 5)
+            gold    -> 10
+            "Lund"  -> City -> (people -> 40, work -> wall, "grain" -> 5)
             "Ystad" -> City -> (people -> 12, work -> guards)
         "Bo" -> Player -> (gold -> 3)
 

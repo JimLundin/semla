@@ -315,6 +315,17 @@ z = 1
 }
 
 #[test]
+fn the_parts_of_a_value_are_lined_up() {
+    formats(
+        "x = Shelf ->\n  \"tea\" -> Item -> (count -> 5)\n  \"coffee\" -> 1\n  [name] -> 2\n  for [i] -> n in b\n  ...old\n",
+        "x = Shelf ->\n    \"tea\"    -> Item -> (count -> 5)\n    \"coffee\" -> 1\n    [name]   -> 2\n    for [i] -> n in b\n    ...old\n",
+    );
+    // Not when a part takes several lines, and not in a type.
+    formats("x = Shelf ->\n    \"tea\" -> 1\n    \"coffee\" -> Item ->\n        count -> 5\n", "");
+    formats("X ->\n    name -> String\n    n -> Int\n", "");
+}
+
+#[test]
 fn values_and_keys_are_written_with_an_arrow() {
     for source in [
         "x = Cash -> 5 + n\n",

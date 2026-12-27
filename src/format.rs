@@ -1,12 +1,12 @@
 //! Writes a program in the standard layout.
 //!
-//! Spaces, indentation, the columns of arms, and the lines of every `for` and `if` follow from the
+//! Spaces, indentation, the columns of arms and of the parts of a value, and the lines of every `for` and `if` follow from the
 //! program, and so does the empty line after a value that is written on several lines.
 //! Other line breaks, comments and single empty lines stay where they were written.
 
 use crate::diagnostic::{Diagnostic, Span};
 use crate::lexer::{Comment, Kind, Token};
-use crate::parser::{BodyKind, Head, Parsed, parse_with_marks};
+use crate::parser::{BodyKind, BodyMark, Head, Parsed, parse_with_marks};
 
 /// The longest line a `for` or an `if` may make.
 pub const WIDTH: usize = 100;
@@ -391,7 +391,7 @@ impl<'a> Formatter<'a> {
 
     // --- columns
 
-    /// Lines up short arms that stand one per line.
+    /// Lines up short arms, and the parts of a value, that stand one per line.
     fn line_up(&self, lines: &mut [Line<'a>]) {
         // For each token, its line and its place among the words there.
         let mut places = vec![(0, 0); self.tokens.len()];
@@ -403,23 +403,27 @@ impl<'a> Formatter<'a> {
             }
         }
         for body in &self.parsed.marks.bodies {
-            if body.kind == BodyKind::Arms {
-                for (token, padding) in self.padding(body.opener, body.end, lines, &places) {
-                    let (line, place) = places[token];
-                    lines[line].words[place].gap += padding;
-                }
+            let mark = match body.kind {
+                BodyKind::Arms => Kind::Arrow,
+                BodyKind::Held => Kind::Holds,
+                BodyKind::Steps | BodyKind::Type => continue,
+            };
+            for (token, padding) in self.padding(body, mark, lines, &places) {
+                let (line, place) = places[token];
+                lines[line].words[place].gap += padding;
             }
         }
     }
 
-    /// The spaces to add before the `=>` of each arm. The arms stand after `open`, up to `end`.
+    /// The spaces to add before the first `=>` of each arm, or the first `->` of each part of a value.
     fn padding(
         &self,
-        open: usize,
-        end: usize,
+        body: &BodyMark,
+        mark: Kind,
         lines: &[Line],
         places: &[(usize, usize)],
     ) -> Vec<(usize, usize)> {
+        let (open, end) = (body.opener, body.end);
         let starts_line = |token: usize| places[token].1 == 0;
         if open + 1 >= end || !starts_line(open + 1) {
             return Vec::new();
@@ -434,14 +438,15 @@ impl<'a> Formatter<'a> {
         let mut token = open + 1;
         while token < end {
             if token == open + 1 || self.parsed.starts_item[token] && starts_line(token) {
-                members.push(Member { line: places[token].0, arrow: None });
+                members.push(Member { line: places[token].0, first: token, mark: None });
             }
             let Some(member) = members.last_mut() else { return Vec::new() };
             if !self.is_spare_comma(token) && places[token].0 != member.line {
                 return Vec::new();
             }
-            if self.kind(token) == Kind::Arrow {
-                member.arrow.get_or_insert(token);
+            // The `->` in a loop or after `...` isn't the one of a field or a key.
+            if self.kind(token) == mark && !matches!(self.kind(member.first), Kind::For | Kind::Ellipsis) {
+                member.mark.get_or_insert(token);
             }
             if self.kind(token).opens() {
                 token = self.parsed.partner[token];
@@ -454,7 +459,7 @@ impl<'a> Formatter<'a> {
 
         let mut marks = Vec::new();
         for member in &members {
-            if let Some(mark) = member.arrow {
+            if let Some(mark) = member.mark {
                 marks.push((mark, column(&lines[member.line], places[mark].1)));
             }
         }
@@ -647,10 +652,11 @@ impl<'a> Formatter<'a> {
     }
 }
 
-/// One arm.
+/// One arm, or one part of a value.
 struct Member {
     line: usize,
-    arrow: Option<usize>,
+    first: usize,
+    mark: Option<usize>,
 }
 
 /// Where a word starts on its line.

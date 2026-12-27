@@ -112,7 +112,8 @@ fn is_function(tokens: &[Token], index: usize) -> bool {
         || matches!(before, Some(Kind::Export | Kind::Private));
     match (kind(index + 1), kind(index + 2)) {
         // `f(x)` and `f!(x)`
-        (Some(Kind::OpenRound), _) | (Some(Kind::Bang), Some(Kind::OpenRound)) => true,
+        (Some(Kind::OpenRound), _) if !tokens[index + 1].first => true,
+        (Some(Kind::Bang), Some(Kind::OpenRound)) => true,
         // `name = x => ..`, or `name =` with arms under it
         (Some(Kind::Is), Some(_)) if starts_arm(tokens, index + 2) => true,
         // `price: This => Number`
