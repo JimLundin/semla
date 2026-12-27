@@ -75,6 +75,7 @@ Most tests are small programs in a text file, with what comes out under each of 
 `rostfri types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
 
 ```text
+Item -> (price -> Number)
 cheap = items«: [K] -> A» => for [key«: K»] -> item«: A» in items when item.price«: Number» < 50
 «cheap: [K] -> A => [K] -> A»
 «  where A has price -> Number»
