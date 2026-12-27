@@ -18,11 +18,11 @@ pub enum Value<'p> {
     List(List<'p>),
     /// A record or a map, or both at once.
     Product(Rc<Product<'p>>),
-    /// A value of a type that isn't made of fields, such as `Board: [Cell]`.
+    /// A value of a type that isn't made of fields, such as `Board -> [Cell]`.
     Wrapped(Rc<Wrapped<'p>>),
     Variant(Rc<Variant<'p>>),
     Function(Function<'p>),
-    /// `[key] = value` on its way to the loop that makes a map of it.
+    /// `[key] -> value` on its way to the loop that makes a map of it.
     Entry(Rc<(Value<'p>, Value<'p>)>),
 }
 
@@ -195,37 +195,48 @@ impl<'p> Value<'p> {
                 format!("[{}]", items.join(", "))
             }
             Value::Product(product) => {
-                let name = product.ty.map_or("", |ty| program.types[ty.0].name);
-                let fields =
-                    product.fields.iter().map(|(name, value)| format!("{name} = {}", value.written(program)));
-                let entries = product
-                    .entries
+                let fields = product
+                    .fields
                     .iter()
-                    .map(|(key, value)| format!("[{}] = {}", key.written(program), value.written(program)));
-                format!("{name}({})", fields.chain(entries).collect::<Vec<_>>().join(", "))
+                    .map(|(name, value)| format!("{name} -> {}", value.written(program)));
+                let entries = product.entries.iter().map(|(key, value)| row(key, value, program));
+                let parts = format!("({})", fields.chain(entries).collect::<Vec<_>>().join(", "));
+                match product.ty {
+                    Some(ty) => format!("{} -> {parts}", program.types[ty.0].name),
+                    None => parts,
+                }
             }
-            Value::Wrapped(wrapped) => in_brackets(program.types[wrapped.ty.0].name, &wrapped.value, program),
+            Value::Wrapped(wrapped) => {
+                format!("{} -> {}", program.types[wrapped.ty.0].name, wrapped.value.written(program))
+            }
             Value::Variant(variant) => {
                 let name = program.variants[variant.id.0].name;
-                variant.holds.as_ref().map_or(name.to_string(), |holds| in_brackets(name, holds, program))
+                match &variant.holds {
+                    Some(holds) => format!("{name} -> {}", holds.written(program)),
+                    None => name.to_string(),
+                }
             }
             Value::Function(_) => "(a function)".to_string(),
-            Value::Entry(entry) => format!("([{}] = {})", entry.0.written(program), entry.1.written(program)),
+            Value::Entry(entry) => format!("({})", row(&entry.0, &entry.1, program)),
         }
     }
 }
 
-/// `Short(3)`, and `Sent(days = 2)` instead of `Sent((days = 2))`.
-fn in_brackets(name: &str, value: &Value, program: &Program) -> String {
-    let inside = value.written(program);
-    match value {
-        Value::Product(product) if product.ty.is_none() => format!("{name}{inside}"),
-        _ => format!("{name}({inside})"),
-    }
+/// `"tea" -> 3`, or `[Red] -> 3` for a key that isn't a text or a number.
+fn row(key: &Value, value: &Value, program: &Program) -> String {
+    let (shown, value) = (key.written(program), value.written(program));
+    // A fraction such as `1/3` is a calculation.
+    let is_literal = matches!(key, Value::Text(_)) || matches!(key, Value::Number(_)) && !shown.contains('/');
+    if is_literal { format!("{shown} -> {value}") } else { format!("[{shown}] -> {value}") }
+}
+
+/// Whether this is nothing, or a list of nothing.
+pub fn gives_nothing(value: &Value) -> bool {
+    matches!(value, Value::List(items) if items.iter().all(gives_nothing))
 }
 
 /// `==` compares by content. A list and a map with the same keys are the same, and so are a value of
-/// a type such as `Board: [Cell]` and the plain list in it.
+/// a type such as `Board -> [Cell]` and the plain list in it.
 impl Ord for Value<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
         let (a, b) = (self.plain(), other.plain());

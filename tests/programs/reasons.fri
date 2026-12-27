@@ -1,38 +1,38 @@
 // Every way to take a reason, or to leave it alone.
-Outer:
-    Wrapped: Problem
-Problem:
+Outer <-
+    Wrapped -> Problem
+Problem <-
     Down
-    Status: int
+    Status -> Int
 
 load = n =>
     n != 0 or Down?
-    n != 2 or Status(500)?
+    n != 2 or Status -> 500?
     n
 
 keyed = words =>
-    for word in words then [word] = word.to_int() or 0
+    for _ -> word in words then [word] -> word.to_int() or 0
 
 keyed_why = words =>
-    for word in words then
+    for _ -> word in words then
         word.to_int() |>
-            n    => [word] = "{n}"
-            why? => [word] = why
+            n    => [word] -> "{n}"
+            why? => [word] -> why
 
 keyed_arms = ns =>
-    for n in ns then
+    for _ -> n in ns then
         load(n) |>
-            page       => [n] = page
-            Down?      => [n] = -1
-            Status(c)? => [n] = c
+            page         => [n] -> page
+            Down?        => [n] -> -1
+            Status -> c? => [n] -> c
 
 nested = rows =>
-    for row in rows and n in row then
-        if n > 1 then n else row.len()
+    for [i] -> row in rows and [j] -> n in row then
+        [[i, j]] -> if n > 1 then n else row.len()
 
 line = n =>
     load(n) or
-        why => Wrapped(why)?
+        why => Wrapped -> why?
     n
 
 skip = n =>
@@ -43,8 +43,8 @@ skip = n =>
 
 deep = n =>
     x = load(n) or load(n + 2) or
-        Down      => 1
-        Status(c) => c
+        Down        => 1
+        Status -> c => c
     x * 2
 
 inside = n =>

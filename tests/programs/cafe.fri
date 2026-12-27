@@ -2,11 +2,14 @@
 import file
 import priced
 
-Size:
+Size <-
     Small
     Large
 
-Drink: (name: string, count: int, size: Size = Small)
+Drink ->
+    name -> String
+    count -> Int
+    size -> Size = Small
 
 Drink.priced.price = drink =>
     each = drink.size |>
@@ -14,25 +17,27 @@ Drink.priced.price = drink =>
         Large => 27.5
     each * drink.count
 
-OrderError:
-    NoFile    : string
-    Unreadable: string
-    SoldOut   : (name: string, left: int)
+OrderError <-
+    NoFile -> String
+    Unreadable -> String
+    SoldOut ->
+        name -> String
+        left -> Int
 
 OrderError.explain =
-    NoFile(name)     => "there is no {name}"
-    Unreadable(line) => "can't read this line: {line}"
-    SoldOut(drink)   => "only {drink.left} {drink.name} left"
+    NoFile -> name     => "there is no {name}"
+    Unreadable -> line => "can't read this line: {line}"
+    SoldOut -> drink   => "only {drink.left} {drink.name} left"
 
-Shelf: ([string]: int)
+Shelf -> [String] -> Int
 
 // what is left when a drink is sold
 Shelf.sell = (shelf, drink) =>
     left = shelf[drink.name] or 0
     if left < drink.count then
-        SoldOut(name = drink.name, left = left)?
+        SoldOut -> (name -> drink.name, left -> left)?
     else
-        Shelf([drink.name] = left - drink.count, ...shelf)
+        Shelf -> ([drink.name] -> left - drink.count, ...shelf)
 
 Shelf.sell_all = (shelf, drinks) => drinks |>
     [] => shelf
@@ -43,30 +48,33 @@ Shelf.sell_all = (shelf, drinks) => drinks |>
 // "2 tea" or "1 large coffee"
 read_drink = line => line.split(" ") |>
     [count, name] =>
-        n = count.to_int() or Unreadable(line)?
-        Drink(name = name, count = n)
+        n = count.to_int() or Unreadable -> line?
+        Drink -> (name -> name, count -> n)
     [count, "large", name] =>
-        n = count.to_int() or Unreadable(line)?
-        Drink(name = name, count = n, size = Large)
-    else => Unreadable(line)?
+        n = count.to_int() or Unreadable -> line?
+        Drink -> (name -> name, count -> n, size -> Large)
+    else => Unreadable -> line?
 
 // the type picks the arm
 cell =
-    amount: number => "{amount.decimals(2)} kr"
-    word: string   => word
+    amount: Number => "{amount.decimals(2)} kr"
+    word: String   => word
 
 receipt = (shelf, name) =>
-    text = file.read!(name) or NoFile(name)?
-    drinks = for line in text.split("\n") and line != "" then read_drink(line)?
+    text = file.read!(name) or NoFile -> name?
+    drinks = [for [i] -> line in text.split("\n") and line != "" then [i] -> read_drink(line)?]
     left = shelf.sell_all(drinks)?
-    rows = for drink in drinks then "{cell(drink.name)}: {cell(drink.price())}"
-    kinds = for [drink] = count in left and count > 0 then drink
+    kinds = for [drink] -> count in left and count > 0 then [drink] -> drink
     still = kinds.join(", ")
-    [...rows, "total: {cell(priced.total(drinks))}", "still on the shelf: {still}"]
+    [
+        for [i] -> drink in drinks then [i] -> "{cell(drink.name)}: {cell(drink.price())}"
+        "total: {cell(priced.total(drinks))}"
+        "still on the shelf: {still}"
+    ]
 
 export main = () =>
-    shelf = Shelf(["tea"] = 5, ["coffee"] = 2)
-    for name in ["ann.txt", "bo.txt", "cia.txt", "dan.txt"] then
+    shelf = Shelf -> ("tea" -> 5, "coffee" -> 2)
+    for _ -> name in ["ann.txt", "bo.txt", "cia.txt", "dan.txt"] then
         receipt!(shelf, name) |>
-            rows     => for row in rows then print!(row)
+            rows     => for _ -> row in rows then print!(row)
             problem? => print!(problem.explain())

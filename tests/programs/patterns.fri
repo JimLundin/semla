@@ -1,38 +1,38 @@
 // Patterns after `or` and `else`, in steps, in keys and inside each other.
-Problem:
+Problem <-
     Down
-    Status: int
-    Text  : string
-Color:
+    Status -> Int
+    Text -> String
+Color <-
     Red
     Green
-Size:
+Size <-
     Low
-Reply:
-    Good: [Color]
-    Bad : Problem
+Reply <-
+    Good -> [Color]
+    Bad -> Problem
 
 load = n =>
     n != 0 or Down?
-    n != 2 or Status(500)?
-    n != 3 or Text("bad")?
+    n != 2 or Status -> 500?
+    n != 3 or Text -> "bad"?
     n
 
 one = n => load(n) or
     Down => 0
     else => 9
 chain = n => load(n) or
-    Down      => 1
-    Status(c) => c
-    else why  => "{why:?}"
+    Down        => 1
+    Status -> c => c
+    else why    => "{why:?}"
 again = n => load(n) or
     Down => load(n + 5) or 7
     else => 7
 some = n => load(n) or
-    Status(404) => 0
-    else why    => if why == Down or why == Text("bad") then -1 else 1
+    Status -> 404 => 0
+    else why      => if why == Down or why == Text -> "bad" then -1 else 1
 partly = n => load(n) or
-    Down       => Status(1)?
+    Down       => Status -> 1?
     else other => other?
 piped = n =>
     x = load(n) or
@@ -49,22 +49,22 @@ pair = line =>
     b
 
 value = (map, key) =>
-    Status(n) = map[key] or "none"?
+    Status -> n = map[key] or "none"?
     n
 
 typed = v =>
-    n: int = v or 0
+    n: Int = v or 0
     n + 1
 
 deep = r => r |>
-    Good([Red, ...]) => "starts red"
-    Good([Green, _]) => "ends green"
-    Bad(Status(404)) => "not found"
-    Bad(Down)        => "down"
-    else             => "else"
+    Good -> [Red, ...]   => "starts red"
+    Good -> [Green, _]   => "ends green"
+    Bad -> Status -> 404 => "not found"
+    Bad -> Down          => "down"
+    else                 => "else"
 
-counted = counts => for [Red] = n in counts then n
-second = xs => for [1] = x in xs then x
+counted = counts => for [Red] -> n in counts
+second = xs => for 1 -> x in xs
 whole = n => if n > 9 then n else Low?
 als = n => whole(n) |>
     x    => x
@@ -75,24 +75,24 @@ told = f => f() or
     why => "[{why}]"
 
 export main = () =>
-    ones = for n in 0..4 then all(n)
-    chains = for n in 0..4 then chain(n)
-    agains = for n in 0..4 then again(n)
-    somes = for n in 0..4 then some(n)
-    partlys = for n in 0..2 then partly(n) or
+    ones = for [i] -> n in 0..4 then [i] -> all(n)
+    chains = for [i] -> n in 0..4 then [i] -> chain(n)
+    agains = for [i] -> n in 0..4 then [i] -> again(n)
+    somes = for [i] -> n in 0..4 then [i] -> some(n)
+    partlys = for [i] -> n in 0..2 then [i] -> partly(n) or
         why => why
-    pipeds = for n in 0..4 then piped(n)
+    pipeds = for [i] -> n in 0..4 then [i] -> piped(n)
     print!("{ones:?} {chains:?} {agains:?}")
     print!("{somes:?} {partlys:?} {pipeds:?}")
     a = told(() => shape("a;bc")?)
     b = told(() => shape("abc")?)
     c = pair("x,y") or "nothing"
     d = pair("x") or "nothing"
-    map = (["a"] = Status(3), ["b"] = Down)
-    e = for key in ["a", "b", "c"] then value(map, key) or 0
+    map = ("a" -> Status -> 3, "b" -> Down)
+    e = for [i] -> key in ["a", "b", "c"] then [i] -> value(map, key) or 0
     print!("{a} {b} {c} {d} {e:?} {typed(4)}")
-    f = for r in [Good([Red]), Good([Green, Red]), Bad(Status(404)), Bad(Down), Good([])] then
-        deep(r)
-    colors = counted(([Red] = 3, [Green] = 4))
+    f = for [i] -> r in [Good -> [Red], Good -> [Green, Red], Bad -> Status -> 404, Bad -> Down, Good -> []] then
+        [i] -> deep(r)
+    colors = counted(([Red] -> 3, [Green] -> 4))
     s = second([5, 6])
     print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")

@@ -1,7 +1,7 @@
 // Noughts and crosses, played by the same solver.
 import solve
 
-Cell:
+Cell <-
     Free
     Cross
     Nought
@@ -10,30 +10,31 @@ Cell.other =
     Cross => Nought
     else  => Cross
 
-Board: (cells: [Cell], turn: Cell)
+Board ->
+    cells -> [Cell]
+    turn -> Cell
 
 // has the player who moved last won?
 Board.lost = board =>
     last = board.turn.other()
-    full = for line in lines and board.owns(line, last) then line
+    full = for _ -> line in lines and board.owns(line, last)
     full.len() > 0?
 
 Board.owns = (board, line, player) =>
     others =
-        for i in line
+        for _ -> i in line
             and cell = board.cells[i] or Free
             and cell != player
-        then i
     others.len() == 0?
 
 Board.solve.moves = board =>
     if board.lost() then
         []
     else
-        for [spot] = Free in board.cells then Board(
-            cells = [...([spot] = board.turn, ...board.cells)]
-            turn  = board.turn.other()
-        )
+        [for [spot] -> Free in board.cells then [spot] -> Board -> (
+            cells -> [...([spot] -> board.turn, ...board.cells)]
+            turn -> board.turn.other()
+        )]
 
 Board.solve.result = board => if board.lost() then -1 else 0
 
@@ -42,6 +43,6 @@ lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4
 export main = () =>
     // Cross has two in a row, and it is Cross's turn
     cells = [Cross, Cross, Free, Nought, Nought, Free, Free, Free, Free]
-    solve.best(Board(cells = cells, turn = Cross)) |>
+    solve.best(Board -> (cells -> cells, turn -> Cross)) |>
         next => print!("{next.cells:?}")
         ?    => print!("no move")

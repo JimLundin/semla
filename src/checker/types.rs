@@ -15,8 +15,8 @@ pub enum Type {
     Never,
     Int,
     Number,
-    /// A number that may be an `int`: all that is known is that something calculates with it. It goes
-    /// where an `int` is wanted.
+    /// A number that may be an `Int`: all that is known is that something calculates with it. It goes
+    /// where an `Int` is wanted.
     SomeNumber,
     Text,
     /// `()` and `[]` are lists of [`Type::Never`].
@@ -30,7 +30,7 @@ pub enum Type {
     Joined(Rc<BTreeSet<Type>>),
     /// All the functions that it can be.
     Function(Rc<BTreeSet<Code>>),
-    /// `[key] = value` on its way to the loop that makes a map of it.
+    /// `[key] -> value` on its way to the loop that makes a map of it.
     Entry(Rc<(Type, Type)>),
     Unknown(Rc<Unknown>),
     /// Too deep to follow. It fits everywhere.
@@ -50,7 +50,7 @@ pub struct Record {
 pub enum Code {
     Written(Callee),
     Native(Native),
-    /// Only its type is known, as for `f: int => string`. The first is a place in
+    /// Only its type is known, as for `f: Int => String`. The first is a place in
     /// [`Checker::signatures`](super::Checker), the second is what `This` stands for.
     Signature(usize, Option<Type>),
 }

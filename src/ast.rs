@@ -39,11 +39,11 @@ pub struct Item {
 pub enum ItemKind {
     /// `import list`
     Import(Ident),
-    /// `Point: (x: int)`, or `Pair<T>: ..` with open types
+    /// `Size <- ..`, `Item -> ..`, or `Pair<T> -> ..` with open types
     Type { name: Ident, open: Vec<Ident>, definition: Type },
     /// `Point.sum = point => ..`
     Method(Method),
-    /// `price: This => number`
+    /// `price: This => Number`
     Trait { name: Ident, signature: Signature },
     /// `total = things => ..`
     Value { name: Ident, value: Expr },
@@ -62,29 +62,29 @@ pub enum TypeKind {
     Int,
     Number,
     String,
-    /// `Item`, `stock.Item` or `Pair<int>`
+    /// `Item`, `stock.Item` or `Pair<Int>`
     Named {
         name: Path,
         open: Vec<Type>,
     },
     /// `[Item]`
     List(Box<Type>),
-    /// `(name: string, [string]: int)`; without rows it is `()`, nothing
+    /// `(name -> String, [String] -> Int)`, or a line for each; without rows it is `()`, nothing
     Product(Vec<Row>),
-    /// `Unpaid` and `Status: int`, each on a line of its own
+    /// `Unpaid` and `Status -> Int`, each on a line of its own
     Variants(Vec<Variant>),
-    /// `number | string`
+    /// `Number | String`
     Either(Vec<Type>),
-    /// `Person & (salary: number)`
+    /// `Person & (salary -> Number)`
     Both(Vec<Type>),
     Function(Box<Signature>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    /// `size: Size = Small`
+    /// `size -> Size = Small`
     Field { private: bool, name: Ident, ty: Type, default: Option<Expr> },
-    /// `[string]: int`
+    /// `[String] -> Int`
     Open { key: Type, value: Type },
 }
 
@@ -111,14 +111,14 @@ pub struct Method {
 pub enum Owner {
     /// `[]`, every list
     List,
-    /// `string`
+    /// `String`
     Text,
     Number,
     /// `Item` or `stock.Item`
     Type(Path),
 }
 
-/// `(int, int) => int ? Problem ! file & net`
+/// `(Int, Int) => Int ? Problem ! file & net`
 #[derive(Clone, Debug, PartialEq)]
 pub struct Signature {
     pub span: Span,
@@ -146,7 +146,7 @@ pub enum ExprKind {
     Name(String),
     /// `Small` or `Drink`, a variant or a type
     Constructor(String),
-    /// `(name = "nut", ["tea"] = 3, ...rest)`; without parts it is `()`, nothing
+    /// `(name -> "nut", "tea" -> 3, ...rest)`, or a line for each; without parts it is `()`, nothing
     Record(Vec<Part>),
     /// `[1, 2, ...more]`
     List(Vec<Part>),
@@ -155,7 +155,9 @@ pub enum ExprKind {
         value: Box<Expr>,
         name: Ident,
     },
-    /// `f(x)`, or `f!(x)` when `effect` is set
+    /// `f(x)`, `f!(x)` when `effect` is set, or `Cash -> 5`, where the function is a [`Constructor`]
+    ///
+    /// [`Constructor`]: ExprKind::Constructor
     Call {
         function: Box<Expr>,
         effect: bool,
@@ -234,30 +236,32 @@ pub enum TextPart {
     Hole { value: Expr, as_data: bool },
 }
 
-/// One of the things between the brackets of a call, a list or a record.
+/// One of the things in a call, a list or a record.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part {
     Value(Expr),
-    /// `count = 3`, or `customer.address.town = x` for something deeper
+    /// `count -> 3`, or `customer.address.town -> x` for something deeper
     Named {
         path: Vec<Ident>,
         value: Expr,
     },
-    /// `["tea"] = 3`
+    /// `"tea" -> 3`, or `[name] -> 3`
     Keyed {
         key: Expr,
         value: Expr,
     },
     /// `...rest`
     Spread(Expr),
+    /// `for [name] -> count in shelf then ..`. What it gives counts as written out here.
+    Rows(Expr),
 }
 
 /// One step in the head of a `for`. Between the steps stands `and`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HeadStep {
-    /// `[key] = item in items`
+    /// `[key] -> item in items`
     Loop {
-        key: Option<Pattern>,
+        key: Pattern,
         pattern: Pattern,
         source: Expr,
     },
@@ -269,15 +273,15 @@ pub enum HeadStep {
     Test(Expr),
 }
 
-/// What a loop gives for each item.
+/// What a loop gives for each entry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
+    /// The entry itself, for a loop without `then`.
+    Same(Span),
+    /// Something to do. The loop gives nothing.
     Value(Expr),
-    /// `[key] = value`, so the loop gives a map
-    Keyed {
-        key: Expr,
-        value: Expr,
-    },
+    /// `[key] -> value`, so the loop gives a map
+    Keyed { key: Expr, value: Expr },
 }
 
 /// `x => ..` and `(a, b) => ..` have one arm, which takes each parameter as a pattern. Otherwise each arm has a line.
@@ -345,11 +349,11 @@ pub struct Pattern {
 /// [`PatternKind::List`] there is no list and no variant that holds something.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PatternKind {
-    /// `_` or `_: number`
+    /// `_` or `_: Number`
     Any {
         ty: Option<Type>,
     },
-    /// `n` or `n: number`
+    /// `n` or `n: Number`
     Name {
         name: Ident,
         ty: Option<Type>,
@@ -357,7 +361,7 @@ pub enum PatternKind {
     /// As written, with the minus.
     Number(String),
     Text(String),
-    /// `Unpaid` or `Status(code)`
+    /// `Unpaid` or `Status -> code`
     Variant {
         name: Path,
         holds: Option<Box<Pattern>>,
@@ -380,7 +384,10 @@ impl Expr {
         let mut parts = |parts: &'a [Part]| {
             for part in parts {
                 match part {
-                    Part::Value(value) | Part::Named { value, .. } | Part::Spread(value) => value.each(visit),
+                    Part::Value(value)
+                    | Part::Named { value, .. }
+                    | Part::Spread(value)
+                    | Part::Rows(value) => value.each(visit),
                     Part::Keyed { key, value } => {
                         key.each(visit);
                         value.each(visit);
@@ -468,6 +475,7 @@ impl Expr {
 impl Outcome {
     pub fn span(&self) -> Span {
         match self {
+            Outcome::Same(span) => *span,
             Outcome::Value(value) => value.span,
             Outcome::Keyed { key, value } => key.span.to(value.span),
         }
@@ -475,6 +483,7 @@ impl Outcome {
 
     fn each<'a>(&'a self, visit: &mut dyn FnMut(&'a Expr)) {
         match self {
+            Outcome::Same(_) => {}
             Outcome::Value(value) => value.each(visit),
             Outcome::Keyed { key, value } => {
                 key.each(visit);

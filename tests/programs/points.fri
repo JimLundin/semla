@@ -1,12 +1,14 @@
 // A point times a number is a point, but a point times a point is a number.
 
-export Point: (x: number, y: number)
+export Point ->
+    x -> Number
+    y -> Number
 
 Point.times =
-    (p, n: number) => Point(x = p.x * n, y = p.y * n)
+    (p, n: Number) => Point -> (x -> p.x * n, y -> p.y * n)
     (p, q: Point)  => p.x * q.x + p.y * q.y
 
 export main = () =>
-    p = Point(x = 1, y = 2)
+    p = Point -> (x -> 1, y -> 2)
     q = p.times(3)
     print!("{q.x} {q.y} {p.times(q)}")

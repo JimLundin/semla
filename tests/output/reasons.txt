@@ -1,4 +1,4 @@
-(["1"] = 1, ["x"] = 0) (["1"] = "1", ["x"] = "\"x\" is not a whole number") [-1, 1, 500]
-Wrapped(Down)
-[2, 2, 3] 7 1 Status(500)
-1000 2 yes no Down none b Status(500)
+("1" -> 1, "x" -> 0) ("1" -> "1", "x" -> "\"x\" is not a whole number") [-1, 1, 500]
+Wrapped -> Down
+([[0, 0]] -> 2, [[0, 1]] -> 2, [[1, 0]] -> 3) 7 1 Status -> 500
+1000 2 yes no Down none b Status -> 500

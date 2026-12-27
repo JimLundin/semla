@@ -1,7 +1,7 @@
 //! Turns line breaks and indentation into tokens.
 //!
 //! - A new line does what a comma does, if it starts where the one before it started: [`Kind::Next`].
-//! - After `=>`, `then`, `else`, `|>` and `:`, a new line further in opens a body: [`Kind::Indent`]
+//! - After `=>`, `->`, `<-`, `then`, `else` and `|>`, a new line further in opens a body: [`Kind::Indent`]
 //!   and [`Kind::Outdent`]. After `=` and `or` it does so if it is an arm.
 //! - Any other line further in goes on with the line above, and so does one that starts with a dot.
 
@@ -226,7 +226,7 @@ impl Arranger<'_> {
 fn opens_body(tokens: &[Token], index: usize) -> bool {
     let Some(previous) = index.checked_sub(1).map(|previous| tokens[previous].kind) else { return false };
     match previous {
-        Kind::Arrow | Kind::Then | Kind::Else | Kind::PipeInto | Kind::Colon => true,
+        Kind::Arrow | Kind::Holds | Kind::OneOf | Kind::Then | Kind::Else | Kind::PipeInto => true,
         Kind::Is | Kind::Or => starts_arm(tokens, index),
         _ => false,
     }

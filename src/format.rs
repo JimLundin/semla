@@ -1,6 +1,7 @@
 //! Writes a program in the standard layout.
 //!
-//! Spaces, indentation, columns, and the lines of every `for` and `if` follow from the program.
+//! Spaces, indentation, the columns of arms, and the lines of every `for` and `if` follow from the
+//! program, and so does the empty line after a value that is written on several lines.
 //! Other line breaks, comments and single empty lines stay where they were written.
 
 use crate::diagnostic::{Diagnostic, Span};
@@ -10,7 +11,7 @@ use crate::parser::{BodyKind, Head, Parsed, parse_with_marks};
 /// The longest line a `for` or an `if` may make.
 pub const WIDTH: usize = 100;
 /// The most spaces that lining up in columns may add to a line.
-const MOST_PADDING: usize = 12;
+const MOST_PADDING: usize = 16;
 const STEP: usize = 4;
 
 /// The program in the standard layout, or what is wrong with it if it can't be read.
@@ -141,6 +142,8 @@ struct Formatter<'a> {
     body_end: Vec<Option<usize>>,
     /// For each `and`, `then` and `else` of an `if` or `for`: where that starts, and the extra indent.
     step_of: Vec<Option<(usize, usize)>>,
+    /// The tokens that start a line right after a value with its parts on lines further in.
+    after_value: Vec<bool>,
 }
 
 impl<'a> Formatter<'a> {
@@ -163,13 +166,20 @@ impl<'a> Formatter<'a> {
             for and in &head.ands {
                 step_of[*and] = Some((head.start, STEP));
             }
-            step_of[head.then] = Some((head.start, 0));
-            if let Some(otherwise) = head.otherwise {
-                step_of[otherwise] = Some((head.start, 0));
+            for step in head.then.into_iter().chain(head.otherwise) {
+                step_of[step] = Some((head.start, 0));
             }
         }
-        let first = tokens.iter().map(|token| token.first).collect();
-        Formatter { source, parsed, tokens, heads, first, after_comment, body_end, step_of }
+        let first: Vec<bool> = tokens.iter().map(|token| token.first).collect();
+        let mut after_value = vec![false; tokens.len()];
+        for body in &parsed.marks.bodies {
+            // An empty line was asked for between statements only, not between the parts of a value.
+            if body.kind == BodyKind::Held && first[body.opener + 1] && parsed.marks.steps.contains(&body.end)
+            {
+                after_value[body.end] = true;
+            }
+        }
+        Formatter { source, parsed, tokens, heads, first, after_comment, body_end, step_of, after_value }
     }
 
     fn kind(&self, token: usize) -> Kind {
@@ -248,6 +258,8 @@ impl<'a> Formatter<'a> {
                 None => levels.push((0, 0)),
             }
             let mut commented = false;
+            // Comments at the level of the next statement belong to it, so the empty line comes first.
+            let mut needs_empty = self.after_value.get(token) == Some(&true);
             while let Some(comment) = comments.next_if(|comment| comment.before == token) {
                 let text = &self.source[comment.span.start..comment.span.end];
                 match lines.last_mut() {
@@ -258,9 +270,12 @@ impl<'a> Formatter<'a> {
                     }
                     _ => {
                         let empty = self.empty_line(written, comment.span.start);
+                        let own_indent = Self::comment_indent(comment, &levels);
+                        let is_needed = needs_empty && own_indent == indent;
+                        needs_empty &= !is_needed;
                         lines.push(Line {
-                            empty_before: empty && (commented || !opened) && !lines.is_empty(),
-                            indent: Self::comment_indent(comment, &levels),
+                            empty_before: is_needed || empty && (commented || !opened) && !lines.is_empty(),
+                            indent: own_indent,
                             words: vec![Word { token: None, gap: 0, text }],
                         });
                         commented = true;
@@ -283,7 +298,7 @@ impl<'a> Formatter<'a> {
                 let empty = self.empty_line(written, here.span.start);
                 let starts_item = previous.is_none() || self.parsed.starts_item[token];
                 lines.push(Line {
-                    empty_before: empty && starts_item && !lines.is_empty(),
+                    empty_before: needs_empty || empty && starts_item && !lines.is_empty(),
                     indent,
                     words: vec![word],
                 });
@@ -374,7 +389,7 @@ impl<'a> Formatter<'a> {
 
     // --- columns
 
-    /// Lines up short arms, fields and entries that stand one per line.
+    /// Lines up short arms that stand one per line.
     fn line_up(&self, lines: &mut [Line<'a>]) {
         // For each token, its line and its place among the words there.
         let mut places = vec![(0, 0); self.tokens.len()];
@@ -385,28 +400,24 @@ impl<'a> Formatter<'a> {
                 }
             }
         }
-        let mut blocks: Vec<Block> = Vec::new();
         for body in &self.parsed.marks.bodies {
-            if body.kind != BodyKind::Steps {
-                blocks.push(Block { open: body.opener, end: body.end, arms: body.kind == BodyKind::Arms });
-            }
-        }
-        for open in 0..self.tokens.len() {
-            if self.kind(open) == Kind::OpenRound {
-                blocks.push(Block { open, end: self.parsed.partner[open], arms: false });
-            }
-        }
-        for block in blocks {
-            for (token, padding) in self.padding(&block, lines, &places) {
-                let (line, place) = places[token];
-                lines[line].words[place].gap += padding;
+            if body.kind == BodyKind::Arms {
+                for (token, padding) in self.padding(body.opener, body.end, lines, &places) {
+                    let (line, place) = places[token];
+                    lines[line].words[place].gap += padding;
+                }
             }
         }
     }
 
-    /// The spaces to add before the `=>`, `:` or `=` of each line in a block.
-    fn padding(&self, block: &Block, lines: &[Line], places: &[(usize, usize)]) -> Vec<(usize, usize)> {
-        let Block { open, end, arms } = *block;
+    /// The spaces to add before the `=>` of each arm. The arms stand after `open`, up to `end`.
+    fn padding(
+        &self,
+        open: usize,
+        end: usize,
+        lines: &[Line],
+        places: &[(usize, usize)],
+    ) -> Vec<(usize, usize)> {
         let starts_line = |token: usize| places[token].1 == 0;
         if open + 1 >= end || !starts_line(open + 1) {
             return Vec::new();
@@ -421,20 +432,14 @@ impl<'a> Formatter<'a> {
         let mut token = open + 1;
         while token < end {
             if token == open + 1 || self.parsed.starts_item[token] && starts_line(token) {
-                members.push(Member { line: places[token].0, arrow: None, colon: None, is: None });
+                members.push(Member { line: places[token].0, arrow: None });
             }
             let Some(member) = members.last_mut() else { return Vec::new() };
             if !self.is_spare_comma(token) && places[token].0 != member.line {
                 return Vec::new();
             }
-            let mark = match self.kind(token) {
-                Kind::Arrow => Some(&mut member.arrow),
-                Kind::Colon => Some(&mut member.colon),
-                Kind::Is => Some(&mut member.is),
-                _ => None,
-            };
-            if let Some(mark) = mark {
-                mark.get_or_insert(token);
+            if self.kind(token) == Kind::Arrow {
+                member.arrow.get_or_insert(token);
             }
             if self.kind(token).opens() {
                 token = self.parsed.partner[token];
@@ -447,8 +452,7 @@ impl<'a> Formatter<'a> {
 
         let mut marks = Vec::new();
         for member in &members {
-            let mark = if arms { member.arrow } else { member.colon.into_iter().chain(member.is).min() };
-            if let Some(mark) = mark {
+            if let Some(mark) = member.arrow {
                 marks.push((mark, column(&lines[member.line], places[mark].1)));
             }
         }
@@ -488,11 +492,11 @@ impl<'a> Formatter<'a> {
     }
 
     fn problem(&self, page: &Page, head: &Head) -> Option<Problem> {
-        let steps = || head.ands.iter().copied().chain([head.then]);
-        let below = self.starts_line(head.then + 1);
+        let steps = || head.ands.iter().copied().chain(head.then);
+        let below = self.gives_below(head);
         let fits = self.fits(page, head, below);
         let starts = self.starts_line(head.start);
-        let comment_inside = (head.start + 1..=head.then).any(|token| self.after_comment[token]);
+        let comment_inside = (head.start + 1..=self.last_step(head)).any(|token| self.after_comment[token]);
 
         let stacked = match head.ands.len() {
             0 => false,
@@ -529,7 +533,7 @@ impl<'a> Formatter<'a> {
         let misplaced = |token: usize, extra| self.starts_line(token) && page.column(token) != column + extra;
         if starts
             && (head.ands.iter().any(|token| misplaced(*token, STEP))
-                || misplaced(head.then, 0)
+                || head.then.is_some_and(|token| misplaced(token, 0))
                 || head.otherwise.is_some_and(|token| misplaced(token, 0)))
         {
             return Some(Problem::Column);
@@ -537,10 +541,20 @@ impl<'a> Formatter<'a> {
         if !on_lines && fits && starts && !self.after_comment[head.start] && self.follows_is(head.start) {
             return Some(Problem::Pull);
         }
-        if head.ands.is_empty() && !fits && !below {
+        if head.ands.is_empty() && !fits && !below && head.then.is_some() {
             return Some(Problem::Below);
         }
         None
+    }
+
+    /// Whether what it gives stands on the line after `then`.
+    fn gives_below(&self, head: &Head) -> bool {
+        head.then.is_some_and(|then| self.starts_line(then + 1))
+    }
+
+    /// Its `then`, or without one its last `and`.
+    fn last_step(&self, head: &Head) -> usize {
+        head.then.or(head.ands.last().copied()).unwrap_or(head.start)
     }
 
     fn follows_is(&self, token: usize) -> bool {
@@ -568,7 +582,7 @@ impl<'a> Formatter<'a> {
             }
         }
 
-        let marks = head.ands.iter().copied().chain([head.then]).chain(head.otherwise);
+        let marks = head.ands.iter().copied().chain(head.then).chain(head.otherwise);
         let mut from = head.start;
         for mark in marks {
             line.push_str(text(from, mark - 1));
@@ -586,7 +600,7 @@ impl<'a> Formatter<'a> {
     }
 
     fn solve(&mut self, problem: Problem, head: &Head) {
-        let steps: Vec<usize> = head.ands.iter().copied().chain([head.then]).chain(head.otherwise).collect();
+        let steps: Vec<usize> = head.ands.iter().copied().chain(head.then).chain(head.otherwise).collect();
         match problem {
             Problem::Start => {
                 self.first[head.start] = true;
@@ -608,7 +622,7 @@ impl<'a> Formatter<'a> {
                 }
             }
             Problem::Join => {
-                let below = self.starts_line(head.then + 1);
+                let below = self.gives_below(head);
                 for token in steps {
                     if !(below && Some(token) == head.otherwise) {
                         self.first[token] = false;
@@ -617,7 +631,9 @@ impl<'a> Formatter<'a> {
             }
             Problem::Pull => self.first[head.start] = false,
             Problem::Below => {
-                self.first[head.then + 1] = true;
+                if let Some(then) = head.then {
+                    self.first[then + 1] = true;
+                }
                 if let Some(otherwise) = head.otherwise {
                     self.first[otherwise] = true;
                     self.first[otherwise + 1] = true;
@@ -629,20 +645,10 @@ impl<'a> Formatter<'a> {
     }
 }
 
-/// The arms under a token, the lines of a type, or what stands between two brackets.
-struct Block {
-    open: usize,
-    /// The first token after it, or the bracket that closes it.
-    end: usize,
-    arms: bool,
-}
-
-/// The marks of one line in a block.
+/// One arm.
 struct Member {
     line: usize,
     arrow: Option<usize>,
-    colon: Option<usize>,
-    is: Option<usize>,
 }
 
 /// Where a word starts on its line.

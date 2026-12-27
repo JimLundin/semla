@@ -21,13 +21,13 @@ fn values_inside_a_text_are_code() {
 
 #[test]
 fn a_name_that_looks_like_a_type_is_a_name() {
-    let source = "Row: (number: int, name: string = \"\")\nnext = (number, n: number) => number + n";
-    assert_eq!(pieces(source, Color::Type), ["Row", "int", "string", "number"]);
+    let source = "Row -> (number -> Int, name -> String = \"\")\nnext = (int, n: Number) => int + n";
+    assert_eq!(pieces(source, Color::Type), ["Row", "Int", "String", "Number"]);
 }
 
 #[test]
 fn functions_are_colored_where_they_are_named_and_called() {
-    let source = "a = (x, y) => b!(x.c())\nd =\n    0 => 1\ne = (f = a)\nprice: This => int ! file & net";
+    let source = "a = (x, y) => b!(x.c())\nd =\n    0 => 1\ne = (f = a)\nprice: This => Int ! file & net\nx = Sent -> (y -> z)";
     assert_eq!(pieces(source, Color::Function), ["a", "b", "c", "d", "price", "file", "net"]);
 }
 
@@ -48,15 +48,17 @@ fn a_file_that_is_not_rostfri_has_no_colors() {
 
 #[test]
 fn a_method_has_the_colors_of_its_type_and_a_function() {
-    let source = "X.b =\n    x: int => int\nnumber.p.c = x => string.d\n[].string = x => x";
-    assert_eq!(pieces(source, Color::Type), ["X", "int", "number"]);
+    let source = "X.b =\n    x: Int => int\nNumber.p.c = x => string.d\n[].string = x => x";
+    assert_eq!(pieces(source, Color::Type), ["X", "Int", "Number"]);
     assert_eq!(pieces(source, Color::Function), ["b", "c", "string"]);
 }
 
 #[test]
 fn an_arrow_stands_in_a_type_or_before_a_value() {
-    let source =
-        "export p: (This, int => int) => int\na = int: int => int\nb =\n    c: int => int\nX: (d: int)";
-    assert_eq!(pieces(source, Color::Type), ["This", "int", "int", "int", "int", "int", "X", "int"]);
+    let source = "export p: (This, Int => Int) => Int\na = Cash -> n: Int => n\nb =\n    c: Int => c\nX -> (d -> Int)\nY <-\n    Z -> [String] -> Int";
+    assert_eq!(
+        pieces(source, Color::Type),
+        ["This", "Int", "Int", "Int", "Cash", "Int", "Int", "X", "Int", "Y", "Z", "String", "Int"]
+    );
     assert_eq!(pieces(source, Color::Function), ["p", "a", "b"]);
 }

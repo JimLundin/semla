@@ -167,22 +167,20 @@ impl<'p> Checker<'p> {
     pub(super) fn show(&self, ty: &Type, letters: &mut Letters) -> String {
         match self.settled(ty) {
             Type::Never => "never".to_string(),
-            Type::Int => "int".to_string(),
-            Type::Number | Type::SomeNumber => "number".to_string(),
-            Type::Text => "string".to_string(),
+            Type::Int => "Int".to_string(),
+            Type::Number | Type::SomeNumber => "Number".to_string(),
+            Type::Text => "String".to_string(),
             Type::List(item) if *item == Type::Never => "()".to_string(),
             Type::List(item) => format!("[{}]", self.show(&item, letters)),
             Type::Map(both) | Type::Entry(both) => {
-                format!("([{}]: {})", self.show(&both.0, letters), self.show(&both.1, letters))
+                self.show_row(&format!("[{}]", self.show(&both.0, letters)), &both.1, letters)
             }
             Type::Record(record) => {
-                let mut rows: Vec<String> = record
-                    .fields
-                    .iter()
-                    .map(|(name, ty)| format!("{name}: {}", self.show(ty, letters)))
-                    .collect();
+                let mut rows: Vec<String> =
+                    record.fields.iter().map(|(name, ty)| self.show_row(name, ty, letters)).collect();
                 if let Some((key, value)) = &record.open {
-                    rows.push(format!("[{}]: {}", self.show(key, letters), self.show(value, letters)));
+                    let key = format!("[{}]", self.show(key, letters));
+                    rows.push(self.show_row(&key, value, letters));
                 }
                 format!("({})", rows.join(", "))
             }
@@ -190,8 +188,11 @@ impl<'p> Checker<'p> {
             Type::Joined(parts) => {
                 let mut shown: Vec<String> = Vec::new();
                 for ty in parts.iter() {
-                    let text =
-                        if *ty == Type::Any { "..".to_string() } else { closed(self.show(ty, letters)) };
+                    let text = if *ty == Type::Any {
+                        "..".to_string()
+                    } else {
+                        closed(self.show(ty, letters), &["=>", "->"])
+                    };
                     // An unknown type that is used as a list looks like any other list.
                     if !shown.contains(&text) {
                         shown.push(text);
@@ -211,6 +212,11 @@ impl<'p> Checker<'p> {
             Type::Unknown(unknown) => self.show_unknown(&unknown, letters),
             Type::Any => "anything".to_string(),
         }
+    }
+
+    /// `name -> String` or `[String] -> Int`
+    fn show_row(&self, before: &str, value: &Type, letters: &mut Letters) -> String {
+        format!("{before} -> {}", closed(self.show(value, letters), &["=>"]))
     }
 
     fn show_unknown(&self, unknown: &Rc<Unknown>, letters: &mut Letters) -> String {
@@ -242,7 +248,7 @@ impl<'p> Checker<'p> {
                 other => self.show(&other, letters),
             };
             let item = Type::Unknown(Rc::new(Unknown::Item(unknown.clone())));
-            return format!("([{key}]: {})", self.show(&item, letters));
+            return self.show_row(&format!("[{key}]"), &item, letters);
         }
         if asks.iter().any(|ask| matches!(ask, Ask::Items | Ask::Lookup(_))) {
             return format!(
@@ -265,7 +271,7 @@ impl<'p> Checker<'p> {
         self.asks.values().any(|asks| asks.iter().any(as_key))
     }
 
-    /// `(A, int) => B ? E`, for an unknown function.
+    /// `(A, Int) => B ? E`, for an unknown function.
     fn show_call(&self, takes: &[Type], result: &Rc<Unknown>, letters: &mut Letters) -> String {
         let source = Some(result.clone());
         let outcome = Outcome {
@@ -279,14 +285,14 @@ impl<'p> Checker<'p> {
     fn show_function(&self, takes: &[Type], outcome: &Outcome, letters: &mut Letters) -> String {
         let takes: Vec<String> = takes.iter().map(|ty| self.show(ty, letters)).collect();
         let takes = match &takes[..] {
-            [only] if only != "()" => closed(only.clone()),
+            [only] if only != "()" => closed(only.clone(), &["=>"]),
             all => format!("({})", all.join(", ")),
         };
         let gives = self.show(&outcome.gives, letters);
         let fails = self.failures(&outcome.fails, letters);
         // Without brackets, a `?` or a `!` would belong to the function that it gives.
         let is_plain = fails.is_none() && self.effects(&outcome.outside).is_none();
-        let mut text = format!("{takes} => {}", if is_plain { gives } else { closed(gives) });
+        let mut text = format!("{takes} => {}", if is_plain { gives } else { closed(gives, &["=>"]) });
         if let Some(fails) = fails {
             text.push_str(&format!(" ? {fails}"));
         }
@@ -354,7 +360,7 @@ impl<'p> Checker<'p> {
                 match ask {
                     Ask::Field(name) => {
                         let ty = Type::Unknown(Rc::new(Unknown::Field(unknown.clone(), name.clone())));
-                        has.push(format!("{name}: {}", self.show(&ty, letters)));
+                        has.push(self.show_row(name, &ty, letters));
                     }
                     Ask::Method(name, takes) => {
                         let result = Rc::new(Unknown::Method(unknown.clone(), name.clone(), takes.clone()));
@@ -473,8 +479,8 @@ impl<'p> Checker<'p> {
         }
         if types.len() > 1 {
             types.retain(|ty| ty != "()");
-            if types.iter().any(|ty| ty == "number") {
-                types.retain(|ty| ty != "int");
+            if types.iter().any(|ty| ty == "Number") {
+                types.retain(|ty| ty != "Int");
             }
         }
         let mut text = match types.is_empty() {
@@ -498,18 +504,19 @@ impl<'p> Checker<'p> {
     }
 }
 
-/// The type of a function needs brackets next to a `|`, or before another `=>`.
-fn closed(text: String) -> String {
+/// A type in brackets, if one of these marks stands in it outside of its own brackets. A function or
+/// a map needs that next to a `|`, and a function also before another `=>` or after a `->`.
+fn closed(text: String, marks: &[&str]) -> String {
     let mut depth = 0;
-    let mut previous = ' ';
-    for letter in text.chars() {
+    for (at, letter) in text.char_indices() {
         match letter {
             '(' | '[' => depth += 1,
             ')' | ']' => depth -= 1,
-            '>' if depth == 0 && previous == '=' => return format!("({text})"),
+            _ if depth == 0 && marks.iter().any(|mark| text[at..].starts_with(mark)) => {
+                return format!("({text})");
+            }
             _ => {}
         }
-        previous = letter;
     }
     text
 }

@@ -64,7 +64,7 @@ fn the_programs_have_no_mistakes() {
             count += 1;
         }
     }
-    assert_eq!(count, 34);
+    assert_eq!(count, 35);
 }
 
 #[test]

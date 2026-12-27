@@ -1,21 +1,21 @@
 import file
 import net
 
-NetError:
+NetError <-
     Down
-    Status: int
-FileError:
-    Missing: string
+    Status -> Int
+FileError <-
+    Missing -> String
     Full
-ParseError:
+ParseError <-
     Empty
 
 get = url =>
     url != "" or Down?
-    url != "old" or Status(404)?
+    url != "old" or Status -> 404?
     net.get!(url) or Down?
 save = (name, page) =>
-    name != "" or Missing("no name")?
+    name != "" or Missing -> "no name"?
     file.write!(name, page) or Full?
 // passes on both kinds without any wrapping
 load = (url, name) =>
@@ -25,16 +25,16 @@ load = (url, name) =>
 // a longer list takes everything from a shorter one
 load_all = (urls, name) =>
     urls.len() > 0 or Empty?
-    for url in urls then load!(url, name)?
+    for [i] -> url in urls then [i] -> load!(url, name)?
 retry = (tries, step) =>
     step!() or error =>
         if tries > 1 then retry!(tries - 1, step)? else error?
 explain = (url, name) =>
     retry!(5, () => load!(url, name)?) or
-        Down          => "no network"
-        Status(code)  => "the server said {code}"
-        Missing(file) => "file: {file}"
-        else          => "something else"
+        Down            => "no network"
+        Status -> code  => "the server said {code}"
+        Missing -> file => "file: {file}"
+        else            => "something else"
 export main = () =>
     print!(explain!("a.com", "a.txt"))
     print!(explain!("a.com", ""))

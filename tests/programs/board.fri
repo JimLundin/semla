@@ -1,7 +1,6 @@
 // Noughts and crosses. The computer looks at every possible game.
-import list
 
-Cell:
+Cell <-
     Free
     Cross
     Nought
@@ -15,42 +14,43 @@ Cell.sign =
     Cross  => "x"
     Nought => "o"
 
-Outcome:
-    Won: Cell
+Outcome <-
+    Won -> Cell
     Draw
     Going
 
-Board: [Cell]
+Board -> [Cell]
 
 Board.cell = (board, spot) =>
     board[spot] or Free
 
 Board.place = (board, spot, player) =>
-    Board([...([spot] = player, ...board)])
+    Board -> [...([spot] -> player, ...board)]
 
 Board.free = board =>
-    for [spot] = Free in board then spot
+    for [spot] -> Free in board then [spot] -> spot
 
 Board.outcome = board =>
-    rows = for line in lines then for i in line then board.cell(i)
-    winners =
-        for row in rows
-            and mark in [Cross, Nought]
+    rows = for [j] -> line in lines then [j] -> for [k] -> i in line then [k] -> board.cell(i)
+    winners = [
+        for [i] -> row in rows
+            and [j] -> mark in [Cross, Nought]
             and row == [mark, mark, mark]
-        then mark
+        then [[i, j]] -> mark
+    ]
     winners |>
-        [winner, ...] => Won(winner)
+        [winner, ...] => Won -> winner
         []            => if board.free().len() == 0 then Draw else Going
 
 Board.score = (board, player) => board.outcome() |>
-    Won(winner) => if winner == player then 1 else -1
+    Won -> winner => if winner == player then 1 else -1
     Draw => 0
     Going =>
         reply = board.best(player)
         reply.score
 
 Board.best = (board, player) =>
-    board.best_of(player, board.free(), (spot = -1, score = -2))
+    board.best_of(player, [...board.free()], (spot -> -1, score -> -2))
 
 // looks no further once it has found a win
 Board.best_of = (board, player, spots, found) => spots |>
@@ -58,25 +58,30 @@ Board.best_of = (board, player, spots, found) => spots |>
     [spot, ...rest] =>
         after = board.place(spot, player)
         mine = -after.score(player.other())
-        next = if mine > found.score then (spot = spot, score = mine) else found
+        next = if mine > found.score then (spot -> spot, score -> mine) else found
         if mine == 1 then next else board.best_of(player, rest, next)
 
 Board.draw = board =>
-    signs = for [spot] = mark in board then
-        if spot == 2 or spot == 5 then "{mark.sign()}/" else mark.sign()
+    signs = for [spot] -> mark in board then
+        [spot] -> if spot == 2 or spot == 5 then "{mark.sign()}/" else mark.sign()
     signs.join("")
 
 // every way the other player can answer; gives how each game ended for the computer
 Board.all_games = (board, computer, turn) => board.outcome() |>
-    Won(winner) => [if winner == computer then 1 else -1]
+    Won -> winner => [if winner == computer then 1 else -1]
     Draw => [0]
     Going =>
         if turn == computer then
             board.place(board.best(turn).spot, turn).all_games(computer, turn.other())
         else
-            for spot in board.free()
-                and g in board.place(spot, turn).all_games(computer, turn.other())
-            then g
+            board.next_games(computer, turn)
+
+Board.next_games = (board, computer, turn) =>
+    [
+        for [i] -> spot in board.free()
+            and [j] -> g in board.place(spot, turn).all_games(computer, turn.other())
+        then [[i, j]] -> g
+    ]
 
 Board.play = (board, turn) => board.outcome() |>
     Going =>
@@ -89,9 +94,9 @@ Board.play = (board, turn) => board.outcome() |>
 lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
 
 export main = () =>
-    empty = Board(for i in 0..9 then Free)
+    empty = Board -> for [j] -> i in 0..9 then [j] -> Free
     empty.play!(Cross)
     games = empty.all_games(Nought, Cross)
-    lost = list.len(for g in games and g < 0 then g)
-    won = list.len(for g in games and g > 0 then g)
-    print!("{games.len()} games, won {won}, lost {lost}")
+    lost = for _ -> g in games and g < 0
+    won = for _ -> g in games and g > 0
+    print!("{games.len()} games, won {won.len()}, lost {lost.len()}")

@@ -16,7 +16,7 @@ use crate::number::Number;
 use crate::program::{
     Candidate, Fields, Found, Holder, Meaning, Native, Problem, Program, Shape, TypeId, fields,
 };
-use crate::value::{Function, List, Product, Value, Variant, Wrapped};
+use crate::value::{Function, List, Product, Value, Variant, Wrapped, gives_nothing};
 use crate::world::{Request, World};
 
 /// The stack that a program runs on. Calls inside calls use it up; calls on a last line don't.
@@ -61,9 +61,11 @@ enum Done<'p> {
 
 /// A `for`, or what is left of it after some of its steps.
 #[derive(Clone, Copy)]
-struct Repeated<'p> {
+struct Repeated<'a, 'p> {
     steps: &'p [HeadStep],
     gives: &'p Outcome,
+    /// The key and the value that the last of its loops has come to.
+    row: Option<&'a (Value<'p>, Value<'p>)>,
 }
 
 struct Call<'p> {
@@ -545,7 +547,9 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 }
                 return self.run(scope, then, last);
             }
-            ExprKind::For { steps, gives } => self.repeat(scope, expr.span, Repeated { steps, gives })?,
+            ExprKind::For { steps, gives } => {
+                self.repeat(scope, expr.span, Repeated { steps, gives, row: None })?
+            }
         };
         Ok(Done::Value(value))
     }
@@ -600,7 +604,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
 
     fn list(&mut self, scope: &mut Scope<'p>, parts: &'p [Part]) -> Result<'p, Value<'p>> {
         // `[...items]` is the list itself.
-        if let [Part::Spread(expr)] = parts {
+        if let [Part::Spread(expr) | Part::Rows(expr)] = parts {
             let value = self.eval(scope, expr)?;
             return self.items(scope.module, &value, expr.span).map(Value::List);
         }
@@ -608,7 +612,10 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         for part in parts {
             match part {
                 Part::Value(value) => items.push(self.data(scope, value)?),
-                Part::Spread(expr) | Part::Named { value: expr, .. } | Part::Keyed { value: expr, .. } => {
+                Part::Spread(expr)
+                | Part::Rows(expr)
+                | Part::Named { value: expr, .. }
+                | Part::Keyed { value: expr, .. } => {
                     let value = self.eval(scope, expr)?;
                     items.extend_from_slice(&self.items(scope.module, &value, expr.span)?);
                 }
@@ -652,6 +659,18 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                         return Err(self.twice(scope.module, written.span, &key));
                     }
                     keyed.insert(key, value);
+                }
+                Part::Rows(expr) => {
+                    let value = self.eval(scope, expr)?;
+                    let Some(rows) = value.entries() else {
+                        return Err(self.not_items(scope.module, &value, expr.span));
+                    };
+                    for (key, value) in rows {
+                        if keyed.contains_key(&key) {
+                            return Err(self.twice(scope.module, expr.span, &key));
+                        }
+                        keyed.insert(key, value);
+                    }
                 }
                 Part::Spread(expr) => {
                     let value = self.eval(scope, expr)?;
@@ -855,16 +874,25 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         Ok(result)
     }
 
-    fn repeat(&mut self, scope: &mut Scope<'p>, span: Span, repeated: Repeated<'p>) -> Result<'p, Value<'p>> {
+    fn repeat(
+        &mut self,
+        scope: &mut Scope<'p>,
+        span: Span,
+        repeated: Repeated<'_, 'p>,
+    ) -> Result<'p, Value<'p>> {
         let mut found = Vec::new();
         self.steps(scope, repeated, &mut found)?;
         if !found.iter().any(|item| matches!(item, Value::Entry(_))) {
-            return Ok(Value::list(found));
+            if found.iter().all(gives_nothing) {
+                return Ok(Value::nothing());
+            }
+            let message = "after `then` stands a key and a value, `[key] -> value`";
+            return Err(self.mistake(scope.module, repeated.gives.span(), message));
         }
         let mut entries = BTreeMap::new();
         for item in found {
             let Value::Entry(entry) = item else {
-                let message = "this loop gives a key for some items, but not for all of them";
+                let message = "this loop gives a key for some rows, but not for all of them";
                 return Err(self.mistake(scope.module, span, message));
             };
             let (key, value) = (entry.0.clone(), entry.1.clone());
@@ -876,16 +904,19 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         Ok(Value::product(BTreeMap::new(), entries))
     }
 
-    /// Goes through the steps of a `for` from left to right, and adds what it gives for each item.
+    /// Goes through the steps of a `for` from left to right, and adds what it gives for each row.
     fn steps(
         &mut self,
         scope: &mut Scope<'p>,
-        Repeated { steps, gives }: Repeated<'p>,
+        Repeated { steps, gives, row }: Repeated<'_, 'p>,
         found: &mut Vec<Value<'p>>,
     ) -> Result<'p, ()> {
         let names = scope.values.len();
         let Some((step, rest)) = steps.split_first() else {
             let done = match gives {
+                Outcome::Same(_) => {
+                    Done::Value(row.map_or(Value::nothing(), |row| Value::Entry(Rc::new(row.clone()))))
+                }
                 Outcome::Keyed { key, value } => Done::Value(self.entry_of(scope, key, value)?),
                 Outcome::Value(expr) => self.run(scope, expr, false)?,
             };
@@ -897,7 +928,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             found.push(item);
             return Ok(());
         };
-        let rest = Repeated { steps: rest, gives };
+        let rest = Repeated { steps: rest, gives, row };
         match step {
             HeadStep::Test(expr) => {
                 if self.test(scope, expr)?.is_ok() {
@@ -917,11 +948,9 @@ impl<'a, 'p> Interpreter<'a, 'p> {
                 let Some(entries) = value.entries() else {
                     return Err(self.not_items(scope.module, &value, source.span));
                 };
-                for (at, item) in entries {
-                    if key.as_ref().is_none_or(|key| self.fits(scope, key, &at))
-                        && self.fits(scope, pattern, &item)
-                    {
-                        self.steps(scope, rest, found)?;
+                for row in entries {
+                    if self.fits(scope, key, &row.0) && self.fits(scope, pattern, &row.1) {
+                        self.steps(scope, Repeated { row: Some(&row), ..rest }, found)?;
                     }
                     scope.values.truncate(names);
                 }
@@ -1105,7 +1134,8 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             let (Part::Value(value)
             | Part::Named { value, .. }
             | Part::Keyed { value, .. }
-            | Part::Spread(value)) = argument;
+            | Part::Spread(value)
+            | Part::Rows(value)) = argument;
             values.push(self.eval(scope, value)?);
         }
         let Value::Function(called) = called else {
@@ -1205,7 +1235,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
             return self.make_product(scope, Some(id), info.name, info.module, expected, parts, span);
         }
         let value = match parts {
-            [Part::Value(value)] => self.data(scope, value)?.plain().clone(),
+            [Part::Value(value) | Part::Rows(value)] => self.data(scope, value)?.plain().clone(),
             _ => {
                 let (fields, entries) = self.parts(scope, parts, span)?;
                 Value::product(fields, entries)
@@ -1224,6 +1254,7 @@ impl<'a, 'p> Interpreter<'a, 'p> {
         let info = &self.program.variants[id.0];
         let holds = match (parts, info.holds) {
             ([Part::Value(value)], _) => self.data(scope, value)?,
+            ([Part::Rows(value)], Some(Type { kind: TypeKind::List(_), .. })) => self.data(scope, value)?,
             (_, Some(Type { kind: TypeKind::Product(rows), .. })) => {
                 let expected = fields(rows);
                 self.make_product(scope, None, info.name, info.module, &expected, parts, span)?

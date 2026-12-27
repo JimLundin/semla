@@ -1,64 +1,63 @@
 // Turns notes written in Markdown into web pages, with an index and a check for broken links.
 import file
 
-Note: (
-    name : string
-    title: string
-    lines: [string]
-)
+Note ->
+    name -> String
+    title -> String
+    lines -> [String]
 
 // the target of every link in the note
 Note.links = note =>
-    for line in note.lines and target in targets(line.chars()) then target
+    for [i] -> line in note.lines and [j] -> target in targets(line.chars()) then [[i, j]] -> target
 
 Note.save = note =>
     title = html(note.title.chars())
-    file.write!("{note.name}.html", "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}") or NotSaved(note.name)?
+    file.write!("{note.name}.html", "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}") or NotSaved -> note.name?
 
 // where a line stands: in a list or not
-Place:
+Place <-
     Inside
     Outside
 
-Block:
-    Heading: [string]
-    Item   : [string]
-    Words  : [string]
+Block <-
+    Heading -> [String]
+    Item -> [String]
+    Words -> [String]
     Empty
 
 Block.show =
-    Heading(words) => tagged("h2", html(words))
-    Item(words)    => tagged("li", html(words))
-    Words(words)   => tagged("p", html(words))
-    Empty          => ""
+    Heading -> words => tagged("h2", html(words))
+    Item -> words    => tagged("li", html(words))
+    Words -> words   => tagged("p", html(words))
+    Empty            => ""
 
 Block.place =
-    Item(_) => Inside
-    else    => Outside
+    Item -> _ => Inside
+    else      => Outside
 
-SiteError:
-    NoFile  : string
-    NoTitle : string
-    NotSaved: string
+SiteError <-
+    NoFile -> String
+    NoTitle -> String
+    NotSaved -> String
 
 SiteError.explain =
-    NoFile(name)   => "there is no note called {name}"
-    NoTitle(name)  => "{name} must start with a title"
-    NotSaved(name) => "{name} could not be saved"
+    NoFile -> name   => "there is no note called {name}"
+    NoTitle -> name  => "{name} must start with a title"
+    NotSaved -> name => "{name} could not be saved"
 
 // splits at the first place where mark stands
 cut = (chars, mark) =>
     wanted = mark.chars()
     size = wanted.len()
-    spots = for i in 0..chars.len() and chars.skip(i).keep(size) == wanted then i
+    spots = for _ -> i in 0..chars.len() and chars.skip(i).keep(size) == wanted
     spot = spots.first()?
-    (before = chars.keep(spot), after = chars.skip(spot + size))
+    (before -> chars.keep(spot), after -> chars.skip(spot + size))
 
 // reads a link whose [ has already been read
 read_link = chars =>
     label = cut(chars, "](")?
     target = cut(label.after, ")")?
-    (label = label.before, target = target.before.join(""), after = target.after)
+    (label -> label.before, target -> target.before.join(""), after -> target.after)
 
 escape =
     "&"    => "&amp;"
@@ -100,15 +99,15 @@ targets =
 
 block = line => line.chars() |>
     [] => Empty
-    ["#", "#", " ", ...words] => Heading(words)
-    ["-", " ", ...words] => Item(words)
-    else words => Words(words)
+    ["#", "#", " ", ...words] => Heading -> words
+    ["-", " ", ...words] => Item -> words
+    else words => Words -> words
 
 tagged = (tag, inside) =>
     "<{tag}>{inside}</{tag}>\n"
 
 body = lines =>
-    blocks = for line in lines then block(line)
+    blocks = for [i] -> line in lines then [i] -> block(line)
     parts(blocks, Outside).join("")
 
 // a list starts at its first item and ends after its last
@@ -119,41 +118,41 @@ parts = (blocks, before) => blocks |>
         start = [place, before] |>
             [Inside, Outside] => "<ul>\n"
             [Outside, Inside] => "</ul>\n"
-            else => ""
+            else              => ""
         ["{start}{now.show()}", ...parts(rest, place)]
 
 read_note = name =>
-    written = file.read!("{name}.md") or NoFile(name)?
+    written = file.read!("{name}.md") or NoFile -> name?
     lines = written.split("\n")
     first = lines.first() or ""
-    ["#", " ", ...title] = first.chars() or NoTitle(name)?
-    Note(name = name, title = title.join(""), lines = lines.skip(1))
+    ["#", " ", ...title] = first.chars() or NoTitle -> name?
+    Note -> (name -> name, title -> title.join(""), lines -> lines.skip(1))
 
 broken_links = notes =>
-    names = for note in notes then note.name
-    for note in notes
-        and target in note.links()
+    names = for [i] -> note in notes then [i] -> note.name
+    for [i] -> note in notes
+        and [j] -> target in note.links()
         and not outside(target)
         and not names.contains(target)
-    then (note = note.name, target = target)
+    then [[i, j]] -> (note -> note.name, target -> target)
 
 index = notes =>
     sorted = notes.sort((a, b) => a.title < b.title?)
-    lines = for note in sorted then "- [{note.title}]({note.name})"
-    Note(name = "index", title = "All notes", lines = lines)
+    lines = for [i] -> note in sorted then [i] -> "- [{note.title}]({note.name})"
+    Note -> (name -> "index", title -> "All notes", lines -> lines)
 
 build = names =>
-    notes = for name in names then read_note!(name)?
-    for note in [index(notes), ...notes] then note.save!()?
+    notes = for [i] -> name in names then [i] -> read_note!(name)?
+    for _ -> note in [index(notes), ...notes] then note.save!()?
     broken_links(notes)
 
 tell =
     [] => print!("Done.")
-    else broken => for link in broken then
+    else broken => for _ -> link in broken then
         print!("{link.note} links to {link.target}, which is missing")
 
 export main = () =>
-    for names in [["bread", "soup"], ["bread", "cake"], ["shopping"]] then
+    for _ -> names in [["bread", "soup"], ["bread", "cake"], ["shopping"]] then
         build!(names) |>
             broken   => tell!(broken)
             problem? => print!(problem.explain())

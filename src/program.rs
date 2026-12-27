@@ -121,7 +121,7 @@ const LIBRARY: [(&str, &str, Natives); 7] = [
     ("list", include_str!("library/list.fri"), &[("len", Native::ListLen), ("join", Native::Join)]),
     (
         "text",
-        "",
+        include_str!("library/text.fri"),
         &[
             ("len", Native::TextLen),
             ("split", Native::Split),
@@ -206,6 +206,13 @@ impl Loader<'_> {
         for item in &file.items {
             let ItemKind::Import(name) = &item.kind else { continue };
             let library = FilePath::new(&name.name);
+            if LIBRARY[..MATH + 1].iter().any(|(method_library, ..)| *method_library == name.name) {
+                errors.push(
+                    Diagnostic::new(name.span, format!("there is nothing to import from `{}`", name.name))
+                        .help("lists, maps, texts and numbers have methods instead, as in `prices.sum()`"),
+                );
+                continue;
+            }
             let imported = path.with_file_name(format!("{}.fri", name.name));
             let place = if let Some(place) = self.places.get(library).or_else(|| self.places.get(&imported)) {
                 *place
@@ -300,9 +307,9 @@ pub struct TypeInfo<'p> {
 /// How a value of a type is made.
 pub enum Shape<'p> {
     Fields(Fields<'p>),
-    /// It has another value in it, as in `Board: [Cell]`.
+    /// It has another value in it, as in `Board -> [Cell]`.
     Wraps,
-    /// It has variants, or is one of several types, so its name makes nothing.
+    /// It has choices, or is one of several types, so its name makes nothing.
     Choice,
 }
 
@@ -506,9 +513,9 @@ impl<'p> Program<'p> {
             Owner::Type(path) => match self.constructor(place, path) {
                 Some(Meaning::Type(id)) => Holder::Type(id),
                 Some(_) => {
-                    let message = format!("`{}` is a variant, not a type", path.name.name);
+                    let message = format!("`{}` is a choice, not a type", path.name.name);
                     return Err(Diagnostic::new(method.owner_span, message)
-                        .help("a method belongs to the whole type, and can have an arm for each variant"));
+                        .help("a method belongs to the whole type, and can have an arm for each choice"));
                 }
                 None => {
                     let message = format!("there is no type `{}` here", path.name.name);
@@ -560,9 +567,9 @@ impl<'p> Program<'p> {
             }
             // A variant knows its type, but a `5` doesn't, so it wouldn't find the method.
             if let TypeKind::Either(_) = info.definition.kind {
-                let message = format!("`{holder}` isn't only variants, so it can't have methods");
+                let message = format!("`{holder}` can be a value without a name, so it can't have methods");
                 return Err(Diagnostic::new(method.owner_span, message)
-                    .help("put the other types in variants, such as `Number: number`"));
+                    .help("give it choices instead, such as `Whole -> Number`"));
             }
         }
         Ok(MethodInfo {
@@ -580,8 +587,8 @@ impl<'p> Program<'p> {
     pub fn holder_name(&self, of: Holder) -> &'p str {
         match of {
             Holder::List => "[]",
-            Holder::Text => "string",
-            Holder::Number => "number",
+            Holder::Text => "String",
+            Holder::Number => "Number",
             Holder::Type(id) => self.types[id.0].name,
         }
     }
@@ -749,14 +756,14 @@ impl<'p> Resolver<'_, 'p> {
                 }
                 match self.constructor(name) {
                     Some(Meaning::Variant(_)) => {
-                        self.error(ty.span, format!("`{}` is a variant, not a type", name.name.name));
+                        self.error(ty.span, format!("`{}` is a choice, not a type", name.name.name));
                     }
                     Some(_) => {}
                     None => {
                         self.unknown_constructor(name);
                         if let Some(error) = self.errors.last_mut().filter(|_| name.module.is_none()) {
                             error.help = Some(
-                                "to make a new variant, write it on a line of its own under the name of the type"
+                                "a new choice stands on a line of its own, under the name of the type and `<-`"
                                     .to_string(),
                             );
                         }
@@ -793,7 +800,7 @@ impl<'p> Resolver<'_, 'p> {
                 for ty in types {
                     if has_number && matches!(ty.kind, TypeKind::Int) {
                         self.errors.push(
-                            Diagnostic::new(ty.span, "`number` takes every `int` already")
+                            Diagnostic::new(ty.span, "`Number` takes every `Int` already")
                                 .help("leave out one of the two"),
                         );
                     }
@@ -828,7 +835,7 @@ impl<'p> Resolver<'_, 'p> {
                 self.errors.push(not_imported(module));
             }
         } else {
-            self.error(path.name.span, format!("there is no type or variant called `{}`", path.name.name));
+            self.error(path.name.span, format!("there is no type or choice called `{}`", path.name.name));
         }
     }
 
@@ -906,18 +913,7 @@ impl<'p> Resolver<'_, 'p> {
             ExprKind::Constructor(_) => {
                 self.construct(expr, None);
             }
-            ExprKind::Record(parts) => self.parts(parts),
-            ExprKind::List(parts) => {
-                for part in parts {
-                    if let Part::Named { value, .. } | Part::Keyed { value, .. } = part {
-                        self.errors.push(
-                            Diagnostic::new(value.span, "an item in `[ ]` has no name or key of its own")
-                                .help("use `( )` for fields and keys"),
-                        );
-                    }
-                }
-                self.parts(parts);
-            }
+            ExprKind::Record(parts) | ExprKind::List(parts) => self.parts(parts),
             ExprKind::Access { value, name } => self.access(expr, value, name),
             ExprKind::Call { function, arguments, .. } => {
                 if !self.construct(function, Some((arguments, expr.span))) {
@@ -929,20 +925,6 @@ impl<'p> Resolver<'_, 'p> {
                             }
                         }
                         _ => self.expr(function),
-                    }
-                    for argument in arguments {
-                        if !matches!(argument, Part::Value(_)) {
-                            self.errors.push(
-                                Diagnostic::new(
-                                    expr.span,
-                                    "a function takes its values in order, without names",
-                                )
-                                .help(
-                                    "only types and variants take `name = value`, `[key] = value` and `...`",
-                                ),
-                            );
-                            break;
-                        }
                     }
                 }
                 self.parts(arguments);
@@ -992,6 +974,7 @@ impl<'p> Resolver<'_, 'p> {
 
     fn outcome(&mut self, gives: &'p Outcome) {
         match gives {
+            Outcome::Same(_) => {}
             Outcome::Value(value) => self.expr(value),
             Outcome::Keyed { key, value } => {
                 self.expr(key);
@@ -1004,7 +987,7 @@ impl<'p> Resolver<'_, 'p> {
         let mut names: Vec<&[Ident]> = Vec::new();
         for part in parts {
             match part {
-                Part::Value(value) | Part::Spread(value) => self.expr(value),
+                Part::Value(value) | Part::Spread(value) | Part::Rows(value) => self.expr(value),
                 Part::Named { path, value } => {
                     let same =
                         |other: &&[Ident]| other.iter().map(|n| &n.name).eq(path.iter().map(|n| &n.name));
@@ -1028,7 +1011,7 @@ impl<'p> Resolver<'_, 'p> {
             return;
         }
         if name.name.starts_with(char::is_uppercase) {
-            self.error(name.span, "only a file has types and variants in it");
+            self.error(name.span, "only a file has types and choices in it");
         }
         self.expr(value);
     }
@@ -1060,7 +1043,7 @@ impl<'p> Resolver<'_, 'p> {
         true
     }
 
-    /// Whether this is a type or a variant. With arguments, it is called.
+    /// Whether this is a type or a choice. With arguments, a value is made with it.
     fn construct(&mut self, expr: &'p Expr, call: Option<(&'p [Part], Span)>) -> bool {
         let path = match &expr.kind {
             ExprKind::Constructor(name) => {
@@ -1086,10 +1069,13 @@ impl<'p> Resolver<'_, 'p> {
         let program = self.program;
         match (meaning, call) {
             (Meaning::Variant(id), Some((_, span))) if program.variants[id.0].holds.is_none() => {
-                self.error(span, format!("`{name}` holds nothing, so it stands without brackets"));
+                self.error(span, format!("`{name}` holds nothing, so it stands alone"));
             }
             (Meaning::Variant(id), None) if program.variants[id.0].holds.is_some() => {
-                self.error(expr.span, format!("`{name}` holds a value, so it needs brackets"));
+                self.errors.push(
+                    Diagnostic::new(expr.span, format!("`{name}` holds a value"))
+                        .help(format!("write `{name} -> ..`")),
+                );
             }
             (Meaning::Variant(id), Some((parts, span))) => {
                 if let Some(Type { kind: TypeKind::Product(rows), .. }) = program.variants[id.0].holds {
@@ -1106,7 +1092,7 @@ impl<'p> Resolver<'_, 'p> {
                         span,
                         format!("`{name}` is one of several things, so it can't be made by its name"),
                     )
-                    .help("write the variant or the value itself"),
+                    .help("write the choice or the value itself"),
                 ),
                 Shape::Fields(fields) => self.fields(name, fields, parts, span),
                 Shape::Wraps => {}
@@ -1121,7 +1107,7 @@ impl<'p> Resolver<'_, 'p> {
                         span,
                         format!("`{name}` takes one value, or fields and keys with their names"),
                     )
-                    .help("write `name = value` for each field"),
+                    .help("write `name -> value` for each field"),
                 );
             }
         }
@@ -1136,10 +1122,16 @@ impl<'p> Resolver<'_, 'p> {
             {
                 self.error(path[0].span, format!("`{name}` has no field `{}`", path[0].name));
             }
+            if let Part::Rows(value) = part
+                && !fields.open
+            {
+                self.error(value.span, format!("`{name}` has only fields, and no keys"));
+                return;
+            }
             if let Part::Value(value) = part {
                 self.errors.push(
                     Diagnostic::new(value.span, format!("`{name}` has fields, so each value needs a name"))
-                        .help(format!("write `{name}({} = ..)`", fields.named[0].0.name)),
+                        .help(format!("write `{name} -> ({} -> ..)`", fields.named[0].0.name)),
                 );
                 return;
             }
@@ -1168,9 +1160,7 @@ impl<'p> Resolver<'_, 'p> {
             match step {
                 HeadStep::Loop { key, pattern, source } => {
                     self.expr(source);
-                    if let Some(key) = key {
-                        self.pattern(key);
-                    }
+                    self.pattern(key);
                     self.pattern(pattern);
                 }
                 HeadStep::Match { pattern, value } => {
@@ -1255,7 +1245,7 @@ impl<'p> Resolver<'_, 'p> {
                     Some(Meaning::Variant(id)) => match (self.program.variants[id.0].holds, holds) {
                         (Some(_), None) => self.errors.push(
                             Diagnostic::new(pattern.span, format!("`{}` holds a value", name.name.name))
-                                .help(format!("write `{}(_)` if you don't need it", name.name.name)),
+                                .help(format!("write `{} -> _` if you don't need it", name.name.name)),
                         ),
                         (None, Some(_)) => {
                             self.error(pattern.span, format!("`{}` holds nothing", name.name.name));
@@ -1265,7 +1255,7 @@ impl<'p> Resolver<'_, 'p> {
                     Some(_) => self.errors.push(
                         Diagnostic::new(
                             pattern.span,
-                            format!("`{}` is a type, not a variant", name.name.name),
+                            format!("`{}` is a type, not a choice", name.name.name),
                         )
                         .help(format!("write `value: {}`", name.name.name)),
                     ),

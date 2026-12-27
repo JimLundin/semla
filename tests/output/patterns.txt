@@ -1,4 +1,4 @@
-[0, 1, 9, 9] [1, 1, 500, "Text(\"bad\")"] [5, 1, 7, 7]
-[-1, 1, 1, -1] [Status(1), 1] [2, 2, 4, 4]
+[0, 1, 9, 9] [1, 1, 500, "Text -> \"bad\""] [5, 1, 7, 7]
+[-1, 1, 1, -1] [Status -> 1, 1] [2, 2, 4, 4]
 a2 [abc has no two parts] y nothing [3, 0, 0] 5
-["starts red", "ends green", "not found", "down", "else"] [3] [6] 0 10
+["starts red", "ends green", "not found", "down", "else"] ([Red] -> 3) (1 -> 6) 0 10

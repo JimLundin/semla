@@ -1,33 +1,38 @@
 // A task list that takes typed commands.
 
-Progress:
+Progress <-
     Todo
     Done
 
-Task: (id: int, title: string, progress: Progress = Todo)
+Task ->
+    id -> Int
+    title -> String
+    progress -> Progress = Todo
 
 Task.show = task =>
     mark = if task.progress == Done then "x" else " "
     "[{mark}] {task.id} {task.title}"
 
-State: (tasks: [Task], next: int)
+State ->
+    tasks -> [Task]
+    next -> Int
 
 State.add = (state, title) =>
-    task = Task(id = state.next, title = title)
-    State(tasks = [...state.tasks, task], next = state.next + 1)
+    task = Task -> (id -> state.next, title -> title)
+    State -> (tasks -> [...state.tasks, task], next -> state.next + 1)
 
 State.finish = (state, id) =>
-    known = for task in state.tasks and task.id == id then task
+    known = for _ -> task in state.tasks and task.id == id
     known.len() > 0 or "there is no task {id}"?
-    tasks = for task in state.tasks then
-        if task.id == id then Task(progress = Done, ...task) else task
-    State(tasks = tasks, ...state)
+    tasks = for [i] -> task in state.tasks then
+        [i] -> if task.id == id then Task -> (progress -> Done, ...task) else task
+    State -> (tasks -> tasks, ...state)
 
 State.run = (state, command) => command |>
-    Add(title) => state.add(title)
-    Finish(id) => state.finish(id)?
+    Add -> title => state.add(title)
+    Finish -> id => state.finish(id)?
     Show =>
-        for task in state.tasks then print!(task.show())
+        for _ -> task in state.tasks then print!(task.show())
         state
 
 State.step = (state, line) =>
@@ -43,9 +48,9 @@ State.run_all = (state, lines) => lines |>
                 state
         next.run_all!(rest)
 
-Command:
-    Add   : string
-    Finish: int
+Command <-
+    Add -> String
+    Finish -> Int
     Show
 
 read_command = line =>
@@ -53,13 +58,13 @@ read_command = line =>
     rest = words.skip(1).join(" ")
     name = words.first() or ""
     name |>
-        "add" => if rest == "" then "add needs a title"? else Add(rest)
+        "add" => if rest == "" then "add needs a title"? else Add -> rest
         "done" =>
             id = rest.to_int()?
-            Finish(id)
+            Finish -> id
         "show" => Show
         else => "I don't know {name}"?
 
 export main = () =>
     lines = ["add buy milk", "add call Ann", "done 1", "done 9", "done x", "fly", "add", "show"]
-    State(tasks = [], next = 1).run_all!(lines)
+    (State -> (tasks -> [], next -> 1)).run_all!(lines)

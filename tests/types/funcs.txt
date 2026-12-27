@@ -1,49 +1,51 @@
-Problem: (line: int, about: string)
+Problem ->
+    line -> Int
+    about -> String
 
 apply = (n«: A», change«: A => B») => change(n)«: B»
 «apply: (A, A => B) => B»
 
-parse = (line«: int», word«: string») =>
-    word.to_int()«: int ? string» or about«: string» => Problem(line = line, about = about)?
-«parse: (int, string) => int ? Problem»
+parse = (line«: Int», word«: String») =>
+    word.to_int()«: Int ? String» or about«: String» => Problem -> (line -> line, about -> about)?
+«parse: (Int, String) => Int ? Problem»
 
 // two checks before the real work, without nesting
-share = (total«: number», people«: number») =>
+share = (total«: Number», people«: Number») =>
     people != 0 or "nobody to share with"?
     total >= people or "not enough for {people}"?
-    half«: number» = total / 2
-    half + people«: number»
-«share: (number, number) => number ? string»
+    half«: Number» = total / 2
+    half + people«: Number»
+«share: (Number, Number) => Number ? String»
 
 try_twice = step«: () => A ? E ! ..» => step!()«: A ? E ! ..» or step!()«: A ? E ! ..»?
 «try_twice: (() => A ? E ! ..) => A ? E ! ..»
 
-busy = n«: number» => if n > 0 then 404? else n
-«busy: number => number ? int»
+busy = n«: Number» => if n > 0 then 404? else n
+«busy: Number => Number ? Int»
 
 export main = () =>
-    step«: int» = 10
-    add = x«: int» => x + step«: int»
-    a«: int» = apply(1, add)
-    b«: int» = add(5)
+    step«: Int» = 10
+    add = x«: Int» => x + step«: Int»
+    a«: Int» = apply(1, add)
+    b«: Int» = add(5)
     print!("{a} {b}")
 
-    say = name«: string» => print!("hello {name}")
+    say = name«: String» => print!("hello {name}")
     say!("Jim")«: () ! terminal»
 
-    for word«: string» in ["7", "x"] then
-        parse(3, word)«: int ? Problem» |>
-            n«: int»  => print!("read {n}")
-            p«: Problem»? => print!("line {p.line«: int»}: {p.about«: string»}")
-    for people«: int» in [3, 0, 11] then
-        share(10, people)«: number ? string» |>
-            each«: number»     => print!("{each}")
-            problem«: string»? => print!(problem)
+    for _ -> word«: String» in ["7", "x"] then
+        parse(3, word)«: Int ? Problem» |>
+            n«: Int»  => print!("read {n}")
+            p«: Problem»? => print!("line {p.line«: Int»}: {p.about«: String»}")
+    for _ -> people«: Int» in [3, 0, 11] then
+        share(10, people)«: Number ? String» |>
+            each«: Number»     => print!("{each}")
+            problem«: String»? => print!(problem)
     attempt = () =>
         print!("trying")
-        n«: int» = busy(1)«: int ? int»?
+        n«: Int» = busy(1)«: Int ? Int»?
         n
-    try_twice!(attempt)«: int ? int ! terminal» |>
-        n«: int»     => print!("{n}")
-        code«: int»? => print!("error {code}")
+    try_twice!(attempt)«: Int ? Int ! terminal» |>
+        n«: Int»     => print!("{n}")
+        code«: Int»? => print!("error {code}")
 «main: () => () ! terminal»

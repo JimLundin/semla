@@ -1,9 +1,11 @@
-Problem: (line: int, about: string)
+Problem ->
+    line -> Int
+    about -> String
 
 apply = (n, change) => change(n)
 
 parse = (line, word) =>
-    word.to_int() or about => Problem(line = line, about = about)?
+    word.to_int() or about => Problem -> (line -> line, about -> about)?
 
 // two checks before the real work, without nesting
 share = (total, people) =>
@@ -26,11 +28,11 @@ export main = () =>
     say = name => print!("hello {name}")
     say!("Jim")
 
-    for word in ["7", "x"] then
+    for _ -> word in ["7", "x"] then
         parse(3, word) |>
             n  => print!("read {n}")
             p? => print!("line {p.line}: {p.about}")
-    for people in [3, 0, 11] then
+    for _ -> people in [3, 0, 11] then
         share(10, people) |>
             each     => print!("{each}")
             problem? => print!(problem)

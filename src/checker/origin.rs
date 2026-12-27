@@ -6,7 +6,7 @@
 
 use super::types::{Callee, Type};
 use super::{Checker, Key, takes_values};
-use crate::ast::{Body, Expr, ExprKind, Function, Outcome, Part, Step};
+use crate::ast::{Body, Expr, ExprKind, Function, HeadStep, Outcome, Part, Step};
 use crate::diagnostic::Span;
 use crate::program::Meaning;
 
@@ -55,7 +55,13 @@ impl<'p> Checker<'p> {
                     .filter_map(|part| if let Part::Value(value) = part { Some(value) } else { None });
                 Some((here(self.only_one(&place.key, items, &item)?), item))
             }
-            ExprKind::For { gives, .. } => Some((here(given(gives)), item_of(bad)?)),
+            ExprKind::For { steps, gives } => match &**gives {
+                Outcome::Value(value) | Outcome::Keyed { value, .. } => Some((here(value), item_of(bad)?)),
+                Outcome::Same(_) => steps.iter().rev().find_map(|step| match step {
+                    HeadStep::Loop { source, .. } => same(source),
+                    _ => None,
+                }),
+            },
             ExprKind::Access { value, name } => {
                 let record = Place { key: place.key.clone(), expr: value };
                 let mut made = record;
@@ -188,12 +194,6 @@ fn results(function: &Function) -> impl Iterator<Item = &Expr> {
         | Step::Expr(value)
         | Step::Keyed { value, .. } => Some(value),
     })
-}
-
-/// What each item of a loop is made from.
-fn given(gives: &Outcome) -> &Expr {
-    let (Outcome::Value(value) | Outcome::Keyed { value, .. }) = gives;
-    value
 }
 
 /// Whether a type is `bad`, or has it as a part.

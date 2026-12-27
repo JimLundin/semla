@@ -1,0 +1,6 @@
+// The part of the text module that is written in Rostfri itself. The others are built in.
+
+// the text before the first mark, and the text after it
+export cut = (text, mark) => text.split(mark) |>
+    [before, next, ...rest] => (before -> before, after -> [next, ...rest].join(mark))
+    else => "there is no {mark}"?

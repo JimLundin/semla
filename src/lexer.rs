@@ -38,6 +38,10 @@ pub enum Kind {
     Is,
     /// `=>`
     Arrow,
+    /// `->`
+    Holds,
+    /// `<-`
+    OneOf,
     /// `|>`
     PipeInto,
     Ampersand,
@@ -114,10 +118,12 @@ pub struct Lexed {
 }
 
 /// Longest first, so that `...` isn't read as `..` and `.`.
-const MARKS: [(&str, Kind); 29] = [
+const MARKS: [(&str, Kind); 31] = [
     ("...", Kind::Ellipsis),
     ("..", Kind::DotDot),
     ("=>", Kind::Arrow),
+    ("->", Kind::Holds),
+    ("<-", Kind::OneOf),
     ("|>", Kind::PipeInto),
     ("==", Kind::Equal),
     ("!=", Kind::NotEqual),
@@ -248,7 +254,11 @@ impl<'a> Lexer<'a> {
             '0'..='9' => self.number()?,
             c if c.is_alphabetic() || c == '_' => self.word()?,
             _ => {
-                let Some((mark, kind)) = MARKS.iter().find(|(mark, _)| rest.starts_with(mark)) else {
+                let Some((mark, kind)) = MARKS.iter().find(|(mark, kind)| {
+                    // `a <-1` compares `a` with -1.
+                    let ends = || rest[mark.len()..].chars().next().is_none_or(char::is_whitespace);
+                    rest.starts_with(mark) && (*kind != Kind::OneOf || ends())
+                }) else {
                     let mut error = Diagnostic::new(here, format!("`{c}` means nothing in Rostfri"));
                     if c == ';' {
                         error = error.help("start a new line instead");

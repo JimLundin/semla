@@ -1,13 +1,13 @@
 // Take 1, 2 or 3 sticks. Whoever takes the last one wins.
 import solve
 
-Sticks: int
+Sticks -> Int
 
-Sticks.solve.moves = left => for n in 1..4 and n <= left then Sticks(left - n)
+Sticks.solve.moves = left => [for [i] -> n in 1..4 and n <= left then [i] -> Sticks -> left - n]
 Sticks.solve.result = _ => -1
 
 export main = () =>
-    for left in [7, 8] then
-        solve.best(Sticks(left)) |>
-            next => print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
+    for _ -> left in [7, 8] then
+        solve.best(Sticks -> left) |>
+            next => print!("{left} sticks: leave {next}, score {solve.score(Sticks -> left)}")
             ?    => print!("no move")

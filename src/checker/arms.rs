@@ -379,7 +379,7 @@ impl<'p> Checker<'p> {
         if wanted.is_empty() || names_type && look == Look::AllWithRest {
             return;
         }
-        // With `n: int`, the value can be anything else too.
+        // With `n: Int`, the value can be anything else too.
         let settles = !(names_type && look == Look::One);
         let whole = self.join(wanted.clone());
         for part in self.parts(ty) {
@@ -502,7 +502,7 @@ impl<'p> Checker<'p> {
                     }
                     (None, Some(_)) => {
                         let name = name.name.name.as_str();
-                        let message = say!("`", name, "` holds a value, so write `", name, "(_)`");
+                        let message = say!("`", name, "` holds a value, so write `", name, " -> _`");
                         self.fault(pattern.span, message);
                     }
                     (None, None) => {}
@@ -587,7 +587,8 @@ impl<'p> Checker<'p> {
                 for length in 0..lengths {
                     kinds.push(kind(Test::Length(length, length > longest), vec![item.clone(); length]));
                 }
-                if !is_list {
+                // Keys that aren't known yet are known in every call.
+                if !is_list && !matches!(self.settled(&key), Type::Unknown(_)) {
                     kinds.push(kind(Test::OtherKeys, Vec::new()));
                 }
                 continue;
@@ -620,7 +621,7 @@ impl<'p> Checker<'p> {
             PatternKind::Any { .. } | PatternKind::Name { .. } => {
                 let wanted = self.type_of_pattern(pattern)?;
                 let part = if kind.test == Test::Whole { &Type::Int } else { &kind.part };
-                // A number that isn't whole doesn't fit `n: int`, whatever else is known about it.
+                // A number that isn't whole doesn't fit `n: Int`, whatever else is known about it.
                 let broken = matches!(part, Type::SomeNumber) && kind.test == Test::Other(false);
                 let part = if broken { &Type::Number } else { part };
                 let whole = matches!(&kind.test, Test::Written(text) if !text.contains(['.', '/']));
@@ -742,8 +743,8 @@ impl<'p> Checker<'p> {
                 let name = self.program.variants[id.0].name;
                 match inside {
                     [] => format!("`{name}`"),
-                    [inside] if inside != "_" => format!("`{name}(_)` with {inside} in it"),
-                    _ => format!("`{name}(_)`"),
+                    [inside] if inside != "_" => format!("`{name} -> _` with {inside} in it"),
+                    _ => format!("`{name} -> _`"),
                 }
             }
             Test::Length(0, _) => "an empty list".to_string(),
@@ -753,7 +754,7 @@ impl<'p> Checker<'p> {
             Test::OtherKeys => format!("{} that is no list", self.quoted(&kind.part)),
             Test::Written(text) if self.base(&kind.part) == Type::Text => format!("`\"{text}\"`"),
             Test::Written(text) => format!("`{text}`"),
-            Test::Whole => "an `int`".to_string(),
+            Test::Whole => "an `Int`".to_string(),
             Test::Other(some) => match self.base(&kind.part) {
                 Type::Number | Type::SomeNumber => "a number that isn't whole".to_string(),
                 _ if *some => format!("any other {}", self.quoted(&kind.part)),

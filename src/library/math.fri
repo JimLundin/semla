@@ -9,7 +9,7 @@ export decimals = (amount, places) =>
     rounded = scaled.round()
     size = rounded.abs()
     digits = "{size}".chars()
-    padded = [...for i in 0..places + 1 - digits.len() then "0", ...digits]
+    padded = [for [at] -> _ in 0..places + 1 - digits.len() then [at] -> "0", ...digits]
     cut = padded.len() - places
     whole = padded.keep(cut).join("")
     rest = padded.skip(cut).join("")

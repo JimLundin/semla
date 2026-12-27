@@ -1,69 +1,71 @@
-import list
-
-Order: (items: [Item])
-Item: (name: string, count: int, price: int)
-fetch = url«: string» => if url == "up" then (text = "hello from {url}")«: (text: string)» else "down"?
-«fetch: string => (text: string) ? string»
-fetch_retry = (tries«: number», url«: string») =>
-    fetch(url)«: (text: string) ? string» or problem«: string» =>
-        if tries > 1 then fetch_retry(tries - 1, url)«: (text: string) ? string»? else problem?
-«fetch_retry: (number, string) => (text: string) ? string»
+Order ->
+    items -> [Item]
+Item ->
+    name -> String
+    count -> Int
+    price -> Int
+fetch = url«: String» => if url == "up" then (text -> "hello from {url}")«: (text -> String)» else "down"?
+«fetch: String => (text -> String) ? String»
+fetch_retry = (tries«: Number», url«: String») =>
+    fetch(url)«: (text -> String) ? String» or problem«: String» =>
+        if tries > 1 then fetch_retry(tries - 1, url)«: (text -> String) ? String»? else problem?
+«fetch_retry: (Number, String) => (text -> String) ? String»
 // a loop that can fail: the first error leaves the function
-read_all = words«: [string]» =>
-    for word«: string» in words then word.to_int()«: int ? string»?
-«read_all: [string] => [int] ? string»
+read_all = words«: [K] -> String» =>
+    for [i«: K»] -> word«: String» in words then [i] -> word.to_int()«: Int ? String»?
+«read_all: [K] -> String => [K] -> Int ? String»
 // a word that can't be read counts as 0
-read_or_zero = words«: [string]» =>
-    for word«: string» in words then
-        word.to_int()«: int ? string» or 0
-«read_or_zero: [string] => [int]»
+read_or_zero = words«: [K] -> String» =>
+    for [i«: K»] -> word«: String» in words then
+        [i] -> word.to_int()«: Int ? String» or 0
+«read_or_zero: [K] -> String => [K] -> Int»
 // all the errors, and none of the values
-problems = words«: [string]» =>
-    for word«: string» in words and problem«: string» = failed(word)«: string ? ()» then problem
-«problems: [string] => [string]»
-failed = word«: string» => word.to_int()«: int ? string» |>
+problems = words«: [K] -> String» =>
+    for [i«: K»] -> word«: String» in words and problem«: String» = failed(word)«: String ? ()» then [i] -> problem
+«problems: [K] -> String => [K] -> String»
+failed = word«: String» => word.to_int()«: Int ? String» |>
     _        => ()?
-    problem«: string»? => problem
-«failed: string => string ? ()»
-show = url«: string» =>
-    fetch_retry(5, url)«: (text: string) ? string» |>
-        page«: (text: string)»     => print!(page.text«: string»)
-        problem«: string»? => print!("{url}: {problem}")
-«show: string => () ! terminal»
-show_numbers = words«: [string]» =>
-    read_all(words)«: [int] ? string» |>
-        numbers«: [int]»  => print!("{numbers:?}")
-        problem«: string»? => print!(problem)
-«show_numbers: [string] => () ! terminal»
-gcd = (a«: number», b«: number») => a.remainder(b)«: number ? string» |>
-    rest«: number» => gcd(b, rest)«: number»
+    problem«: String»? => problem
+«failed: String => String ? ()»
+show = url«: String» =>
+    fetch_retry(5, url)«: (text -> String) ? String» |>
+        page«: (text -> String)»     => print!(page.text«: String»)
+        problem«: String»? => print!("{url}: {problem}")
+«show: String => () ! terminal»
+show_numbers = words«: [K] -> String» =>
+    read_all(words)«: [K] -> Int ? String» |>
+        numbers«: [K] -> Int»  => print!("{numbers:?}")
+        problem«: String»? => print!(problem)
+«show_numbers: [K] -> String => () ! terminal»
+gcd = (a«: Number», b«: Number») => a.remainder(b)«: Number ? String» |>
+    rest«: Number» => gcd(b, rest)«: Number»
     ?    => a
-«gcd: (number, number) => number»
-squares_from = n«: number» => if n * n >= 50 then [] else [n * n, ...squares_from(n + 1)«: [number]»]«: [number]»
-«squares_from: number => [number]»
+«gcd: (Number, Number) => Number»
+squares_from = n«: Number» => if n * n >= 50 then [] else [n * n, ...squares_from(n + 1)«: [Number]»]«: [Number]»
+«squares_from: Number => [Number]»
 export main = () =>
-    nut«: Item» = Item(name = "nut", count = 3, price = 2)
-    bolt«: Item» = Item(name = "bolt", count = 10, price = 1)
-    orders«: [Order]» = [Order(items = [nut, bolt]), Order(items = [nut])]
-    total«: int» = list.sum(
-        for order«: Order» in orders
-            and item«: Item» in order.items«: [Item]»
-            and item.count«: int» < 5
-        then item.count«: int» * item.price«: int»
-    )
-    n«: int» = 4
-    pairs«: [(a: int, b: int)]» =
-        for a«: int» in 1..n
-            and b«: int» in a..n
+    nut«: Item» = Item -> (name -> "nut", count -> 3, price -> 2)
+    bolt«: Item» = Item -> (name -> "bolt", count -> 10, price -> 1)
+    orders«: [Order]» = [Order -> (items -> [nut, bolt]), Order -> (items -> [nut])]
+    costs«: [[Int]] -> Int» =
+        for [i«: Int»] -> order«: Order» in orders
+            and [j«: Int»] -> item«: Item» in order.items«: [Item]»
+            and item.count«: Int» < 5
+        then [[i, j]] -> item.count«: Int» * item.price
+    total«: Int» = costs.sum()
+    n«: Int» = 4
+    pairs«: [[Int]] -> (a -> Int, b -> Int)» =
+        for [i«: Int»] -> a«: Int» in 1..n
+            and [j«: Int»] -> b«: Int» in a..n
             and a + b > 4
-        then (a = a, b = b)
-    squares«: [int]» = squares_from(0)
+        then [[i, j]] -> (a -> a, b -> b)
+    squares«: [Int]» = squares_from(0)
     show!("up")«: () ! terminal»
     show!("x")«: () ! terminal»
     show_numbers!(["1", "2"])«: () ! terminal»
     show_numbers!(["1", "two", "3", "four"])«: () ! terminal»
-    zeros«: [int]» = read_or_zero(["1", "two", "3", "four"])
-    wrong«: [string]» = problems(["1", "two", "3", "four"])
-    g«: int» = gcd(48, 18)
+    zeros«: [Int]» = read_or_zero(["1", "two", "3", "four"])
+    wrong«: [Int] -> String» = problems(["1", "two", "3", "four"])
+    g«: Int» = gcd(48, 18)
     print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
 «main: () => () ! terminal»

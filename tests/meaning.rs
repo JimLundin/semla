@@ -49,9 +49,7 @@ fn run(source: &str) -> Result<String, String> {
 
 /// What an expression gives, written as data.
 fn value(expression: &str) -> String {
-    let source = format!(
-        "import list\nimport math\nexport main = () =>\n    x = {expression}\n    print!(\"{{x:?}}\")\n"
-    );
+    let source = format!("export main = () =>\n    x = {expression}\n    print!(\"{{x:?}}\")\n");
     match run(&source) {
         Ok(output) => output.trim_end().to_string(),
         Err(error) => error,
@@ -90,11 +88,12 @@ fn numbers_are_exact() {
 fn data_is_equal_and_printed_as_written() {
     for (expression, expected) in [
         ("()", "[]"),
-        ("(b = 1, a = \"x\")", "(a = \"x\", b = 1)"),
-        ("if (a = 1) == (a = 1) then \"same\" else \"other\"", "\"same\""),
-        ("if ([0] = 5, [1] = 6) == [5, 6] then \"same\" else \"other\"", "\"same\""),
+        ("(b -> 1, a -> \"x\")", "(a -> \"x\", b -> 1)"),
+        ("if (a -> 1) == (a -> 1) then \"same\" else \"other\"", "\"same\""),
+        ("if (0 -> 5, 1 -> 6) == [5, 6] then \"same\" else \"other\"", "\"same\""),
         ("if [1, 2] == [2, 1] then \"same\" else \"other\"", "\"other\""),
-        ("([1] = 5)", "([1] = 5)"),
+        ("(1 -> 5)", "(1 -> 5)"),
+        ("([1 / 3] -> 5, [[1]] -> 6, \"a\" -> 7)", "([1/3] -> 5, \"a\" -> 7, [[1]] -> 6)"),
         ("\"say \\\"hi\\\"\"", "\"say \\\"hi\\\"\""),
     ] {
         assert_eq!(value(expression), expected, "{expression}");
@@ -104,10 +103,19 @@ fn data_is_equal_and_printed_as_written() {
 #[test]
 fn loops_and_conditions() {
     for (expression, expected) in [
-        ("for n in 0..6 and n % 2 == 0 then n * n", "[0, 4, 16]"),
-        ("for a in 1..3 and b in 0..a then a * 10 + b", "[10, 20, 21]"),
-        ("for [i] = word in [\"a\", \"b\"] then \"{i}{word}\"", "[\"0a\", \"1b\"]"),
-        ("for w in [\"a\", \"b\"] then [w] = 1", "([\"a\"] = 1, [\"b\"] = 1)"),
+        ("for [i] -> n in 0..6 and n % 2 == 0 then [i] -> n * n", "(0 -> 0, 2 -> 4, 4 -> 16)"),
+        ("[for [i] -> n in 0..6 and n % 2 == 0 then [i] -> n * n]", "[0, 4, 16]"),
+        ("for _ -> n in 3..6 and n != 4", "(0 -> 3, 2 -> 5)"),
+        (
+            "for [i] -> a in 1..3 and [j] -> b in 0..a then [[i, j]] -> a + b",
+            "([[0, 0]] -> 1, [[1, 0]] -> 2, [[1, 1]] -> 3)",
+        ),
+        ("for [i] -> word in [\"a\", \"b\"] then [i] -> \"{i}{word}\"", "[\"0a\", \"1b\"]"),
+        ("for _ -> w in [\"a\", \"b\"] then [w] -> 1", "(\"a\" -> 1, \"b\" -> 1)"),
+        ("(for [i] -> n in 1..3 then [i] -> n, 5 -> 9, ...[7, 8, 9])", "(0 -> 1, 1 -> 2, 2 -> 9, 5 -> 9)"),
+        ("(for [i] -> n in 1..4 and n > 1 then [i] -> \"{n}\").join(\"-\")", "\"2-3\""),
+        ("10 - [1, 2][5] or 7", "3"),
+        ("\"a=b=c\".cut(\"=\") or 0", "(after -> \"b=c\", before -> \"a\")"),
         ("if 2 > 1 and not 1 > 2 then \"yes\" else \"no\"", "\"yes\""),
         ("[1, 2][5] or 7", "7"),
         ("[1, 2][-1] or 7", "7"),
@@ -127,7 +135,7 @@ half = n =>
 quarter = n => half(half(n)?)?
 
 export main = () =>
-    for n in [8, 6] then
+    for _ -> n in [8, 6] then
         quarter(n) |>
             part    => print!(\"{part}\")
             reason? => print!(reason)
@@ -156,41 +164,41 @@ fn failures_that_nothing_takes_care_of() {
 #[test]
 fn a_reason_can_be_left_alone_or_taken() {
     let output = run("
-Problem:
+Problem <-
     Down
-    Status: int
+    Status -> Int
 
 load = n =>
     n != 0 or Down?
-    n != 2 or Status(500)?
+    n != 2 or Status -> 500?
     n
 
 name = n => load(n) or
-    Down         => \"down\"
-    Status(code) => \"status {code}\"
+    Down           => \"down\"
+    Status -> code => \"status {code}\"
 
-wrapped = n => load(n) or why => (n = n, why = why)?
+wrapped = n => load(n) or why => (n -> n, why -> why)?
 
-pages = ns => for n in ns then load(n) or why => why
+pages = ns => for [i] -> n in ns then [i] -> load(n) or why => why
 
-numbers = words => for word in words then [word] = word.to_int() or 0
+numbers = words => for _ -> word in words then [word] -> word.to_int() or 0
 
 codes = ns =>
-    for n in ns then
+    for _ -> n in ns then
         load(n) |>
-            page          => [n] = page
-            Down?         => [n] = -1
-            Status(code)? => [n] = code
+            page            => [n] -> page
+            Down?           => [n] -> -1
+            Status -> code? => [n] -> code
 
 big = rows =>
-    for row in rows and n in row then
-        if n > 1 then n else 0 - n
+    for [i] -> row in rows and [j] -> n in row then
+        [[i, j]] -> if n > 1 then n else 0 - n
 
 export main = () =>
     ns = [0, 1, 2]
-    names = for n in ns then name(n)
-    skipped = for n in ns and page = load(n) then page
-    not_there = for n in ns and not load(n) then n
+    names = for [i] -> n in ns then [i] -> name(n)
+    skipped = [for [i] -> n in ns and page = load(n) then [i] -> page]
+    not_there = for _ -> n in ns and not load(n)
     last = load(0) or load(2) or why => why
     half = load(0) or
         Down => 4
@@ -207,8 +215,9 @@ export main = () =>
     large = big([[1, 2], [3]])
     print!(\"{all:?} {found:?} {each:?} {large:?}\")
 ");
-    let expected = "[\"down\", 1, \"status 500\"] [1] [0, 2] Status(500) 8 (n = 0, why = Down) no
-[Down, 1, Status(500)] ([\"1\"] = 1, [\"x\"] = 0) [-1, 1, 500] [-1, 2, 3]
+    let expected =
+        "[\"down\", 1, \"status 500\"] [1] (0 -> 0, 2 -> 2) Status -> 500 8 (n -> 0, why -> Down) no
+[Down, 1, Status -> 500] (\"1\" -> 1, \"x\" -> 0) [-1, 1, 500] ([[0, 0]] -> -1, [[0, 1]] -> 2, [[1, 0]] -> 3)
 ";
     assert_eq!(output.unwrap(), expected);
 }
@@ -234,9 +243,9 @@ fn arms_take_a_value_apart() {
 #[test]
 fn an_or_belongs_to_the_value_before_it() {
     for (expression, expected) in [
-        ("for n in [0, 1] and [5][n] or 7 > 6 then n", "[0, 1]"),
+        ("[for _ -> n in [0, 1] and [5][n] or 7 > 6]", "[1]"),
         ("if 1 > 2 or 2 > 1 and 3 > 4 then 1 else 2", "2"),
-        ("for x in [[1]][3] or [8, 9] then x", "[8, 9]"),
+        ("[for _ -> x in [[1]][3] or [8, 9]]", "[8, 9]"),
         ("if 1 > 2 and 1 > 2 or 2 > 1 then 1 else 2", "2"),
     ] {
         assert_eq!(value(expression), expected, "{expression}");
@@ -283,11 +292,11 @@ fn mistakes_that_a_type_checker_would_find() {
     stops(&main("if 1 < \"a\" then print!(\"x\")"), "have no order");
     stops(&main("print(\"x\")"), "this reaches outside the program");
     stops(&main("\"a\".len!()"), "this doesn't reach outside the program");
-    stops(&main("print!((a = 1).b)"), "has no field `b`");
+    stops(&main("print!((a -> 1).b)"), "has no field `b`");
     stops(&main("print!(\"a\".shout())"), "has no method `shout`");
     stops(&main("x = 3 |>\n        1 => \"one\"\n    print!(x)"), "no arm fits 3");
-    stops(&main("x = 3 |>\n        n: int => \"a\"\n        3 => \"b\"\n    print!(x)"), "two arms fit 3");
-    stops(&main("print!(\"{for n in 3 then n:?}\")"), "a list or a map is needed here");
+    stops(&main("x = 3 |>\n        n: Int => \"a\"\n        3 => \"b\"\n    print!(x)"), "two arms fit 3");
+    stops(&main("print!(\"{for _ -> n in 3:?}\")"), "a list or a map is needed here");
     stops(
         "f = (a, b) => a\n\nexport main = () => print!(f(1))\n",
         "this function takes 2 values, but gets 1 value",
@@ -301,7 +310,7 @@ fn mistakes_that_show_before_anything_runs() {
     stops(&main("print!(name)"), "a.fri 3: there is nothing called `name` here");
     stops(&main("print!(\"{1 / 0}\")"), "a.fri 3: ");
     stops("a = 1\na = 2\n\nexport main = () => print!(\"{a}\")\n", "a.fri 2: ");
-    stops("P: (x: int)\n\nexport main = () => print!(\"{P(y = 1):?}\")\n", "a.fri 3: ");
+    stops("P -> (x -> Int)\n\nexport main = () => print!(\"{P -> (y -> 1):?}\")\n", "a.fri 3: ");
     stops("import other\n\nexport main = () => print!(other.f())\n", "other.fri can't be read");
     let circle = [("a.fri", "import b\nexport x = b.y\n"), ("b.fri", "import a\nexport y = a.x\n")];
     assert!(run_files(&circle).unwrap_err().contains("b.fri 1: these files import each other in a circle"));
@@ -349,32 +358,34 @@ const SHOW: (&str, &str) = (
     "show.fri",
     r#"import stock
 
-export text: This => string
+export text: This => String
 
-string.text = word => "'{word}'"
-number.text = n => "{n}"
+String.text = word => "'{word}'"
+Number.text = n => "{n}"
 stock.Item.text = item => "{item.count} {item.name}"
 [].text =
     [...items] =>
-        all = for item in items then item.text()
+        all = for [at] -> item in items then [at] -> item.text()
         inside = all.join(", ")
         "[{inside}]"
     else map =>
-        all = for [key] = value in map then "{key.text()}: {value.text()}"
+        all = for [key] -> value in map then [key] -> "{key.text()}: {value.text()}"
         all.join(", ")
 
 export write = thing => thing.text()
 "#,
 );
-const STOCK: (&str, &str) =
-    ("stock.fri", "export Item: (name: string, count: int)\n\nexport Shelf: [Item]\n\nexport Room: Shelf\n");
+const STOCK: (&str, &str) = (
+    "stock.fri",
+    "export Item -> (name -> String, count -> Int)\n\nexport Shelf -> [Item]\n\nexport Room -> Shelf\n",
+);
 
 #[test]
 fn a_trait_covers_types_that_exist_already() {
     let main = r#"import show
 import stock
 
-Cell:
+Cell <-
     Free
     Cross
 
@@ -383,9 +394,9 @@ Cell.show.text =
     Cross => "x"
 
 export main = () =>
-    nut = stock.Item(name = "nut", count = 3)
-    print!(show.write([Free, "a", 2.5, nut, [1, 2], stock.Room(stock.Shelf([nut]))]))
-    print!(show.write((["a"] = [Cross], ["b"] = [])))
+    nut = stock.Item -> (name -> "nut", count -> 3)
+    print!(show.write([Free, "a", 2.5, nut, [1, 2], stock.Room -> stock.Shelf -> [nut]]))
+    print!(show.write(("a" -> [Cross], "b" -> [])))
     print!(nut.text())
 "#;
     let expected = "[., 'a', 2.5, 3 nut, [1, 2], [3 nut]]\n'a': [x], 'b': []\n3 nut\n";
@@ -394,9 +405,9 @@ export main = () =>
 
 #[test]
 fn a_type_has_the_methods_of_what_it_is_made_from() {
-    let source = "Box: [int]\nBox.top = box => box[0] or 0\nShelf: Box\n\
+    let source = "Box -> [Int]\nBox.top = box => box[0] or 0\nShelf -> Box\n\
         Shelf.all = shelf => shelf.top() + shelf.len()\n\
-        export main = () => print!(Shelf(Box([3, 4])).all())\n";
+        export main = () => print!((Shelf -> Box -> [3, 4]).all())\n";
     assert_eq!(check_and_run(&[("a.fri", source)]).unwrap(), "5\n");
 }
 
@@ -404,14 +415,14 @@ fn a_type_has_the_methods_of_what_it_is_made_from() {
 fn a_method_stands_with_its_type_or_its_trait() {
     let main = |lines: &str, call: &str| {
         let source = format!("import show\nimport stock\n{lines}\nexport main = () => print!({call})\n");
-        let other = ("log.fri", "export text: This => string\nstring.text = word => word\n");
+        let other = ("log.fri", "export text: This => String\nString.text = word => word\n");
         let twice = ("twice.fri", "export twice = x => x.text()\n");
-        let own = ("own.fri", "export Own: (a: int)\nOwn.text = own => \"own\"\n");
+        let own = ("own.fri", "export Own -> (a -> Int)\nOwn.text = own => \"own\"\n");
         check_and_run(&[("a.fri", &source), SHOW, STOCK, other, twice, own])
     };
     for (lines, call, message) in [
         (
-            "string.shout = word => word",
+            "String.shout = word => word",
             "1",
             "a.fri 3: this type isn't from this file, and `shout` is no trait in it",
         ),
@@ -421,8 +432,8 @@ fn a_method_stands_with_its_type_or_its_trait() {
             "a.fri 3: neither the type nor the trait `text` is from this file",
         ),
         ("Cell.text = cell => 1", "1", "a.fri 3: there is no type `Cell` here"),
-        ("Cell:\n    Free\nFree.text = cell => 1", "1", "a.fri 5: `Free` is a variant, not a type"),
-        ("Cell:\n    Free", "show.write(Free)", "show.fri 17: `Cell` doesn't keep the trait `text`"),
+        ("Cell <-\n    Free\nFree.text = cell => 1", "1", "a.fri 5: `Free` is a choice, not a type"),
+        ("Cell <-\n    Free", "show.write(Free)", "show.fri 17: `Cell` doesn't keep the trait `text`"),
         ("import log", "\"a\".text()", "a.fri 4: `text` can mean the one in `show` or `log`"),
         (
             "import twice",
@@ -435,19 +446,19 @@ fn a_method_stands_with_its_type_or_its_trait() {
             "a.fri 4: neither the type nor the trait `text` is from this file",
         ),
         (
-            "Cell: (a: int)\nCell.text = cell => \"own\"\nCell.show.text = cell => \"trait\"",
-            "Cell(a = 1).text()",
+            "Cell -> (a -> Int)\nCell.text = cell => \"own\"\nCell.show.text = cell => \"trait\"",
+            "(Cell -> (a -> 1)).text()",
             "a.fri 6: `text` can mean the one in `a` or `show`",
         ),
         (
-            "Cell: (a: int)\nCell.show.text = cell => 1",
+            "Cell -> (a -> Int)\nCell.show.text = cell => 1",
             "1",
-            "a.fri 4: what the trait `text` gives has to be `string`, but this is `int`",
+            "a.fri 4: what the trait `text` gives has to be `String`, but this is `Int`",
         ),
         (
-            "size: This => int\n[].size =\n    [...items] => 1",
+            "size: This => Int\n[].size =\n    [...items] => 1",
             "1",
-            "a.fri 5: no arm takes `([anything]: anything)` that is no list",
+            "a.fri 5: no arm takes `[anything] -> anything` that is no list",
         ),
     ] {
         assert_eq!(main(lines, call).unwrap_err(), message, "{lines}");

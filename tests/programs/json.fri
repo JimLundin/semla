@@ -1,14 +1,13 @@
 // Reads and writes JSON.
-import list
 
-Json:
+Json <-
     Null
     True
     False
-    Object: ([string]: Json)
-    number
-    string
-    [Json]
+    Object -> [String] -> Json
+    Whole -> Number
+    Text -> String
+    List -> [Json]
 
 peek = text =>
     text.first() or "the end"
@@ -25,13 +24,13 @@ unescape =
 
 read_text =
     [] => "a text is never closed"?
-    ["\"", ...rest] => (value = "", rest = rest)
+    ["\"", ...rest] => (value -> "", rest -> rest)
     ["\\", c, ...rest] =>
         more = read_text(rest)?
-        (value = "{unescape(c)}{more.value}", rest = more.rest)
+        (value -> "{unescape(c)}{more.value}", rest -> more.rest)
     else [c, ...rest] =>
         more = read_text(rest)?
-        (value = "{c}{more.value}", rest = more.rest)
+        (value -> "{c}{more.value}", rest -> more.rest)
 
 digits =
     [c, ...rest] => if "-0123456789.".contains(c) then [c, ...digits(rest)] else []
@@ -40,12 +39,12 @@ digits =
 read_number = text =>
     found = digits(text)
     n = found.join("").to_number()?
-    (value = n, rest = text.skip(found.len()))
+    (value -> Whole -> n, rest -> text.skip(found.len()))
 
 read_word = (text, word, meaning) =>
     size = word.chars().len()
     if text.keep(size).join("") == word then
-        (value = meaning, rest = text.skip(size))
+        (value -> meaning, rest -> text.skip(size))
     else
         "expected {word}"?
 
@@ -54,7 +53,7 @@ read_items = (found, text) =>
     all = [...found, item.value]
     trim(item.rest) |>
         [",", ...rest] => read_items(all, rest)?
-        ["]", ...rest] => (value = all, rest = rest)
+        ["]", ...rest] => (value -> List -> all, rest -> rest)
         else rest      => "expected , or ] but found {peek(rest)}"?
 
 expect = (text, wanted) =>
@@ -67,22 +66,24 @@ read_fields = (found, text) =>
     name = read_text(start)?
     after = expect(name.rest, ":")?
     item = read_value(after)?
-    all = ([name.value] = item.value, ...found)
+    all = ([name.value] -> item.value, ...found)
     trim(item.rest) |>
         [",", ...rest]  => read_fields(all, rest)?
-        [r"}", ...rest] => (value = Object(...all), rest = rest)
+        [r"}", ...rest] => (value -> Object -> (...all), rest -> rest)
         else rest       => "expected a comma or closing brace but found {peek(rest)}"?
 
 read_value = text =>
     start = trim(text)
     start |>
         [r"{", ...rest] => trim(rest) |>
-            [r"}", ...after] => (value = Object(), rest = after)
+            [r"}", ...after] => (value -> Object -> (), rest -> after)
             else inside      => read_fields((), inside)?
         ["[", ...rest] => trim(rest) |>
-            ["]", ...after] => (value = [], rest = after)
+            ["]", ...after] => (value -> List -> [], rest -> after)
             else inside     => read_items([], inside)?
-        ["\"", ...rest] => read_text(rest)?
+        ["\"", ...rest] =>
+            found = read_text(rest)?
+            (value -> Text -> found.value, rest -> found.rest)
         ["t", ...] => read_word(start, "true", True)?
         ["f", ...] => read_word(start, "false", False)?
         ["n", ...] => read_word(start, "null", Null)?
@@ -95,8 +96,8 @@ read_json = text =>
         else => "there is something after the end"?
 
 quote = text =>
-    safe = for c in text.chars() then
-        c |>
+    safe = for [i] -> c in text.chars() then
+        [i] -> c |>
             "\"" | "\\" => "\\{c}"
             "\n"        => "\\n"
             else        => c
@@ -107,14 +108,15 @@ write_json =
     Null => "null"
     True => "true"
     False => "false"
-    n: number => "{n}"
-    text: string => quote(text)
-    [...items] =>
-        inside = list.join(for item in items then write_json(item), ", ")
+    Whole -> n => "{n}"
+    Text -> text => quote(text)
+    List -> items =>
+        parts = for [i] -> item in items then [i] -> write_json(item)
+        inside = parts.join(", ")
         "[{inside}]"
-    Object(fields) =>
-        parts = for [name] = value in fields then
-            "{quote(name)}: {write_json(value)}"
+    Object -> fields =>
+        parts = for [name] -> value in fields then
+            [name] -> "{quote(name)}: {write_json(value)}"
         inside = parts.join(", ")
         "{{{inside}}}"
 

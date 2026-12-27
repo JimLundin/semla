@@ -1,5 +1,4 @@
 // Taking lists apart and putting them together with ...
-import list
 
 first =
     []          => "empty"?
@@ -7,17 +6,17 @@ first =
 
 last =
     [...before, item] => item
-    [] => "empty"?
+    []                => "empty"?
 
 reverse =
-    [] => []
+    []              => []
     [item, ...rest] => [...reverse(rest), item]
 
 sort = (items, before) => items |>
     [] => []
     [middle, ...rest] =>
-        smaller = for item in rest and before(item, middle) then item
-        others = for item in rest and not before(item, middle) then item
+        smaller = [for _ -> item in rest and before(item, middle)]
+        others = [for _ -> item in rest and not before(item, middle)]
         [...sort(smaller, before), middle, ...sort(others, before)]
 
 words = line =>
@@ -46,16 +45,17 @@ ends =
         "{n} items"
 
 show = items =>
-    list.join(for n in items then "{n}", " ")
+    words = for [i] -> n in items then [i] -> "{n}"
+    words.join(" ")
 
 export main = () =>
     none = []
     print!(show([first([3, 1, 2]) or 0, last([3, 1, 2]) or 0, last(none) or 0]))
     print!(show(reverse([1, 2, 3])))
     print!(show(sort([3, 1, 2, 3, 0], (a, b) => a < b?)))
-    for line in ["add bolt nut", "list", ""] then print!(run(line))
+    for _ -> line in ["add bolt nut", "list", ""] then print!(run(line))
     print!(ends([1, 2, 3, 4]))
     print!(ends([1]))
-    bolt = (name = "bolt", count = 2)
-    more = (count = 5, ...bolt)
+    bolt = (name -> "bolt", count -> 2)
+    more = (count -> 5, ...bolt)
     print!("{more.name} {more.count} {bolt.count}")

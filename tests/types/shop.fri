@@ -1,30 +1,34 @@
-Delivery:
+Delivery <-
     Pickup
-    Sent: string
+    Sent -> String
 
-Item: (name: string, price: number)
+Item ->
+    name -> String
+    price -> Number
 
-cheap = items => for item in items and item.price < 50 then item
+cheap = items => for _ -> item in items and item.price < 50
 
 big_items = orders =>
-    for order in orders
-        and item in order.items
+    for [i] -> order in orders
+        and [j] -> item in order.items
         and item.count > 10
-    then item.name
+    then [[i, j]] -> item.name
 
 parcels = orders =>
-    for order in orders and Sent(parcel) = order.delivery then "{order.buyer}: {parcel}"
+    for [i] -> order in orders
+        and Sent -> parcel = order.delivery
+    then [i] -> "{order.buyer}: {parcel}"
 
 at_least_ten = items =>
-    for item in items then
-        if item.price < 10 then Item(price = 10, ...item) else item
+    for [i] -> item in items then
+        [i] -> if item.price < 10 then Item -> (price -> 10, ...item) else item
 
-numbers = words => for word in words then word.to_int()?
+numbers = words => for [i] -> word in words then [i] -> word.to_int()?
 
-or_zero = words => for word in words then word.to_int() or 0
+or_zero = words => for _ -> word in words then [word] -> word.to_int() or 0
 
 label = (shelf, name) =>
     count = shelf[name] or 0
     if count > 0 and not name.contains("old") then "{count} left" else "none"
 
-made = [(items = [(name = "x", count = 2)], delivery = Pickup, buyer = "a")]
+made = [(items -> [(name -> "x", count -> 2)], delivery -> Pickup, buyer -> "a")]

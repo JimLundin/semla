@@ -2,105 +2,104 @@
 import file
 import server
 
-State: (
-    notes: ([int]: string)
-    next : int
-)
+State ->
+    notes -> [Int] -> String
+    next -> Int
 
-State.find = (state«: State», id«: int») =>
-    state.notes«: ([int]: string)»[id]«: string ? ()» or Missing(id)?
-«State.find: (State, int) => string ? Problem»
+State.find = (state«: State», id«: Int») =>
+    state.notes«: [Int] -> String»[id]«: String ? ()» or Missing -> id?
+«State.find: (State, Int) => String ? Problem»
 
 State.all = state«: State» =>
-    lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id}. {note}"
-    (state = state, status = 200, body = lines.join("; ")«: string»)«: (body, state, status)»
-«State.all: State => (body: string, state: State, status: int)»
+    lines«: [Int] -> String» = for [id«: Int»] -> note«: String» in state.notes«: [Int] -> String» then [id] -> "{id}. {note}"
+    (state -> state, status -> 200, body -> lines.join("; ")«: String»)«: (body, state, status)»
+«State.all: State => (body -> String, state -> State, status -> Int)»
 
-State.add = (state«: State», body«: string») =>
+State.add = (state«: State», body«: String») =>
     body != "" or Empty?
-    id«: int» = state.next
-    changed«: State» = State(notes = ([id] = body, ...state.notes«: ([int]: string)»), next = id + 1)
-    (state = changed, status = 201, body = "{id}")«: (body, state, status)»
-«State.add: (State, string) => (body: string, state: State, status: int) ? Problem»
+    id«: Int» = state.next
+    changed«: State» = State -> (notes -> ([id] -> body, ...state.notes«: [Int] -> String»), next -> id + 1)
+    (state -> changed, status -> 201, body -> "{id}")«: (body, state, status)»
+«State.add: (State, String) => (body -> String, state -> State, status -> Int) ? Problem»
 
-State.show = (state«: State», id«: int») =>
-    note«: string» = state.find(id)«: string ? Problem»?
-    (state = state, status = 200, body = note)«: (body, state, status)»
-«State.show: (State, int) => (body: string, state: State, status: int) ? Problem»
+State.show = (state«: State», id«: Int») =>
+    note«: String» = state.find(id)«: String ? Problem»?
+    (state -> state, status -> 200, body -> note)«: (body, state, status)»
+«State.show: (State, Int) => (body -> String, state -> State, status -> Int) ? Problem»
 
-State.change = (state«: State», id«: int», body«: string») =>
-    old«: string» = state.find(id)«: string ? Problem»?
+State.change = (state«: State», id«: Int», body«: String») =>
+    old«: String» = state.find(id)«: String ? Problem»?
     body != "" or Empty?
-    changed«: State» = State(notes = ([id] = body, ...state.notes«: ([int]: string)»), ...state)
-    (state = changed, status = 200, body = "was: {old}")«: (body, state, status)»
-«State.change: (State, int, string) => (body: string, state: State, status: int) ? Problem»
+    changed«: State» = State -> (notes -> ([id] -> body, ...state.notes«: [Int] -> String»), ...state)
+    (state -> changed, status -> 200, body -> "was: {old}")«: (body, state, status)»
+«State.change: (State, Int, String) => (body -> String, state -> State, status -> Int) ? Problem»
 
-State.remove = (state«: State», id«: int») =>
-    old«: string» = state.find(id)«: string ? Problem»?
-    changed«: State» = State(notes = state.notes«: ([int]: string)».remove(id)«: ([int]: string)», ...state)
-    (state = changed, status = 200, body = "removed: {old}")«: (body, state, status)»
-«State.remove: (State, int) => (body: string, state: State, status: int) ? Problem»
+State.remove = (state«: State», id«: Int») =>
+    old«: String» = state.find(id)«: String ? Problem»?
+    changed«: State» = State -> (notes -> state.notes«: [Int] -> String».remove(id)«: [Int] -> String», ...state)
+    (state -> changed, status -> 200, body -> "removed: {old}")«: (body, state, status)»
+«State.remove: (State, Int) => (body -> String, state -> State, status -> Int) ? Problem»
 
-State.handle = (state«: State», request«: A») => request.path«: string».split("/")«: [string]» |>
-    ["", "notes"] => request.verb«: string» |>
+State.handle = (state«: State», request«: A») => request.path«: String».split("/")«: [String]» |>
+    ["", "notes"] => request.verb«: String» |>
         "GET"     => state.all()«: (body, state, status)»
-        "POST"    => state.add(request.body«: string»)«: (body, state, status) ? Problem»?
-        else verb«: string» => NotAllowed(verb)?
-    ["", "notes", written«: string»] =>
-        id«: int» = read_id(written)«: int ? Problem»?
-        request.verb«: string» |>
+        "POST"    => state.add(request.body«: String»)«: (body, state, status) ? Problem»?
+        else verb«: String» => NotAllowed -> verb?
+    ["", "notes", written«: String»] =>
+        id«: Int» = read_id(written)«: Int ? Problem»?
+        request.verb«: String» |>
             "GET"     => state.show(id)«: (body, state, status) ? Problem»?
-            "PUT"     => state.change(id, request.body«: string»)«: (body, state, status) ? Problem»?
+            "PUT"     => state.change(id, request.body«: String»)«: (body, state, status) ? Problem»?
             "DELETE"  => state.remove(id)«: (body, state, status) ? Problem»?
-            else verb«: string» => NotAllowed(verb)?
+            else verb«: String» => NotAllowed -> verb?
     else => NoPage?
-«State.handle: (State, A) => (body: string, state: State, status: int) ? Problem»
-«  where A has body: string and path: string and verb: string»
+«State.handle: (State, A) => (body -> String, state -> State, status -> Int) ? Problem»
+«  where A has body -> String and path -> String and verb -> String»
 
 State.save = state«: State» =>
-    lines«: [string]» = for [id«: int»] = note«: string» in state.notes«: ([int]: string)» then "{id} {note}"
-    file.write!("notes.txt", lines.join("\n")«: string»)«: () ? string ! file» |>
+    lines«: [Int] -> String» = for [id«: Int»] -> note«: String» in state.notes«: [Int] -> String» then [id] -> "{id} {note}"
+    file.write!("notes.txt", lines.join("\n")«: String»)«: () ? String ! file» |>
         _        => ""
-        problem«: string»? => "couldn't save: {problem}"
-«State.save: State => string ! file»
+        problem«: String»? => "couldn't save: {problem}"
+«State.save: State => String ! file»
 
 // answers one request after another and never ends
 State.serve = state«: State» =>
     request«: (body, path, verb)» = server.next!(8080)«: (body, path, verb) ! server»
     reply«: (body, state, status)» =
         state.handle(request)«: (body, state, status) ? Problem» or problem«: Problem» =>
-            (state = state, status = problem.status()«: int», body = problem.explain()«: string»)
-    trouble«: string» = if reply.state«: State» != state then reply.state«: State».save!()«: string ! file» else ""
+            (state -> state, status -> problem.status()«: Int», body -> problem.explain()«: String»)
+    trouble«: String» = if reply.state«: State» != state then reply.state«: State».save!()«: String ! file» else ""
     if trouble != "" then print!(trouble)
-    server.answer!(request, reply.status«: int», reply.body«: string»)«: () ! server»
+    server.answer!(request, reply.status«: Int», reply.body«: String»)«: () ! server»
     reply.state«: State».serve!()«: never ! file & server & terminal»
 «State.serve: State => never ! file & server & terminal»
 
-Problem:
-    Missing   : int
-    BadId     : string
+Problem <-
+    Missing -> Int
+    BadId -> String
     Empty
     NoPage
-    NotAllowed: string
+    NotAllowed -> String
 
 Problem.status =
-    Missing(_) | NoPage => 404
-    BadId(_) | Empty    => 400
-    NotAllowed(_)       => 405
-«Problem.status: Problem => int»
+    Missing -> _ | NoPage => 404
+    BadId -> _ | Empty    => 400
+    NotAllowed -> _       => 405
+«Problem.status: Problem => Int»
 
 Problem.explain =
-    Missing(id«: int»)      => "there is no note {id}"
-    NoPage           => "there is no such page"
-    NotAllowed(verb«: string») => "{verb} doesn't work here"
-    BadId(written«: string»)   => "{written} is not a note number"
-    Empty            => "a note can't be empty"
-«Problem.explain: Problem => string»
+    Missing -> id«: Int»      => "there is no note {id}"
+    NoPage             => "there is no such page"
+    NotAllowed -> verb«: String» => "{verb} doesn't work here"
+    BadId -> written«: String»   => "{written} is not a note number"
+    Empty              => "a note can't be empty"
+«Problem.explain: Problem => String»
 
-read_id = written«: string» =>
-    written.to_int()«: int ? string» or BadId(written)?
-«read_id: string => int ? Problem»
+read_id = written«: String» =>
+    written.to_int()«: Int ? String» or BadId -> written?
+«read_id: String => Int ? Problem»
 
 export main = () =>
-    State(notes = (), next = 1).serve!()«: never ! file & server & terminal»
+    (State -> (notes -> (), next -> 1)).serve!()«: never ! file & server & terminal»
 «main: () => never ! file & server & terminal»

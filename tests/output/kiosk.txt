@@ -1,0 +1,8 @@
+orders: ("Ann" -> ("cake" -> 1, "tea" -> 2), "Bo" -> ("coffee" -> 1, "tea" -> 1))
+Ann pays 70 kr
+Bo pays 45 kr
+cake: Item -> (count -> 3, price -> 30)
+coffee: Item -> (count -> 1, price -> 25)
+tea: Item -> (count -> 2, price -> 20)
+only 1 coffee left
+only 2 tea left

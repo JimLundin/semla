@@ -1,32 +1,37 @@
 // Shared bills: who paid what, and who owes whom.
 
-Bill: (payer: string, amount: number, sharers: [string])
+Bill ->
+    payer -> String
+    amount -> Number
+    sharers -> [String]
 
 // the payer gets the whole amount back, and everyone who shares owes a part
 Bill.changes = bill =>
     share = bill.amount.divide(bill.sharers.len())?
-    owes = for name in bill.sharers then (name = name, by = -share)
-    [(name = bill.payer, by = bill.amount), ...owes]
+    [
+        (name -> bill.payer, by -> bill.amount)
+        for [i] -> name in bill.sharers then [i] -> (name -> name, by -> -share)
+    ]
 
-LineError:
-    Shape : string
-    Amount: string
-    Nobody: string
+LineError <-
+    Shape -> String
+    Amount -> String
+    Nobody -> String
 
 LineError.explain =
-    Shape(line)     => "a line needs payer;amount;sharers: {line}"
-    Amount(written) => "{written} is not an amount"
-    Nobody(line)    => "nobody shares {line}"
+    Shape -> line     => "a line needs payer;amount;sharers: {line}"
+    Amount -> written => "{written} is not an amount"
+    Nobody -> line    => "nobody shares {line}"
 
 // what each person is owed; below 0 means that they owe
-Balances: ([string]: number)
+Balances -> [String] -> Number
 
 Balances.change = (owed, name, by) =>
-    Balances([name] = (owed[name] or 0) + by, ...owed)
+    Balances -> ([name] -> owed[name] or 0 + by, ...owed)
 
 // one payment at a time, from whoever owes most to whoever is owed most
 Balances.settle = owed =>
-    people = for [name] = sum in owed then (name = name, sum = sum)
+    people = for [name] -> sum in owed then [name] -> (name -> name, sum -> sum)
     people.sort((a, b) => a.sum < b.sum?) |>
         [low, ..., high] =>
             amount = if -low.sum < high.sum then -low.sum else high.sum
@@ -34,30 +39,30 @@ Balances.settle = owed =>
             if high.sum == 0 then
                 []
             else
-                [(from = low.name, to = high.name, amount = amount), ...left.settle()]
+                [(from -> low.name, to -> high.name, amount -> amount), ...left.settle()]
         else => []
 
 read_bill = line =>
-    [payer, written, sharers] = line.split(";") or Shape(line)?
-    amount = written.to_number() or Amount(written)?
-    sharers != "" or Nobody(line)?
-    Bill(payer = payer, amount = amount, sharers = sharers.split(","))
+    [payer, written, sharers] = line.split(";") or Shape -> line?
+    amount = written.to_number() or Amount -> written?
+    sharers != "" or Nobody -> line?
+    Bill -> (payer -> payer, amount -> amount, sharers -> sharers.split(","))
 
 balances = bills =>
-    changes = for bill in bills and part in bill.changes()? then part
-    changes.fold(Balances(), (owed, part) => owed.change(part.name, part.by))
+    changes = for [i] -> bill in bills and [j] -> part in bill.changes()? then [[i, j]] -> part
+    changes.fold(Balances -> (), (owed, part) => owed.change(part.name, part.by))
 
 report = lines =>
-    bills = for line in lines then read_bill(line)?
+    bills = for [i] -> line in lines then [i] -> read_bill(line)?
     owed = balances(bills)?
     sum = [...owed].sum()
-    for [name] = amount in owed then print!("{name}: {amount} or {amount.decimals(2)} kr")
+    for [name] -> amount in owed then print!("{name}: {amount} or {amount.decimals(2)} kr")
     print!("sum {sum}")
-    for p in owed.settle() then print!("{p.from} pays {p.to} {p.amount.decimals(2)} kr")
+    for _ -> p in owed.settle() then print!("{p.from} pays {p.to} {p.amount.decimals(2)} kr")
 
 export main = () =>
-    for lines in [["Ann;100;Ann,Bo,Cia", "Bo;59.90;Ann,Bo", "Cia;0.1;Bo,Cia,Ann"], ["Ann;ten;Bo"], ["Ann;10;"], ["Ann;10"]] then
+    for _ -> lines in [["Ann;100;Ann,Bo,Cia", "Bo;59.90;Ann,Bo", "Cia;0.1;Bo,Cia,Ann"], ["Ann;ten;Bo"], ["Ann;10;"], ["Ann;10"]] then
         report!(lines) |>
-            _ => ()
+            _                => ()
             line: LineError? => print!(line.explain())
-            else text? => print!(text)
+            else text?       => print!(text)

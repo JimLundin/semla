@@ -12,7 +12,7 @@ load = url =>
     page
 
 export main = () =>
-    for url in ["a.com", "b.com"] then
+    for _ -> url in ["a.com", "b.com"] then
         load!(url) |>
             page     => print!(page)
             problem? => print!("{url}: {problem}")

@@ -24,6 +24,7 @@ fn show(kind: &ExprKind) -> String {
         ExprKind::Pipe { value, .. } => format!("({} into arms)", show(&value.kind)),
         ExprKind::OrReason { value, .. } => format!("({} or arms)", show(&value.kind)),
         ExprKind::Record(parts) => format!("record of {}", parts.len()),
+        ExprKind::Lookup { .. } => "..".to_string(),
         other => panic!("{other:?}"),
     }
 }
@@ -72,8 +73,8 @@ fn heads_are_split_into_steps() {
     assert_eq!(steps("if a or b then 1 else 2"), 1);
     assert_eq!(steps("if a and b or c then 1 else 2"), 2);
     assert_eq!(steps("if a and b? then 1 else 2"), 2);
-    assert_eq!(steps("for x in xs[n] or [] and p = f(x) or 3 and p > 1 then p"), 3);
-    assert_eq!(steps("for [k] = Free in board and Sent(p) = f(k)? and p > 1 then p"), 3);
+    assert_eq!(steps("for _ -> x in xs[n] or [] and p = f(x) or 3 and p > 1 then [x] -> p"), 3);
+    assert_eq!(steps("for [k] -> Free in board and Sent -> p = f(k)? and p > 1 then [k] -> p"), 3);
 }
 
 /// The place and the text of the first error.
@@ -99,11 +100,11 @@ fn errors_say_what_is_wrong() {
         ("x = if a then b else if c then d else e", "1:22 there is no `else if`"),
         ("x = if a then if b then c else d", "1:15 an `if` can't stand after a `then` on the same line"),
         ("x = if name in names then 1 else 2", "1:13 expected `and` or `then`, but there is `in`"),
-        ("x = if Some(n) = y then n else 2", "1:8 an `if` only asks something, so it gives nothing a name"),
+        ("x = if Some -> n = y then n else 2", "1:8 an `if` only asks something, so it gives nothing a name"),
         ("x = if a and n = y then n else 2", "1:14 an `if` only asks something, so it gives nothing a name"),
-        ("x = for Some(n, m) in y then n", "1:9 a variant holds one value"),
-        ("x = for a in b then c else d", "1:23 a `for` has no `else`"),
-        ("x =\n    for a in b then\n        c\n    else\n        d", "4:5 a `for` has no `else`"),
+        ("x = for [k] -> Some(n) in y", "1:20 expected `->`, but there is `(`"),
+        ("x = for [i] -> a in b then [i] -> c else d", "1:37 a `for` has no `else`"),
+        ("x =\n    for _ -> a in b then\n        c!()\n    else\n        d", "4:5 a `for` has no `else`"),
         ("x = a or b then c", "1:12 expected a new line, but there is `then`"),
         ("x = if a then b else c => d", "1:22 the `else` of an `if` takes no reason"),
         (
@@ -119,8 +120,8 @@ fn errors_say_what_is_wrong() {
             "1:10 arms can't stand between an `if` or a `for` and its `then`",
         ),
         (
-            "x =\n    for a in b |>\n            c => d\n    then a",
-            "2:16 arms can't stand between an `if` or a `for` and its `then`",
+            "x =\n    for _ -> a in b |>\n            c => d\n    then a",
+            "2:21 arms can't stand between an `if` or a `for` and its `then`",
         ),
         (
             "x = a |> { b => c }",
@@ -131,38 +132,41 @@ fn errors_say_what_is_wrong() {
             "1:10 expected arms on the next lines, or a function such as `x => ..`, but there is `b`",
         ),
         ("x = (a) => b", "1:5 one parameter needs no brackets"),
-        ("x: (This) => int", "1:4 one parameter needs no brackets"),
+        ("x: (This) => Int", "1:4 one parameter needs no brackets"),
         ("x = a + b => c", "1:11 expected a new line, but there is `=>`"),
-        ("X: (a: (int))", "1:9 expected a field, such as `count: int`, but there is `int`"),
+        ("X -> (a -> (Int))", "1:13 expected a field, such as `count -> Int`, but there is `Int`"),
         ("x = { b => c }", "1:5 expected a value, but there is `{`"),
         (
             "x = (a |>\n        b => c\n    and d)",
             "3:5 expected a comma, a new line or `)`, but there is `and`",
         ),
         ("x = a |>\nb => c", "2:1 something is missing after `|>`"),
-        ("X: { A, B }", "1:4 expected a type, but there is `{`"),
-        ("X:\n    A\n    b", "3:5 expected a type, but there is `b`"),
-        ("X:\n    A, B", "2:6 a comma can only stand inside brackets"),
-        ("X:\n    A\n    & (b = 1)", "3:5 expected a variant, a plain type or a list, but there is `&`"),
-        ("X: (a: int) & (\n    b = 1\n)", "1:15 expected a type, but there is `(`"),
-        ("X:\n    a = 1\n    B", "2:5 expected a variant, a plain type or a list, but there is `a`"),
-        ("X: [int]\n    a = 1", "2:5 expected a new line, but there is `a`"),
-        ("X: (a: int)\n    private a = 1", "2:5 expected a new line, but there is `private`"),
-        ("int.a = 1", "1:1 an `int` has the methods of `number`"),
+        ("X -> { A, B }", "1:6 expected a type, but there is `{`"),
+        ("X <-\n    A\n    b", "3:5 expected a choice, which starts with a capital, but there is `b`"),
+        ("X <-\n    A, B", "2:6 a comma can only stand inside brackets"),
+        (
+            "X <-\n    A\n    & (b -> 1)",
+            "3:5 expected a choice, which starts with a capital, but there is `&`",
+        ),
+        ("X -> (a -> Int) & (\n    b = 1\n)", "1:19 expected a type, but there is `(`"),
+        ("X <-\n    a = 1\n    B", "2:5 expected a choice, but there is `a`"),
+        ("X -> [Int]\n    a = 1", "2:5 expected a new line, but there is `a`"),
+        ("X -> (a -> Int)\n    private a = 1", "2:5 expected a new line, but there is `private`"),
+        ("Int.a = 1", "1:1 an `Int` has the methods of `Number`"),
         ("foo.bar = 1", "1:1 expected a type, but there is `foo`"),
         ("[int].a = 1", "1:1 expected a type, a value or an import, but there is `[`"),
         ("export X.a = 1", "1:1 expected a method, but there is `export`"),
         ("X.a.b.c = 1", "1:6 expected `=` after the name of the method, but there is `.`"),
         ("x = 1\n    y = 2", "2:5 expected a new line, but there is `y`"),
-        ("X:\n    A\n| int", "3:1 expected a type, a value or an import, but there is `|`"),
-        ("X:\nA", "2:1 something is missing after `:`"),
-        ("x = if a then b else [c] = d", "1:26 expected a new line, but there is `=`"),
-        ("x = for a in b and for c in d then c", "1:20 one `for` is enough"),
+        ("X <-\n    A\n| Int", "3:1 expected a type, a value or an import, but there is `|`"),
+        ("X <-\nA", "2:1 something is missing after `<-`"),
+        ("x = if a then b else [c] -> d", "1:26 expected a new line, but there is `->`"),
+        ("x = for _ -> a in b and for _ -> c in d", "1:25 one `for` is enough"),
         ("x = for a > 3 then a", "1:11 expected `in`, but there is `>`"),
-        ("x = a => Some(b) = a", "1:10 a step with a name can't stand on the same line as `=>`"),
+        ("x = a => Some -> b = a", "1:10 a step with a name can't stand on the same line as `=>`"),
         (
-            "x = a =>\n    Some(b.c) = a\n    b",
-            "2:12 expected a name that starts with a capital, but there is `c`",
+            "x = a =>\n    Some -> b.c = a\n    b",
+            "2:15 expected a name that starts with a capital, but there is `c`",
         ),
         ("x =\n    (a) => a", "2:5 brackets in an arm hold two patterns or more"),
         ("x = a => y = a", "1:10 a step with a name can't stand on the same line as `=>`"),
@@ -172,9 +176,35 @@ fn errors_say_what_is_wrong() {
         ("x = f(a\ny = 2", "1:6 this `(` isn't closed before line 2"),
         ("x = [a)", "1:7 `)` can't close `[` from line 1"),
         ("Size =\n    Small", "1:1 only a type starts with a capital"),
-        ("x: int", "1:4 a trait needs the type of a function"),
+        ("x: Int", "1:4 a trait needs the type of a function"),
         ("\tx = 1", "1:1 a tab can't be used here"),
         ("x = _", "1:5 `_` has no value"),
+        ("X: Int", "1:2 `:` only says what type something has"),
+        ("X -> (a: Int)", "1:8 `:` only says what type something has"),
+        ("X -> name -> Int", "1:6 expected a type, but there is `name`"),
+        ("X ->\n    a -> Int\n    B", "3:5 after `X ->` stand fields and keys, and this is neither"),
+        ("X ->\n    a", "2:6 expected `->` or `<-` after `a`, but the line ends"),
+        ("X <-\n    A\n    b -> Int", "3:5 after `X <-` stand choices, and this is a field or a key"),
+        ("X <-\n    Int", "2:5 a choice is a new name, and this is a type"),
+        ("X -> int", "1:6 expected a type, but there is `int`"),
+        ("X -> (Int -> Int)", "1:7 a type that is the key of a map stands in `[ ]`"),
+        ("x = for a in b then a", "1:9 a loop names a key and a value"),
+        ("x = for a -> b in c", "1:9 the key of a loop stands in `[ ]`"),
+        ("x = for [i] -> a in b then _ -> a", "1:28 the key is always written out here"),
+        ("x = for [i] -> a in b then i -> a", "1:28 a key that comes from a value stands in `[ ]`"),
+        ("x = Cash(5)", "1:9 `Cash` is no function"),
+        ("x = [Cash(5)]", "1:10 `Cash` is no function"),
+        ("x = Cash -> 5 -> 6", "1:15 expected a new line, but there is `->`"),
+        ("x = (name -> 1, [a] -> 2, \"b\" -> 3, 4 -> 5, c = 6)", "1:47 expected `->`, but there is `=`"),
+        ("x = f(a -> 5)", "1:7 a function takes its values in order, without names"),
+        ("x = X ->\n    1\n    2", "3:5 a `->` has one value, or fields and keys"),
+        ("x = a == f(b) or c == d", "1:20 a comparison has two sides"),
+        ("x = a < f(b) or c < d", "1:19 a comparison has two sides"),
+        ("y =\n    Cash(x) => x", "2:9 expected `->`, but there is `(`"),
+        ("x = if a then X -> 1 else X -> for [i] -> a in b", "1:32 expected a value, but there is `for`"),
+        ("x = -> 5", "1:5 expected a value, but there is `->`"),
+        ("X -> Int -> Int", "1:6 a type that is the key of a map stands in `[ ]`"),
+        ("x = for [i] -> a in b and [j] -> c in d", "1:40 expected `then`, but the file ends"),
     ];
     for (source, message) in cases {
         assert_eq!(wrong(source), message, "{source}");
@@ -190,9 +220,9 @@ fn each_part_of_a_file_has_its_own_error() {
 
 #[test]
 fn the_layout_of_loops_is_checked() {
-    let source = "x = for a in b and a > 1 and a < 3 then a\n";
+    let source = "x = for [i] -> a in b and a > 1 and a < 3 then [i] -> a\n";
     assert_eq!(rostfri::check_layout(source).unwrap().len(), 1);
-    let formatted = "x =\n    for a in b\n        and a > 1\n        and a < 3\n    then a\n";
+    let formatted = "x =\n    for [i] -> a in b\n        and a > 1\n        and a < 3\n    then [i] -> a\n";
     assert_eq!(rostfri::format(source).unwrap(), formatted);
     assert!(rostfri::check_layout(formatted).unwrap().is_empty());
 }
@@ -207,14 +237,14 @@ fn formats(source: &str, expected: &str) {
 }
 
 #[test]
-fn arms_and_variants_have_a_line_each() {
+fn arms_and_choices_have_a_line_each() {
     formats(
-        "X:\n  A   // first\n  // a comment between\n  Long: int\n  // the last\n\nX.b =\n  A => 1 // one\n  // two\n  Long(n) => n\n  // after\n",
-        "X:\n    A   // first\n    // a comment between\n    Long: int\n    // the last\n\nX.b =\n    A       => 1 // one\n    // two\n    Long(n) => n\n    // after\n",
+        "X <-\n  A   // first\n  // a comment between\n  Long -> Int\n  // the last\n\nX.b =\n  A => 1 // one\n  // two\n  Long -> n => n\n  // after\n",
+        "X <-\n    A   // first\n    // a comment between\n    Long -> Int\n    // the last\n\nX.b =\n    A         => 1 // one\n    // two\n    Long -> n => n\n    // after\n",
     );
     formats(
-        "X: (\n  a:\n   B\n   C: int\n   int\n  d: int\n)\n\ny = 1\n",
-        "X: (\n    a:\n        B\n        C: int\n        int\n    d: int\n)\n\ny = 1\n",
+        "X ->\n  a <-\n   B\n   C -> Int\n  d -> Int\n  [String] -> X\n\ny = 1\n",
+        "X ->\n    a <-\n        B\n        C -> Int\n    d -> Int\n    [String] -> X\n\ny = 1\n",
     );
     formats(
         "x = a or\n  Down => 1\n  else c => 2\ny = a or b => c\n",
@@ -227,17 +257,99 @@ fn arms_and_variants_have_a_line_each() {
 }
 
 #[test]
+fn a_value_on_lines_has_an_empty_line_after_it() {
+    let source = "x = () =>
+  a = Shelf ->
+    \"tea\" -> Item ->
+      count -> 5
+      price -> 20
+    \"milk\" -> 1
+  // about b
+  b = Shelf -> (\"tea\" -> 1)
+  c = Shelf ->
+    // about a loop
+    for [i] -> n in b
+    // the end
+  f(c) |>
+    n => Shelf ->
+      n -> 1
+    ? => Shelf ->
+      n -> 2
+y = Item ->
+  count -> 1
+z = 1
+";
+    let expected = "x = () =>
+    a = Shelf ->
+        \"tea\" -> Item ->
+            count -> 5
+            price -> 20
+        \"milk\" -> 1
+
+    // about b
+    b = Shelf -> (\"tea\" -> 1)
+    c = Shelf ->
+        // about a loop
+        for [i] -> n in b
+        // the end
+
+    f(c) |>
+        n => Shelf ->
+            n -> 1
+        ? => Shelf ->
+            n -> 2
+
+y = Item ->
+    count -> 1
+
+z = 1
+";
+    formats(source, expected);
+    // Without the empty line it means the same.
+    assert!(rostfri::parse(source).is_ok());
+}
+
+#[test]
+fn values_and_keys_are_written_with_an_arrow() {
+    for source in [
+        "x = Cash -> 5 + n\n",
+        "x = f(Cash -> 5, (Cash -> 5).show(), [Cash -> 5, ...rest])\n",
+        "x = Short -> n?\n",
+        "x = Item -> (count -> 5, [name] -> 3, \"tea\" -> 4, 7 -> 8, ...nut)\n",
+        "x = Shelf -> if a then b else c\n",
+        "x = Sent -> Item -> (count -> 5) == y\n",
+        "x = (for [name] -> count in shelf, \"tea\" -> 5)\n",
+        "x = [for _ -> n in numbers and n > 2, 5]\n",
+        "X -> [String] -> [Int]\n",
+        "X -> [[Int]] -> Int | String\n",
+        "X -> (size -> Size = Small, private run -> (Int => Int), [Int] -> String)\n",
+        "X <-\n    A\n    B -> [String] -> Int\n    C ->\n        a -> Int\n        b <-\n            D\n            E\n",
+    ] {
+        formats(source, "");
+    }
+}
+
+#[test]
+fn an_or_belongs_to_the_call_before_it() {
+    assert_eq!(shape("n - f or 0"), "((n Subtract f) or 0)");
+    assert_eq!(shape("n - xs[a] or 0"), "(n Subtract (.. or 0))");
+    assert_eq!(shape("n - xs[a] or 0 * 2 > 5"), "((n Subtract ((.. or 0) Multiply 2)) Greater 5)");
+    assert_eq!(shape("n > xs[a] or b"), "(n Greater (.. or b))");
+    assert_eq!(shape("n > 0 or b"), "((n Greater 0) or b)");
+}
+
+#[test]
 fn one_parameter_has_no_brackets() {
     for source in [
-        "price: This => number ? string ! file\n",
-        "change: (This, int => int) => This\n",
-        "made: () => int | string\n",
-        "deep: (int => int) => int => int\n",
-        "pick: int | (int => int) => int\n",
-        "size: ([string]: int) => int\n",
+        "price: This => Number ? String ! file\n",
+        "change: (This, Int => Int) => This\n",
+        "made: () => Int | String\n",
+        "deep: (Int => Int) => Int => Int\n",
+        "pick: Int | (Int => Int) => Int\n",
+        "size: [String] -> Int => Int\n",
         "x = a => b => f(c => c, -1 => 2, [d, ...e] => d)\n",
-        "x = a |> b => b |> c: int => c\n",
-        "x =\n    m: ([string]: int) => m\n    n: A | B           => n\n",
+        "x = a |> b => b |> c: Int => c\n",
+        "x =\n    m: [String] -> Int => m\n    n: A | B           => n\n",
         "x = () => (a, b) => a\n",
         "x = if a then b => c else (c => d)\n",
     ] {
@@ -248,8 +360,8 @@ fn one_parameter_has_no_brackets() {
 #[test]
 fn methods_stand_on_lines_of_their_own() {
     formats(
-        "X.sum = x => x.a\n// first\nprivate b.X.p.b = x =>\n   y = x.a\n   y\nstring.c = 1\n[].long =\n  a => 1\nnumber . d = 2\n",
-        "X.sum = x => x.a\n// first\nprivate b.X.p.b = x =>\n    y = x.a\n    y\nstring.c = 1\n[].long =\n    a => 1\nnumber.d = 2\n",
+        "X.sum = x => x.a\n// first\nprivate b.X.p.b = x =>\n   y = x.a\n   y\nString.c = 1\n[].long =\n  a => 1\nNumber . d = 2\n",
+        "X.sum = x => x.a\n// first\nprivate b.X.p.b = x =>\n    y = x.a\n    y\nString.c = 1\n[].long =\n    a => 1\nNumber.d = 2\n",
     );
 }
 
@@ -261,10 +373,10 @@ fn arms_in_an_if_or_a_loop_have_a_place() {
         "x =\n    if a then\n        b |>\n            c => d\n    else\n        e\n",
     );
     formats("x = if a then b else c |>\n    d => e\n", "");
-    formats("x = for a in b then a |>\n    c => d\n    e => f\n", "");
+    formats("x = for [i] -> a in b then a |>\n    c => [i] -> d\n    e => [i] -> f\n", "");
     formats(
-        "x = for a in b and c in a and c > 1 then a |>\n    c => d\n",
-        "x =\n    for a in b\n        and c in a\n        and c > 1\n    then a |>\n        c => d\n",
+        "x = for _ -> a in b and _ -> c in a and c > 1 then a |>\n    c => d\n",
+        "x =\n    for _ -> a in b\n        and _ -> c in a\n        and c > 1\n    then a |>\n        c => d\n",
     );
     let long = "a".repeat(60);
     formats(
@@ -274,8 +386,8 @@ fn arms_in_an_if_or_a_loop_have_a_place() {
 }
 
 #[test]
-fn a_type_can_be_plain_types_and_lists_too() {
-    let source = "X:\n    A\n    B:\n        C\n        D\n    int\n    [X]\n";
+fn a_type_can_be_one_of_several_types() {
+    let source = "X -> A | Int | [X]\n";
     formats(source, "");
     let file = rostfri::parse(source).unwrap();
     let ItemKind::Type { definition, .. } = &file.items[0].kind else { panic!("not a type") };
@@ -291,7 +403,7 @@ fn deep_nesting_is_an_error_and_not_a_crash() {
         let fine = format!("x = {}1{}", open.repeat(60), close.repeat(60));
         assert!(rostfri::parse(&fine).is_ok());
     }
-    let types = format!("X: {}int{}", "[".repeat(5000), "]".repeat(5000));
+    let types = format!("X -> {}Int{}", "[".repeat(5000), "]".repeat(5000));
     assert!(wrong(&types).ends_with("this is nested too deeply"));
 }
 

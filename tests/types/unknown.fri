@@ -1,6 +1,9 @@
 // What the checker finds out about a type when nobody says what it is.
-Drink: (name: string, price: number)
-Name: string
+Drink ->
+    name -> String
+    price -> Number
+
+Name -> String
 
 Name.shout = name => "{name}!"
 
@@ -8,7 +11,7 @@ command = line => line.split(" ").first() or ""
 
 total = items => items.fold(0, (sum, item) => sum + item.price)
 
-count = items => items.fold((), (all, item) => ([item.name] = (all[item.name] or 0) + 1, ...all))
+count = items => items.fold((), (all, item) => ([item.name] -> all[item.name] or 0 + 1, ...all))
 
 last = items => items.skip(items.len() - 1).first()?
 
@@ -17,5 +20,7 @@ call = name => name.shout()
 small = word => word.len() < 5?
 
 apply = (items, start, step) => items |>
-    [] => start
+    []              => start
     [item, ...rest] => apply(rest, step(start, item), step)
+
+join = (shelf, other) => (for [name] -> count in shelf, ...other)

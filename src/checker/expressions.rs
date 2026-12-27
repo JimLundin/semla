@@ -11,8 +11,8 @@ use super::types::{
     Ask, Callee, Code, Effect, Effects, Failures, Outcome, Reason, Record, Slot, Type, Unknown,
 };
 use crate::ast::{
-    Body, Choice, Expr, ExprKind, Function, HeadStep, Ident, Operator, Outcome as Gives, Part, Pattern, Step,
-    TextPart, TypeKind,
+    Body, Choice, Expr, ExprKind, Function, HeadStep, Ident, Operator, Outcome as Gives, Part, Pattern,
+    PatternKind, Step, TextPart, TypeKind,
 };
 use crate::diagnostic::Span;
 use crate::program::{Candidate, Found, Holder, Meaning, Native, TypeId, VariantId};
@@ -99,9 +99,13 @@ impl<'p> Checker<'p> {
         self.arms(function.span, &function.arms, &[], Some(fails), env, false)
     }
 
-    /// What a loop gives for one item.
-    fn outcome(&mut self, gives: &'p Gives, env: &mut Env) -> (Type, Failures) {
+    /// What a loop gives for one row. `row` is what the last of its loops goes through.
+    fn outcome(&mut self, gives: &'p Gives, row: &(Type, Type), env: &mut Env) -> (Type, Failures) {
         match gives {
+            Gives::Same(_) => {
+                self.keys_count(&row.0);
+                (Type::Entry(Rc::new(row.clone())), Failures::new())
+            }
             Gives::Keyed { key, value } => {
                 let key = self.data(key, env);
                 let (ty, fails) = self.expr(value, env);
@@ -136,7 +140,7 @@ impl<'p> Checker<'p> {
         fits
     }
 
-    /// `int` if all of these are, otherwise `number`.
+    /// `Int` if all of these are, otherwise `Number`.
     fn number_of(&mut self, types: &[&Type]) -> Type {
         let bases: Vec<Type> = types.iter().map(|ty| self.base(ty)).collect();
         if bases.contains(&Type::Number) {
@@ -148,7 +152,7 @@ impl<'p> Checker<'p> {
         }
     }
 
-    /// As `expr`, but `[key] = value` in an arm stays as it is, for a loop.
+    /// As `expr`, but `[key] -> value` in an arm stays as it is, for a loop.
     pub(super) fn expr_or_entry(&mut self, expr: &'p Expr, env: &mut Env) -> (Type, Failures) {
         let (ty, fails) = self.work_out_expr(expr, env);
         self.frame_mut().work.types.insert(expr.span, ty.clone());
@@ -180,7 +184,7 @@ impl<'p> Checker<'p> {
                 let mut items = Vec::new();
                 for part in parts {
                     match part {
-                        Part::Spread(value) => {
+                        Part::Spread(value) | Part::Rows(value) => {
                             let ty = self.sure(value, env);
                             items.push(self.items(value.span, &ty).1);
                         }
@@ -214,7 +218,8 @@ impl<'p> Checker<'p> {
                         Type::Any | Type::Never => found.push(part),
                         _ => {
                             let (wanted, value) = self.items(map.span, &part);
-                            if wanted != Type::Never {
+                            // A key that isn't known yet is known in every call.
+                            if wanted != Type::Never && !self.settled(&wanted).is_open() {
                                 self.want(key.span, &key_type, &wanted, "the key");
                             }
                             found.push(value);
@@ -302,10 +307,16 @@ impl<'p> Checker<'p> {
                 (self.join([a, b]), fails)
             }
             ExprKind::For { steps, gives } => {
-                self.steps(steps, env);
-                let (ty, fails) = self.outcome(gives, env);
+                let (row, is_list) = self.steps(steps, env);
+                let (ty, fails) = self.outcome(gives, &row, env);
                 env.truncate(names);
-                (self.collected(gives.span(), &ty), fails)
+                let made = self.collected(gives.span(), &ty);
+                match made {
+                    Type::Map(row) if is_list && keeps_keys(steps, gives) => {
+                        (Type::list(row.1.clone()), fails)
+                    }
+                    made => (made, fails),
+                }
             }
             ExprKind::Call { function, effect, arguments } => {
                 self.call(expr, function, *effect, arguments, env)
@@ -313,19 +324,26 @@ impl<'p> Checker<'p> {
         }
     }
 
-    /// What a loop gives, if each round gives this.
+    /// What a loop gives, if each row gives this.
     fn collected(&mut self, span: Span, ty: &Type) -> Type {
         let ty = self.settled(ty);
         match &ty {
             Type::Entry(entry) => return Type::Map(entry.clone()),
             Type::Joined(parts) if parts.iter().any(|part| matches!(part, Type::Entry(_))) => {
-                self.fault(span, say!("this gives a key for some items, but not for all of them"));
+                self.fault(span, say!("this gives a key for some rows, but not for all of them"));
                 return Type::Never;
             }
             _ => {}
         }
-        self.is_data(span, &ty);
-        Type::list(ty)
+        // An unknown type is known in every call.
+        if !self.gives_nothing(&ty) && !matches!(ty, Type::Unknown(_)) {
+            self.fault_with(
+                span,
+                say!("this gives ", &ty, ", but it has no key"),
+                "after `then` stands a key and a value, `[key] -> value`",
+            );
+        }
+        Type::nothing()
     }
 
     /// Whether this is `()`, a list of nothing, or never comes.
@@ -593,22 +611,34 @@ impl<'p> Checker<'p> {
 
     // --- loops, conditions and bodies
 
-    /// The head of a `for`. Its names stay in `env`.
-    fn steps(&mut self, steps: &'p [HeadStep], env: &mut Env) {
+    /// The keys of something are used. If its type isn't known, it is shown as a map from now on.
+    fn keys_count(&mut self, key: &Type) {
+        for part in self.parts(key) {
+            if let Type::Unknown(unknown) = part
+                && let Unknown::Key(of) = &*unknown
+            {
+                self.ask(of, Ask::Keys);
+            }
+        }
+    }
+
+    /// The head of a `for`. Its names stay in `env`. Gives the key and the value of the last loop in it,
+    /// and whether that loop goes through a list.
+    fn steps(&mut self, steps: &'p [HeadStep], env: &mut Env) -> ((Type, Type), bool) {
+        let mut last = ((Type::Never, Type::Never), false);
         for step in steps {
             match step {
                 HeadStep::Loop { key, pattern, source } => {
                     let ty = self.sure(source, env);
                     let (key_type, item) = self.items(source.span, &ty);
-                    if let Some(key) = key {
-                        for part in self.parts(&ty) {
-                            if let Type::Unknown(unknown) = &part {
-                                self.ask(unknown, Ask::Keys);
-                            }
-                        }
-                        self.picked_out(key, &key_type, env, false);
+                    let parts = self.parts(&ty);
+                    if !matches!(key.kind, PatternKind::Any { ty: None }) {
+                        self.keys_count(&key_type);
                     }
+                    self.picked_out(key, &key_type, env, false);
                     self.picked_out(pattern, &item, env, false);
+                    let is_list = parts.iter().all(|part| matches!(self.base(part), Type::List(_)));
+                    last = ((key_type, item), is_list);
                 }
                 HeadStep::Match { pattern, value } => {
                     let names = env.len();
@@ -623,6 +653,7 @@ impl<'p> Checker<'p> {
                 }
             }
         }
+        last
     }
 
     /// Adds the names of a pattern in a head.
@@ -674,7 +705,7 @@ impl<'p> Checker<'p> {
                 Step::Keyed { key, value } => {
                     self.sure(key, env);
                     self.sure(value, env);
-                    let message = say!("`[key] = value` can only stand on the last line, for a loop");
+                    let message = say!("`[key] -> value` can only stand on the last line, for a loop");
                     self.fault(key.span.to(value.span), message);
                 }
                 Step::Expr(value) => {
@@ -733,6 +764,12 @@ impl<'p> Checker<'p> {
                     keys.push(self.data(key, env));
                     values.push(self.data(value, env));
                 }
+                Part::Rows(value) => {
+                    let ty = self.sure(value, env);
+                    let (key, item) = self.items(value.span, &ty);
+                    keys.push(key);
+                    values.push(item);
+                }
                 Part::Spread(value) => spreads.push((value.span, self.sure(value, env))),
                 Part::Value(value) => {
                     self.sure(value, env);
@@ -762,6 +799,7 @@ impl<'p> Checker<'p> {
                 return ty;
             } else {
                 let (key, value) = self.items(span, &ty);
+                self.keys_count(&key);
                 keys.push(key);
                 values.push(value);
             }
@@ -783,7 +821,7 @@ impl<'p> Checker<'p> {
         Type::Record(Rc::new(Record { fields, open }))
     }
 
-    /// `customer.address.town = x`, from the type of `customer`.
+    /// `customer.address.town -> x`, from the type of `customer`.
     fn changed_inside(&mut self, path: &'p [Ident], span: Span, base: &Type, ty: &Type) {
         let mut wanted = base.clone();
         for name in &path[1..] {
@@ -793,7 +831,7 @@ impl<'p> Checker<'p> {
         self.want(span, ty, &wanted, &format!("`{last}`"));
     }
 
-    /// `Item(..)`, a type by its name.
+    /// `Item -> ..`, a type by its name.
     fn make(&mut self, expr: &'p Expr, id: TypeId, parts: &'p [Part], env: &mut Env) -> Type {
         let ty = Type::Named(id.0);
         let made = self.made_of(id.0);
@@ -806,7 +844,7 @@ impl<'p> Checker<'p> {
         if let Some(holds) = info.holds {
             let held = self.written(info.module, holds, None);
             let made = match &held {
-                // `Sent(name = ..)` makes the record that it holds.
+                // `Sent -> (name -> ..)` makes the record that it holds.
                 Type::Named(id) if !matches!(parts, [Part::Value(_)]) => self.made_of(*id),
                 other => other.clone(),
             };
@@ -815,7 +853,7 @@ impl<'p> Checker<'p> {
         Type::Named(self.owner[id.0])
     }
 
-    /// Checks what stands between the brackets. `ty` is the type with its name, and `made` is what it
+    /// Checks what stands after the `->`. `ty` is the type with its name, and `made` is what it
     /// is made of.
     fn made_from(
         &mut self,
@@ -826,9 +864,25 @@ impl<'p> Checker<'p> {
         parts: &'p [Part],
         env: &mut Env,
     ) {
-        if let [Part::Value(value)] = parts {
+        let alone = match parts {
+            [Part::Value(value)] => Some(value),
+            [Part::Rows(value)] if !matches!(made, Type::Record(_)) => Some(value),
+            _ => None,
+        };
+        if let Some(value) = alone {
             let given = self.data(value, env);
-            self.want(value.span, &given, made, &format!("what `{name}` holds"));
+            let what = format!("what `{name}` holds");
+            if matches!(parts, [Part::Rows(_)])
+                && matches!((self.settled(made), self.settled(&given)), (Type::List(_), Type::Map(_)))
+            {
+                self.fault_with(
+                    value.span,
+                    say!(what, " has to be ", made, ", but this is ", &given),
+                    "a loop in `[ ]` gives a list of its values",
+                );
+                return;
+            }
+            self.want(value.span, &given, made, &what);
             return;
         }
         let record = if let Type::Record(record) = made { Some(record.clone()) } else { None };
@@ -873,6 +927,16 @@ impl<'p> Checker<'p> {
                     };
                     self.want(key.span, &given.0, &wanted.0, "the key");
                     self.want(value.span, &given.1, &wanted.1, "the value");
+                }
+                Part::Rows(value) => {
+                    let given = self.sure(value, env);
+                    let given = self.items(value.span, &given);
+                    let Some(wanted) = &open else {
+                        self.fault(value.span, say!("`", name, "` has only fields, and no keys"));
+                        continue;
+                    };
+                    self.want(value.span, &given.0, &wanted.0, "the key");
+                    self.want(value.span, &given.1, &wanted.1, "each value");
                 }
                 Part::Spread(value) => {
                     let given = self.sure(value, env);
@@ -985,7 +1049,8 @@ impl<'p> Checker<'p> {
             let (Part::Value(value)
             | Part::Named { value, .. }
             | Part::Keyed { value, .. }
-            | Part::Spread(value)) = part;
+            | Part::Spread(value)
+            | Part::Rows(value)) = part;
             arguments.push(self.sure(value, env));
             sent_from.push(value.span);
         }
@@ -1162,7 +1227,14 @@ impl<'p> Checker<'p> {
                 self.items(sent, &arguments[0]);
                 (vec![], Type::Int, no(), None)
             }
-            Join => (vec![Type::list(text()), text()], text(), no(), None),
+            // It joins the texts of any map.
+            Join => {
+                let texts = match self.base(&arguments[0]) {
+                    Type::Map(row) => Type::map(row.0.clone(), text()),
+                    _ => Type::list(text()),
+                };
+                (vec![texts, text()], text(), no(), None)
+            }
             TextLen => (vec![text()], Type::Int, no(), None),
             Split => (vec![text(), text()], Type::list(text()), no(), None),
             Chars => (vec![text()], Type::list(text()), no(), None),
@@ -1411,7 +1483,7 @@ pub(super) fn takes(function: &crate::ast::Function) -> usize {
         .unwrap_or(1)
 }
 
-/// One `[key] = value` that no loop collects is a map with one key.
+/// One `[key] -> value` that no loop collects is a map with one key.
 pub(super) fn one_entry(ty: Type) -> Type {
     match ty {
         Type::Entry(entry) => Type::Map(entry),
@@ -1436,4 +1508,16 @@ pub(super) fn step_span(step: &Step) -> Span {
         Step::Name { value, .. } | Step::Match { value, .. } | Step::Expr(value) => value.span,
         Step::Keyed { key, value } => key.span.to(value.span),
     }
+}
+
+/// Whether a loop leaves nothing out and gives each row the key that it had, so a list stays a list.
+fn keeps_keys(steps: &[HeadStep], gives: &Gives) -> bool {
+    let ([HeadStep::Loop { key, pattern, .. }], Gives::Keyed { key: given, .. }) = (steps, gives) else {
+        return false;
+    };
+    let is_same = matches!(
+        (&key.kind, &given.kind),
+        (PatternKind::Name { name, ty: None }, ExprKind::Name(given)) if name.name == *given
+    );
+    is_same && takes_all(Some(pattern))
 }

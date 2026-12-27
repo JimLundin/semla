@@ -1,64 +1,64 @@
 // Every way to take a reason, or to leave it alone.
-Outer:
-    Wrapped: Problem
-Problem:
+Outer <-
+    Wrapped -> Problem
+Problem <-
     Down
-    Status: int
+    Status -> Int
 
-load = n«: number» =>
+load = n«: Number» =>
     n != 0 or Down?
-    n != 2 or Status(500)?
+    n != 2 or Status -> 500?
     n
-«load: number => number ? Problem»
+«load: Number => Number ? Problem»
 
-keyed = words«: [string]» =>
-    for word«: string» in words then [word] = word.to_int()«: int ? string» or 0
-«keyed: [string] => ([string]: int)»
+keyed = words«: [String]» =>
+    for _ -> word«: String» in words then [word] -> word.to_int()«: Int ? String» or 0
+«keyed: [String] => [String] -> Int»
 
-keyed_why = words«: [string]» =>
-    for word«: string» in words then
-        word.to_int()«: int ? string» |>
-            n«: int»    => [word] = "{n}"
-            why«: string»? => [word] = why
-«keyed_why: [string] => ([string]: string)»
+keyed_why = words«: [String]» =>
+    for _ -> word«: String» in words then
+        word.to_int()«: Int ? String» |>
+            n«: Int»    => [word] -> "{n}"
+            why«: String»? => [word] -> why
+«keyed_why: [String] => [String] -> String»
 
-keyed_arms = ns«: [number]» =>
-    for n«: number» in ns then
-        load(n)«: number ? Problem» |>
-            page«: number»       => [n] = page
-            Down?      => [n] = -1
-            Status(c«: int»)? => [n] = c
-«keyed_arms: [number] => ([number]: int)»
+keyed_arms = ns«: [Number]» =>
+    for _ -> n«: Number» in ns then
+        load(n)«: Number ? Problem» |>
+            page«: Number»         => [n] -> page
+            Down?        => [n] -> -1
+            Status -> c«: Int»? => [n] -> c
+«keyed_arms: [Number] => [Number] -> Int»
 
-nested = rows«: [[number]]» =>
-    for row«: [number]» in rows and n«: number» in row then
-        if n > 1 then n else row.len()«: int»
-«nested: [[number]] => [int]»
+nested = rows«: [K] -> [K2] -> Number» =>
+    for [i«: K»] -> row«: [K2] -> Number» in rows and [j«: K2»] -> n«: Number» in row then
+        [[i, j]] -> if n > 1 then n else row.len()«: Int»
+«nested: [K] -> [K2] -> Number => [[K | K2]] -> Int»
 
-line = n«: number» =>
-    load(n)«: number ? Problem» or
-        why«: Problem» => Wrapped(why)?
+line = n«: Number» =>
+    load(n)«: Number ? Problem» or
+        why«: Problem» => Wrapped -> why?
     n
-«line: number => number ? Outer»
+«line: Number => Number ? Outer»
 
-skip = n«: number» =>
-    page«: int | string» = load(n)«: number ? Problem» or
+skip = n«: Number» =>
+    page«: Int | String» = load(n)«: Number ? Problem» or
         Down       => 7
         else other«: Problem» => "{other:?}"
     page
-«skip: number => int | string»
+«skip: Number => Int | String»
 
-deep = n«: number» =>
-    x«: int» = load(n)«: number ? Problem» or load(n + 2)«: number ? Problem» or
-        Down      => 1
-        Status(c«: int») => c
-    x * 2«: int»
-«deep: number => int»
+deep = n«: Number» =>
+    x«: Int» = load(n)«: Number ? Problem» or load(n + 2)«: Number ? Problem» or
+        Down        => 1
+        Status -> c«: Int» => c
+    x * 2«: Int»
+«deep: Number => Int»
 
-inside = n«: number» =>
-    page«: int» = load(n)«: number ? Problem» or 5
+inside = n«: Number» =>
+    page«: Int» = load(n)«: Number ? Problem» or 5
     if page > 4 then "yes" else "no"
-«inside: number => string»
+«inside: Number => String»
 
 passed = (n«: A», f«: A => B ? E») => f(n)«: B ? E» |>
     x«: B»    => x
@@ -66,30 +66,30 @@ passed = (n«: A», f«: A => B ? E») => f(n)«: B ? E» |>
 «passed: (A, A => B ? E) => B | E»
 
 passed_or = (n«: A», f«: A => B ? E») => f(n)«: B ? E» or "none"
-«passed_or: (A, A => B ? E) => string | B»
+«passed_or: (A, A => B ? E) => String | B»
 
-apart = ns«: [number]» =>
+apart = ns«: [Number]» =>
     ns |>
-        [first«: number», ...] => load(first)«: number ? Problem» or why«: Problem» => "{why:?}"
+        [first«: Number», ...] => load(first)«: Number ? Problem» or why«: Problem» => "{why:?}"
         []           => "()"
-«apart: [number] => number | string»
+«apart: [Number] => Number | String»
 
 passed_if = (n«: A», f«: A => B ? E») => if f(n)«: B ? E» then "a" else "b"
-«passed_if: (A, A => B ? E) => string»
+«passed_if: (A, A => B ? E) => String»
 
 export main = () =>
-    a«: ([string]: int)» = keyed(["1", "x"])
-    b«: ([string]: string)» = keyed_why(["1", "x"])
-    c«: ([int]: int)» = keyed_arms([0, 1, 2])
+    a«: [String] -> Int» = keyed(["1", "x"])
+    b«: [String] -> String» = keyed_why(["1", "x"])
+    c«: [Int] -> Int» = keyed_arms([0, 1, 2])
     print!("{a:?} {b:?} {c:?}")
-    h«: int | string» = line(0)«: int ? Outer» or
+    h«: Int | String» = line(0)«: Int ? Outer» or
         why«: Outer» => "{why:?}"
     print!(h)
-    d«: [int]» = nested([[1, 2], [3]])
-    print!("{d:?} {skip(0)«: int | string»} {skip(1)«: int | string»} {skip(2)«: int | string»}")
-    e«: int | Problem» = passed(0, n«: int» => load(n)«: int ? Problem»?)
-    f«: int | string» = passed_or(0, n«: int» => load(n)«: int ? Problem»?)
-    i«: int | string» = apart([2])
-    g«: string» = passed_if(0, n«: int» => load(n)«: int ? Problem»?)
-    print!("{deep(0)«: int»} {deep(1)«: int»} {inside(0)«: string»} {inside(1)«: string»} {e:?} {f} {g} {i}")
+    d«: [[Int]] -> Int» = nested([[1, 2], [3]])
+    print!("{d:?} {skip(0)«: Int | String»} {skip(1)«: Int | String»} {skip(2)«: Int | String»}")
+    e«: Int | Problem» = passed(0, n«: Int» => load(n)«: Int ? Problem»?)
+    f«: Int | String» = passed_or(0, n«: Int» => load(n)«: Int ? Problem»?)
+    i«: Int | String» = apart([2])
+    g«: String» = passed_if(0, n«: Int» => load(n)«: Int ? Problem»?)
+    print!("{deep(0)«: Int»} {deep(1)«: Int»} {inside(0)«: String»} {inside(1)«: String»} {e:?} {f} {g} {i}")
 «main: () => () ! terminal»

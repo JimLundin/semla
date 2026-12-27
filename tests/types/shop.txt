@@ -1,44 +1,48 @@
-Delivery:
+Delivery <-
     Pickup
-    Sent: string
+    Sent -> String
 
-Item: (name: string, price: number)
+Item ->
+    name -> String
+    price -> Number
 
-cheap = items«: [A]» => for item«: A» in items and item.price«: number» < 50 then item
-«cheap: [A] => [A]»
-«  where A has price: number»
+cheap = items«: [K] -> A» => for _ -> item«: A» in items and item.price«: Number» < 50
+«cheap: [K] -> A => [K] -> A»
+«  where A has price -> Number»
 
-big_items = orders«: [A]» =>
-    for order«: A» in orders
-        and item«: C» in order.items«: [C]»
-        and item.count«: number» > 10
-    then item.name«: B»
-«big_items: [A] => [B]»
-«  where A has items: [C]»
-«        C has count: number and name: B»
+big_items = orders«: [K] -> A» =>
+    for [i«: K»] -> order«: A» in orders
+        and [j«: K2»] -> item«: C» in order.items«: [K2] -> C»
+        and item.count«: Number» > 10
+    then [[i, j]] -> item.name«: B»
+«big_items: [K] -> A => [[K | K2]] -> B»
+«  where A has items -> [K2] -> C»
+«        C has count -> Number and name -> B»
 
-parcels = orders«: [A]» =>
-    for order«: A» in orders and Sent(parcel«: string») = order.delivery then "{order.buyer«: B»}: {parcel}"
-«parcels: [A] => [string]»
-«  where A has buyer: B and delivery: Delivery»
+parcels = orders«: [K] -> A» =>
+    for [i«: K»] -> order«: A» in orders
+        and Sent -> parcel«: String» = order.delivery
+    then [i] -> "{order.buyer«: B»}: {parcel}"
+«parcels: [K] -> A => [K] -> String»
+«  where A has buyer -> B and delivery -> Delivery»
 «        B can stand in a text»
 
-at_least_ten = items«: [Item]» =>
-    for item«: Item» in items then
-        if item.price«: number» < 10 then Item(price = 10, ...item) else item
-«at_least_ten: [Item] => [Item]»
+at_least_ten = items«: [K] -> Item» =>
+    for [i«: K»] -> item«: Item» in items then
+        [i] -> if item.price«: Number» < 10 then Item -> (price -> 10, ...item) else item
+«at_least_ten: [K] -> Item => [K] -> Item»
 
-numbers = words«: [string]» => for word«: string» in words then word.to_int()«: int ? string»?
-«numbers: [string] => [int] ? string»
+numbers = words«: [K] -> String» => for [i«: K»] -> word«: String» in words then [i] -> word.to_int()«: Int ? String»?
+«numbers: [K] -> String => [K] -> Int ? String»
 
-or_zero = words«: [string]» => for word«: string» in words then word.to_int()«: int ? string» or 0
-«or_zero: [string] => [int]»
+or_zero = words«: [String]» => for _ -> word«: String» in words then [word] -> word.to_int()«: Int ? String» or 0
+«or_zero: [String] => [String] -> Int»
 
-label = (shelf«: ([K]: number)», name«: K») =>
-    count«: int» = shelf[name]«: number ? ()» or 0
+label = (shelf«: [K] -> Number», name«: K») =>
+    count«: Int» = shelf[name]«: Number ? ()» or 0
     if count > 0 and not name.contains("old")«: A ? E» then "{count} left" else "none"
-«label: (([K]: number), K) => string»
-«  where K has contains: string => A ? E»
+«label: ([K] -> Number, K) => String»
+«  where K has contains: String => A ? E»
 
-made = [(items = [(name = "x", count = 2)], delivery = Pickup, buyer = "a")]
-«made: [(buyer: string, delivery: Delivery, items: [(count: int, name: string)])]»
+made = [(items -> [(name -> "x", count -> 2)], delivery -> Pickup, buyer -> "a")]
+«made: [(buyer -> String, delivery -> Delivery, items -> [(count -> Int, name -> String)])]»

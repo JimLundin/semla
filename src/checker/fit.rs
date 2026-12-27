@@ -139,7 +139,7 @@ impl<'p> Checker<'p> {
         }
     }
 
-    /// `A: A | int` has no end.
+    /// `A -> A | Int` has no end.
     fn going_round(&mut self, id: NamedId) -> bool {
         let mut seen = vec![id];
         let mut at = 0;
@@ -359,7 +359,7 @@ impl<'p> Checker<'p> {
         }
     }
 
-    /// It was a number of any kind, but an `int` is needed.
+    /// It was a number of any kind, but an `Int` is needed.
     fn narrow(&mut self, unknown: &Rc<Unknown>) {
         let mut unknown = unknown.clone();
         while let Some(Type::Unknown(next)) = self.bound.get(&unknown) {

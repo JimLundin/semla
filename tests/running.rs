@@ -32,7 +32,7 @@ fn programs_print_the_same_as_in_the_trials() {
         .map(|entry| entry.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    assert_eq!(names.len(), 31);
+    assert_eq!(names.len(), 32);
     let mut wrong = String::new();
     for name in names {
         let sources = load_program(&name);
