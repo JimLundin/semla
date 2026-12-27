@@ -1,0 +1,8 @@
+// What every text has. The others are built in.
+
+// the text before the first mark, and the text after it
+String.cut = (text, mark) => when text.split(mark) then
+    ([_] -> before, [next] -> word, ...more) =>
+        after = ([next] -> word, ...more)
+        (before -> before, after -> after.join(mark))
+    ... => "there is no {mark}"?

@@ -1,0 +1,2 @@
+export next!: Int => (verb -> String, path -> String, body -> String)
+export answer!: ((verb -> String, path -> String, body -> String), Int, String) => ()

@@ -1,3 +1,47 @@
 (library
  (name rostfri)
  (libraries zarith))
+
+; The part of the language that is written in Rostfri itself goes into the program.
+
+(rule
+ (targets library.ml)
+ (deps
+  (glob_files library/*.fri))
+ (action
+  (with-stdout-to
+   library.ml
+   (progn
+    (echo "let files = [\n")
+    (progn
+     (echo "(\"map\", {fri|")
+     (cat library/map.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"text\", {fri|")
+     (cat library/text.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"number\", {fri|")
+     (cat library/number.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"terminal\", {fri|")
+     (cat library/terminal.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"input\", {fri|")
+     (cat library/input.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"file\", {fri|")
+     (cat library/file.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"net\", {fri|")
+     (cat library/net.fri)
+     (echo "|fri});\n"))
+    (progn
+     (echo "(\"server\", {fri|")
+     (cat library/server.fri)
+     (echo "|fri}) ]\n"))))))

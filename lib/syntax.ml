@@ -148,3 +148,29 @@ and item_is =
 
 (** Whether a pattern takes any value, whatever it is. *)
 let takes_all (pattern : pattern) = match pattern.takes with Any None | Named_as (_, None) -> true | _ -> false
+
+(** The expressions directly inside this one. *)
+let inside (e : expr) =
+  let of_branch = function Gives e -> [ e ] | Arms all -> List.map (fun arm -> arm.body) all in
+  let of_branches { then_; else_; with_ } =
+    List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_) @ List.map (fun a -> a.arm.body) with_
+  in
+  let of_checks = List.map (fun check -> check.value) in
+  match e.it with
+  | Number _ | Name _ | Make (_, None) -> []
+  | Text pieces -> List.filter_map (function Hole { value; _ } -> Some value | Plain _ -> None) pieces
+  | Make (_, Some e) | Access (e, _) | Negate e | Not e | Fits (_, e) | Fail e | Pass e -> [ e ]
+  | Record all ->
+      List.concat_map (function Field_is (_, e) | Spread e | Rows e -> [ e ] | Key_is (a, b) -> [ a; b ]) all
+  | Call { f; args; _ } -> f :: args
+  | Lookup (a, b) | Calculate (_, a, b) | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) | Row (a, b) -> [ a; b ]
+  | When { ask; branches } -> of_checks ask @ of_branches branches
+  | For { loops; ask; branches } ->
+      List.map (fun (loop : loop) -> loop.source) loops @ of_checks ask @ of_branches branches
+  | Function all -> List.map (fun arm -> arm.body) all
+  | Block all -> List.map (function Let (_, e) | Do e -> e) all
+
+(** Goes through an expression and everything in it. *)
+let rec iter f e =
+  f e;
+  List.iter (iter f) (inside e)

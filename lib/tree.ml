@@ -5,7 +5,7 @@ open Syntax
 let spaced = String.concat " "
 let group word parts = "(" ^ spaced (word :: parts) ^ ")"
 
-let number n = if Z.equal (Q.den n) Z.one then Z.to_string (Q.num n) else Printf.sprintf "%s/%s" (Z.to_string (Q.num n)) (Z.to_string (Q.den n))
+let number = Number.show
 let quoted text = "\"" ^ String.escaped text ^ "\""
 
 let path { from; name } =

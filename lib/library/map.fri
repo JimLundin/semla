@@ -1,0 +1,47 @@
+// What every map has. `len` and `join` are built in.
+
+// goes through a map in the order of its keys, and carries one value along
+[].fold = (items, start, step) => when items then
+    ([_] -> item, ...rest) => rest.fold(step(start, item), step)
+    ()                     => start
+
+[].sum = numbers => numbers.fold(0, (total, n) => total + n)
+
+[].first =
+    ([_] -> item, ...) => item
+    ()                 => "the map is empty"?
+
+// both leave every value its key
+[].skip = (items, n) => when items then
+    ([_] -> _, ...rest) => when n > 0 then rest.skip(n - 1) else items
+    ()                  => ()
+
+[].keep = (items, n) => when items then
+    ([key] -> item, ...rest) => when n > 0 then ([key] -> item, ...rest.keep(n - 1)) else ()
+    ()                       => ()
+
+// the keys are whole numbers from 0, also in what comes in
+add = (numbered, item) => (...numbered, [numbered.len()] -> item)
+
+[].push = (items, item) =>
+    numbered = items.fold((), add)
+    add(numbered, item)
+
+// values that are equal keep their order
+[].sort = (items, before) => when items then
+    () => ()
+    ([_] -> middle, ...rest) =>
+        smaller = for [at] -> item in rest when before(item, middle) then [at] -> item
+        others = for [at] -> item in rest when not before(item, middle) then [at] -> item
+        start = add(smaller.sort(before), middle)
+        end = others.sort(before)
+        end.fold(start, add)
+
+[].contains = (items, wanted) =>
+    found = for [at] -> item in items when item == wanted then [at] -> item
+    found.len() > 0?
+    ()
+
+// what is left keeps its key
+[].remove = (items, key) =>
+    for [at] -> item in items when at != key then [at] -> item

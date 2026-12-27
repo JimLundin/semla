@@ -1,0 +1,17 @@
+// What every number has. The others are built in.
+
+// 12.5.decimals(2) is "12.50"
+Number.decimals = (amount, places) =>
+    range = 0..places
+    scale = range.fold(1, (so_far, _) => so_far * 10)
+    scaled = amount * scale
+    rounded = scaled.round()
+    size = rounded.abs()
+    digits = "{size}"
+    missing = 0..places + 1 - digits.len()
+    padded = missing.fold(digits, (text, _) => "0{text}")
+    signs = padded.chars()
+    whole = signs.keep(signs.len() - places).join("")
+    rest = signs.skip(signs.len() - places).join("")
+    minus = when rounded < 0 then "-" else ""
+    when places == 0 then "{minus}{whole}" else "{minus}{whole}.{rest}"

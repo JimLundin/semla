@@ -1,0 +1,262 @@
+(** Which values patterns take: what no arm takes, and what two arms take. *)
+
+open Syntax
+open Types
+open State
+open Fit
+
+(** The patterns for one value after another. Nothing stands for a pattern that takes everything. *)
+type line = pattern option list
+
+(** What makes one kind of value different from the others of its type, as far as the patterns can tell. *)
+type test =
+  | Choice_number of int
+  | Length of int * bool  (** a map with this many keys. The last one stands for all larger ones *)
+  | Fields
+  | Written_out of string
+  | Whole  (** any other [Int] *)
+  | Other of bool  (** everything else, and whether something of the type is written out *)
+
+type kind = { part : t;  (** the part of the type that it belongs to *) test : test; holds : t list }
+
+let is_all = Option.fold ~none:true ~some:takes_all
+
+(** The keys and the values of a map, if it is one. *)
+let map_of c t =
+  match base c t with
+  | Map (key, value) -> Some (key, value)
+  | Record { fields = []; keys } -> keys
+  | _ -> None
+
+let record_of c t = match base c t with Record { fields; keys } -> Some (fields, keys) | _ -> None
+
+(** Whether it looks for fields by name. *)
+let has_fields (p : pattern) =
+  match p.takes with
+  | Map_is { slots; _ } -> List.exists (function At_field _, _ -> true | _ -> false) slots
+  | _ -> false
+
+(** The type that a pattern asks for, if it isn't just a name. *)
+let type_of_pattern c (p : pattern) =
+  match p.takes with
+  | Any wanted | Named_as (_, wanted) -> Option.map (written c) wanted
+  | Is_number _ -> Some Number
+  | Is_text _ -> Some Text
+  | Map_is _ -> Some (Map (Any, Any))
+  | Choice_is (path, _) -> (
+      match Program.find c.program path with Some (Choice found) -> Some (Named found.is.of_type) | _ -> Some Never)
+
+(** The kinds of value of a type, as far as these patterns can tell them apart. *)
+let kinds c (patterns : line) t =
+  let patterns = List.filter_map Fun.id patterns in
+  let written pick = List.sort_uniq compare (List.filter_map (fun (p : pattern) -> pick p.takes) patterns) in
+  let longest =
+    let slots (p : pattern) = match p.takes with Map_is { slots; _ } -> Some (List.length slots) | _ -> None in
+    match List.filter_map slots patterns with [] -> None | all -> Some (List.fold_left max 0 all)
+  in
+  let of_part part =
+    let kind ?(holds = []) test = { part; test; holds } in
+    let written_out pick = List.map (fun text -> kind (Written_out text)) (written pick) in
+    let of_other () =
+      match base c part with
+      | Never -> []
+      | Text ->
+          let texts = written_out (function Is_text text -> Some text | _ -> None) in
+          texts @ [ kind (Other (texts <> [])) ]
+      | (Int | Number | Some_number) as t ->
+          let numbers = written_out (function Is_number n -> Some (Number.show n) | _ -> None) in
+          numbers @ (if t = Int then [] else [ kind Whole ]) @ [ kind (Other (numbers <> [])) ]
+      | Named id when Program.choices_of (type_named c id).is.definition <> [] ->
+          let choice number (choice : choice) =
+            kind (Choice_number number) ~holds:(Option.to_list (Option.map (Fit.written c) choice.holds))
+          in
+          List.mapi choice (Program.choices_of (type_named c id).is.definition)
+      | _ -> [ kind (Other false) ]
+    in
+    match (longest, map_of c part) with
+    | Some _, _ when List.exists has_fields patterns && record_of c part <> None ->
+        [ kind Fields ~holds:(List.map snd (fst (Option.get (record_of c part)))) ]
+    | Some longest, Some (key, value) ->
+        List.init (longest + 2) (fun length ->
+            kind (Length (length, length > longest)) ~holds:(List.concat (List.init length (fun _ -> [ key; value ]))))
+    | _ -> of_other ()
+  in
+  List.concat_map of_part (parts c t)
+
+(** The patterns for what is inside, if the pattern takes this kind of value. *)
+let inside c (pattern : pattern option) kind : line option =
+  let all = List.map (fun _ -> None) kind.holds in
+  let when_ fits = if fits then Some all else None in
+  match pattern with
+  | None -> Some all
+  | Some p when takes_all p -> Some all
+  | Some p -> (
+      match p.takes with
+      | Any _ | Named_as _ ->
+          let is_number = kind.part = Number || kind.part = Some_number in
+          let part =
+            match kind.test with
+            | Whole -> Int
+            | Written_out text when is_number && not (String.exists (fun c -> c = '.' || c = '/') text) -> Int
+            (* A number that isn't whole doesn't fit [n: Int], whatever else is known about it. *)
+            | Other _ when is_number -> Number
+            | _ -> kind.part
+          in
+          let wanted = Option.get (type_of_pattern c p) in
+          when_ (is_open part || fits c part wanted)
+      | _ when is_open kind.part -> None
+      | Is_number n -> when_ (base c kind.part <> Text && kind.test = Written_out (Number.show n))
+      | Is_text text -> when_ (base c kind.part = Text && kind.test = Written_out text)
+      | Choice_is (path, inside) -> (
+          match Program.find c.program path with
+          | Some (Choice { is; _ }) when kind.test = Choice_number is.number && base c kind.part = Named is.of_type ->
+              Some (if kind.holds = [] then [] else [ inside ])
+          | _ -> None)
+      | Map_is { slots; others } -> (
+          let count = List.length slots in
+          match kind.test with
+          | Fields ->
+              let fields = Option.fold (record_of c kind.part) ~none:[] ~some:fst in
+              let is_there = function At_field name, _ -> List.mem_assoc name.name fields | _ -> false in
+              let of_field (field, _) =
+                List.find_map (function At_field name, p when name.name = field -> Some p | _ -> None) slots
+              in
+              if List.for_all is_there slots && (others <> None_left || count = List.length fields) then
+                Some (List.map of_field fields)
+              else None
+          | Length (length, _) when length = count || (length > count && others <> None_left) ->
+              (* If a key that is written out is there, is never sure. *)
+              let slot = function First key, item -> Some [ Some key; Some item ] | _ -> None in
+              let all = List.map slot slots in
+              if List.mem None all then None
+              else
+                let rest = List.init (2 * (length - count)) (fun _ -> None) in
+                Some (List.concat (List.filter_map Fun.id all) @ rest)
+          | _ -> None))
+
+let rec split count = function x :: rest when count > 0 -> let a, b = split (count - 1) rest in (x :: a, b) | rest -> ([], rest)
+
+let show_kind c kind held =
+  let quoted t = Show.quoted c (Show.letters ()) t in
+  match (kind.test, base c kind.part) with
+  | Choice_number number, Named id -> (
+      let choice = List.nth (Program.choices_of (type_named c id).is.definition) number in
+      let name = choice.name.name in
+      match held with
+      | [] -> Printf.sprintf "`%s`" name
+      | [ "_" ] -> Printf.sprintf "`%s -> _`" name
+      | held -> Printf.sprintf "`%s -> _` with %s in it" name (String.concat " and " held))
+  | Length (0, _), _ -> "an empty map"
+  | Length (1, false), _ -> "a map with 1 key"
+  | Length (length, false), _ -> Printf.sprintf "a map with %d keys" length
+  | Length (length, true), _ -> Printf.sprintf "a map with %d or more keys" length
+  | Fields, _ when List.for_all (( = ) "_") held -> quoted kind.part
+  | Fields, _ ->
+      let field (name, _) text = if text = "_" then None else Some (Printf.sprintf "%s in `%s`" text name) in
+      let fields = Option.fold (record_of c kind.part) ~none:[] ~some:fst in
+      Printf.sprintf "%s with %s" (quoted kind.part) (String.concat " and " (List.filter_map Fun.id (List.map2 field fields held)))
+  | Written_out text, Text -> Printf.sprintf "`\"%s\"`" text
+  | Written_out text, _ -> Printf.sprintf "`%s`" text
+  | Whole, _ -> "an `Int`"
+  | Other _, (Number | Some_number) -> "a number that isn't whole"
+  | Other true, _ -> "any other " ^ quoted kind.part
+  | _, (Unknown _ | Any) -> "every value"
+  | _ -> quoted kind.part
+
+(** Values that no line takes, as they are shown in an error. *)
+let rec missing c (lines : line list) types =
+  match types with
+  | [] -> if lines = [] then Some [] else None
+  | first :: rest when List.for_all (fun line -> is_all (List.hd line)) lines -> (
+      (* Nothing looks at this value. Looking into it may never end, if a type holds itself. *)
+      match kinds c [] first with
+      | [] -> None
+      | kind :: _ ->
+          let shown = show_kind c kind (List.map (fun _ -> "_") kind.holds) in
+          Option.map (List.cons shown) (missing c (List.map List.tl lines) rest))
+  | first :: rest ->
+      let column = List.map List.hd lines in
+      let of_kind kind =
+        (* Which patterns take an unknown value is only known in a call. *)
+        if is_open kind.part then None
+        else
+          let left = List.filter_map (fun line -> Option.map (fun all -> all @ List.tl line) (inside c (List.hd line) kind)) lines in
+          let count = List.length kind.holds in
+          let show missing =
+            let held, after = split count missing in
+            let looks_inside line = List.exists (fun p -> not (is_all p)) (fst (split count line)) in
+            let held = if List.exists looks_inside left then held else List.map (fun _ -> "_") held in
+            show_kind c kind held :: after
+          in
+          Option.map show (missing c left (kind.holds @ rest))
+      in
+      List.find_map of_kind (kinds c column first)
+
+(** Whether some value fits both lines. *)
+let rec both_take c (a : line) (b : line) types =
+  match (a, b, types) with
+  | p :: a, q :: b, t :: rest when is_all p && is_all q -> kinds c [] t <> [] && both_take c a b rest
+  | Some { takes = Map_is x; _ } :: a, Some { takes = Map_is y; _ } :: b, t :: rest
+    when List.exists is_written (x.slots @ y.slots) ->
+      let overlap part =
+        match map_of c part with
+        | None -> false
+        | Some (key, item) -> maps_overlap c (x.slots, x.others) (y.slots, y.others) key item
+      in
+      List.exists overlap (parts c t) && both_take c a b rest
+  | p :: a, q :: b, t :: rest ->
+      let of_kind kind =
+        match (inside c p kind, inside c q kind) with
+        | Some x, Some y -> both_take c (x @ a) (y @ b) (kind.holds @ rest)
+        | _ -> false
+      in
+      List.exists of_kind (kinds c [ p; q ] t)
+  | _ -> true
+
+and is_written = function (At_number _ | At_text _), _ -> true | _ -> false
+
+(** Whether some map has all the keys that both patterns want. *)
+and maps_overlap c (xs, x_others) (ys, y_others) key item =
+  let same (key, p) = Option.map (fun (_, q) -> (p, q)) (List.find_opt (fun (other, _) -> Program.same_key key other) ys) in
+  let shared = List.filter_map same (List.filter is_written xs) in
+  let count = List.length in
+  (* A pattern without [...] has a place for only so many keys that the other one names. *)
+  let has_room mine others theirs =
+    let own = List.filter is_written mine in
+    let more = List.filter (fun (key, _) -> not (List.exists (fun (k, _) -> Program.same_key k key) own)) (List.filter is_written theirs) in
+    others <> None_left || (count theirs <= count mine && count more <= count mine - count own)
+  in
+  let both_fit (k, p) (k', q) = both_take c [ Some k; Some p ] [ Some k'; Some q ] [ key; item ] in
+  let rec in_order = function
+    | x :: xs, y :: ys -> both_fit x y && in_order (xs, ys)
+    | _ -> true
+  in
+  let same_places =
+    match (from_first xs x_others, from_first ys y_others) with Some xs, Some ys -> in_order (xs, ys) | _ -> true
+  in
+  same_places
+  && List.for_all (fun (p, q) -> both_take c [ Some p ] [ Some q ] [ item ]) shared
+  && has_room xs x_others ys && has_room ys y_others xs
+
+(** The patterns for the keys and the values from the first key on, if the pattern says which keys those are. *)
+and from_first slots others =
+  let pattern takes = { from = { file = 0; start = 0; stop = 0 }; takes } in
+  let slot = function
+    | First key, p -> (key, p)
+    | At_number n, p -> (pattern (Is_number n), p)
+    | At_text text, p -> (pattern (Is_text text), p)
+    | At_field name, p -> (pattern (Is_text name.name), p)
+  in
+  let in_order (a, _) (b, _) =
+    match (a, b) with
+    | At_number a, At_number b -> Q.compare a b
+    | At_text a, At_text b -> compare a b
+    | At_number _, _ -> -1
+    | _ -> 1
+  in
+  if List.for_all (function First _, _ -> true | _ -> false) slots then Some (List.map slot slots)
+  else if others = None_left && List.for_all is_written slots then Some (List.map slot (List.sort in_order slots))
+  else None
+
+(** Whether every value of the type fits the pattern. *)
+let always_fits c p t = missing c [ [ Some p ] ] [ t ] = None
