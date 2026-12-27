@@ -3,7 +3,7 @@
 // goes through a map in the order of its keys, and carries one value along
 [].fold = (items, start, step) => when items then
     ([_] -> item, ...rest) => rest.fold(step(start, item), step)
-    ()                     => start
+    () => start
 
 [].sum = numbers => numbers.fold(0, (total, n) => total + n)
 
@@ -14,11 +14,11 @@
 // both leave every value its key
 [].skip = (items, n) => when items then
     ([_] -> _, ...rest) => when n > 0 then rest.skip(n - 1) else items
-    ()                  => ()
+    () => ()
 
 [].keep = (items, n) => when items then
     ([key] -> item, ...rest) => when n > 0 then ([key] -> item, ...rest.keep(n - 1)) else ()
-    ()                       => ()
+    () => ()
 
 // the keys are whole numbers from 0, also in what comes in
 add = (numbered, item) => (...numbered, [numbered.len()] -> item)

@@ -2,11 +2,11 @@
 import terminal
 
 first =
-    ()          => "empty"?
+    ()                 => "empty"?
     ([_] -> item, ...) => item
 
 last =
-    ()                     => "empty"?
+    () => "empty"?
     ([_] -> item, ...rest) => last(rest) or item
 
 // a map is in the order of its keys
@@ -22,7 +22,7 @@ words = line =>
 
 run = line =>
     when words(line)
-    then found   => told(found)
+    then found => told(found)
     else problem => "failed: {problem}"
 
 told =

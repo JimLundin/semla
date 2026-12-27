@@ -24,7 +24,7 @@ Gate <-
 
 Game ->
     here -> String
-    bag  -> [Int] -> String
+    bag -> [Int] -> String
     lying -> [String] -> [Int] -> String
     gate -> Gate = Closed
 
@@ -63,11 +63,11 @@ Game.play = (game, line) => when line.split(" ") then
         (game -> game, says -> says)
     (0 -> "bag") =>
         (game -> game, says -> "You carry {listed(game.bag)}.")
-    (0 -> "unlock")           => game.unlock()?
-    (0 -> "go", 1 -> way)     => game.go(way)?
+    (0 -> "unlock") => game.unlock()?
+    (0 -> "go", 1 -> way) => game.go(way)?
     (0 -> "take", 1 -> thing) => game.take(thing)?
-    ...([_] -> word, ...)     => "I don't understand {word}"?
-    ()                        => "say something"?
+    ...([_] -> word, ...) => "I don't understand {word}"?
+    () => "say something"?
 
 Game.to_text = game =>
     bag = game.bag.join(",")
@@ -116,7 +116,7 @@ from_text = saved =>
     ([_] -> here, [_] -> bag, ...lines) = saved.split("\n") or "the saved game is too short"?
     lying = for _ -> line in lines then when line.split("=") then
         (0 -> room, 1 -> written) => [room] -> names(written)
-        ...                       => "bad line in the saved game: {line}"?
+        ... => "bad line in the saved game: {line}"?
     Game -> (here -> here, bag -> names(bag), lying -> lying)
 
 export main = () =>

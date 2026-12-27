@@ -71,11 +71,11 @@ typed = v =>
     n + 1
 
 deep = r => when r then
-    Good -> ([_] -> Red, ...)    => "starts red"
+    Good -> ([_] -> Red, ...) => "starts red"
     Good -> (0 -> Green, 1 -> _) => "ends green"
-    Bad -> Status -> 404         => "not found"
-    Bad -> Down                  => "down"
-    ...                          => "else"
+    Bad -> Status -> 404 => "not found"
+    Bad -> Down => "down"
+    ... => "else"
 
 counted = counts => for [Red] -> n in counts
 second = xs => for 1 -> x in xs

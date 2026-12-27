@@ -47,7 +47,7 @@ State.handle = (state, request) => when request.path.split("/") then
             "PUT"    => state.change(id, request.body)?
             "DELETE" => state.remove(id)?
             ...verb  => NotAllowed -> verb?
-    ...                     => NoPage?
+    ... => NoPage?
 
 State.save = state =>
     lines = for [id] -> note in state.notes then [id] -> "{id} {note}"

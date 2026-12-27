@@ -36,7 +36,7 @@ Block.show =
 
 Block.place =
     Item -> _ => Inside
-    ... => Outside
+    ...       => Outside
 
 SiteError <-
     NoFile -> String
@@ -62,9 +62,9 @@ read_link = chars =>
     (label -> label.before, target -> target.before.join(""), after -> target.after)
 
 escape =
-    "&"    => "&amp;"
-    "<"    => "&lt;"
-    ">"    => "&gt;"
+    "&"  => "&amp;"
+    "<"  => "&lt;"
+    ">"  => "&gt;"
     ...c => c
 
 html =
@@ -100,10 +100,10 @@ targets =
     ...([_] -> _, ...rest) => targets(rest)
 
 block = line => when line.chars() then
-    ()                                             => Empty
+    () => Empty
     ([_] -> "#", [_] -> "#", [_] -> " ", ...words) => Heading -> words
-    ([_] -> "-", [_] -> " ", ...words)             => Item -> words
-    ...words                                       => Words -> words
+    ([_] -> "-", [_] -> " ", ...words) => Item -> words
+    ...words => Words -> words
 
 tagged = (tag, inside) =>
     "<{tag}>{inside}</{tag}>\n"
@@ -120,7 +120,7 @@ parts = (blocks, before) => when blocks then
         start = when (now -> place, before -> before) then
             (now -> Inside, before -> Outside) => "<ul>\n"
             (now -> Outside, before -> Inside) => "</ul>\n"
-            ...                                => ""
+            ... => ""
         "{start}{now.show()}{parts(rest, place)}"
 
 read_note = name =>
@@ -157,5 +157,5 @@ tell =
 export main = () =>
     for _ -> names in (0 -> (0 -> "bread", 1 -> "soup"), 1 -> (0 -> "bread", 1 -> "cake"), 2 -> (0 -> "shopping")) then
         when build!(names)
-        then broken  => tell!(broken)
+        then broken => tell!(broken)
         else problem => terminal.print!(problem.explain())

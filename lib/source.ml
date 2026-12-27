@@ -35,3 +35,8 @@ let position text at =
   let start = line_start text at in
   let lines = String.fold_left (fun count c -> if c = '\n' then count + 1 else count) 1 (String.sub text 0 start) in
   (lines, 1 + signs (String.sub text start (at - start)))
+
+let without_margin line =
+  let rec first at = if at < String.length line && line.[at] = ' ' then first (at + 1) else at in
+  let at = first 0 in
+  String.sub line at (String.length line - at)

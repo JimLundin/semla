@@ -15,6 +15,6 @@ load = url =>
 export main = () =>
     for _ -> url in (0 -> "a.com", 1 -> "b.com") then
         when load!(url)
-        then page    => terminal.print!(page)
+        then page => terminal.print!(page)
         else problem => terminal.print!("{url}: {problem}")
     terminal.print!("done")

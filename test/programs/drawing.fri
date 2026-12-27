@@ -56,9 +56,9 @@ Shape.thicken = (shape, by) => when shape then
 
 Shape.area =
     Circle -> circle => 3.14159 * circle.radius * circle.radius
-    Box -> box       => box.width * box.height
-    Label -> _       => 0
-    Group -> shapes  =>
+    Box -> box => box.width * box.height
+    Label -> _ => 0
+    Group -> shapes =>
         areas = for [i] -> inner in shapes then [i] -> inner.area()
         areas.sum()
 
@@ -67,7 +67,7 @@ Point ->
     y -> Number
 
 Style ->
-    fill  -> Color
+    fill -> Color
     border ->
         color -> Color
         width -> Number

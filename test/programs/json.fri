@@ -16,11 +16,11 @@ peek = text =>
 trim =
     ([_] -> " ", ...rest)  => trim(rest)
     ([_] -> "\n", ...rest) => trim(rest)
-    ...text       => text
+    ...text                => text
 
 unescape =
-    "n"    => "\n"
-    "t"    => "\t"
+    "n"  => "\n"
+    "t"  => "\t"
     ...c => c
 
 read_text =
@@ -36,7 +36,7 @@ read_text =
 digits =
     ([at] -> c, ...rest) =>
         when "-0123456789.".contains(c) then ([at] -> c, ...digits(rest)) else ()
-    ()           => ()
+    () => ()
 
 read_number = text =>
     found = digits(text)
@@ -80,16 +80,16 @@ read_value = text =>
         ([_] -> r"{", ...rest) => when trim(rest) then
             ([_] -> r"}", ...after) => (value -> Object -> (), rest -> after)
             ...inside               => read_fields((), inside)?
-        ([_] -> "[", ...rest)  => when trim(rest) then
+        ([_] -> "[", ...rest) => when trim(rest) then
             ([_] -> "]", ...after) => (value -> List -> (), rest -> after)
             ...inside              => read_items((), inside)?
         ([_] -> "\"", ...rest) =>
             found = read_text(rest)?
             (value -> Text -> found.value, rest -> found.rest)
-        ([_] -> "t", ...)      => read_word(start, "true", True)?
-        ([_] -> "f", ...)      => read_word(start, "false", False)?
-        ([_] -> "n", ...)      => read_word(start, "null", Null)?
-        ...                    => read_number(start)?
+        ([_] -> "t", ...) => read_word(start, "true", True)?
+        ([_] -> "f", ...) => read_word(start, "false", False)?
+        ([_] -> "n", ...) => read_word(start, "null", Null)?
+        ... => read_number(start)?
 
 read_json = text =>
     found = read_value(text.chars())?
@@ -124,7 +124,7 @@ write_json =
 
 show = text =>
     when read_json(text)
-    then json    => terminal.print!(write_json(json))
+    then json => terminal.print!(write_json(json))
     else problem => terminal.print!("problem: {problem}")
 
 export main = () =>

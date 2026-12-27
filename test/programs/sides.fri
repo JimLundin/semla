@@ -7,7 +7,7 @@ read = n => when n == 0 then "nothing there"? else "some text"
 from_code = code => when code == 1 then Unknown else "no such code"?
 show = n =>
     when read(n)
-    then text    => terminal.print!("text: {text}")
+    then text => terminal.print!("text: {text}")
     else problem => terminal.print!("problem: {problem}")
     when from_code(n)
     then

@@ -4,9 +4,9 @@ import net
 import terminal
 
 Expense ->
-    day     -> String
-    kind    -> String
-    amount  -> Int
+    day -> String
+    kind -> String
+    amount -> Int
     currency -> String
 
 LineError <-

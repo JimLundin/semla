@@ -12,10 +12,10 @@ load = n =>
     "ok"
 day =
     "sat" | "sun" => "weekend"
-    ... => "weekday"
+    ...           => "weekday"
 small =
     0 | 1 | 2 => ()
-    ... => ()?
+    ...       => ()?
 export main = () =>
     for _ -> n in (0 -> 0, 1 -> 1, 2 -> 2, 3 -> 3) then
         when load(n)

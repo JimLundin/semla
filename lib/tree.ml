@@ -148,3 +148,5 @@ let item { exported; item; _ } =
       let trait = match trait with Some file -> [ file.name ] | None -> [] in
       let private_ = if is_private then [ "private" ] else [] in
       group "method" (private_ @ [ String.concat "." ((owner :: trait) @ [ name.name ]); expr value ])
+
+let show items = String.concat "\n" (List.map item items)

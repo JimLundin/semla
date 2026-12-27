@@ -75,5 +75,5 @@ export main = () =>
     shelf = Shelf -> ("tea" -> 5, "coffee" -> 2)
     for _ -> name in (0 -> "ann.txt", 1 -> "bo.txt", 2 -> "cia.txt", 3 -> "dan.txt") then
         when receipt!(shelf, name)
-        then text    => terminal.print!(text)
+        then text => terminal.print!(text)
         else problem => terminal.print!(problem.explain())

@@ -7,7 +7,7 @@ export moves: This => [Int] -> This
 export result: This => Int
 
 export score = game => when game.moves() then
-    ()                      => game.result()
+    () => game.result()
     ([_] -> first, ...rest) => rest.fold(-score(first), (top, next) =>
         found = -score(next)
         when found > top then found else top

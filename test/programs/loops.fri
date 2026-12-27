@@ -1,6 +1,5 @@
 import terminal
 
-
 Order ->
     items -> [Int] -> Item
 Item ->
@@ -27,7 +26,7 @@ failed = word =>
     else problem => problem
 show = url =>
     when fetch_retry(5, url)
-    then page    => terminal.print!(page.text)
+    then page => terminal.print!(page.text)
     else problem => terminal.print!("{url}: {problem}")
 show_numbers = words =>
     when read_all(words)

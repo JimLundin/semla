@@ -8,7 +8,7 @@ Cell <-
 
 Cell.other =
     Cross => Nought
-    ... => Cross
+    ...   => Cross
 
 Cell.sign =
     Free   => "."
@@ -40,11 +40,11 @@ Board.outcome = board =>
         then [(i -> i, j -> j)] -> mark
     when winners then
         ([_] -> winner, ...) => Won -> winner
-        ()                   => when board.free().len() == 0 then Draw else Going
+        () => when board.free().len() == 0 then Draw else Going
 
 Board.score = (board, player) => when board.outcome() then
     Won -> winner => when winner == player then 1 else -1
-    Draw          => 0
+    Draw => 0
     Going =>
         reply = board.best(player)
         reply.score

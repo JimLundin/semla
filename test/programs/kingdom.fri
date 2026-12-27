@@ -26,8 +26,8 @@ Player.end_turn = player =>
         for [i] -> city in player then [i] -> City -> (work -> city.work.end_turn(), ...city)
 
 City ->
-    people  -> Int
-    work    -> Work
+    people -> Int
+    work -> Work
     [String] -> Int             // what is in store
 
 City.store = (city, what, amount) =>
@@ -57,12 +57,12 @@ export main = () =>
     world = World ->
         turn -> 1
         "Ann" -> Player ->
-            gold      -> 10
-            "Lund" -> City -> (people -> 40, work -> wall, "grain" -> 5)
+            gold    -> 10
+            "Lund"  -> City -> (people -> 40, work -> wall, "grain" -> 5)
             "Ystad" -> City -> (people -> 12, work -> guards)
         "Bo" -> Player -> (gold -> 3)
 
     for _ -> (0 -> who, 1 -> where) in (0 -> (0 -> "Ann", 1 -> "Lund"), 1 -> (0 -> "Ann", 1 -> "Malmo"), 2 -> (0 -> "Cia", 1 -> "Lund")) then
         when world.harvest(who, where, 7)
-        then next    => terminal.print!("{next.end_turn():?}")
+        then next => terminal.print!("{next.end_turn():?}")
         else problem => terminal.print!(problem)

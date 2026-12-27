@@ -27,6 +27,7 @@ type marks = {
   tight_after : bool array;
   mutable heads : head list;
   mutable bodies : body list;
+  mutable maps : body list;  (** the same for the [(] of a map *)
   mutable steps : int list;  (** the tokens that start a line in a body or in the file *)
 }
 
@@ -538,7 +539,7 @@ and hole p start stop =
 and start_of ~file ~ids ~ending text (lexed : Lexer.t) ~stop =
   let count = Array.length lexed.tokens in
   let marks =
-    { tight_before = Array.make count false; tight_after = Array.make count false; heads = []; bodies = []; steps = [] }
+    { tight_before = Array.make count false; tight_after = Array.make count false; heads = []; bodies = []; maps = []; steps = [] }
   in
   let layout = Layout.arrange text ~stop lexed.tokens in
   { file; text; ids; tokens = lexed.tokens; layout; marks; ending; at = 0; last = 0; depth = 0; context = afresh; asked = -1 }
@@ -648,8 +649,9 @@ and made p =
 and held_lines p opener =
   let start = p.tokens.((piece p).token).place in
   if at_part p 1 then
-    let parts = body_after p opener Held_body (fun () -> within p afresh (fun () -> on_lines p (fun () -> part p))) in
-    make p start (Record parts)
+    match body_after p opener Held_body (fun () -> within p afresh (fun () -> on_lines p (fun () -> part p))) with
+    | [ Rows loop ] -> loop
+    | parts -> make p start (Record parts)
   else
     body_after p opener Other_body @@ fun () ->
     skip p;
@@ -797,10 +799,13 @@ and choice_value p start =
 (** [(a + b)], or a map such as [(name -> "nut", count -> 3)]. *)
 and round p =
   let start = here p in
-  if ahead p 1 = Token Close_round || at_part p 1 then
-    match bracketed p Close_round (fun () -> part p) with
+  if ahead p 1 = Token Close_round || at_part p 1 then (
+    let opener = (piece p).token in
+    let parts = bracketed p Close_round (fun () -> part p) in
+    p.marks.maps <- { opener; stop = p.last; kind = Held_body } :: p.marks.maps;
+    match parts with
     | [ Rows loop ] -> loop
-    | parts -> make p start (Record parts)
+    | parts -> make p start (Record parts))
   else (
     skip p;
     let value = within p afresh (fun () -> expression p) in

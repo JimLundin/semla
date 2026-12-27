@@ -1,5 +1,5 @@
-(* Runs the checker on the small programs in mistakes.txt, and prints the file as it should be:
-   every program with the mistakes that are found in it now. *)
+(* Goes through a file with small programs, and prints it as it should be: under each program what comes out now.
+   That is the mistakes in it, how it is formatted, or how it is read. *)
 
 open Rostfri
 
@@ -46,14 +46,36 @@ let mistakes lines =
   in
   List.concat_map (Diagnostic.in_lines ~file:"main.fri" sources) errors
 
+let in_lines text errors =
+  List.concat_map (Diagnostic.in_lines ~file:"main.fri" [| { Source.name = "main.fri"; text } |]) errors
+
+let formatted lines =
+  let text = String.concat "\n" lines ^ "\n" in
+  match Format.format text with
+  | Ok text -> trim (String.split_on_char '\n' text)
+  | Error errors -> in_lines text errors
+
+(* Here every line is a program of its own. *)
+let trees lines =
+  let one line =
+    let text = "x = " ^ line in
+    match Parser.read ~file:0 ~ids:(ref 0) text with
+    | Ok { items = [ { item = Value (_, value); _ } ]; _ } -> [ Tree.expr value ]
+    | Ok { items; _ } -> [ Tree.show items ]
+    | Error errors -> in_lines text errors
+  in
+  List.concat_map (fun line -> line :: List.map (( ^ ) "    ") (one line)) lines
+
 let () =
+  let file = Sys.argv.(1) in
+  let result = match Filename.basename file with "mistakes.txt" -> mistakes | "layout.txt" -> formatted | _ -> trees in
   let start, rest =
-    In_channel.with_open_bin "mistakes.txt" In_channel.input_all
+    In_channel.with_open_bin file In_channel.input_all
     |> String.split_on_char '\n'
     |> split_at (String.starts_with ~prefix:"--- ")
   in
   let show (name, lines) =
     let lines = trim lines in
-    String.concat "\n" ((name :: lines) @ (">>>" :: mistakes lines))
+    String.concat "\n" ((name :: lines) @ (">>>" :: result lines))
   in
   print_endline (String.concat "\n\n" (String.concat "\n" (trim start) :: List.map show (programs rest)))

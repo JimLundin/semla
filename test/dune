@@ -1,7 +1,8 @@
-(executable
- (name mistakes)
- (modules mistakes)
+(executables
+ (names cases formatting)
  (libraries rostfri))
+
+; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
 
 (rule
  (deps
@@ -10,9 +11,37 @@
  (action
   (with-stdout-to
    mistakes.out
-   (run ./mistakes.exe))))
+   (run ./cases.exe mistakes.txt))))
+
+(rule
+ (with-stdout-to
+  layout.out
+  (run ./cases.exe %{dep:layout.txt})))
+
+(rule
+ (with-stdout-to
+  trees.out
+  (run ./cases.exe %{dep:trees.txt})))
 
 (rule
  (alias runtest)
  (action
   (diff mistakes.txt mistakes.out)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff layout.txt layout.out)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff trees.txt trees.out)))
+
+(rule
+ (alias runtest)
+ (deps
+  (glob_files programs/*.fri)
+  (glob_files ../lib/library/*.fri))
+ (action
+  (run ./formatting.exe %{deps})))

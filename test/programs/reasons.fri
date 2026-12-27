@@ -18,7 +18,7 @@ keyed = words =>
 keyed_why = words =>
     for _ -> word in words then
         when word.to_int()
-        then n   => [word] -> "{n}"
+        then n => [word] -> "{n}"
         else why => [word] -> why
 
 keyed_arms = ns =>
@@ -67,7 +67,7 @@ passed_or = (n, f) => f(n) or "none"
 apart = ns =>
     when ns then
         ([_] -> first, ...) => when load(first) else why => "{why:?}"
-        ()                  => "()"
+        () => "()"
 
 passed_if = (n, f) => when f(n) then "a" else "b"
 

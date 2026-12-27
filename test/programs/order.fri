@@ -7,7 +7,7 @@ Order ->
         name -> String
         address ->
             street -> String
-            town  ->
+            town ->
                 name -> String
                 postcode -> String
     lines -> [Int] -> Line
@@ -70,7 +70,7 @@ Delivery.delay = (delivery, tracking, days) => when delivery then
 
 Delivery.refund =
     Returned -> back => back.refund
-    ... => 0
+    ...              => 0
 
 Delivery.describe =
     Waiting          => "is waiting"
@@ -109,4 +109,4 @@ export main = () =>
     terminal.print!("{changed.customer.address.town.postcode}, {changed.total()} to pay")
     when changed.remind()
     then reminded => terminal.print!(reminded.payment.describe())
-    else problem  => terminal.print!(problem)
+    else problem => terminal.print!(problem)

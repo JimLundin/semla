@@ -9,7 +9,7 @@ Cell <-
 
 Cell.other =
     Cross => Nought
-    ... => Cross
+    ...   => Cross
 
 Board ->
     cells -> [Int] -> Cell

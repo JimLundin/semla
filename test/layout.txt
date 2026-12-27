@@ -1,0 +1,229 @@
+Programs, and how they are formatted. After a change on purpose, `dune promote` writes this file again.
+
+--- spaces
+f=(a,b)=>a+b*-2
+g   =   x=>x [ 1 ]  or  0
+h = f( 1 ,2 ) . len( )
+a: This=>Int?String!file&net
+b!:Int=>Int
+T->[Int]->String
+U <-
+  A
+  B->Int
+>>>
+f = (a, b) => a + b * -2
+g = x => x[1] or 0
+h = f(1, 2).len()
+a: This => Int ? String ! file & net
+b!: Int => Int
+T -> [Int] -> String
+U <-
+    A
+    B -> Int
+
+--- arms in columns
+f =
+  0 => "none"
+  1 | 2 => "few"
+  ...n => "many"
+g =
+  0 => "none"
+  "a long text that is written" => "much further to the right"
+h =
+  0 => "none"
+  12 =>
+    a = 1
+    a
+>>>
+f =
+    0     => "none"
+    1 | 2 => "few"
+    ...n  => "many"
+g =
+    0 => "none"
+    "a long text that is written" => "much further to the right"
+h =
+    0 => "none"
+    12 =>
+        a = 1
+        a
+
+--- parts in columns
+Item ->
+  name -> String
+  price -> Int
+a = Item ->
+  name -> "nut"
+  price -> 5
+b = (
+  "tea" -> 1,
+  "coffee" -> 2,
+  ...a
+)
+>>>
+Item ->
+    name -> String
+    price -> Int
+a = Item ->
+    name  -> "nut"
+    price -> 5
+
+b = (
+    "tea"    -> 1
+    "coffee" -> 2
+    ...a
+)
+
+--- an empty line after a value on lines
+f = () =>
+  a = Item ->
+    name -> "nut"
+  b = Item ->
+    name -> "tea"
+  // about c
+  c = 1
+  a
+>>>
+f = () =>
+    a = Item ->
+        name -> "nut"
+
+    b = Item ->
+        name -> "tea"
+
+    // about c
+    c = 1
+    a
+
+--- one line stays
+f = a => when a > 0 then "more" else "none"
+g = xs => for [i] -> x in xs when x > 1 and x < 5 then [i] -> x
+>>>
+f = a => when a > 0 then "more" else "none"
+g = xs => for [i] -> x in xs when x > 1 and x < 5 then [i] -> x
+
+--- lines stay
+f = a =>
+  when a > 0
+  then "more"
+  else "none"
+>>>
+f = a =>
+    when a > 0
+    then "more"
+    else "none"
+
+--- some on lines
+f = a => when a > 0
+  then "more" else "none"
+g = xs =>
+  for [i] -> x in xs when x > 1
+    and x < 5 then [i] -> x
+h = a =>
+  when a > 0 then "more"
+  else "none"
+>>>
+f = a =>
+    when a > 0
+    then "more"
+    else "none"
+g = xs =>
+    for [i] -> x in xs
+    when x > 1
+        and x < 5
+    then [i] -> x
+h = a =>
+    when a > 0
+    then "more"
+    else "none"
+
+--- bodies further in
+f = a =>
+  when a > 0 then
+    "more"
+  else
+    "none"
+g = a => when a > 0 then
+    "more"
+  else
+    "none"
+h = a =>
+  when a else why =>
+    b = why
+    b
+>>>
+f = a =>
+    when a > 0 then
+        "more"
+    else
+        "none"
+g = a =>
+    when a > 0 then
+        "more"
+    else
+        "none"
+h = a =>
+    when a else why =>
+        b = why
+        b
+
+--- too long
+f = (a, b) => when a.something_long_to_look_at(b) > 1000 then a.another_long_thing(b) else b.and_the_last_long_thing(a)
+g = xs => for [i] -> x in xs when x.something_long_to_look_at(b) > 1000 and x.another_long_thing(b) > 5 then [i] -> x
+h = xs => for [i] -> x in xs then x.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
+>>>
+f = (a, b) =>
+    when a.something_long_to_look_at(b) > 1000
+    then a.another_long_thing(b)
+    else b.and_the_last_long_thing(a)
+g = xs =>
+    for [i] -> x in xs
+    when x.something_long_to_look_at(b) > 1000 and x.another_long_thing(b) > 5
+    then [i] -> x
+h = xs => for [i] -> x in xs then
+    x.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
+
+--- comments
+// first
+f = a => // beside
+    // further in
+    b = 1
+  // between
+    b
+// last
+g = 1
+
+
+// two empty lines before this
+>>>
+// first
+f = a => // beside
+    // further in
+    b = 1
+    // between
+    b
+// last
+g = 1
+
+// two empty lines before this
+
+--- every word
+f = () =>
+  when a!() with ask!(_) => 1
+    then b => b
+    else
+      Low => 1
+      High => 2
+>>>
+f = () =>
+    when a!()
+    with ask!(_) => 1
+    then b => b
+    else
+        Low  => 1
+        High => 2
+
+--- not a program
+f = when
+>>>
+2: expected a value, but the file ends

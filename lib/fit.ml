@@ -212,10 +212,17 @@ and join c types =
 
 (** One type for both, unless they have to stay next to each other. *)
 and two c a b =
-  let pair (k, v) (k', v') = (join c [ k; k' ], join c [ v; v' ]) in
   match (a, b) with
+  (* These two fit each other, but only one of them says that it isn't sure. *)
+  | Some_number, Int | Int, Some_number -> Some Some_number
+  | (Map _ | Record _), _ when a <> b && fits c a b && fits c b a -> by_parts c a b
   | _ when fits c a b -> Some b
   | _ when fits c b a -> Some a
+  | _ -> by_parts c a b
+
+and by_parts c a b =
+  let pair (k, v) (k', v') = (join c [ k; k' ], join c [ v; v' ]) in
+  match (a, b) with
   | Rows (k, v), Rows (k', v') ->
       let k, v = pair (k, v) (k', v') in
       Some (Rows (k, v))

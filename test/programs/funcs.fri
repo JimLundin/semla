@@ -36,12 +36,12 @@ export main = () =>
         else p => terminal.print!("line {p.line}: {p.about}")
     for _ -> people in (0 -> 3, 1 -> 0, 2 -> 11) then
         when share(10, people)
-        then each    => terminal.print!("{each}")
+        then each => terminal.print!("{each}")
         else problem => terminal.print!(problem)
     attempt = () =>
         terminal.print!("trying")
         n = busy(1)?
         n
     when try_twice!(attempt)
-    then n    => terminal.print!("{n}")
+    then n => terminal.print!("{n}")
     else code => terminal.print!("error {code}")

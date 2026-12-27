@@ -42,5 +42,5 @@ export main = () =>
     terminal.print!(explain!("a.com", ""))
     terminal.print!(explain!("old", "a.txt"))
     when load_all!((), "a.txt")
-    then pages   => terminal.print!("{pages:?}")
+    then pages => terminal.print!("{pages:?}")
     else problem => terminal.print!("stopped: {problem:?}")
