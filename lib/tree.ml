@@ -91,12 +91,14 @@ and expr e =
   | Fail value -> group "fail" [ expr value ]
   | Pass value -> group "pass" [ expr value ]
   | When { ask; branches = b } -> group "when" (List.map check ask @ branches b)
-  | For { loops; carry; ask; branches = b } ->
+  | For { loops; ask; carry; branches = b } ->
       let loop { key; item; source } = group "in" [ pattern key; pattern item; expr source ] in
       let carry = match carry with Some { names; start } -> [ group "from" [ pattern names; expr start ] ] | None -> [] in
       let ask = if ask = [] then [] else [ group "when" (List.map check ask) ] in
-      group "for" (List.map loop loops @ carry @ ask @ branches b)
-  | Row { key; value; _ } -> group "row" [ expr key; expr value ]
+      group "for" (List.map loop loops @ ask @ carry @ branches b)
+  | Row { key; value; _ } ->
+      let key = match key with With_key key -> expr key | With_name name -> "." ^ name.name in
+      group "row" [ key; expr value ]
   | Function arms -> group "function" (List.map arm arms)
   | Block steps ->
       let step = function Let (p, value) -> group "let" [ pattern p; expr value ] | Do value -> expr value in

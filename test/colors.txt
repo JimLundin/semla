@@ -90,12 +90,12 @@ Y <-
     <typ Z> -> [<typ String>] -> <typ Int>
 
 --- from is only a word before a pattern
-f = m => for _ -> n in m from sum = 0 then sum + n
-g = m => for _ -> n in m from (a -> a) = (a -> 1) then (a -> a)
+f = m => for _ -> n in m from sum = 0 then all -> sum + n
+g = m => for _ -> n in m from (a -> a) = (a -> 1) then all -> (a -> a)
 from = from => (from -> from(1))
 h = p => p.from
 >>>
-<fun f> = m => <key for> _ -> n <key in> m <key from> sum = <num 0> <key then> sum + n
-<fun g> = m => <key for> _ -> n <key in> m <key from> (a -> a) = (a -> <num 1>) <key then> (a -> a)
+<fun f> = m => <key for> _ -> n <key in> m <key from> sum = <num 0> <key then> all -> sum + n
+<fun g> = m => <key for> _ -> n <key in> m <key from> (a -> a) = (a -> <num 1>) <key then> all -> (a -> a)
 <fun from> = from => (from -> <fun from>(<num 1>))
 <fun h> = p => p.from

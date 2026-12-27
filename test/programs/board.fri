@@ -49,14 +49,17 @@ Board.score = (board, player) => when board.outcome() then
         reply = board.best(player)
         reply.score
 
-// looks no further once it has found a win
 Board.best = (board, player) =>
-    for _ -> spot in board.free()
-    from found = (spot -> -1, score -> -2)
-    when found.score < 1
-        and mine = -board.place(spot, player).score(player.other())
-        and mine > found.score
-    then (spot -> spot, score -> mine)
+    tried =
+        for _ -> spot in board.free()
+        from found = (spot -> -1, score -> -2)
+        then best ->
+            when found.score == 1 then found else board.better(player, spot, found)
+    tried.best
+
+Board.better = (board, player, spot, found) =>
+    mine = -board.place(spot, player).score(player.other())
+    when mine > found.score then (spot -> spot, score -> mine) else found
 
 Board.draw = board =>
     signs =
@@ -78,12 +81,14 @@ Board.tally = (board, computer, turn) => when board.outcome() then
         else
             board.tally_next(computer, turn)
 
+add = (a, b) => (games -> a.games + b.games, won -> a.won + b.won, lost -> a.lost + b.lost)
+
 Board.tally_next = (board, computer, turn) =>
-    for _ -> spot in board.free()
-    from all = (games -> 0, won -> 0, lost -> 0)
-    when board.place(spot, turn).tally(computer, turn.other())
-    then one =>
-        (games -> all.games + one.games, won -> all.won + one.won, lost -> all.lost + one.lost)
+    games =
+        for _ -> spot in board.free()
+        from sum = (games -> 0, won -> 0, lost -> 0)
+        then all -> add(sum, board.place(spot, turn).tally(computer, turn.other()))
+    games.all
 
 Board.play = (board, turn) => when board.outcome() then
     Going =>

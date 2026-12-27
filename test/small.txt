@@ -535,148 +535,281 @@ It stops:
 2: 70000 can't be a port
 
 --- from in a loop
-Drink ->
-    name  -> String
-    price -> Int
+// cups sold, for each shop, day and drink
+sold = (
+    [(shop -> "north", day -> "mon", drink -> "tea")] -> 5,
+    [(shop -> "north", day -> "mon", drink -> "latte")] -> 3,
+    [(shop -> "north", day -> "tue", drink -> "tea")] -> 4,
+    [(shop -> "south", day -> "mon", drink -> "tea")] -> 2
+)
 
-Order ->
-    guest -> String
-    drink -> Drink
-    count -> Int
+sum = numbers =>
+    result = for _ -> n in numbers from total = 0 then all -> total + n
+    result.all
 
-dear = menu =>
-    for _ -> drink in menu
-    from sum = 0
-    when drink.price > 30
-    then sum + drink.price
+len = items =>
+    result = for _ -> _ in items from count = 0 then all -> count + 1
+    result.all
 
-owed = orders =>
-    for _ -> order in orders
-    from sum = 0
-    then [order.guest] -> sum + order.count * order.drink.price
+per_shop = cups =>
+    for [key] -> count in cups
+    from total = 0
+    then [key.shop] -> total + count
 
+by_size = cups =>
+    for _ -> count in cups
+    when count > 3
+    from total = 0
+    then big -> total + count
+    else small -> total + count
 
-both = (menu, orders) =>
-    for _ -> d in menu
-        and _ -> o in orders
-    from all = 0
-    when o.drink == d
-    then all + o.count
+// the most sold in one go, for each shop
+most =
+    for [key] -> count in sold
+    from top = 0
+    then [key.shop] -> higher(top, count)
 
-sums = menu =>
-    for _ -> d in menu
-    from (many -> many, dear -> dear) = (many -> 0, dear -> 0)
-    when d.price > 30
-    then (many -> many + 1, dear -> dear + 1)
-    else (many -> many + 1, dear -> dear)
-
-typed = words =>
-    for _ -> w in words
-    from sum = 0
-    when w.to_int()
-    then n => sum + n
-    else _ =>
-        terminal.print!("skip {w}")
-        sum
-
-strict = words =>
-    for _ -> w in words from sum = 0 when w.to_int()? then n => sum + n
+higher = (a, b) => when b > a then b else a
 
 export main = () =>
-    tea = Drink -> (name -> "tea", price -> 25)
-    latte = Drink -> (name -> "latte", price -> 45)
-    menu = ("a" -> tea, "b" -> latte)
-    orders = (
-        "x" -> Order -> (guest -> "Ann", drink -> tea, count -> 2),
-        "y" -> Order -> (guest -> "Bo", drink -> latte, count -> 1),
-        "z" -> Order -> (guest -> "Ann", drink -> latte, count -> 1)
-    )
-
-    terminal.print!("{dear(menu)}")
-    for [guest] -> sum in owed(orders) then terminal.print!("{guest} {sum}")
-    terminal.print!("{both(menu, orders)} {dear(())}")
-    s = sums(menu)
-    terminal.print!("{s.many} {s.dear}")
-    words = ("p" -> "3", "q" -> "x", "r" -> "4")
-    counted = typed!(words)
-    terminal.print!("{counted}")
-    terminal.print!("{strict(words) or 99}")
+    shops = per_shop(sold)
+    for [shop] -> count in shops then
+        terminal.print!("{shop}: {count}, at most {most[shop] or 0} at once")
+    sizes = by_size(sold)
+    terminal.print!("big: {sizes.big}, small: {sizes.small}")
+    terminal.print!("all: {sum(sold)} cups in {len(shops)} shops")
+    terminal.print!("nothing sold: {sum(())}")
 >>>
-45
-Ann 95
-Bo 45
-4 0
-2 1
-skip x
-7
-99
+north: 12, at most 5 at once
+south: 2, at most 2 at once
+big: 9, small: 5
+all: 14 cups in 2 shops
+nothing sold: 0
 
 --- from and with
-how_many!: String => Int
+ask!: String => Int
 
-count = drinks =>
-    for _ -> drink in drinks
-    from sum = 0
-    when how_many!(drink)
-    then n => sum + n
+f = names =>
+    for _ -> name in names
+    when ask!(name) > 3
+    from total = 0
+    then big -> total + 1
+    else small -> total + 1
+    with ask!(who) => who.len()
 
 export main = () =>
-    drinks = ("a" -> "tea", "b" -> "milk")
-    all =
-        when count!(drinks)
-        with how_many!(drink) => drink.len()
-    terminal.print!("{all}")
-    here =
-        for _ -> drink in drinks
-        from sum = 0
-        when how_many!(drink)
-        then n => sum + n
-        with how_many!(_) => 4
-    terminal.print!("{here}")
+    x = f(("a" -> "tea", "b" -> "latte"))
+    terminal.print!("{x:?}")
 >>>
-7
-8
+(big -> 1, small -> 1)
 
---- fold written with from
+--- from, in a library
+sum = numbers =>
+    result = for _ -> n in numbers from total = 0 then all -> total + n
+    result.all
+
+len = items =>
+    result = for _ -> _ in items from count = 0 then all -> count + 1
+    result.all
+
 fold = (items, start, step) =>
-    for _ -> item in items from so_far = start then step(so_far, item)
-sum = items =>
-    for _ -> n in items from so_far = 0 then so_far + n
-join = (items, mark) =>
-    all = for _ -> item in items from (text -> text, gap -> gap) = (text -> "", gap -> "") then (text -> "{text}{gap}{item}", gap -> mark)
-    all.text
-largest =
-    () => "empty"?
-    ([_] -> first, ...rest) => for _ -> n in rest from top = first when n > top then n
+    result = for _ -> item in items from so_far = start then all -> step(so_far, item)
+    result.all
+
+highest =
+    () => "the map is empty"?
+    ([_] -> first, ...rest) =>
+        result = for _ -> n in rest from top = first then all -> (when n > top then n else top)
+        result.all
+
+contains = (items, wanted) =>
+    result = for _ -> item in items when item == wanted from found = 0 then found -> 1
+    result.found > 0?
+
+join =
+    ((), mark) => ""
+    (([_] -> first, ...rest), mark) =>
+        result = for _ -> part in rest from text = first then all -> "{text}{mark}{part}"
+        result.all
+
+group = cups =>
+    for [(shop -> shop, ...rest)] -> count in cups
+    from group = ()
+    then [shop] -> ([rest] -> count, ...group)
+
 export main = () =>
     m = ("a" -> 3, "b" -> 9, "c" -> 4)
-    j = join(m, ", ")
-    terminal.print!("{sum(m)} {j} {largest(m) or 0} {fold(m, 1, (a, b) => a * b)}")
+    terminal.print!("{sum(m)} {len(m)} {fold(m, 1, (a, b) => a * b)} {highest(m) or 0}")
+    words = ("a" -> "x", "b" -> "y")
+    j = join(words, "+")
+    has = when contains(m, 9) then "yes" else "no"
+    not_has = when contains(m, 8) then "yes" else "no"
+    terminal.print!("{j} {has} {not_has} {sum(())} {len(())} {highest(()) or 0}")
+    cups = ([(shop -> "n", day -> 1)] -> 5, [(shop -> "n", day -> 2)] -> 6, [(shop -> "s", day -> 2)] -> 1)
+    g = group(cups)
+    terminal.print!("{g:?}")
 >>>
-16 3, 9, 4 9 108
+16 3 108 9
+x+y yes no 0 0 0
+("n" -> ([(day -> 1)] -> 5, [(day -> 2)] -> 6), "s" -> ([(day -> 2)] -> 1))
+
+--- from, a branch that replaces
+f = m =>
+    for _ -> n in m
+    when n < 9
+    from total = 0
+    then all -> total + n
+    else all -> 100
+
+export main = () =>
+    x = f(("a" -> 1, "b" -> 9, "c" -> 5))
+    terminal.print!("{x:?}")
+>>>
+(all -> 105)
+
+--- from, names in both branches
+f = (m, prices) =>
+    for [k] -> n in m
+    when prices[k]
+    from total = 0
+    then price => all -> total + n * price
+    else missing -> total + 1
+
+export main = () =>
+    x = f(("a" -> 1, "b" -> 9, "c" -> 5), ("a" -> 7))
+    terminal.print!("{x:?}")
+>>>
+(all -> 7, missing -> 2)
+
+--- from, two values and a pattern
+f = m =>
+    for _ -> n in m
+    when n > 3
+    from (sum -> sum, text -> text) = (sum -> 0, text -> "")
+    then big -> (sum -> sum + n, text -> text)
+    else small -> (sum -> sum, text -> "{text}{n}")
+
+export main = () =>
+    x = f(("a" -> 1, "b" -> 9, "c" -> 5))
+    terminal.print!("{x:?}")
+>>>
+(big -> (sum -> 14, text -> ""), small -> (sum -> 0, text -> "1"))
+
+--- from, the highest
+days = (
+    [(shop -> "north", day -> "mon")] -> 8,
+    [(shop -> "north", day -> "tue")] -> 4,
+    [(shop -> "south", day -> "mon")] -> 2
+)
+
+// 1: a map for each shop first, then the highest of each
+highest =
+    () => "the map is empty"?
+    ([_] -> first, ...rest) =>
+        result = for _ -> n in rest from top = first then all -> higher(top, n)
+        result.all
+
+higher = (a, b) => when b > a then b else a
+
+grouped = days =>
+    shops =
+        for [key] -> count in days
+        from group = ()
+        then [key.shop] -> ([key.day] -> count, ...group)
+    for [shop] -> counts in shops
+    when highest(counts)
+    then top => [shop] -> top
+
+// 2: a map without the key
+nothing = days =>
+    for [key] -> count in days
+    from best = ()
+    then [key.shop] -> (["top"] -> higher(best["top"] or count, count))
+
+// 3: a type of its own
+Top <-
+    Unknown
+    Known -> Number
+
+Top.add = (top, n) => when top then
+    Unknown => Known -> n
+    Known -> best => Known -> higher(best, n)
+
+own_type = days =>
+    for [key] -> count in days
+    from top = Unknown
+    then [key.shop] -> top.add(count)
+
+// 4: counts are never below 0
+zero = days =>
+    for [key] -> count in days
+    from top = 0
+    then [key.shop] -> higher(top, count)
+
+export main = () =>
+    a = grouped(days)
+    b = nothing(days)
+    c = own_type(days)
+    d = zero(days)
+    terminal.print!("{a:?}")
+    terminal.print!("{b:?}")
+    terminal.print!("{c:?}")
+    terminal.print!("{d:?}")
+>>>
+("north" -> 8, "south" -> 2)
+("north" -> ("top" -> 8), "south" -> ("top" -> 2))
+("north" -> Known -> 8, "south" -> Known -> 2)
+("north" -> 8, "south" -> 2)
 
 --- from, with rounds and own names
-half = m => for _ -> n in m from sum = 0 then sum + n / 2
-seen = m => for _ -> w in m from all = () then ([w] -> 1, ...all)
-twice = m => for [k] -> n in m from sum = 0 when n > 1 then ["big"] -> sum + n else ["small"] -> sum + 1
-find = (m, from) =>
+half = m => for _ -> n in m from sum = 0 then all -> sum + n / 2
+seen = m => for _ -> w in m from found = () then every -> ([w] -> 1, ...found)
+both = m => for [k] -> n in m when n > 1 from sum = 0 then [k] -> sum + n else other -> sum + n
+from = (m, from) =>
     for _ -> n in m from left = from
-    when left - n >= 0 then left - n else "only {left} left"?
+    then left ->
+        when left - n >= 0 then left - n else "only {left} left"?
 in_turn = m =>
     for _ -> row in m from all = 0
-    then all + (for _ -> n in row from sum = 0 then sum + n)
+    then all -> all + inner(row)
+inner = row =>
+    found = (for _ -> n in row from sum = 0 then sum -> sum + n)
+    found.sum
+part = m => ("a" -> 1, x -> 2, for _ -> n in m from s = 0 then all -> s + n)
 export main = () =>
     all = ("a" -> 1, "b" -> 2, "c" -> 3)
     words = ("a" -> "x", "b" -> "y")
-    terminal.print!("{half(all)} {seen(words):?} {seen(()):?}")
-    terminal.print!("{twice(all):?} {twice(()):?}")
-    terminal.print!("{find(all, 6) or 9}")
-    terminal.print!(when find(all, 4) then n => "{n}" else why => why)
+    terminal.print!("{half(all):?} {seen(words):?} {seen(()):?}")
+    terminal.print!("{both(all):?} {both(()):?}")
+    left = from(all, 6) or (left -> 9)
+    terminal.print!("{left.left}")
+    terminal.print!(when from(all, 4) then n => "{n.left}" else why => why)
     rows = ("a" -> all, "b" -> ("x" -> 3))
-    terminal.print!("{in_turn(rows)}")
+    terminal.print!("{in_turn(rows):?} {part(all):?}")
 >>>
-3 ("x" -> 1, "y" -> 1) ()
-("big" -> 5, "small" -> 1) ()
+(all -> 3) (every -> ("x" -> 1, "y" -> 1)) (every -> ())
+(other -> 1, "b" -> 2, "c" -> 3) (other -> 0)
 0
 only 1 left
-9
+(all -> 9) (all -> 6, x -> 2, "a" -> 1)
+
+--- from, row by row
+export main = () =>
+    all =
+        for _ -> n in ("a" -> 1, "b" -> 2)
+        from sum = start!()
+        then all -> add!(sum, n)
+    terminal.print!("{all.all}")
+
+add = (sum, n) =>
+    terminal.print!("{sum} and {n}")
+    sum + n
+
+start = () =>
+    terminal.print!("start")
+    10
+>>>
+start
+10 and 1
+11 and 2
+13

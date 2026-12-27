@@ -2,8 +2,8 @@ import terminal
 
 count = words =>
     for _ -> word in words
-    from n = 0
-    then [word] -> n + 1
+    from count = 0
+    then [word] -> count + 1
 
 export main = () =>
     text = "the cat and the dog and the bird"

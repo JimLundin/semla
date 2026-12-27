@@ -1145,7 +1145,6 @@ b = prices => for name -> price in prices then _ -> price
 c = x => x == f(1) or z == 1
 main = () => terminal.print!(1)
 >>>
-1: a key that comes from a value stands in `[ ]`
 2: the key of a loop stands in `[ ]`
 3: a comparison has two sides
 
@@ -1209,98 +1208,151 @@ main = () => terminal.print!(1)
 8: this always succeeds, so it is no test
 
 --- from, types
-f = m => for _ -> n in m from sum = "" then sum + n
-g = m => for _ -> n in m from sum = () then (a -> sum)
-i = m => for _ -> n in m from f = (x => x) then f
-j = m => for _ -> n in m from (a -> a) = 0 then (a -> a)
-k = m => for _ -> n in m from sum = 0 then (a -> sum)
+f = m => for _ -> n in m from sum = "" then all -> sum + n
+g = m => for _ -> n in m from sum = () then all -> (a -> sum)
+i = m => for _ -> n in m from f = (x => x) then all -> f
+j = m => for _ -> n in m from (a -> a) = 0 then all -> (a -> a)
 main = () =>
     m = ("a" -> 1)
     a = f(m)
     c = i(m)
-    terminal.print!("{a} {c(1)} {g(m):?} {k(m):?}")
+    terminal.print!("{a:?} {c:?} {g(m):?}")
     terminal.print!("{j(m):?}")
 >>>
 1: each side of `+` has to be `Number`, but this is `Number | String`
-2: what this loop has so far gets a new type in every row
+2: what a key has so far gets a new type in every row
 3: a function can't be stored
-4: this has to fit all that the loop can have so far, which is `Int | (a -> never)`
-5: what this loop has so far gets a new type in every row
+4: this has to fit all that a key can have so far, which is `Int | (a -> never)`
 
 --- from, fits only some
 State <-
     Open -> Int
     Closed
-f = m => for _ -> n in m from Open -> count = Open -> 0 when n > 3 then Closed else Open -> count + 1
+f = m => for _ -> n in m when n > 3 from Open -> count = Open -> 0 then all -> Closed else all -> Open -> count + 1
 main = () =>
     a = f(("a" -> 1))
     terminal.print!("{a:?}")
 >>>
-4: this has to fit all that the loop can have so far, which is `State`
+4: this has to fit all that a key can have so far, which is `State`
 
---- from, keys
-f = m => for [k] -> n in m from sum = 0 when sum < 3 then [k] -> sum + n
+--- from, where its name stands
+f = m => for [k] -> n in m when sum < 3 from sum = 0 then [k] -> sum + n
 g = m => for [k] -> n in m from sum = 0 then [sum] -> n
-h = m => for [k] -> n in m from sum = 0 when n > 3 then [k] -> sum + n else sum
-i = m => for [k] -> n in m from sum = 0 when n > 3 then [k] -> sum + n else 7
-main = () =>
-    a = i(("a" -> 1))
-    b = h(("a" -> 1))
-    terminal.print!("{a:?} {b:?}")
+h = m => for [k] -> n in m from sum = 0 then sum + n
 >>>
 1: there is nothing called `sum` here
 2: there is nothing called `sum` here
 3: there is nothing called `sum` here
 
+--- from, without a key
+f = m => for [k] -> n in m when n > 3 from sum = 0 then [k] -> sum + n else 7
+g = m => for [k] -> n in m from sum = 0 then n
+main = () =>
+    a = f(("a" -> 1))
+    b = g(("a" -> 1))
+    terminal.print!("{a:?} {b:?}")
+>>>
+1: this gives a key and a value for some rows, but not for all of them
+2: after `then` stands a key and a value, `[key] -> value`
+
 --- from, a failure
-f = m => for _ -> w in m from sum = 0 then sum + w.to_int()
-g = m => for _ -> w in m from sum = 0 when w.to_int() then n => sum + n
-h = (m, start) => for _ -> n in m from sum = start.to_int() then sum + n
+f = m => for _ -> w in m from sum = 0 then all -> sum + w.to_int()
+g = m => for _ -> w in m when w.to_int() from sum = 0 then n => all -> sum + n
+h = (m, start) => for _ -> n in m from sum = start.to_int() then all -> sum + n
 main = () =>
     a = g(("a" -> "1"))
     b = h(("a" -> 1), "2")
     c = f(("a" -> "1"))
-    terminal.print!("{a} {b} {c}")
+    terminal.print!("{a:?} {b:?} {c:?}")
 >>>
 1: nothing takes care of `? String`
 3: nothing takes care of `? String`
 
+--- from, the wrong field
+f = m => for _ -> n in m from sum = "a" then all -> n
+main = () =>
+    a = f(("a" -> 1))
+    terminal.print!("{a.sum} {a.all + 1}")
+>>>
+4: `(all -> Int | String)` has no field `sum`
+   1: the `(all -> Int | String)` is made here
+4: each side of `+` has to be `Number`, but this is `Int | String`
+   1: the `String` is made here
+
+--- from, a start from the row
+f = m => for _ -> n in m from sum = n then all -> sum + n
+>>>
+1: there is nothing called `n` here
+
+--- from, a start from the when
+f = m => for _ -> w in m when n = w.to_int() from sum = n then all -> sum + n
+>>>
+1: there is nothing called `n` here
+
+--- from, a name that has a value
+f = m => for [shop] -> n in m from sum = 0 then shop -> sum + n
+>>>
+1: a key that comes from a value stands in `[ ]`
+
+--- from, a name twice
+f = m => for _ -> n in m from n = 0 then all -> n + 1
+>>>
+1: `n` already has a value here
+
+--- a name without from
+f = m => for [shop] -> n in m then shop -> n
+>>>
+1: a key that comes from a value stands in `[ ]`
+
+--- a name without from, for a total
+f = m => for _ -> n in m then all -> n
+>>>
+1: a row with a name needs a `from`
+
 --- from, else without when
-f = m => for _ -> n in m from sum = 0 then sum + n else 3
+f = m => for _ -> n in m from sum = 0 then all -> sum + n else all -> 3
 >>>
 1: this loop has no `when`, so its `else` is never used
 
---- from, a key in some rows
-f = m => for [k] -> n in m from sum = 0 when n > 3 then [k] -> sum + n else 7
-main = () =>
-    a = f(("a" -> 1))
-    terminal.print!("{a:?}")
+--- from, before when
+f = m => for _ -> n in m from sum = 0 when n > 1 then all -> sum + n
 >>>
-1: this gives a key and a value for some rows, but not for all of them
+1: `from` stands after the `when`, right above `then`
 
---- from, after when
-f = m => for _ -> n in m when n > 1 from sum = 0 then sum + n
+--- from, after then
+f = m =>
+    for _ -> n in m
+    then all -> sum + n
+    from sum = 0
 >>>
-1: `from` stands before `when`
+4: `from` stands above `then`, `else` and `with`
+
+--- from, below then
+f = m =>
+    for _ -> n in m
+    then ["all"] -> n
+    from sum = 0
+>>>
+4: `from` stands above `then`, `else` and `with`
 
 --- from, twice
 f = m =>
     for _ -> n in m
     from sum = 0
     from count = 0
-    then sum + n
+    then all -> sum + n
 >>>
 4: a loop has one `from`
 
 --- from, before a loop
-f = m => for _ -> n in m from sum = 0 and _ -> k in m then sum + n
+f = m => for _ -> n in m from sum = 0 and _ -> k in m then all -> sum + n
 >>>
 1: a loop can't stand after `from`
 
 --- from, before a test
-f = m => for _ -> n in m from sum = 0 and n > 1 then sum + n
+f = m => for _ -> n in m from sum = 0 and n > 1 then all -> sum + n
 >>>
-1: a test in a loop starts with `when`
+1: a test stands before `from`, after `when`
 
 --- from, without then
 f = m => for _ -> n in m from sum = 0
@@ -1321,13 +1373,3 @@ main = () =>
     (from -> from, ...) = p
     terminal.print!("{from} {p.from}")
 >>>
-
---- from, a start from the loop
-f = m => for _ -> n in m from sum = n then sum + n
->>>
-1: there is nothing called `n` here
-
---- from, a name twice
-f = m => for _ -> n in m from n = 0 then n + 1
->>>
-1: `n` already has a value here

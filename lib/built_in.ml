@@ -31,10 +31,7 @@ let rec signs text at =
 
 let call (f : Program.built_in) arguments =
   match (f, arguments) with
-  | Len_of_map, [ map ] -> whole (Rows.cardinal (rows map))
-  | Join, [ texts; between ] ->
-      Text (String.concat (text between) (List.map (fun (_, t) -> text t) (Rows.bindings (rows texts))))
-  | Len_of_text, [ t ] -> whole (Source.signs (text t))
+  | Len, [ t ] -> whole (Source.signs (text t))
   | Split, [ _; mark ] when text mark = "" ->
       raise (Wrong { message = "a text can't be split at nothing"; help = Some "use `chars()`" })
   | Split, [ t; mark ] -> numbered (List.map (fun part -> Text part) (split (text t) (text mark)))

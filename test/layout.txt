@@ -229,48 +229,50 @@ f = when
 2: expected a value, but the file ends
 
 --- from
-f = m => for _ -> n in m   from sum=0  then sum+n
+f = m => for _ -> n in m   from sum=0  then all->sum+n
 g = m =>
   for _ -> n in m
         and _ -> k in m
-      from (a->a,b->b)=(a->0,b->0) when n > k
-      then (a -> a + 1, b -> b)
+      when n > k from (a->a,b->b)=(a->0,b->0)
+      then big->(a -> a + 1, b -> b)
 h = m =>
-    for _ -> n in m from sum = 0
-    // only some
-    when n > 1 then sum + n
+    for _ -> n in m when n > 1
+    // what every key starts with
+    from sum = 0 then all -> sum + n
 i = m =>
-    for _ -> a_long_name in m from another_long_name = 0 when a_long_name > another_long_name then another_long_name
+    for _ -> a_long_name in m when a_long_name > 5 from another_long_name = 0 then all -> another_long_name + 1
 j = m =>
     for _ -> n in m
     from all = (
         a -> 0,
         b -> 1
     )
-    then [n] -> all.a
+    then [n] ->
+       when n > 1 then all.a else 2
 >>>
-f = m => for _ -> n in m from sum = 0 then sum + n
+f = m => for _ -> n in m from sum = 0 then all -> sum + n
 g = m =>
     for _ -> n in m
         and _ -> k in m
-    from (a -> a, b -> b) = (a -> 0, b -> 0)
     when n > k
-    then (a -> a + 1, b -> b)
+    from (a -> a, b -> b) = (a -> 0, b -> 0)
+    then big -> (a -> a + 1, b -> b)
 h = m =>
     for _ -> n in m
-    from sum = 0
-    // only some
     when n > 1
-    then sum + n
+    // what every key starts with
+    from sum = 0
+    then all -> sum + n
 i = m =>
     for _ -> a_long_name in m
+    when a_long_name > 5
     from another_long_name = 0
-    when a_long_name > another_long_name
-    then another_long_name
+    then all -> another_long_name + 1
 j = m =>
     for _ -> n in m
     from all = (
         a -> 0
         b -> 1
     )
-    then [n] -> all.a
+    then [n] ->
+        when n > 1 then all.a else 2

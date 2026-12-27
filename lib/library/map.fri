@@ -1,11 +1,29 @@
-// What every map has. `len` and `join` are built in.
+// What every map has. What makes one value of a map goes through all of it.
+
+[].len = items =>
+    result = for _ -> _ in items from count = 0 then all -> count + 1
+    result.all
 
 // goes through a map in the order of its keys, and carries one value along
-[].fold = (items, start, step) => when items then
-    ([_] -> item, ...rest) => rest.fold(step(start, item), step)
-    () => start
+[].fold = (items, start, step) =>
+    result = for _ -> item in items from so_far = start then all -> step(so_far, item)
+    result.all
 
-[].sum = numbers => numbers.fold(0, (total, n) => total + n)
+[].sum = numbers =>
+    result = for _ -> n in numbers from total = 0 then all -> total + n
+    result.all
+
+[].contains = (items, wanted) =>
+    result = for _ -> item in items when item == wanted from found = 0 then found -> 1
+    result.found == 1?
+    ()
+
+[].join = (texts, between) =>
+    result =
+        for _ -> part in texts
+        from (text -> text, mark -> mark) = (text -> "", mark -> "")
+        then all -> (text -> "{text}{mark}{part}", mark -> between)
+    result.all.text
 
 [].first =
     ([_] -> item, ...) => item
@@ -20,12 +38,15 @@
     ([key] -> item, ...rest) => when n > 0 then ([key] -> item, ...rest.keep(n - 1)) else ()
     () => ()
 
-// the keys are whole numbers from 0, also in what comes in
-add = (numbered, item) => (...numbered, [numbered.len()] -> item)
+// the keys are whole numbers from 0, so `start` must have such keys already
+add_all = (start, items) =>
+    result =
+        for _ -> item in items
+        from so_far = (count -> start.len(), made -> start)
+        then all -> (count -> so_far.count + 1, made -> (...so_far.made, [so_far.count] -> item))
+    result.all.made
 
-[].push = (items, item) =>
-    numbered = items.fold((), add)
-    add(numbered, item)
+[].push = (items, item) => add_all(add_all((), items), (0 -> item))
 
 // values that are equal keep their order
 [].sort = (items, before) => when items then
@@ -33,14 +54,8 @@ add = (numbered, item) => (...numbered, [numbered.len()] -> item)
     ([_] -> middle, ...rest) =>
         smaller = for [at] -> item in rest when before(item, middle) then [at] -> item
         others = for [at] -> item in rest when not before(item, middle) then [at] -> item
-        start = add(smaller.sort(before), middle)
-        end = others.sort(before)
-        end.fold(start, add)
-
-[].contains = (items, wanted) =>
-    found = for [at] -> item in items when item == wanted then [at] -> item
-    found.len() > 0?
-    ()
+        start = add_all(smaller.sort(before), (0 -> middle))
+        add_all(start, others.sort(before))
 
 // what is left keeps its key
 [].remove = (items, key) =>

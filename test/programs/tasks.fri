@@ -44,13 +44,15 @@ State.step = (state, line) =>
     state.run!(command)?
 
 State.run_all = (start, lines) =>
-    for _ -> line in lines
-    from state = start
-    when state.step!(line)
-    then next => next
-    else problem =>
-        terminal.print!(problem)
-        state
+    ran =
+        for _ -> line in lines
+        from state = start
+        then last ->
+            when state.step!(line)
+            else problem =>
+                terminal.print!(problem)
+                state
+    ran.last
 
 Command <-
     Add -> String

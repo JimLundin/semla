@@ -58,10 +58,10 @@ and expr_is =
   | Fail of expr  (** [Unknown?] *)
   | Pass of expr  (** [f()?] *)
   | When of { ask : check list; branches : branches }
-  | For of { loops : loop list; carry : carry option; ask : check list; branches : branches }
-  | Row of { key : expr; value : expr; from : pattern option }
-      (** [[key] -> value], as the last thing that a loop does. In a loop with [from], the names of what it has so far
-          for this key only stand in the value. *)
+  | For of { loops : loop list; ask : check list; carry : carry option; branches : branches }
+  | Row of { key : row_key; value : expr; so_far : pattern option }
+      (** [[key] -> value], as the last thing that a loop does. In a loop with [from], [so_far] is what stands after
+          that word. Its names only stand in the value, since every key has its own. *)
   | Function of arm list
   | Block of step list
 
@@ -84,8 +84,12 @@ and check = { fits : pattern option; value : expr }
 (** [[key] -> item in items] *)
 and loop = { key : pattern; item : pattern; source : expr }
 
-(** [from sum = 0]: what goes on from row to row *)
+(** [from total = 0]: a name for what a key has so far, and what every key starts with *)
 and carry = { names : pattern; start : expr }
+
+and row_key =
+  | With_key of expr
+  | With_name of name  (** [all -> total + n], which makes a field. It is there without rows too *)
 
 and branches = {
   then_ : branch option;
@@ -179,26 +183,32 @@ let inside (e : expr) =
       List.concat_map (function Field_is (_, e) | Spread e | Rows e -> [ e ] | Key_is (a, b) -> [ a; b ]) all
   | Call { f; args; _ } -> f :: args
   | Lookup (a, b) | Calculate (_, a, b) | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) -> [ a; b ]
-  | Row { key; value; _ } -> [ key; value ]
+  | Row { key = With_key key; value; _ } -> [ key; value ]
+  | Row { key = With_name _; value; _ } -> [ value ]
   | When { ask; branches } -> of_checks ask @ of_branches branches
-  | For { loops; carry; ask; branches } ->
+  | For { loops; ask; carry; branches } ->
       Option.to_list (Option.map (fun carry -> carry.start) carry)
       @ List.map (fun (loop : loop) -> loop.source) loops
       @ of_checks ask @ of_branches branches
   | Function all -> List.map (fun arm -> arm.body) all
   | Block all -> List.map (function Let (_, e) | Do e -> e) all
 
-(** Whether a loop that ends with this gives a key and a value, in some branch at least. *)
-let rec gives_row (e : expr) =
+(** The rows that a loop can give, in all of its branches. *)
+let rec rows_in (e : expr) =
   match e.it with
-  | Row _ -> true
-  | When { branches; _ } -> branches_give_row branches
-  | Block steps -> ( match List.nth steps (List.length steps - 1) with Do e | Let (_, e) -> gives_row e)
-  | _ -> false
+  | Row { key; value; _ } -> [ (key, value) ]
+  | When { branches; _ } -> rows_of branches
+  | Block steps -> ( match List.nth steps (List.length steps - 1) with Do e | Let (_, e) -> rows_in e)
+  | _ -> []
 
-and branches_give_row { then_; else_; _ } =
-  let of_branch = function Gives e -> gives_row e | Arms all -> List.exists (fun arm -> gives_row arm.body) all in
-  List.exists of_branch (Option.to_list then_ @ Option.to_list else_)
+and rows_of { then_; else_; _ } =
+  let of_branch = function Gives e -> rows_in e | Arms all -> List.concat_map (fun arm -> rows_in arm.body) all in
+  List.concat_map of_branch (Option.to_list then_ @ Option.to_list else_)
+
+(** The names of the rows that have one, each of them once. *)
+let row_names branches =
+  List.sort_uniq String.compare
+    (List.filter_map (function With_name name, _ -> Some name.name | With_key _, _ -> None) (rows_of branches))
 
 (** Goes through an expression and everything in it. *)
 let rec iter f e =

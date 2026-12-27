@@ -592,8 +592,8 @@ export main = () =>
     bills«: [String] -> Int» = for [i«: String»] -> order«: [String] -> Int» in orders then [i] -> shelf.cost(order)
     for [person«: String»] -> bill«: Int» in bills then terminal.print!("{person} pays {bill} kr")
 
-    after«: Shelf» = for _ -> order«: [String] -> Int» in orders from left«: Shelf» = shelf then left.sell(order)
-    for [name«: String»] -> item«: Item» in after then terminal.print!("{name}: {item:?}")
-    for [name«: String»] -> item«: Item» in after.low()«: [String] -> Item» then terminal.print!("only {item.count«: Int»} {name} left")
+    after«: (last -> Shelf)» = for _ -> order«: [String] -> Int» in orders from left«: Shelf» = shelf then last -> left.sell(order)
+    for [name«: String»] -> item«: Item» in after.last«: Shelf» then terminal.print!("{name}: {item:?}")
+    for [name«: String»] -> item«: Item» in after.last«: Shelf».low()«: [String] -> Item» then terminal.print!("only {item.count«: Int»} {name} left")
 «main: () => () ! terminal.print»
 

@@ -113,8 +113,11 @@ body = lines =>
     all =
         for _ -> now in blocks
         from (text -> text, place -> place) = (text -> "", place -> Outside)
-        then (text -> "{text}{between(place, now.place())}{now.show()}", place -> now.place())
-    "{all.text}{between(all.place, Outside)}"
+        then last ->
+            text  -> "{text}{between(place, now.place())}{now.show()}"
+            place -> now.place()
+
+    "{all.last.text}{between(all.last.place, Outside)}"
 
 // a list starts at its first item and ends after its last
 between = (before, now) => when (before -> before, now -> now) then

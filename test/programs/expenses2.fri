@@ -39,8 +39,8 @@ fetch_rates = expenses =>
 
 totals = (expenses, rates) =>
     for _ -> expense in expenses
-    from sum = 0
     when rates[expense.currency]
+    from sum = 0
     then rate => [expense.kind] -> sum + expense.amount * rate
 
 summary = found =>

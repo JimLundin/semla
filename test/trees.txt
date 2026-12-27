@@ -135,7 +135,7 @@ when a
 a then b
     1: expected a new line, but there is `then`
 for [k] -> v in xs then k -> v
-    1: a key that comes from a value stands in `[ ]`
+    (for (in k v xs) (then (row .k v)))
 for [k] -> v in xs then _ -> v
     1: the key is always written out here
 for k -> v in xs
@@ -214,10 +214,10 @@ a -> b
     1: expected a new line, but there is `->`
 
 --- from in a loop
-for _ -> n in m from sum = 0 then sum + n
-for [k] -> n in m from (a -> a) = b or c when n > a then [k] -> a else [k] -> 0
+for _ -> n in m from sum = 0 then all -> sum + n
+for [k] -> n in m when n > 1 from (a -> a) = b or c then x => [k] -> a else all -> 0
 >>>
-for _ -> n in m from sum = 0 then sum + n
-    (for (in _ n m) (from sum 0) (then (+ sum n)))
-for [k] -> n in m from (a -> a) = b or c when n > a then [k] -> a else [k] -> 0
-    (for (in k n m) (from (map (a a)) (or b c)) (when (> n a)) (then (row k a)) (else (row k 0)))
+for _ -> n in m from sum = 0 then all -> sum + n
+    (for (in _ n m) (from sum 0) (then (row .all (+ sum n))))
+for [k] -> n in m when n > 1 from (a -> a) = b or c then x => [k] -> a else all -> 0
+    (for (in k n m) (when (> n 1)) (from (map (a a)) (or b c)) (then (arm x => (row k a))) (else (row .all 0)))

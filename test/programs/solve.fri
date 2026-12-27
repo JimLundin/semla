@@ -9,11 +9,13 @@ export result: This => Int
 export score = game => when game.moves() then
     () => game.result()
     ([_] -> first, ...rest) =>
-        for _ -> next in rest
-        from top = -score(first)
-        when found = -score(next)
-            and found > top
-        then found
+        scores =
+            for _ -> next in rest
+            from top = -score(first)
+            then best -> higher(top, -score(next))
+        scores.best
+
+higher = (a, b) => when b > a then b else a
 
 // the best move leaves the other player with the lowest score
 export best = game =>

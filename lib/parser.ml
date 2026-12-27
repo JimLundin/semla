@@ -859,6 +859,9 @@ and key_and_value p =
   in
   (key, held p)
 
+(** What stands after [from] in the loop that a row is for. *)
+and so_far_here p = match p.context.row with Row_here names -> names | No_row -> None
+
 (** An expression, or a row where a loop gives one. *)
 and result p =
   let start = here p in
@@ -867,17 +870,16 @@ and result p =
       Diagnostic.error start "a key and a value only stand in `( )`, or after `then` and `else` in a loop"
         ~help:"put a map in `( )`";
     let key, value = key_and_value p in
-    let from = match p.context.row with Row_here names -> names | No_row -> None in
-    make p start (Row { key; value; from }))
+    make p start (Row { key = With_key key; value; so_far = so_far_here p }))
+  else if p.context.row <> No_row && at_field p 0 && ahead p 1 = Token Holds && ahead p 0 <> Token (Name "_") then (
+    let name = name p "a name" in
+    make p start (Row { key = With_name name; value = held p; so_far = so_far_here p }))
   else (
     (if p.context.row <> No_row then
        match (ahead p 0, ahead p 1) with
        | Token (Name "_"), Token Holds ->
            Diagnostic.error start "the key is always written out here"
              ~help:"name the key, `for [name] -> .. then [name] -> ..`"
-       | Token (Name name), Token Holds ->
-           Diagnostic.error start "a key that comes from a value stands in `[ ]`"
-             ~help:(Printf.sprintf "write `[%s] -> ..`" name)
        | _ -> ());
     expression p)
 
@@ -1033,35 +1035,38 @@ and for_ p =
     if on_next_line && p.tokens.(head).first && not p.context.in_section then skip p;
     if is p kind then [ (advance p).token ] else []
   in
-  let from_at = eat_word From in
-  let carry = if from_at = [] then None else Some (carry p) in
   let ask_at = eat_word When in
   let ask, ands = if ask_at = [] then ([], []) else question_parts p in
+  let from_at = eat_word From in
+  let from_place = p.tokens.(p.last).place in
+  let carry = if from_at = [] then None else Some (carry p) in
+  if eat_word When <> [] then
+    if ask_at = [] then Diagnostic.error from_place "`from` stands after the `when`, right above `then`"
+    else Diagnostic.error p.tokens.(p.last).place "a loop has one `when`" ~help:"write `and` before the next test";
   if eat_word From <> [] then
-    Diagnostic.error p.tokens.(p.last).place
-      (if carry = None then "`from` stands before `when`" else "a loop has one `from`")
-      ?help:(if carry = None then None else Some "to keep several values, use a map, `from (count -> count, sum -> sum) = ..`");
-  (if is p When then
-     Diagnostic.error (here p) "a loop has one `when`" ~help:"write `and` before the next test");
+    Diagnostic.error p.tokens.(p.last).place "a loop has one `from`"
+      ~help:"to keep several values, use a map, `from (count -> count, sum -> sum) = ..`";
   let branches, words = branches p head ~row:(Row_here (Option.map (fun carry -> carry.names) carry)) in
+  if eat_word From <> [] then
+    Diagnostic.error p.tokens.(p.last).place "`from` stands above `then`, `else` and `with`";
   let is_else word = p.tokens.(word).kind = Else in
   (if ask = [] then
      let refuse word = Diagnostic.error p.tokens.(word).place "this loop has no `when`, so its `else` is never used" in
      Option.iter refuse (List.find_opt is_else words));
   if branches.then_ = None && (carry <> None || List.length loops > 1) then unexpected p "`then`";
   p.marks.heads <-
-    { start = head; parts = from_at @ ask_at; ands = List.rev_append loop_ands ands; words; stop = p.last + 1 } :: p.marks.heads;
-  make p start (For { loops; carry; ask; branches })
+    { start = head; parts = ask_at @ from_at; ands = List.rev_append loop_ands ands; words; stop = p.last + 1 } :: p.marks.heads;
+  make p start (For { loops; ask; carry; branches })
 
-(** [sum = 0], after [from]. *)
+(** [total = 0], after [from]. *)
 and carry p : carry =
   let names = pattern p in
   need p Is "`=`";
   let start = test p in
   (if is p And then
      let word = advance p in
-     if at_loop p then Diagnostic.error word.place "a loop can't stand after `from`" ~help:"put all loops before the `from`"
-     else Diagnostic.error word.place "a test in a loop starts with `when`");
+     if at_loop p then Diagnostic.error word.place "a loop can't stand after `from`" ~help:"put all loops first"
+     else Diagnostic.error word.place "a test stands before `from`, after `when`");
   { names; start }
 
 and loop p =
