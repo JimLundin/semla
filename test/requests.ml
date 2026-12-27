@@ -7,7 +7,7 @@ let show : Http.read -> string = function
   | More { needed; waits } -> Printf.sprintf "more %d%s" needed (if waits then ", waits" else "")
   | Refused (status, _) -> string_of_int status
 
-let check text wanted =
+let[@alert "-banned"] check text wanted =
   let got = show (Http.read text) in
   if got <> wanted then (
     Printf.printf "%S\n  gives   %s\n  wanted  %s\n" text got wanted;

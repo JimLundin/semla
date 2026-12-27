@@ -1,8 +1,3 @@
-(** Which colors a program has in the terminal. They follow the VS Code extension for Rostfri.
-
-    The colors are given as places in the file, so that whoever shows a program can put its own text between the
-    words. *)
-
 type t =
   | Comment
   | Keyword  (** also the marks that steer a program, [?] and [!] *)
@@ -20,8 +15,6 @@ let code = function
   | Text -> "\027[31m"
 
 let plain = "\027[39m"
-
-(** Whether to write colors: only to a terminal, and never if [NO_COLOR] is set. *)
 let wanted ~is_terminal = is_terminal && Option.value (Sys.getenv_opt "NO_COLOR") ~default:"" = ""
 
 (** Whether a function starts at this token: an arm, with its [=>] before anything that no pattern has. *)
@@ -41,7 +34,7 @@ let starts_arm (tokens : Lexer.token array) start =
 
 let is_function (tokens : Lexer.token array) at =
   let kind at = if at >= 0 && at < Array.length tokens then Some tokens.(at).kind else None in
-  let starts_line = (tokens.(at).first && tokens.(at).column = 0) || kind (at - 1) = Some Export in
+  let starts_line = (tokens.(at).first && tokens.(at).column = 0) || kind (at - 1) = Some Lexer.Export in
   match (kind (at + 1), kind (at + 2)) with
   (* [f(x)] and [f!(x)] *)
   | Some Open_round, _ when not tokens.(at + 1).first -> true
@@ -52,7 +45,7 @@ let is_function (tokens : Lexer.token array) at =
   | Some Colon, Some _ when starts_line && starts_arm tokens (at + 2) -> true
   | Some Bang, Some Colon -> starts_line
   (* [file] and [net] in [! file & net] *)
-  | next, _ -> ( match kind (at - 1) with Some (Bang | Ampersand) -> next <> Some Dot | _ -> false)
+  | next, _ -> ( match kind (at - 1) with Some (Lexer.Bang | Ampersand) -> next <> Some Lexer.Dot | _ -> false)
 
 (** A text has the color of a text, and the values in its braces those of code. *)
 let rec of_text ~file text (place : Source.place) =
@@ -87,13 +80,12 @@ and of_tokens ~file text tokens =
     | Number _ -> is Number
     | Capital _ -> is Type
     | Name _ -> if is_function tokens at then is Function else []
-    | Import | Export | Private | When | Then | Else | With | For | In | From | And | Or | Not | Question | Bang -> is Keyword
+    | Import | Export | Private | When | Then | Else | With | For | In | From | And | Or | Not | Question | Bang ->
+        is Keyword
     | _ -> []
   in
   List.concat (List.mapi one (Array.to_list tokens))
 
-(** The colored pieces of a whole file, in order. Names and marks without a color are left out. What isn't Rostfri
-    has no colors. *)
 let all text =
   match Lexer.read ~file:0 text with
   | exception Diagnostic.Error _ -> []
@@ -102,7 +94,6 @@ let all text =
       let by_place ((a : Source.place), _) ((b : Source.place), _) = Int.compare a.start b.start in
       List.sort by_place (of_tokens ~file:0 text tokens @ comments)
 
-(** Shows any part of these files with its colors. *)
 let paint () : Diagnostic.paint =
   let known = Hashtbl.create 4 in
   fun file part ->

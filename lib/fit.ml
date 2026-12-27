@@ -1,5 +1,3 @@
-(** Which types fit where, and what several types give together. *)
-
 open Types
 open State
 
@@ -17,14 +15,25 @@ let rec written c ?this (t : Syntax.ty) =
   | Int -> Int
   | Number -> Number
   | String -> Text
-  | Named { from = None; name = { name = "This"; _ } } when this <> None -> Option.get this
-  | Named path -> ( match Program.find c.program path with Some (Type t) -> Named t.is.id | _ -> Any)
+  | Named path -> (
+      match (path, this, Program.find c.program path) with
+      | { from = None; name = { name = "This"; _ } }, Some this, _ -> this
+      | _, _, Some (Type t) -> Named t.is.id
+      | _ -> Any)
   | Choices _ -> Option.fold (Hashtbl.find_opt c.program.inner t.place) ~none:Any ~some:(fun id -> Named id)
   | Either all -> joined (List.map written all)
   | Product [] -> nothing
   | Product rows -> (
-      let fields = List.filter_map (function Syntax.Field { name; ty; _ } -> Some (name.name, written ty) | Keys _ -> None) rows in
-      let keys = List.find_map (function Syntax.Keys (key, value) -> Some (written key, written value) | Field _ -> None) rows in
+      let fields =
+        List.filter_map
+          (function Syntax.Field { name; ty; _ } -> Some (name.name, written ty) | Syntax.Keys _ -> None)
+          rows
+      in
+      let keys =
+        List.find_map
+          (function Syntax.Keys (key, value) -> Some (written key, written value) | Syntax.Field _ -> None)
+          rows
+      in
       match (fields, keys) with
       | [], Some (key, value) -> Map (key, value)
       | _ -> Record { fields = List.sort (fun (a, _) (b, _) -> compare a b) fields; keys })
@@ -32,11 +41,9 @@ let rec written c ?this (t : Syntax.ty) =
       Hashtbl.replace c.signatures t.place signature;
       Function [ Signature (t.place, this) ]
 
-(** What a type with a name is made of. One with choices stays as it is. *)
 let made_of c id =
   match (type_named c id).is.definition with { is = Choices _; _ } -> Named id | definition -> written c definition
 
-(** What a type is made from in the end, if it has a name. A [Shelf] can do what its map can. *)
 let base c t =
   let rec go steps t =
     match settled c t with
@@ -49,7 +56,6 @@ let base c t =
   in
   go deepest t
 
-(** Everything that a value of this type can be, one by one. *)
 let parts c t =
   (* [A -> A | Int] has no end. *)
   let rec go seen t =
@@ -63,7 +69,6 @@ let parts c t =
 
 (* --- types that aren't known *)
 
-(** Whether it is so for some type inside this one. *)
 let rec exists c test t =
   let t = settled c t in
   let exists = exists c test in
@@ -82,13 +87,10 @@ let rec exists c test t =
 
 let has_any c = exists c (( = ) Any)
 let has_unknown c = exists c is_open
-
-(** A type that is a step away from another unknown one. *)
 let step_from u = if distance u > farthest then Any else Unknown u
 
 (* --- what fits where, and what several types give together *)
 
-(** As [settled], also inside maps, records and so on. *)
 let rec deep c t =
   let rec go steps t =
     if steps = 0 then Any
@@ -98,13 +100,16 @@ let rec deep c t =
       | Map (key, value) -> Map (go key, go value)
       | Rows (key, value) -> Rows (go key, go value)
       | Record { fields; keys } ->
-          Record { fields = List.map (fun (name, t) -> (name, go t)) fields; keys = Option.map (fun (k, v) -> (go k, go v)) keys }
+          Record
+            {
+              fields = List.map (fun (name, t) -> (name, go t)) fields;
+              keys = Option.map (fun (k, v) -> (go k, go v)) keys;
+            }
       | Joined all -> join c (List.map go all)
       | t -> t
   in
   go deepest t
 
-(** Says what an unknown type is from now on. *)
 and settle c u t =
   match deep c t with
   | Any | Unknown _ -> ()
@@ -121,7 +126,6 @@ and narrow c u =
       Hashtbl.replace c.bound u Int;
       c.changed <- true
 
-(** Whether an [a] can go where a [b] is wanted. With [settling], unknown types in [a] become what is wanted. *)
 and fits ?(settling = false) c a b =
   c.deep <- c.deep + 1;
   let fits = c.deep > 100 || fits_here ~settling c a b in
@@ -143,20 +147,20 @@ and fits_here ~settling c given b =
   | Joined all, b -> List.for_all (fun a -> fits a b) all
   | _, Unknown _ -> false
   | Int, (Number | Some_number) | Some_number, (Int | Number) | Number, Some_number -> true
-  | a, Joined all ->
-      List.exists (fun b -> fits_quietly c a b) all || (settling && List.exists (fun b -> fits a b) all)
+  | a, Joined all -> List.exists (fun b -> fits_quietly c a b) all || (settling && List.exists (fun b -> fits a b) all)
   | a, Named y -> (
       let from_name =
         match a with
-        | Named x -> ( match made_of c x with Named same when same = x -> false | (Joined _ | Named _) as made -> fits made b | _ -> false)
+        | Named x -> (
+            match made_of c x with
+            | Named same when same = x -> false
+            | (Joined _ | Named _) as made -> fits made b
+            | _ -> false)
         | _ -> false
       in
       from_name || match made_of c y with Joined _ as wanted -> fits a wanted | _ -> false)
   | Named x, b -> (
-      match made_of c x with
-      | Record _ | Function _ -> false
-      | Named same when same = x -> false
-      | made -> fits made b)
+      match made_of c x with Record _ | Function _ -> false | Named same when same = x -> false | made -> fits made b)
   | Map (k, v), Map (k', v') -> both (k, v) (k', v')
   | Record x, Record y -> (
       List.map fst x.fields = List.map fst y.fields
@@ -170,13 +174,12 @@ and fits_quietly c a b = fits ~settling:false c a b
 
 (** A function fits a written type if it works for what that type takes. *)
 and function_fits c ~settling f place this =
-  let signature = Hashtbl.find c.signatures place in
+  let signature = Must.find c.signatures place ~why:"every type of a function is kept" in
   let { gives; fails; reaches } = c.apply c f (List.map (written c ?this) signature.takes) in
   fits ~settling c gives (written c ?this signature.gives)
   && Reasons.for_all (may_fail c (Option.map (written c ?this) signature.fails)) fails
   && Reaches.for_all (may_reach c signature) reaches
 
-(** Whether a written type allows this failure. *)
 and may_fail c allowed reason =
   match (reason, allowed) with
   | Open _, _ -> true
@@ -187,10 +190,9 @@ and may_fail c allowed reason =
 and may_reach c (signature : Syntax.signature) = function
   | Passed _ -> true
   | Known { at; _ } ->
-      let effect_ = Hashtbl.find c.effects at in
+      let effect_ = Must.find c.effects at ~why:"every effect is kept" in
       List.exists (fun word -> Program.covers c.program word effect_) signature.reaches
 
-(** The type of something that comes from several places. *)
 and join c types =
   let flat = List.concat_map (fun t -> match settled c t with Joined all -> all | t -> [ t ]) types in
   let any, known = List.partition (( = ) Any) (List.filter (( <> ) Never) flat) in
@@ -237,7 +239,6 @@ and by_parts c a b =
   | Function x, Function y -> Some (Function (List.sort_uniq compare (x @ y)))
   | _ -> None
 
-(** Whether some value could be both. *)
 let rec meets c a b =
   let one a b =
     is_open a || is_open b || fits c a b || fits c b a
@@ -254,6 +255,5 @@ let rec meets c a b =
   c.deep <- c.deep - 1;
   meets
 
-(** Whether this is [()], a map of nothing, or never comes. *)
 let rec gives_nothing c t =
   match settled c t with Never | Any -> true | Map (_, value) -> gives_nothing c value | _ -> false

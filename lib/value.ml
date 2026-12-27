@@ -23,12 +23,7 @@ end = struct
     | Function of { arms : Syntax.arm list; around : t Names.t }
     | Outside of Syntax.signature Program.named
 
-  let rank = function
-    | Number _ -> 0
-    | Text _ -> 1
-    | Map _ -> 2
-    | Choice _ -> 3
-    | Of _ | Function _ | Outside _ -> 4
+  let rank = function Number _ -> 0 | Text _ -> 1 | Map _ -> 2 | Choice _ -> 3 | Of _ | Function _ | Outside _ -> 4
 
   (* A [Price] can be compared with a plain number. The built-in [compare] can't be used on a [Q.t]. *)
   let rec compare a b =
@@ -38,8 +33,7 @@ end = struct
     | Of (_, a), b | a, Of (_, b) -> compare a b
     | Number a, Number b -> Q.compare a b
     | Text a, Text b -> String.compare a b
-    | Map a, Map b ->
-        Names.compare compare a.fields b.fields |> or_else (fun () -> Rows.compare compare a.rows b.rows)
+    | Map a, Map b -> Names.compare compare a.fields b.fields |> or_else (fun () -> Rows.compare compare a.rows b.rows)
     | Choice a, Choice b ->
         Int.compare a.of_type b.of_type
         |> or_else (fun () -> Int.compare a.number b.number)
@@ -68,15 +62,14 @@ let record fields = Map { fields = Names.of_list fields; rows = Rows.empty }
 let rec plain = function Of (_, value) -> plain value | value -> value
 
 (** The checker finds everything that would end up here. *)
-let impossible what = failwith ("the checker lets through " ^ what)
+let impossible what = Must.broken ("the checker lets through " ^ what)
 
 let number value = match plain value with Number n -> n | _ -> impossible "something that is no number"
 let text value = match plain value with Text t -> t | _ -> impossible "something that is no text"
 let rows value = match plain value with Map { rows; _ } -> rows | _ -> impossible "something that is no map"
 
 (** How a number or a text looks in a text. *)
-let show value =
-  match plain value with Number n -> Number.show n | Text t -> t | _ -> impossible "data in a text"
+let show value = match plain value with Number n -> Number.show n | Text t -> t | _ -> impossible "data in a text"
 
 let quoted text =
   let sign = function
@@ -97,7 +90,9 @@ let rec write (program : Program.t) value =
   | Text t -> quoted t
   | Of (id, value) -> Printf.sprintf "%s -> %s" (type_ id).called (write value)
   | Choice { of_type; number; holds } ->
-      let choice = List.nth (Program.choices_of (type_ of_type).is.definition) number in
+      let choice =
+        Must.at (Program.choices_of (type_ of_type).is.definition) number ~why:"a choice is one of its type"
+      in
       choice.name.name ^ Option.fold holds ~none:"" ~some:(fun value -> " -> " ^ write value)
   | Map { fields; rows } ->
       let field (name, value) = name ^ " -> " ^ write value in

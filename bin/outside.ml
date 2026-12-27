@@ -1,5 +1,3 @@
-(** The real world: the terminal, files and the network. *)
-
 open Rostfri
 
 let ( let* ) = Result.bind
@@ -11,7 +9,11 @@ let as_text content = if String.is_valid_utf_8 content then Ok content else Erro
 (** What went wrong, without the name of the file, which the program knows. *)
 let reason_of name why =
   let start = name ^ ": " in
-  match if String.starts_with ~prefix:start why then String.sub why (String.length start) (String.length why - String.length start) else why with
+  match
+    if String.starts_with ~prefix:start why then
+      String.sub why (String.length start) (String.length why - String.length start)
+    else why
+  with
   | "No such file or directory" -> "no such file"
   | why -> String.uncapitalize_ascii why
 
@@ -41,8 +43,21 @@ let print text =
 (** Gets a page with the program [curl]. *)
 let get address =
   let arguments =
-    [| "curl"; "-q"; "--silent"; "--show-error"; "--fail"; "--location"; "--max-time"; "30"; "--proto"; "=http,https";
-       "--globoff"; "--url"; address |]
+    [|
+      "curl";
+      "-q";
+      "--silent";
+      "--show-error";
+      "--fail";
+      "--location";
+      "--max-time";
+      "30";
+      "--proto";
+      "=http,https";
+      "--globoff";
+      "--url";
+      address;
+    |]
   in
   if String.contains address '\000' then Error "this is no address"
   else
@@ -91,13 +106,14 @@ let start port =
     Ok { door; guests = [] }
   with Unix.Unix_error (error, _, _) ->
     close door;
-    Error (Printf.sprintf "no server can start on port %d: %s" port (String.uncapitalize_ascii (Unix.error_message error)))
+    Error
+      (Printf.sprintf "no server can start on port %d: %s" port (String.uncapitalize_ascii (Unix.error_message error)))
 
 let chunk = Bytes.create 65536
 
 (** Takes what a guest has sent. Gives the request if that is all of it. *)
 let listen server guest =
-  let leaves () = server.guests <- List.filter (fun other -> other != guest) server.guests in
+  let leaves () = server.guests <- List.filter (fun other -> other.socket <> guest.socket) server.guests in
   match Unix.read guest.socket chunk 0 (Bytes.length chunk) with
   | exception Unix.Unix_error ((EINTR | EAGAIN | EWOULDBLOCK), _, _) -> None
   | 0 | (exception Unix.Unix_error _) ->

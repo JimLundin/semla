@@ -1,15 +1,10 @@
-(** The tree of a program as text, with brackets around every part, to show how it was read. *)
-
 open Syntax
 
 let spaced = String.concat " "
 let group word parts = "(" ^ spaced (word :: parts) ^ ")"
-
 let number = Number.show
 let quoted text = "\"" ^ String.escaped text ^ "\""
-
-let path { from; name } =
-  match from with Some file -> file.name ^ "." ^ name.name | None -> name.name
+let path { from; name } = match from with Some file -> file.name ^ "." ^ name.name | None -> name.name
 
 let rec ty (t : ty) =
   match t.is with
@@ -56,11 +51,15 @@ and pattern p =
       let others = match others with None_left -> [] | Ignored -> [ "..." ] | Kept name -> [ "..." ^ name.name ] in
       group "map" (List.map (fun (k, p) -> group (key k) [ pattern p ]) slots @ others)
 
-and operator = function
-  | Add -> "+" | Subtract -> "-" | Multiply -> "*" | Divide -> "/" | Remainder -> "%"
+and operator = function Add -> "+" | Subtract -> "-" | Multiply -> "*" | Divide -> "/" | Remainder -> "%"
 
 and comparison = function
-  | Equal -> "==" | Not_equal -> "!=" | Less -> "<" | Greater -> ">" | Less_or_equal -> "<=" | Greater_or_equal -> ">="
+  | Equal -> "=="
+  | Not_equal -> "!="
+  | Less -> "<"
+  | Greater -> ">"
+  | Less_or_equal -> "<="
+  | Greater_or_equal -> ">="
 
 and expr e =
   match e.it with
@@ -70,7 +69,8 @@ and expr e =
   | Text pieces ->
       let piece = function
         | Plain text -> quoted text
-        | Hole { value; as_data } -> if as_data then group "data" [ expr value ] else expr value
+        | Hole { value; as_data = true } -> group "data" [ expr value ]
+        | Hole { value; as_data = false } -> expr value
       in
       group "text" (List.map piece pieces)
   | Name name -> name
@@ -93,7 +93,9 @@ and expr e =
   | When { ask; branches = b } -> group "when" (List.map check ask @ branches b)
   | For { loops; ask; carry; branches = b } ->
       let loop { key; item; source } = group "in" [ pattern key; pattern item; expr source ] in
-      let carry = match carry with Some { names; start } -> [ group "from" [ pattern names; expr start ] ] | None -> [] in
+      let carry =
+        match carry with Some { names; start } -> [ group "from" [ pattern names; expr start ] ] | None -> []
+      in
       let ask = if ask = [] then [] else [ group "when" (List.map check ask) ] in
       group "for" (List.map loop loops @ ask @ carry @ branches b)
   | Row { key; value; _ } ->
@@ -105,14 +107,12 @@ and expr e =
       group "block" (List.map step steps)
 
 and part = function
-  | Field_is (names, value) ->
-      group (String.concat "." (List.map (fun (n : name) -> n.name) names)) [ expr value ]
+  | Field_is (names, value) -> group (String.concat "." (List.map (fun (n : name) -> n.name) names)) [ expr value ]
   | Key_is (key, value) -> group ("[" ^ expr key ^ "]") [ expr value ]
   | Spread value -> "..." ^ expr value
   | Rows loop -> expr loop
 
-and check { fits; value } =
-  match fits with Some p -> group "=" [ pattern p; expr value ] | None -> expr value
+and check { fits; value } = match fits with Some p -> group "=" [ pattern p; expr value ] | None -> expr value
 
 and branches { then_; else_; with_ } =
   let branch word = function
@@ -142,11 +142,7 @@ let item { exported; item; _ } =
   | Value (name, value) -> group "value" (exported @ [ name.name; expr value ])
   | Method { owner; trait; name; value; is_private } ->
       let owner =
-        match owner with
-        | Every_map -> "[]"
-        | Every_text -> "String"
-        | Every_number -> "Number"
-        | Of name -> path name
+        match owner with Every_map -> "[]" | Every_text -> "String" | Every_number -> "Number" | Of name -> path name
       in
       let trait = match trait with Some file -> [ file.name ] | None -> [] in
       let private_ = if is_private then [ "private" ] else [] in

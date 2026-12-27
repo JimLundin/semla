@@ -1,6 +1,6 @@
 (executables
- (names cases formatting running types changes requests)
- (libraries rostfri unix))
+ (names cases formatting running types changes requests interfaces)
+ (libraries rostfri strict unix))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
 
@@ -108,3 +108,13 @@
  (alias runtest)
  (action
   (run ./requests.exe)))
+
+; The programs themselves need no interface: dune gives them an empty one.
+
+(rule
+ (alias runtest)
+ (deps
+  (glob_files ../lib/*.{ml,mli})
+  (glob_files ../strict/*.{ml,mli}))
+ (action
+  (run ./interfaces.exe %{deps})))

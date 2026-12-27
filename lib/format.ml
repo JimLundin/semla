@@ -1,10 +1,3 @@
-(** Writes a program in the standard layout.
-
-    Spaces, indentation, and the columns of arms and of the parts of a value follow from the program, and so does the
-    empty line after a value on several lines. A [when] or a [for] stands on one line, or has each of its steps on a
-    line of its own. A line that is too long is broken where the program's structure has a place for it, outermost first.
-    Other line breaks, comments and single empty lines stay where they were written. *)
-
 open Lexer
 
 (** Longer lines are broken. Texts and comments never are, so a line with one of those can still be longer. *)
@@ -59,7 +52,7 @@ let prepare source (parsed : Parser.parsed) =
     (fun ({ opener; stop; kind } : Parser.body) ->
       body_end.(opener) <- Some stop;
       (* The empty line is for what comes after a statement, not for the next part of the same value. *)
-      if kind = Held_body && List.mem stop marks.steps then after_value.(stop) <- opener :: after_value.(stop))
+      if kind = Parser.Held_body && List.mem stop marks.steps then after_value.(stop) <- opener :: after_value.(stop))
     marks.bodies;
   let within = Array.make count (-1) in
   let enter around token =
@@ -67,25 +60,32 @@ let prepare source (parsed : Parser.parsed) =
     within.(token) <- around;
     if opens tokens.(token).kind then token else around
   in
-  ignore (List.fold_left enter (-1) (List.init count Fun.id));
+  let (_ : int) = List.fold_left enter (-1) (List.init count Fun.id) in
   let step_of = Array.make count None in
   List.iter
     (fun ({ start; parts; ands; words; _ } : Parser.head) ->
       List.iter (fun token -> step_of.(token) <- Some (start, step)) ands;
       List.iter (fun token -> step_of.(token) <- Some (start, 0)) (parts @ words))
     marks.heads;
-  { source; parsed; tokens;
+  {
+    source;
+    parsed;
+    tokens;
     heads = List.sort (fun (a : Parser.head) (b : Parser.head) -> compare a.start b.start) marks.heads;
     breaks = Array.map (fun (token : token) -> token.first) tokens;
     items = Array.copy parsed.layout.starts_item;
-    within; after_comment; body_end; step_of; after_value }
+    within;
+    after_comment;
+    body_end;
+    step_of;
+    after_value;
+  }
 
 let kind f token = f.tokens.(token).kind
 let starts_line f token = f.breaks.(token) || f.after_comment.(token) || token = 0
 
 (** A comma at the end of a line says the same as the new line, so it is left out. *)
-let is_spare_comma f token =
-  kind f token = Comma && token + 1 < Array.length f.items && f.items.(token + 1)
+let is_spare_comma f token = kind f token = Comma && token + 1 < Array.length f.items && f.items.(token + 1)
 
 let has_space_between f left right =
   let marks = f.parsed.marks in
@@ -97,7 +97,8 @@ let has_space_between f left right =
 
 (* --- lines *)
 
-let rec leave frames token = match frames with frame :: rest when frame.stop <= token -> leave rest token | _ -> frames
+let rec leave frames token =
+  match frames with frame :: rest when frame.stop <= token -> leave rest token | _ -> frames
 
 (** Where a line that starts with this token starts. [current] is the indent of the line before. *)
 let indent_of f frames indents ~current token =
@@ -115,7 +116,7 @@ let indent_of f frames indents ~current token =
             frames := { stop; column = Some column; written; base = column } :: !frames;
             column
         | None ->
-            let frame = List.hd !frames in
+            let frame = Must.first !frames ~why:"the frame of the file is never closed" in
             let is_first = opens (kind f (token - 1)) in
             if is_first then (
               frame.column <- Some (frame.base + step);
@@ -134,10 +135,10 @@ let indent_of f frames indents ~current token =
 (** Of all the places where a comment can stand, it takes the one furthest in that it was written at. Each is a column
     in the file, and the one that it becomes. *)
 let comment_indent (comment : comment) places =
-  let furthest = function [] -> None | all -> Some (snd (List.fold_left max (List.hd all) all)) in
+  let furthest = function [] -> None | first :: rest -> Some (snd (List.fold_left max first rest)) in
   match furthest (List.filter (fun (written, _) -> written <= comment.column) places) with
   | Some column -> column
-  | None -> snd (List.fold_left min (List.hd places) places)
+  | None -> snd (List.fold_left min (Must.first places ~why:"a comment has a place") places)
 
 let lines f =
   let count = Array.length f.tokens in
@@ -151,7 +152,10 @@ let lines f =
     let between = String.sub f.source !written (stop - !written) in
     List.length (String.split_on_char '\n' between) > 2
   in
-  let add_word word = let line = List.hd !lines in line.words <- line.words @ [ word ] in
+  let add_word word =
+    let line = Must.first !lines ~why:"a word comes after the start of its line" in
+    line.words <- line.words @ [ word ]
+  in
   for token = 0 to count do
     let next = if token < count then Some f.tokens.(token) else None in
     let closing = match next with Some t -> closes t.kind | None -> false in
@@ -190,7 +194,11 @@ let lines f =
          if is_needed then needs_empty := false;
          let was_empty = is_empty_until comment.at.start && (!commented || not is_first) in
          lines :=
-           { empty_before = !lines <> [] && (is_needed || was_empty); indent = own; words = [ { token = None; gap = 0; text } ] }
+           {
+             empty_before = !lines <> [] && (is_needed || was_empty);
+             indent = own;
+             words = [ { token = None; gap = 0; text } ];
+           }
            :: !lines;
          commented := true);
       written := comment.at.stop
@@ -204,13 +212,14 @@ let lines f =
     | Some { place; _ } when is_spare_comma f token -> written := place.stop
     | Some { place; kind; _ } ->
         let word = { token = Some token; gap = 0; text = Source.slice f.source place } in
-        (if starts then
-           let starts_item = !previous = None || f.items.(token) in
-           let was_empty = is_empty_until place.start && starts_item in
-           lines := { empty_before = !lines <> [] && (!needs_empty || was_empty); indent; words = [ word ] } :: !lines
-         else
-           let gap = Bool.to_int (has_space_between f (Option.get !previous) token) in
-           add_word { word with gap });
+        (match !previous with
+        | Some before when not starts ->
+            let gap = Bool.to_int (has_space_between f before token) in
+            add_word { word with gap }
+        | _ ->
+            let starts_item = !previous = None || f.items.(token) in
+            let was_empty = is_empty_until place.start && starts_item in
+            lines := { empty_before = !lines <> [] && (!needs_empty || was_empty); indent; words = [ word ] } :: !lines);
         if opens kind then
           frames := { stop = f.parsed.layout.partner.(token) + 1; column = None; written = 0; base = indent } :: !frames;
         written := place.stop;
@@ -227,15 +236,15 @@ let line_width line = line.indent + width (List.filter (fun word -> word.token <
 
 (** Where a word starts on its line. *)
 let column_of line word =
-  let rec before = function first :: rest when first != word -> first :: before rest | _ -> [] in
+  let rec before = function first :: rest when first.token <> word.token -> first :: before rest | _ -> [] in
   line.indent + width (before line.words) + word.gap
 
 exception Not_in_columns
 
 (** The marks to line up in a body: the first [=>] of each arm, or the first [->] of each part of a value. *)
 let marks_in f lines place ({ opener; stop; kind = body } : Parser.body) =
-  let mark = if body = Arms_body then Gives else Holds in
-  let line_of token = fst (Hashtbl.find place token) in
+  let mark = if body = Parser.Arms_body then Gives else Holds in
+  let line_of token = fst (Must.find place token ~why:"every token stands on a line") in
   let first = opener + 1 in
   if first >= stop || not (starts_line f first) then raise Not_in_columns;
   for line = line_of first to line_of (stop - 1) do
@@ -265,20 +274,27 @@ let marks_in f lines place ({ opener; stop; kind = body } : Parser.body) =
 
 let line_up f lines =
   let place = Hashtbl.create 256 in
-  let add number line = List.iter (fun word -> Option.iter (fun t -> Hashtbl.replace place t (number, word)) word.token) line.words in
+  let add number line =
+    List.iter (fun word -> Option.iter (fun t -> Hashtbl.replace place t (number, word)) word.token) line.words
+  in
   Array.iteri add lines;
   let of_body (body : Parser.body) =
-    match if body.kind = Other_body then [] else marks_in f lines place body with
+    match if body.kind = Parser.Other_body then [] else marks_in f lines place body with
     | exception Not_in_columns -> ()
     | [] | [ _ ] -> ()
     | marks ->
-        let marks = List.map (fun token -> let number, word = Hashtbl.find place token in (lines.(number), word)) marks in
+        let marks =
+          List.map
+            (fun token ->
+              let number, word = Must.find place token ~why:"every token stands on a line" in
+              (lines.(number), word))
+            marks
+        in
         let columns = List.map (fun (line, word) -> (line, word, column_of line word)) marks in
         let right = List.fold_left (fun right (_, _, column) -> max right column) 0 columns in
-        let fits (line, _, column) =
-          right - column <= most_padding && line_width line + right - column <= widest
-        in
-        if List.for_all fits columns then List.iter (fun (_, word, column) -> word.gap <- word.gap + right - column) columns
+        let fits (line, _, column) = right - column <= most_padding && line_width line + right - column <= widest in
+        if List.for_all fits columns then
+          List.iter (fun (_, word, column) -> word.gap <- word.gap + right - column) columns
   in
   List.iter of_body (f.parsed.marks.bodies @ f.parsed.marks.maps)
 
@@ -288,7 +304,11 @@ let write lines =
   let line { empty_before; indent; words } =
     if empty_before then Buffer.add_char out '\n';
     spaces indent;
-    List.iter (fun word -> spaces word.gap; Buffer.add_string out word.text) words;
+    List.iter
+      (fun word ->
+        spaces word.gap;
+        Buffer.add_string out word.text)
+      words;
     Buffer.add_char out '\n'
   in
   Array.iter line lines;
@@ -304,9 +324,7 @@ let after_body f (head : Parser.head) =
     match f.body_end.(word) with
     | Some stop ->
         (* Also [then x =>] with the steps of the arm on the next lines. *)
-        let is_last token =
-          f.body_end.(token) = Some stop && token + 1 < stop && is_below f token
-        in
+        let is_last token = f.body_end.(token) = Some stop && token + 1 < stop && is_below f token in
         List.exists is_last (List.init (stop - word) (( + ) word))
     | None -> false
   in
@@ -339,8 +357,9 @@ let improve f (head : Parser.head) =
   let are_broken tokens = List.exists (fun t -> f.after_comment.(t) || (is_free t && f.breaks.(t))) tokens in
   let ands = are_broken head.ands in
   let all = ands || are_broken words in
-  if not (can_break f head.start) then false
-  else if (all || after_body <> []) && not (starts_line f head.start) then (
+  can_break f head.start
+  &&
+  if (all || after_body <> []) && not (starts_line f head.start) then (
     break_before f head.start;
     true)
   else
@@ -369,7 +388,9 @@ let gives_row f word =
     is moved there whole before anything in it is broken. Tells whether there was such a place. *)
 let shorten f line =
   let words = List.filter_map (fun word -> Option.map (fun token -> (token, word)) word.token) line.words in
-  let first = fst (List.hd words) and last = fst (List.nth words (List.length words - 1)) in
+  let why = "a line that is too long has a word" in
+  let first = fst (Must.first words ~why) and last = fst (Must.last words ~why) in
+  let word_of token = Must.some (List.assoc_opt token words) ~why:"the token stands on this line" in
   let layout = f.parsed.layout and marks = f.parsed.marks in
   let end_of_line = line_width line in
   let depths = Hashtbl.create 32 in
@@ -378,16 +399,16 @@ let shorten f line =
     Hashtbl.replace depths token depth;
     if opens (kind f token) then depth + 1 else depth
   in
-  ignore (List.fold_left enter 0 words);
+  let (_ : int) = List.fold_left enter 0 words in
   let deepest = Hashtbl.fold (fun _ -> max) depths 0 in
   let at ~is_last_resort depth =
-    let here = List.filter (fun (token, _) -> Hashtbl.find depths token = depth) words in
+    let here = List.filter (fun (token, _) -> Hashtbl.find_opt depths token = Some depth) words in
     let tokens = List.map fst here in
     let is_here token = List.mem token tokens in
     let inner = List.filter (fun token -> token > first) tokens in
     let of_kind kinds = List.filter (fun token -> List.mem (kind f token) kinds) inner in
     (* Where the line would end if what comes after this token stood on the next one. *)
-    let end_below token = line.indent + step + end_of_line - column_of line (List.assoc (token + 1) words) in
+    let end_below token = line.indent + step + end_of_line - column_of line (word_of (token + 1)) in
     let break_after fits token =
       let is_inside = token < last && not (starts_line f (token + 1)) in
       is_inside && fits (end_below token) && change f true [ token + 1 ]
@@ -398,8 +419,7 @@ let shorten f line =
         let around = f.within.(token) in
         kind f token = Comma && around < first && kind f around = Open_round
       in
-      depth = 0
-      && List.exists (fun token -> is_broken token && spread f f.within.(token)) tokens
+      depth = 0 && List.exists (fun token -> is_broken token && spread f f.within.(token)) tokens
     in
     let steps_of (head : Parser.head) =
       let words = head.parts @ head.words in
@@ -408,9 +428,10 @@ let shorten f line =
       let is_alone = match head.words with [ word ] -> List.length words = 1 && kind f word <> Else | _ -> false in
       let is_whole = rows <> [] || not is_alone in
       let is_broken = is_whole && can_break f head.start && List.exists is_here words && change f true words in
-      if is_broken then ignore (change f false (List.map succ rows));
-      is_broken
-      || (List.exists is_here head.ands && change f true head.ands)
+      (if is_broken then
+         let (_ : bool) = change f false (List.map succ rows) in
+         ());
+      is_broken || (List.exists is_here head.ands && change f true head.ands)
     in
     let bodies fits =
       let is_opener token =
@@ -428,7 +449,7 @@ let shorten f line =
     let break_all tokens =
       match List.sort compare tokens with
       | [] -> false
-      | first :: _ -> (is_last_resort || fits (column_of line (List.assoc first words))) && change f true tokens
+      | first :: _ -> (is_last_resort || fits (column_of line (word_of first))) && change f true tokens
     in
     let joined kinds =
       let is_joining token = has_space_between f (token - 1) token && has_space_between f token (token + 1) in
@@ -445,7 +466,7 @@ let shorten f line =
         let has_parts = List.exists is_between (List.init (stop - opener) (( + ) opener)) in
         (* In a bracket around one part that ends with a bracket, that one is broken instead. *)
         let has_one = stop > opener + 2 && kind f (stop - 1) <> Close_round in
-        let start = column_of line (List.assoc opener words) in
+        let start = column_of line (word_of opener) in
         let stop = match List.assoc_opt stop words with Some word -> column_of line word | None -> end_of_line in
         is_pattern = of_pattern
         && marks.tight_before.(opener) = of_call
@@ -471,16 +492,13 @@ let shorten f line =
       || List.exists (break_after is_shorter) (values @ holding)
       || List.exists joined [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash ] ]
     in
-    if is_last_resort then last_resort () else
-    parts ()
-    || List.exists steps_of f.heads
-    || bodies fits
-    || joined [ And ] || joined [ Or ]
-    || brackets ~of_call:false ()
-    || List.exists (break_after fits) values
-    || calls ()
-    || brackets ~of_call:true ()
-    || List.exists joined [ [ Plus; Minus ]; [ Star; Slash ] ]
+    if is_last_resort then last_resort ()
+    else
+      parts () || List.exists steps_of f.heads || bodies fits || joined [ And ] || joined [ Or ]
+      || brackets ~of_call:false ()
+      || List.exists (break_after fits) values
+      || calls () || brackets ~of_call:true ()
+      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash ] ]
   in
   let all = List.init (deepest + 1) Fun.id in
   List.exists (at ~is_last_resort:false) all || List.exists (at ~is_last_resort:true) all
@@ -496,9 +514,8 @@ let rec settle f rounds =
   let shortened () = List.filter (fun line -> is_long line && shorten f line) (Array.to_list lines) <> [] in
   if rounds > 0 && (changed || shortened ()) then settle f (rounds - 1) else lines
 
-(** The program in the standard layout, or what is wrong with it if it can't be read. *)
-let format ?(file = 0) source =
-  match Parser.read ~file ~ids:(ref 0) source with
+let format source =
+  match Parser.read ~file:0 ~ids:(ref 0) source with
   | Error errors -> Error errors
   | Ok parsed ->
       let f = prepare source parsed in

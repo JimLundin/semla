@@ -24,7 +24,7 @@ let read path =
   | text -> Ok text
   | exception Sys_error _ -> Error "no such file"
 
-let first sources errors = Diagnostic.render sources (List.hd errors)
+let first sources errors = Diagnostic.render sources (Must.first errors ~why:"something went wrong")
 
 let compare_both path text =
   let read asked = if asked = path then Ok text else read asked in
@@ -47,16 +47,22 @@ let compare_both path text =
           | None -> ("accepted, runs", None)
           | Some error -> ("ACCEPTED, GOES WRONG", Some (first sources [ error ]))))
 
+let pick all = Must.at all (Random.int (List.length all)) ~why:"there is something to pick from"
+
 (* Something else in place of one word: where it stands, and the new text. *)
 let rec change text =
   let { Lexer.tokens; _ } = Lexer.read ~file:0 text in
-  let words = List.filter_map (fun (t : Lexer.token) -> Option.map (fun g -> (g, t.place)) (group t.kind)) (Array.to_list tokens) in
-  let pick all = List.nth all (Random.int (List.length all)) in
+  let words =
+    List.filter_map (fun (t : Lexer.token) -> Option.map (fun g -> (g, t.place)) (group t.kind)) (Array.to_list tokens)
+  in
   let kind, place = pick words in
   let old = Source.slice text place in
   let others =
     if kind = `Mark then [ "" ]
-    else List.filter_map (fun (k, at) -> if k = kind && Source.slice text at <> old then Some (Source.slice text at) else None) words
+    else
+      List.filter_map
+        (fun (k, at) -> if k = kind && Source.slice text at <> old then Some (Source.slice text at) else None)
+        words
   in
   if others = [] then change text
   else
@@ -68,19 +74,23 @@ let rec change text =
 let () =
   Random.init (from_env "SEED" 1);
   Sys.set_signal Sys.sigalrm (Signal_handle (fun _ -> raise Too_long));
-  let programs = List.map (fun path -> (path, Result.get_ok (read path))) (List.tl (Array.to_list Sys.argv)) in
+  let programs =
+    List.map
+      (fun path -> (path, In_channel.with_open_bin path In_channel.input_all))
+      (List.drop 1 (Array.to_list Sys.argv))
+  in
   let counts = Hashtbl.create 8 in
   for _ = 1 to from_env "COUNT" 1000 do
-    let path, text = List.nth programs (Random.int (List.length programs)) in
+    let path, text = pick programs in
     let line, what, changed = change text in
     let kind, shown =
-      ignore (Unix.alarm 4);
+      let (_ : int) = Unix.alarm 4 in
       match compare_both path changed with
       | result -> result
       | exception Too_long -> ("no end", Some "")
       | exception error -> ("CRASH", Some (Printexc.to_string error))
     in
-    ignore (Unix.alarm 0);
+    let (_ : int) = Unix.alarm 0 in
     Hashtbl.replace counts kind (1 + Option.value (Hashtbl.find_opt counts kind) ~default:0);
     Option.iter (Printf.printf "== %s: %s:%d  %s\n%s\n%!" kind (Filename.basename path) line what) shown
   done;

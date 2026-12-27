@@ -16,7 +16,9 @@ let failed_tests sources program =
   | Error error -> show_all sources [ error ]
   | Ok results ->
       let one (name, outcome) =
-        match outcome with Ok () -> "" | Error error -> Printf.sprintf "%s failed\n%s" name (show_all sources [ error ])
+        match outcome with
+        | Ok () -> ""
+        | Error error -> Printf.sprintf "%s failed\n%s" name (show_all sources [ error ])
       in
       String.concat "" (List.map one results)
 
@@ -38,4 +40,4 @@ let output_of path =
 
 let () =
   let one path = Printf.printf "--- %s\n%s\n" path (output_of path) in
-  List.iter one (List.tl (Array.to_list Sys.argv))
+  List.iter one (List.drop 1 (Array.to_list Sys.argv))

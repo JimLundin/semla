@@ -1,14 +1,3 @@
-(** Finds mistakes before a program runs, and works out all types in it.
-
-    The checker runs the program with types instead of values. Every call works through the function with the types
-    of that call, and the result is kept in a table. When functions call themselves, the table is used as it is, and
-    all of the work is repeated until nothing in it changes.
-
-    Every function is also worked out by itself, with unknown types for what it takes. What it does with them says
-    what it asks for: “anything that has a [price]”.
-
-    The rules are in the document “Rostfri, how types are worked out”. *)
-
 open Syntax
 open Types
 open State
@@ -33,10 +22,9 @@ let rounds_of_loop = 8
 let good t = (t, Reasons.empty)
 let union_all = List.fold_left Reasons.union Reasons.empty
 
-(** The expression that gives the value of a body. *)
 let rec last_of (body : expr) =
   match body.it with
-  | Block steps -> ( match List.nth steps (List.length steps - 1) with Do e | Let (_, e) -> last_of e)
+  | Block steps -> ( match Must.last steps ~why:"a block has a step" with Do e | Let (_, e) -> last_of e)
   | _ -> body
 
 (** Whether it is written to leave the function if something fails, so that its value doesn't matter. *)
@@ -46,7 +34,8 @@ let is_attempt (e : expr) =
   | Pass _ | Fail _ -> true
   | Or (_, second) -> leaves second
   | When { branches = { then_ = None; else_ = Some (Gives e); _ }; _ } -> leaves e
-  | When { branches = { then_ = None; else_ = Some (Arms all); _ }; _ } -> List.for_all (fun arm -> leaves (last_of arm.body)) all
+  | When { branches = { then_ = None; else_ = Some (Arms all); _ }; _ } ->
+      List.for_all (fun arm -> leaves (last_of arm.body)) all
   | _ -> false
 
 (* --- what is wanted, and what takes care of failures *)
@@ -54,13 +43,17 @@ let is_attempt (e : expr) =
 let want c (e : expr) t wanted what =
   let fits = fits ~settling:true c t wanted in
   (if not fits then
-     let wrong = List.filter (fun part -> not (Fit.fits c part wanted)) (match settled c t with Joined all -> all | t -> [ t ]) in
+     let wrong =
+       List.filter (fun part -> not (Fit.fits c part wanted)) (match settled c t with Joined all -> all | t -> [ t ])
+     in
      fault c e.place
        ~about:(e, if wrong = [] then t else joined wrong)
        (fun show -> Printf.sprintf "%s has to be %s, but this is %s" what (show (Is wanted)) (show (Is t))));
   fits
 
-let must c e t wanted what = ignore (want c e t wanted what)
+let must c e t wanted what =
+  let (_ : bool) = want c e t wanted what in
+  ()
 
 (** Nothing takes care of these failures any more. *)
 let answered c place fails =
@@ -71,8 +64,7 @@ let answered c place fails =
       ~help:"pass it on with `?`, give another value with `or`, or take care of it with `when` and `else`"
 
 (** Something takes care of all these failures, whatever the reason. *)
-let caught c fails =
-  Reasons.iter (function Open (Some u) -> Hashtbl.replace c.can_fail u () | _ -> ()) fails
+let caught c fails = Reasons.iter (function Open (Some u) -> Hashtbl.replace c.can_fail u () | _ -> ()) fails
 
 (** The type of what [else] gets. *)
 let reason_type c fails =
@@ -83,9 +75,7 @@ let has_function c t =
   let is_function t = match settled c t with Function _ -> true | _ -> false in
   List.exists is_function (match settled c t with Joined all -> all | t -> [ t ])
 
-let is_data c (e : expr) t =
-  if has_function c t then
-    fault_ c e.place "a function can't be stored"
+let is_data c (e : expr) t = if has_function c t then fault_ c e.place "a function can't be stored"
 
 let printed c (e : expr) t =
   let one part =
@@ -102,7 +92,9 @@ let printed c (e : expr) t =
 (** [Int] if all of these are, and otherwise [Number]. A value that never comes can be both. *)
 let number_of c types =
   let bases = List.map (base c) types in
-  if List.mem Number bases then Number else if List.for_all (fun t -> t = Int || t = Never) bases then Int else Some_number
+  if List.mem Number bases then Number
+  else if List.for_all (fun t -> t = Int || t = Never) bases then Int
+  else Some_number
 
 (** The value that a branch, a loop or a function ends with is shown, unless it is plain to see. *)
 let hint_end c (e : expr) t =
@@ -127,9 +119,11 @@ let sent_as c at = Option.value (List.nth_opt (frame c).sent at) ~default:(frame
 (** What a written type of a function says about a call. *)
 let promised c ?this ({ gives; fails; reaches = _; _ } : signature) =
   let reason t = match written c ?this t with Map (Never, Never) -> Plain | t -> Because t in
-  { gives = written c ?this gives;
+  {
+    gives = written c ?this gives;
     fails = Reasons.of_list (List.map reason (Option.to_list fails));
-    reaches = Reaches.empty }
+    reaches = Reaches.empty;
+  }
 
 let known_effect c (effect_ : signature Program.named) =
   Known { shown = Program.effect_name c.program effect_; at = effect_.at }
@@ -145,13 +139,24 @@ let built_in c (f : Program.built_in) args =
   let takes = match f with Len | Chars | To_int | To_number | Round | Abs -> 1 | _ -> 2 in
   let is wanted =
     let one at t =
-      let what = match (takes, at) with 1, _ -> "what this function takes" | _, 0 -> "the first value" | _ -> "the second value" in
-      must c (sent_as c at) t (List.nth wanted at) what
+      let what =
+        match (takes, at) with
+        | 1, _ -> "what this function takes"
+        | _, 0 -> "the first value"
+        | _ -> "the second value"
+      in
+      must c (sent_as c at) t (Must.at wanted at ~why:"the count is right") what
     in
     List.iteri one args
   in
-  let sure wanted gives = is wanted; { not_yet with gives } in
-  let or_ reason wanted gives = is wanted; { not_yet with gives; fails = Reasons.singleton reason } in
+  let sure wanted gives =
+    is wanted;
+    { not_yet with gives }
+  in
+  let or_ reason wanted gives =
+    is wanted;
+    { not_yet with gives; fails = Reasons.singleton reason }
+  in
   if not (right_count c takes (List.length args)) then broken
   else
     match f with
@@ -176,9 +181,10 @@ let open_ u =
 let arms_of (e : expr) = match e.it with Function arms -> Some arms | _ -> None
 
 (** How many values a function takes. *)
-let count_of arms = match List.find_map (fun arm -> List.nth_opt arm.choices 0) arms with Some all -> List.length all | None -> 1
+let count_of arms =
+  match List.find_map (fun arm -> List.nth_opt arm.choices 0) arms with Some all -> List.length all | None -> 1
 
-let code c id = Hashtbl.find c.codes id
+let code c id = Must.find c.codes id ~why:"every function is kept"
 let file_of c id = (code c id).value.place.file
 
 (** The type that a method gets first. *)
@@ -193,8 +199,12 @@ let own_arguments c id =
   match arms_of (code c id).value with
   | None -> []
   | Some arms ->
-      let is_this (m : Program.method_ Program.named) = match m.is.body with Written e -> e.id = id | Built_in _ -> false in
-      let owner = Option.map (fun (m : _ Program.named) -> m.Program.is.Program.owner) (List.find_opt is_this c.program.methods) in
+      let is_this (m : Program.method_ Program.named) =
+        match m.is.body with Written e -> e.id = id | Built_in _ -> false
+      in
+      let owner =
+        Option.map (fun (m : _ Program.named) -> m.Program.is.Program.owner) (List.find_opt is_this c.program.methods)
+      in
       List.init (count_of arms) (fun at ->
           match owner with Some owner when at = 0 -> type_of_owner owner | _ -> Unknown (Parameter (id, at)))
 
@@ -227,8 +237,17 @@ let rec work_out c code_ takes =
 and work_through c key known =
   let { value; _ } = code c key.code.id in
   let frame =
-    { key; file = value.place.file; at = value; sent = []; leaves = Reasons.empty; reaches = Reaches.empty; so_far = []; given = [];
-      work = new_work () }
+    {
+      key;
+      file = value.place.file;
+      at = value;
+      sent = [];
+      leaves = Reasons.empty;
+      reaches = Reaches.empty;
+      so_far = [];
+      given = [];
+      work = new_work ();
+    }
   in
   c.stack <- frame :: c.stack;
   let env = Names.of_list key.code.around in
@@ -245,7 +264,7 @@ and work_through c key known =
       Never)
     else gives
   in
-  c.stack <- List.tl c.stack;
+  c.stack <- List.drop 1 c.stack;
   let outcome = { gives; fails = frame.leaves; reaches = frame.reaches } in
   Hashtbl.replace c.finished key frame.work;
   if known <> Some outcome then (
@@ -267,12 +286,14 @@ and apply c f args =
       match f with
       | Built_in f -> built_in c f args
       | Written f -> call_written c f args
-      | Outside place -> call_effect c (Hashtbl.find c.effects place) args
+      | Outside place -> call_effect c (Must.find c.effects place ~why:"every effect is kept") args
       | Signature (place, this) ->
-          let signature = Hashtbl.find c.signatures place in
+          let signature = Must.find c.signatures place ~why:"every type of a function is kept" in
           if not (right_count c (List.length signature.takes) (List.length args)) then broken
           else (
-            List.iter2 (fun t wanted -> must c at t (written c ?this wanted) "what this function takes") args signature.takes;
+            List.iter2
+              (fun t wanted -> must c at t (written c ?this wanted) "what this function takes")
+              args signature.takes;
             { (promised c ?this signature) with reaches = effects_of c signature })
     in
     (frame c).at <- at;
@@ -281,9 +302,11 @@ and apply c f args =
   match settled c f with
   | Function codes ->
       let all = List.map one codes in
-      { gives = join c (List.map (fun o -> o.gives) all);
+      {
+        gives = join c (List.map (fun o -> o.gives) all);
         fails = union_all (List.map (fun (o : outcome) -> o.fails) all);
-        reaches = List.fold_left (fun found (o : outcome) -> Reaches.union found o.reaches) Reaches.empty all }
+        reaches = List.fold_left (fun found (o : outcome) -> Reaches.union found o.reaches) Reaches.empty all;
+      }
   | Unknown u ->
       List.iter (try_out c) args;
       let args = List.map (deep c) args in
@@ -303,7 +326,7 @@ and call_effect c (effect_ : signature Program.named) args =
     let one at t =
       let e = sent_as c at in
       if Program.effect_name c.program effect_ = "terminal.print" then printed c e t
-      else must c e t (written c (List.nth takes at)) "what this takes"
+      else must c e t (written c (Must.at takes at ~why:"the count is right")) "what this takes"
     in
     List.iteri one args;
     { (promised c effect_.is) with reaches }
@@ -313,7 +336,9 @@ and try_out c t =
   match settled c t with
   | Function codes ->
       let one = function
-        | Written f when Hashtbl.mem c.codes f.id && (code c f.id).home <> f.id -> ignore (work_out c f (own_arguments c f.id))
+        | Written f when Hashtbl.mem c.codes f.id && (code c f.id).home <> f.id ->
+            let (_ : outcome) = work_out c f (own_arguments c f.id) in
+            ()
         | _ -> ()
       in
       List.iter one codes
@@ -352,7 +377,9 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
   | Text pieces ->
       let piece : Syntax.piece -> unit = function
         | Plain _ -> ()
-        | Hole { value; as_data = true } -> ignore (data c env value)
+        | Hole { value; as_data = true } ->
+            let (_ : Types.t) = data c env value in
+            ()
         | Hole { value; _ } -> printed c value (sure c env value)
       in
       List.iter piece pieces;
@@ -392,7 +419,9 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
   | Calculate (operator, left, right) ->
       let a = data c env left in
       let b = data c env right in
-      let sign = match operator with Add -> "+" | Subtract -> "-" | Multiply -> "*" | Divide -> "/" | Remainder -> "%" in
+      let sign =
+        match operator with Add -> "+" | Subtract -> "-" | Multiply -> "*" | Divide -> "/" | Remainder -> "%"
+      in
       let what = Printf.sprintf "each side of `%s`" sign in
       must c left a Number what;
       must c right b Number what;
@@ -407,7 +436,7 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       must c last (data c env last) Int "the end of a range";
       good (Map (Int, Int))
   | Not value ->
-      ignore (test c env value);
+      let (_ : Types.t * Reasons.t) = test c env value in
       plain nothing
   | And (left, right) ->
       let _, fails = expr c env left in
@@ -421,7 +450,7 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       (join c [ a; b ], left)
   | Fits (pattern, value) ->
       let t, fails = expr c env value in
-      ignore (Patterns.look_at c [ pattern ] t `Some);
+      let (_ : Types.t list) = Patterns.look_at c [ pattern ] t `Some in
       (t, Reasons.union fails (Reasons.of_list (Option.to_list (Patterns.misfits c pattern t))))
   | Fail { it = Record []; _ } -> fail c [ Plain ]
   | Fail value ->
@@ -437,12 +466,14 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       let t, fails = expr c env value in
       needless c value.place (Reasons.is_empty fails) "this never fails, so it needs no `?`";
       caught c fails;
-      ignore (fail c (Reasons.elements fails));
+      let (_ : Types.t * Reasons.t) = fail c (Reasons.elements fails) in
       good t
   | When { ask; branches } -> when_ c env ask branches
   | For { loops; ask; carry; branches } -> for_ c env e loops ask carry branches
   | Row { key; value; so_far } ->
-      let name, key = match key with With_name name -> (Some name.name, Never) | With_key key -> (None, data c env key) in
+      let name, key =
+        match key with With_name name -> (Some name.name, Never) | With_key key -> (None, data c env key)
+      in
       let env =
         match so_far with
         | None -> env
@@ -455,7 +486,7 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
   | Function _ ->
       let home = (code c (frame c).key.code.id).home in
       Hashtbl.replace c.codes e.id { value = e; title = "this function"; home };
-      let used = Hashtbl.find c.program.used e.id in
+      let used = Must.find c.program.used e.id ~why:"every function has its names" in
       let around = Names.filter (fun name _ -> Program.Name_set.mem name used) env in
       let around = List.map (fun (name, slot) -> (name, { slot with ty = deep c slot.ty })) (Names.bindings around) in
       let f = { id = e.id; around } in
@@ -490,7 +521,9 @@ and name_ c env (e : expr) name =
 
 (** The key and the value of what a loop goes through. *)
 and goes_through c (e : expr) t =
-  let wrong part = fault c e.place ~about:(e, part) (fun show -> "a map is needed here, but this is " ^ show (Is part)) in
+  let wrong part =
+    fault c e.place ~about:(e, part) (fun show -> "a map is needed here, but this is " ^ show (Is part))
+  in
   Patterns.items c ~wrong t
 
 and field c (value : expr) t (name : name) =
@@ -505,15 +538,18 @@ and field c (value : expr) t (name : name) =
           fault_ c name.at "nothing in the program has a field `%s`" name.name;
           Never)
     | _ -> (
-        match Cover.record_of c part with
-        | Some (fields, _) when List.mem_assoc name.name fields ->
+        let fields = Option.fold (Cover.record_of c part) ~none:[] ~some:fst in
+        match List.assoc_opt name.name fields with
+        | Some t ->
             if is_private c part name.name then
               fault c name.at (fun show -> Printf.sprintf "`%s` is private in %s" name.name (show (Is part)));
-            List.assoc name.name fields
+            t
         | _ ->
-            let help = if find_method c part name <> Not_there then Some "it has a method with this name, so call it" else None in
-            fault c name.at ?help ~about:(value, part)
-              (fun show -> Printf.sprintf "%s has no field `%s`" (show (Is part)) name.name);
+            let help =
+              if find_method c part name <> Not_there then Some "it has a method with this name, so call it" else None
+            in
+            fault c name.at ?help ~about:(value, part) (fun show ->
+                Printf.sprintf "%s has no field `%s`" (show (Is part)) name.name);
             Never)
   in
   join c (List.map one (parts c t))
@@ -559,7 +595,8 @@ and compared c (e : expr) how (left, a) (right, b) =
               fault c e.place (fun show -> Printf.sprintf "%s and %s can't be compared" (show (Is a)) (show (Is b)))
             else
               let (e : expr), t = if x then (right, b) else (left, a) in
-              fault c e.place ~about:(e, t) (fun show -> "only numbers and texts have an order, and this is " ^ show (Is t)))
+              fault c e.place ~about:(e, t) (fun show ->
+                  "only numbers and texts have an order, and this is " ^ show (Is t)))
 
 (* --- making values *)
 
@@ -572,7 +609,7 @@ and record c env all =
     | Key_is (key, value) ->
         let key = data c env key in
         rows := (key, data c env value) :: !rows
-    | Spread value | Rows value -> spreads := (value, sure c env value) :: !spreads
+    | Spread value | Syntax.Rows value -> spreads := (value, sure c env value) :: !spreads
   in
   List.iter part all;
   let has_names = !fields <> [] || !deeper <> [] in
@@ -596,7 +633,7 @@ and record c env all =
   | Some t -> t
   | None -> (
       let one (path, (value : expr), t) =
-        let (first : name) = List.hd path in
+        let (first : name) = Must.first path ~why:"a change names a field" in
         match List.assoc_opt first.name !fields with
         | Some whole -> changed_inside c path value whole t
         | None -> fault_ c first.at "there is no `%s` to change" first.name
@@ -612,8 +649,9 @@ and record c env all =
 
 (** [customer.address.town -> x], from the type of [customer]. *)
 and changed_inside c path value whole t =
-  let wanted = List.fold_left (field c value) whole (List.tl path) in
-  must c value t wanted (Printf.sprintf "`%s`" (List.nth path (List.length path - 1)).name)
+  let wanted = List.fold_left (field c value) whole (List.drop 1 path) in
+  let (last : name) = Must.last path ~why:"a change names a field" in
+  must c value t wanted (Printf.sprintf "`%s`" last.name)
 
 (** [Cash -> 5], a choice or a type by its name. *)
 and make c env (e : expr) inside =
@@ -645,7 +683,7 @@ and typed_parts c env (e : expr) name whole made rows fields keys all =
   let part = function
     | Field_is (path, value) -> (
         let t = data c env value in
-        let first = List.hd path in
+        let first = Must.first path ~why:"a change names a field" in
         match (List.assoc_opt first.name fields, path) with
         | None, _ ->
             wrong_field first;
@@ -665,7 +703,7 @@ and typed_parts c env (e : expr) name whole made rows fields keys all =
             must c key k wanted_key "the key";
             must c value v wanted "the value");
         []
-    | Spread value | Rows value -> (
+    | Spread value | Syntax.Rows value -> (
         let t = settled c (sure c env value) in
         let same = t = whole || t = made || t = Any || t = Never in
         match (t, Cover.record_of c t, keys) with
@@ -690,8 +728,8 @@ and typed_parts c env (e : expr) name whole made rows fields keys all =
             must c value v wanted "each value";
             []
         | _ ->
-            fault c value.place ~about:(value, t)
-              (fun show -> Printf.sprintf "only another %s fits here, and this is %s" (show (Is whole)) (show (Is t)));
+            fault c value.place ~about:(value, t) (fun show ->
+                Printf.sprintf "only another %s fits here, and this is %s" (show (Is whole)) (show (Is t)));
             whole_spread := true;
             [])
   in
@@ -709,7 +747,11 @@ and typed_parts c env (e : expr) name whole made rows fields keys all =
 and call c env (e : expr) (f : expr) marked args =
   match (Program.meaning c.program f, f.it) with
   | Some Assert, _ ->
-      (match args with [ one ] -> ignore (test c env one) | _ -> fault_ c e.place "`assert` takes one test");
+      (match args with
+      | [ one ] ->
+          let (_ : Types.t * Reasons.t) = test c env one in
+          ()
+      | _ -> fault_ c e.place "`assert` takes one test");
       good nothing
   | None, Access (value, name) ->
       let t = sure c env value in
@@ -718,7 +760,8 @@ and call c env (e : expr) (f : expr) marked args =
   | meaning, _ ->
       let sent =
         match (meaning, f.it) with
-        | Some (Local _), Name name -> ( match Names.find_opt name env with Some slot -> slot.sent | None -> false)
+        | Some (Local _), Name name -> (
+            match Names.find_opt name env with Some (slot : slot) -> slot.sent | None -> false)
         | _ -> false
       in
       let t = sure c env f in
@@ -799,14 +842,15 @@ and method_ c (name : name) t value args =
      let without = if List.length !without = List.length all then settled c t else joined !without in
      let is_trait = own_trait c name.name <> None in
      fault c name.at ~about:(value, without) (fun show ->
-         if is_trait then
-           Printf.sprintf "%s doesn't keep the trait `%s`" (show (Is without)) name.name
+         if is_trait then Printf.sprintf "%s doesn't keep the trait `%s`" (show (Is without)) name.name
          else Printf.sprintf "%s has no method `%s`" (show (Is without)) name.name));
   if outcomes = [] then broken
   else
-    { gives = join c (List.map (fun o -> o.gives) outcomes);
+    {
+      gives = join c (List.map (fun o -> o.gives) outcomes);
       fails = union_all (List.map (fun (o : outcome) -> o.fails) outcomes);
-      reaches = List.fold_left (fun found (o : outcome) -> Reaches.union found o.reaches) Reaches.empty outcomes }
+      reaches = List.fold_left (fun found (o : outcome) -> Reaches.union found o.reaches) Reaches.empty outcomes;
+    }
 
 (** The trait with this name in the file that is worked on. *)
 and own_trait c name =
@@ -860,8 +904,12 @@ and known_by_methods c u name =
   if not (List.mem name uses.methods) then (
     uses.methods <- name :: uses.methods;
     if List.length uses.methods > 1 || uses.items then c.changed <- true);
-  let has owner name = List.exists (fun (m : _ Program.named) -> m.Program.called = name && m.is.Program.owner = owner) c.program.methods in
-  let whole (owner : Program.owner) = List.for_all (has owner) uses.methods && ((not uses.items) || owner = Maps) in
+  let has owner name =
+    List.exists (fun (m : _ Program.named) -> m.Program.called = name && m.is.Program.owner = owner) c.program.methods
+  in
+  let whole (owner : Program.owner) =
+    List.for_all (has owner) uses.methods && ((not uses.items) || owner = Program.Maps)
+  in
   let own (t : Program.type_ Program.named) =
     let owner = Program.A t.is.id in
     let from_base name =
@@ -876,7 +924,7 @@ and known_by_methods c u name =
   in
   let types = List.filter own (Dynarray.to_list c.program.types) in
   let fitting =
-    List.map type_of_owner (List.filter whole [ Maps; Texts; Numbers ])
+    List.map type_of_owner (List.filter whole [ Program.Maps; Program.Texts; Program.Numbers ])
     @ List.map (fun (t : _ Program.named) -> Named t.Program.is.Program.id) types
   in
   match fitting with
@@ -909,7 +957,7 @@ and question c env (ask : check list) ~is_test =
 
 (** Adds the names of a pattern that picks out what fits. *)
 and picked_out c env pattern t ~can_fail =
-  ignore (Patterns.look_at c [ pattern ] t `Some);
+  let (_ : Types.t list) = Patterns.look_at c [ pattern ] t `Some in
   let env, _ = Patterns.bind c env pattern t in
   if not (takes_all pattern) then
     needless c pattern.from
@@ -918,8 +966,8 @@ and picked_out c env pattern t ~can_fail =
   env
 
 and place_of_question (ask : check list) =
-  let last = List.nth ask (List.length ask - 1) in
-  Source.upto (List.hd ask).value.place last.value.place
+  let why = "a question has a part" in
+  Source.upto (Must.first ask ~why).value.place (Must.last ask ~why).value.place
 
 and branch c env place what t = function
   | Gives e ->
@@ -939,7 +987,10 @@ and when_ c env ask { then_; else_; with_ } =
         branch c inside place "" t then_
   in
   let other, more = otherwise c env place good_ fails else_ ~has_then:(then_ <> None) in
-  let t = if then_ <> None && else_ = None && not (Reasons.is_empty fails) && gives_nothing c good_ then nothing else join c [ good_; other ] in
+  let t =
+    if then_ <> None && else_ = None && (not (Reasons.is_empty fails)) && gives_nothing c good_ then nothing
+    else join c [ good_; other ]
+  in
   (t, Reasons.union left more)
 
 (** What [else] gives for these failures, or the error that there is none. *)
@@ -986,7 +1037,9 @@ and with_answers : 'a. checker -> _ -> answer list -> (unit -> 'a) -> 'a =
       Option.equal Int.equal (List.find_index (fun (other, _) -> Program.same_effect e other) known) (Some at)
     in
     let answer_all ((e : signature Program.named), (first : answer)) =
-      let own = List.filter_map (fun (other, (a : answer)) -> if Program.same_effect e other then Some a.arm else None) known in
+      let own =
+        List.filter_map (fun (other, (a : answer)) -> if Program.same_effect e other then Some a.arm else None) known
+      in
       answer c env used e first.effect_.called.at own
     in
     List.iter answer_all (List.filteri is_first known);
@@ -1004,7 +1057,7 @@ and answer c env used (effect_ : signature Program.named) place arms_ =
   let is_used = Reaches.exists (function Known { at; _ } -> at = effect_.at | Passed _ -> true) used in
   needless c place (not is_used) (Printf.sprintf "nothing here has `! %s`, so this arm is never used" name);
   let signature = effect_.is in
-  let takes = List.map (written c) signature.takes in
+  let takes = List.map (fun t -> written c t) signature.takes in
   let counts = List.concat_map (fun arm -> List.map List.length arm.choices) arms_ in
   match List.find_opt (( <> ) (List.length takes)) counts with
   | Some count -> fault_ c place "`%s` sends %s, but this takes %s" name (values (List.length takes)) (values count)
@@ -1016,9 +1069,9 @@ and answer c env used (effect_ : signature Program.named) place arms_ =
       let failing = Reasons.union left frame.leaves in
       frame.leaves <- outer;
       answered c place left;
-      let e = last_of (List.hd arms_).body in
+      let e = last_of (Must.first arms_ ~why:"an effect has an arm").body in
       must c e gives (written c signature.gives) (Printf.sprintf "the answer to `%s`" name);
-      let allowed = Option.map (written c) signature.fails in
+      let allowed = Option.map (fun t -> written c t) signature.fails in
       let more = Reasons.filter (fun reason -> not (may_fail c allowed reason)) (Reasons.diff failing left) in
       if not (Reasons.is_empty more) then
         fault c place (fun show -> Printf.sprintf "this has %s, and `%s` doesn't say so" (show (Fails more)) name)
@@ -1113,7 +1166,7 @@ and for_ c env (e : expr) loops ask carry ({ then_; _ } as branches) =
       let found, given, fails = until_same c names.from first rows round in
       let fields = List.filter_map (fun (name, t) -> Option.map (fun name -> (name, t)) name) found in
       let key = join c (List.map (fun (_, key, _) -> key) (List.filter (fun (name, _, _) -> name = None) given)) in
-      let value = List.assoc None found in
+      let value = Must.some (List.assoc_opt None found) ~why:"rows with a key are among them" in
       let keys = if key = Never then None else Some (key, value) in
       ((if fields = [] then map_of key value else Record { fields; keys }), fails)
 
@@ -1122,11 +1175,15 @@ and one_row c env (e : expr) loops ask { then_; else_; with_ } =
   let row env ({ key; item; source } : loop) =
     let t = sure c env source in
     let key_type, item_type = goes_through c source t in
-    if key.takes <> Any None then
+    if key.takes <> Syntax.Any None then
       List.iter (function Unknown u -> State.ask c u Has_keys | _ -> ()) (parts c t);
     let env = picked_out c env key key_type ~can_fail:false in
     let env = picked_out c env item item_type ~can_fail:false in
-    let kept = match item.takes with Any (Some _) | Named_as (_, Some _) -> fst (Patterns.narrowed c item item_type) | _ -> item_type in
+    let kept =
+      match item.takes with
+      | Any (Some _) | Named_as (_, Some _) -> fst (Patterns.narrowed c item item_type)
+      | _ -> item_type
+    in
     (env, Rows (key_type, kept))
   in
   let outer, rows, (inside, t, fails) =
@@ -1141,7 +1198,8 @@ and one_row c env (e : expr) loops ask { then_; else_; with_ } =
   let given, left =
     match (then_, rows) with
     | Some (Arms (first :: _)), _ when ask = [] ->
-        fault_ c first.at "without a `when` there is nothing to take here" ~help:"`for` already names the key and the value";
+        fault_ c first.at "without a `when` there is nothing to take here"
+          ~help:"`for` already names the key and the value";
         good Never
     | Some then_, _ -> branch c inside place "" t then_
     | None, [ row ] -> good row
@@ -1172,7 +1230,9 @@ and steps c env = function
       same_as_name c value.place;
       steps c env rest
   | Let (pattern, value) :: rest ->
-      let rec ends_in_fits (e : expr) = match e.it with Fits _ -> true | Or (_, last) -> ends_in_fits last | _ -> false in
+      let rec ends_in_fits (e : expr) =
+        match e.it with Fits _ -> true | Or (_, last) -> ends_in_fits last | _ -> false
+      in
       let t, fails = expr c env value in
       if ends_in_fits value && Reasons.equal fails (Reasons.singleton Plain) then
         fault_ c pattern.from "this pattern may not fit"
@@ -1190,19 +1250,19 @@ and steps c env = function
 (** Works out arms for the values that come in. For a [whole] function, a failure in the last line of an arm has
     nothing left to take care of it. *)
 and arms c place all ?(what = "") ?(whole = false) env types =
-  let lines_of arm : Cover.line list =
+  let lines_of (arm : arm) : Cover.line list =
     if arm.choices = [] then [ List.map (fun _ -> None) types ] else List.map (List.map Option.some) arm.choices
   in
   let lines = List.concat_map lines_of all in
   let takes_rest = List.exists (List.for_all Cover.is_all) lines in
   let learn at t =
-    let column = List.filter_map (fun line -> List.nth line at) lines in
+    let column = List.filter_map (fun line -> Must.at line at ~why:"every line takes as many") lines in
     let others = Patterns.look_at c column t (if takes_rest then `All_but_rest else `All) ~what in
     joined (List.filter (fun part -> not (List.mem part others)) (parts c t))
   in
   covered c place what (List.map (fun arm -> (arm, lines_of arm)) all) (List.mapi learn types);
-  let one arm =
-    let others = List.concat_map (fun other -> if other == arm then [] else lines_of other) all in
+  let one (arm : arm) =
+    let others = List.concat_map (fun (other : arm) -> if other.at = arm.at then [] else lines_of other) all in
     let bind_all patterns =
       let one (env, fits) (pattern, t) =
         let env, fits' =
@@ -1215,7 +1275,9 @@ and arms c place all ?(what = "") ?(whole = false) env types =
       if fits then Some env else None
     in
     let together (a : Patterns.env) b =
-      Names.union (fun _ (a : slot) (b : slot) -> Some { a with ty = (if a.ty = b.ty then a.ty else join c [ a.ty; b.ty ]) }) a b
+      Names.union
+        (fun _ (a : slot) (b : slot) -> Some { a with ty = (if a.ty = b.ty then a.ty else join c [ a.ty; b.ty ]) })
+        a b
     in
     let bound = if arm.choices = [] then [ env ] else List.filter_map bind_all arm.choices in
     needless c arm.at (bound = []) "nothing that comes here fits this arm";
@@ -1237,8 +1299,8 @@ and covered c place what all types =
   | Some missing -> fault_ c place "no arm takes %s%s" what (String.concat " and " missing)
   | None -> ());
   if not (List.exists (has_any c) types) then
-    let is_rest arm = arm.rest || arm.choices = [] in
-    let one (before, rests) (arm, own) =
+    let is_rest (arm : arm) = arm.rest || arm.choices = [] in
+    let one (before, rests) ((arm : arm), own) =
       let overlap line = List.exists (fun other -> Cover.both_take c other line types) in
       let beside = if is_rest arm then rests else before in
       (if List.exists (fun line -> overlap line beside) own then
@@ -1250,7 +1312,8 @@ and covered c place what all types =
            "the other arms leave nothing for `...`");
       if is_rest arm then (before, rests @ own) else (before @ own, rests)
     in
-    ignore (List.fold_left one ([], []) all)
+    let (_ : Cover.line list * Cover.line list) = List.fold_left one ([], []) all in
+    ()
 
 (* --- all of the work *)
 
@@ -1261,7 +1324,9 @@ let promises c file =
     | Product rows ->
         let row = function
           | Syntax.Field { name; ty; default; _ } ->
-              Option.iter (fun e -> must c e (sure c Names.empty e) (written c ty) (Printf.sprintf "`%s`" name.name)) default;
+              Option.iter
+                (fun e -> must c e (sure c Names.empty e) (written c ty) (Printf.sprintf "`%s`" name.name))
+                default;
               defaults ty
           | Keys (_, value) -> defaults value
         in
@@ -1284,7 +1349,8 @@ let promises c file =
             let last = match arms_of e with Some [ arm ] -> last_of arm.body | _ -> e in
             must c last gives (written c ~this signature.gives) (Printf.sprintf "what the trait `%s` gives" m.called);
             let says_no piece =
-              fault c m.at (fun show -> Printf.sprintf "this has %s, and the trait `%s` doesn't say so" (show piece) m.called)
+              fault c m.at (fun show ->
+                  Printf.sprintf "this has %s, and the trait `%s` doesn't say so" (show piece) m.called)
             in
             let allowed = Option.map (written c ~this) signature.fails in
             let more = Reasons.filter (fun reason -> not (may_fail c allowed reason)) fails in
@@ -1301,8 +1367,20 @@ let promises_key file = { code = { id = -1 - file; around = [] }; takes = [] }
 let work_out_promises c file =
   let e = { id = -1 - file; place = { file; start = 0; stop = 0 }; it = Record [] } in
   let work = new_work () in
-  c.stack <- [ { key = promises_key file; file; at = e; sent = []; leaves = Reasons.empty; reaches = Reaches.empty;
-        so_far = []; given = []; work } ];
+  c.stack <-
+    [
+      {
+        key = promises_key file;
+        file;
+        at = e;
+        sent = [];
+        leaves = Reasons.empty;
+        reaches = Reaches.empty;
+        so_far = [];
+        given = [];
+        work;
+      };
+    ];
   promises c file;
   c.stack <- [];
   Hashtbl.replace c.finished (promises_key file) work
@@ -1314,16 +1392,25 @@ let collect c =
   let rec ty (t : ty) =
     match t.is with
     | Product rows ->
-        List.iter (function Syntax.Field f -> field f.name.name; ty f.ty | Keys (key, value) -> ty key; ty value) rows
+        List.iter
+          (function
+            | Syntax.Field f ->
+                field f.name.name;
+                ty f.ty
+            | Keys (key, value) ->
+                ty key;
+                ty value)
+          rows
     | Choices all -> List.iter (fun (choice : choice) -> Option.iter ty choice.holds) all
     | Either all -> List.iter ty all
     | Function s -> signature s
     | _ -> ()
-  and signature s = List.iter ty (s.takes @ (s.gives :: Option.to_list s.fails)) in
-  let expr = Syntax.iter (fun e ->
-      match e.it with
-      | Record all -> List.iter (function Field_is ([ name ], _) -> field name.name | _ -> ()) all
-      | _ -> ())
+  and signature (s : signature) = List.iter ty (s.takes @ (s.gives :: Option.to_list s.fails)) in
+  let expr =
+    Syntax.iter (fun e ->
+        match e.it with
+        | Record all -> List.iter (function Field_is ([ name ], _) -> field name.name | _ -> ()) all
+        | _ -> ())
   in
   let define (name : name) title (value : expr) =
     Hashtbl.replace c.codes value.id { value; title = "`" ^ title ^ "`"; home = value.id };
@@ -1333,10 +1420,12 @@ let collect c =
   let item (item : item) =
     match item.item with
     | Type (_, t) -> ty t
-    | Trait (name, s) -> Hashtbl.replace c.methods name.name (); signature s
-    | Effect (name, s) ->
+    | Trait (name, s) ->
+        Hashtbl.replace c.methods name.name ();
+        signature s
+    | Effect (name, s) -> (
         signature s;
-        (match Names.find_opt name.name (Program.file program name.at).top with
+        match Names.find_opt name.name (Program.file program name.at).top with
         | Some (Effect e) -> Hashtbl.replace c.effects e.at e
         | _ -> ())
     | Value (name, value) -> define name name.name value
@@ -1354,7 +1443,6 @@ let collect c =
   List.iter (fun file -> List.iter item program.files.(file).items) program.order;
   List.iter (fun (m : _ Program.named) -> Hashtbl.replace c.methods m.Program.called ()) program.methods
 
-(** The functions, the values and the methods in a file, with unknown types for what they take. *)
 let own_keys c file =
   let key (item : item) =
     match item.item with
@@ -1373,21 +1461,36 @@ let unused_functions c =
     if not (Hashtbl.mem called f.id || c.program.files.(file_of c f.id).is_library) then (
       Hashtbl.replace called f.id ();
       let takes = own_arguments c f.id in
-      ignore (work_out c f takes);
+      let (_ : outcome) = work_out c f takes in
       let key = settled_key c { code = f; takes = List.map (deep c) takes } in
       work.calls <- (key, (code c f.id).value) :: work.calls)
   in
   List.iter one (List.sort (fun (_, _, (a : callee)) (_, _, b) -> compare a b) made)
 
 let new_checker program =
-  { program; codes = Hashtbl.create 256; names = Hashtbl.create 64; signatures = Hashtbl.create 16;
-    effects = Hashtbl.create 16; fields = Hashtbl.create 64; methods = Hashtbl.create 64; table = Hashtbl.create 256;
-    bound = Hashtbl.create 64; endless = Hashtbl.create 4; uses = Hashtbl.create 64; changed = false;
-    finished = Hashtbl.create 256; asks = Hashtbl.create 64; can_fail = Hashtbl.create 16;
-    reaches_out = Hashtbl.create 16; stack = []; deep = 0; apply }
+  {
+    program;
+    codes = Hashtbl.create 256;
+    names = Hashtbl.create 64;
+    signatures = Hashtbl.create 16;
+    effects = Hashtbl.create 16;
+    fields = Hashtbl.create 64;
+    methods = Hashtbl.create 64;
+    table = Hashtbl.create 256;
+    bound = Hashtbl.create 64;
+    endless = Hashtbl.create 4;
+    uses = Hashtbl.create 64;
+    changed = false;
+    finished = Hashtbl.create 256;
+    asks = Hashtbl.create 64;
+    can_fail = Hashtbl.create 16;
+    reaches_out = Hashtbl.create 16;
+    stack = [];
+    deep = 0;
+    apply;
+  }
 
-(** Works out the whole program, and gives the places where the work starts. *)
-let everything program =
+let everything (program : Program.t) =
   let c = new_checker program in
   collect c;
   let files = List.filter (fun file -> not program.files.(file).is_library) program.order in
@@ -1401,7 +1504,11 @@ let everything program =
     Hashtbl.reset c.asks;
     Hashtbl.reset c.can_fail;
     Hashtbl.reset c.reaches_out;
-    let work = List.iter (fun key -> ignore (work_out c key.code key.takes)) in
+    let work =
+      List.iter (fun key ->
+          let (_ : outcome) = work_out c key.code key.takes in
+          ())
+    in
     work first;
     List.iter (work_out_promises c) files;
     work last;

@@ -30,12 +30,7 @@ and choice = { name : name; holds : ty option }
 and signature = { takes : ty list; gives : ty; fails : ty option; reaches : name list }
 
 (* --- expressions *)
-
-and expr = {
-  id : int;  (** no other expression in the program has it *)
-  place : place;
-  it : expr_is;
-}
+and expr = { id : int;  (** no other expression in the program has it *) place : place; it : expr_is }
 
 and expr_is =
   | Number of Q.t
@@ -91,15 +86,8 @@ and row_key =
   | With_key of expr
   | With_name of name  (** [all -> total + n], which makes a field. It is there without rows too *)
 
-and branches = {
-  then_ : branch option;
-  else_ : branch option;
-  with_ : answer list;
-}
-
-and branch =
-  | Gives of expr
-  | Arms of arm list
+and branches = { then_ : branch option; else_ : branch option; with_ : answer list }
+and branch = Gives of expr | Arms of arm list
 
 (** [file.read!(name) => ..] after [with] *)
 and answer = { effect_ : effect_name; arm : arm }
@@ -113,12 +101,9 @@ and arm = {
   body : expr;
 }
 
-and step =
-  | Let of pattern * expr
-  | Do of expr
+and step = Let of pattern * expr | Do of expr
 
 (* --- patterns *)
-
 and pattern = { from : place; takes : pattern_is }
 
 and pattern_is =
@@ -136,10 +121,7 @@ and key_pattern =
   | First of pattern  (** [[key]], the first of the keys that are left *)
 
 (** What a pattern for a map says about the keys that it doesn't name. *)
-and others =
-  | None_left
-  | Ignored  (** [...] *)
-  | Kept of name  (** [...rest] *)
+and others = None_left | Ignored  (** [...] *) | Kept of name  (** [...rest] *)
 
 (* --- the file *)
 
@@ -163,9 +145,9 @@ let rec names_in (pattern : pattern) =
   match pattern.takes with
   | Named_as (name, _) -> [ name.name ]
   | Choice_is (_, inside) -> List.concat_map names_in (Option.to_list inside)
-  | Map_is { slots; others } ->
+  | Map_is { slots; others } -> (
       let of_slot (at, inside) = (match at with First key -> names_in key | _ -> []) @ names_in inside in
-      List.concat_map of_slot slots @ (match others with Kept name -> [ name.name ] | None_left | Ignored -> [])
+      List.concat_map of_slot slots @ match others with Kept name -> [ name.name ] | None_left | Ignored -> [])
   | Any _ | Is_number _ | Is_text _ -> []
 
 (** The expressions directly inside this one. *)
@@ -198,7 +180,7 @@ let rec rows_in (e : expr) =
   match e.it with
   | Row { key; value; _ } -> [ (key, value) ]
   | When { branches; _ } -> rows_of branches
-  | Block steps -> ( match List.nth steps (List.length steps - 1) with Do e | Let (_, e) -> rows_in e)
+  | Block steps -> ( match Must.last steps ~why:"a block has a step" with Do e | Let (_, e) -> rows_in e)
   | _ -> []
 
 and rows_of { then_; else_; _ } =

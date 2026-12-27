@@ -1,5 +1,3 @@
-(** Exact numbers. They can't be compared with [=] or [compare], so [Q.equal] and [Q.compare] do that. *)
-
 let is_whole n = Z.equal (Q.den n) Z.one
 
 (** How often [by] goes into [n], and what is left of it. *)
@@ -15,7 +13,6 @@ let decimals n =
 
 let has_end n = decimals n <> None
 
-(** [0.25] if it has an end, and otherwise [1/3]. *)
 let show n =
   let top = Q.num n and bottom = Q.den n in
   match decimals n with
@@ -28,7 +25,6 @@ let show n =
       let sign = if Q.sign n < 0 then "-" else "" in
       sign ^ String.sub digits 0 whole ^ "." ^ String.sub digits whole places
 
-(** Reads [12], [-3] or [27.5]. *)
 let read text =
   let is_minus = String.starts_with ~prefix:"-" text in
   let unsigned = if is_minus then String.sub text 1 (String.length text - 1) else text in
@@ -43,12 +39,10 @@ let read text =
   in
   if is_minus then Option.map Q.neg number else number
 
-(** What is left of [a] after as many whole [b] as fit, so [-7] and [3] give [2]. *)
 let remainder a b =
   let times = Q.div a b in
   Q.sub a (Q.mul b (Q.of_bigint (Z.fdiv (Q.num times) (Q.den times))))
 
-(** The nearest whole number. A half goes away from 0. *)
 let round n =
   let half = Q.of_ints (if Q.sign n < 0 then -1 else 1) 2 in
   Q.of_bigint (Q.to_bigint (Q.add n half))

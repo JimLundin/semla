@@ -1,5 +1,3 @@
-(** Errors: what is wrong, where the mistake is likely made, and which call led there. *)
-
 open Types
 open State
 
@@ -17,7 +15,10 @@ let chains c root =
     match Hashtbl.find_opt c.finished key with
     | None -> ()
     | Some work ->
-        let rec chain key = (key, Hashtbl.find from key) :: (match Hashtbl.find from key with Some (caller, _) -> chain caller | None -> []) in
+        let rec chain key =
+          let caller = Must.find from key ~why:"it was called from somewhere" in
+          (key, caller) :: (match caller with Some (caller, _) -> chain caller | None -> [])
+        in
         if work.faults <> [] then found := (chain key, work) :: !found;
         let call (called, e) =
           if not (Hashtbl.mem from called) then (
@@ -64,12 +65,12 @@ let problem c broken chain fault text letters =
     | outer -> (passed, outer)
   in
   let passed, outer = blame [] chain in
-  let innermost = fst (List.hd chain) in
+  let innermost = fst (Must.first chain ~why:"a chain starts with the function itself") in
   let show = Show.quoted c letters in
   let place, message, made =
     match passed with
     | [] -> (fault.place, text, Option.map (fun (e, bad) -> (Origin.find c innermost e bad, bad)) fault.about)
-    | (key, (call : expr), caller) :: _ ->
+    | (key, (call : Syntax.expr), caller) :: _ ->
         let title = (Checker.code c key.code.id).title in
         let takes = String.concat ", " (List.map show key.takes) in
         let takes = if takes = "" then "" else " with " ^ takes in
@@ -82,18 +83,22 @@ let problem c broken chain fault text letters =
   in
   let made_here =
     match made with
-    | Some (e, bad) when line c e.place <> line c place && line c e.place <> line c fault.place && not (is_library c e.place.file) ->
+    | Some (e, bad)
+      when line c e.place <> line c place && line c e.place <> line c fault.place && not (is_library c e.place.file) ->
         [ (e.place, Printf.sprintf "the %s is made here" (show bad)) ]
     | _ -> []
   in
   let because = function
-    | _, Some (caller, (call : expr)) when not (is_library c (file_of c caller)) -> Some (call.place, "because of this call")
+    | _, Some (caller, (call : Syntax.expr)) when not (is_library c (file_of c caller)) ->
+        Some (call.place, "because of this call")
     | _ -> None
   in
   (* A function that calls itself says the same thing again and again. *)
   let add notes ((at, _) as note) = if at = place || List.mem_assoc at notes then notes else notes @ [ note ] in
   let notes = List.fold_left add [] (wrong_here @ made_here @ List.filter_map because outer) in
-  Diagnostic.make place message ~notes:(List.filteri (fun at _ -> at < 3) notes) ?help:(if passed = [] then fault.help else None)
+  Diagnostic.make place message
+    ~notes:(List.filteri (fun at _ -> at < 3) notes)
+    ?help:(if passed = [] then fault.help else None)
 
 let mistakes c roots =
   let broken = broken c in
@@ -121,26 +126,28 @@ let needless c broken =
     List.iter (fun (place, message, is_so) -> if not is_so then Hashtbl.replace needed (place, message) ()) work.notes;
     (* After a mistake it isn't known whether something fails. *)
     let calls = List.filter (fun (called, _) -> Hashtbl.mem broken called) work.calls in
-    unclear := List.map (fun (_, (call : expr)) -> call.place) calls @ !unclear;
+    unclear := List.map (fun (_, (call : Syntax.expr)) -> call.place) calls @ !unclear;
     if work.faults <> [] && Hashtbl.mem broken key then
-      unclear := List.map (fun fault -> fault.place) work.faults @ !unclear
+      unclear := List.map (fun (fault : fault) -> fault.place) work.faults @ !unclear
   in
   Hashtbl.iter one c.finished;
   let is_inside (a : place) (b : place) = a.file = b.file && b.start <= a.start && a.stop <= b.stop in
   let of_work _ work found =
-    let is_wrong (place, message, _) =
+    let is_wrong ((place : place), message, _) =
       (not (Hashtbl.mem needed (place, message)))
       && (not (is_library c place.file))
       && not (List.exists (fun call -> is_inside call place) !unclear)
     in
     List.map (fun (place, message, _) -> (place, message)) (List.filter is_wrong work.notes) @ found
   in
-  List.map (fun (place, message) -> Diagnostic.make place message) (List.sort_uniq compare (Hashtbl.fold of_work c.finished []))
+  List.map
+    (fun (place, message) -> Diagnostic.make place message)
+    (List.sort_uniq compare (Hashtbl.fold of_work c.finished []))
 
 (** [main] has nobody to pass a failure on to, and nothing answers its own effects. *)
 let starts c roots =
   let word (place : place) = Source.slice c.program.sources.(place.file).text place in
-  let last_file = List.nth c.program.order (List.length c.program.order - 1) in
+  let last_file = Must.last c.program.order ~why:"a program has a file" in
   let of_root key =
     match (Hashtbl.find_opt c.table key, Hashtbl.find_opt c.names key.code.id) with
     | Some outcome, Some place when Program.is_start (word place) && place.file = last_file ->
@@ -148,15 +155,19 @@ let starts c roots =
         let unanswered = function
           | Known { shown; at } when not (is_library c at.file) ->
               Some
-                (Diagnostic.make place (Printf.sprintf "nothing answers `%s!`" shown) ~help:"answer it with an arm after `with`")
+                (Diagnostic.make place
+                   (Printf.sprintf "nothing answers `%s!`" shown)
+                   ~help:"answer it with an arm after `with`")
           | _ -> None
         in
         let shown = Show.show_fails c (Show.letters ()) outcome.fails in
         let fails =
           if is_main && shown <> "" then
-            [ Diagnostic.make place
+            [
+              Diagnostic.make place
                 (Printf.sprintf "`main` can't have `? %s`" shown)
-                ~help:"nobody calls `main`, so it has to take care of every failure" ]
+                ~help:"nobody calls `main`, so it has to take care of every failure";
+            ]
           else []
         in
         List.filter_map unanswered (Reaches.elements outcome.reaches) @ fails
@@ -164,8 +175,9 @@ let starts c roots =
   in
   List.concat_map of_root roots
 
-(** All errors, in the order of the files and their lines. *)
 let all c roots =
   let found, broken = mistakes c roots in
   let errors = List.rev found @ needless c broken @ starts c roots in
-  List.stable_sort (fun (a : Diagnostic.t) (b : Diagnostic.t) -> compare (a.place.file, a.place.start) (b.place.file, b.place.start)) errors
+  List.stable_sort
+    (fun (a : Diagnostic.t) (b : Diagnostic.t) -> compare (a.place.file, a.place.start) (b.place.file, b.place.start))
+    errors

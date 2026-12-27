@@ -1,3 +1,26 @@
-; The Rust code has its own folder for what it builds.
+; Every warning is on, and in development every warning stops the build. These are off, since what they point at is
+; how the code is meant to be:
+;
+;   4           a `_` that would also take what is added to a type later
+;   30, 41, 45  types that have a field or a choice with the same name
+;   40, 42      a field or a choice that is found by the type that is expected
+;   70          a file without an interface: test/interfaces.ml says which files need one
+;
+; The other flags: a value that isn't used has to be `()`, a format has to be correct in all ways, and what a name means
+; can't depend on the order that types are worked out in. `Strict` takes away the unsafe parts of the standard library.
 
-(data_only_dirs target src tests)
+(env
+ (release
+  (flags
+   (:standard -open Strict)))
+ (_
+  (flags
+   (:standard
+    -w
+    +a-4-30-40-41-42-45-70
+    -strict-sequence
+    -strict-formats
+    -short-paths
+    -principal
+    -open
+    Strict))))

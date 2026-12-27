@@ -1,0 +1,28 @@
+(** Which values patterns take: what no arm takes, and what two arms take. *)
+
+open Syntax
+
+(** The patterns for one value after another. Nothing stands for a pattern that takes everything. *)
+type line = pattern option list
+
+val is_all : Syntax.pattern option -> bool
+
+(** The keys and the values of a map, if it is one. *)
+val map_of : State.checker -> Types.t -> (Types.t * Types.t) option
+
+val record_of : State.checker -> Types.t -> ((string * Types.t) list * (Types.t * Types.t) option) option
+
+(** Whether it looks for fields by name. *)
+val has_fields : Syntax.pattern -> bool
+
+(** The type that a pattern asks for, if it isn't just a name. *)
+val type_of_pattern : State.checker -> Syntax.pattern -> Types.t option
+
+(** Values that no line takes, as they are shown in an error. *)
+val missing : State.checker -> line list -> Types.t list -> string list option
+
+(** Whether some value fits both lines. *)
+val both_take : State.checker -> line -> line -> Types.t list -> bool
+
+(** Whether every value of the type fits the pattern. *)
+val always_fits : State.checker -> Syntax.pattern -> Types.t -> bool

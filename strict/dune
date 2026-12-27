@@ -1,0 +1,8 @@
+; What the rest of the code sees in place of these parts of the standard library. See strict.mli.
+
+(library
+ (name strict)
+ (flags
+  (:standard
+   \
+   (-open Strict))))

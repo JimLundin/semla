@@ -1,9 +1,6 @@
-(** Types as people read them. *)
-
 open Types
 open State
 
-(** The names of the unknown types in one piece of text: [A], [B] and so on, [K] for keys and [E] for failures. *)
 type letters = {
   mutable types : (unknown * string) list;
   mutable failures : (unknown * string) list;
@@ -42,9 +39,7 @@ let failure l unknown =
       l.failures <- (unknown, letter) :: l.failures;
       letter
 
-(** Without the ones that look the same. *)
 let distinct texts = List.rev (List.fold_left (fun seen t -> if List.mem t seen then seen else t :: seen) [] texts)
-
 let asks_of c unknown = Option.value (Hashtbl.find_opt c.asks unknown) ~default:[]
 
 let rec show c l t =
@@ -69,8 +64,7 @@ let rec show c l t =
         | t -> show c l t
       in
       String.concat " | " (distinct (List.map one all))
-  | Function (Signature (place, _) :: _) ->
-      Source.slice c.program.sources.(place.file).text place
+  | Function (Signature (place, _) :: _) -> Source.slice c.program.sources.(place.file).text place
   | Function _ -> "a function"
   | Unknown u when List.mem u l.inside ->
       if not (List.mem u l.round) then l.round <- u :: l.round;
@@ -78,7 +72,7 @@ let rec show c l t =
   | Unknown u ->
       l.inside <- u :: l.inside;
       let text = show_unknown c l u in
-      l.inside <- List.tl l.inside;
+      l.inside <- List.drop 1 l.inside;
       text
   | Any -> "anything"
 
@@ -99,9 +93,7 @@ and show_unknown c l = function
       | _ when is_map ->
           let key = settled c (Option.value looked_up ~default:(Unknown (Key u))) in
           let key =
-            match key with
-            | Unknown key when asks_of c key = [] -> letter l key ~is_key:true
-            | key -> show c l key
+            match key with Unknown key when asks_of c key = [] -> letter l key ~is_key:true | key -> show c l key
           in
           Printf.sprintf "[%s] -> %s" key (show c l (Unknown (Item u)))
       | [ args ] -> call_of c l args (Called (u, args))
@@ -110,20 +102,20 @@ and show_unknown c l = function
           letter l u ~is_key)
 
 (** Whether something is looked up with it. *)
-and is_looked_up c u =
-  Hashtbl.fold (fun _ asks found -> found || List.mem (Looked_up (Unknown u)) asks) c.asks false
+and is_looked_up c u = Hashtbl.fold (fun _ asks found -> found || List.mem (Looked_up (Unknown u)) asks) c.asks false
 
-(** [(A, Int) => B ? E], for a function that isn't known. *)
 and call_of c l takes result =
   function_ c l takes
-    { gives = Unknown result;
+    {
+      gives = Unknown result;
       fails = Reasons.singleton (Open (Some result));
-      reaches = Reaches.singleton (Passed (Some result)) }
+      reaches = Reaches.singleton (Passed (Some result));
+    }
 
 and function_ c l takes { gives; fails; reaches } =
   let takes =
     match takes with
-    | [ one ] when (match settled c one with Joined _ | Function _ -> false | _ -> true) -> (
+    | [ one ] when match settled c one with Joined _ | Function _ -> false | _ -> true -> (
         match settled c one with
         | Unknown u when List.exists (function Called_with _ -> true | _ -> false) (asks_of c u) ->
             "(" ^ show c l one ^ ")"
@@ -135,7 +127,6 @@ and function_ c l takes { gives; fails; reaches } =
   let reaches = match show_reaches c reaches with "" -> "" | text -> " ! " ^ text in
   Printf.sprintf "%s => %s%s%s" takes gives fails reaches
 
-(** The reasons of failures, as after the [?] in a type. Nothing if there are none. *)
 and show_fails c l fails =
   let one = function
     | Plain -> Some "()"
@@ -145,7 +136,6 @@ and show_fails c l fails =
   in
   String.concat " | " (distinct (List.filter_map one (Reasons.elements fails)))
 
-(** The effects, as after the [!] in a type. *)
 and show_reaches c reaches =
   let one = function
     | Known { shown; _ } -> Some shown
@@ -156,10 +146,7 @@ and show_reaches c reaches =
   String.concat " & " (distinct (List.filter_map one (Reaches.elements reaches)))
 
 let quoted c l t =
-  match settled c t with
-  | Function _ -> "a function"
-  | Never -> "nothing"
-  | t -> "`" ^ show c l t ^ "`"
+  match settled c t with Function _ -> "a function" | Never -> "nothing" | t -> "`" ^ show c l t ^ "`"
 
 let piece c l = function
   | Is t -> quoted c l t
