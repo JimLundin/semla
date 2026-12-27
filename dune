@@ -1,0 +1,3 @@
+; The Rust code has its own folder for what it builds.
+
+(data_only_dirs target src tests)

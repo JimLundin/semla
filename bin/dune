@@ -1,0 +1,5 @@
+(executable
+ (name main)
+ (public_name rostfri)
+ (package rostfri)
+ (libraries rostfri))
