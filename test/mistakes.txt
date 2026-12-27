@@ -1125,7 +1125,7 @@ import list
 import file
 main = () => terminal.print!(1)
 >>>
-1: list.fri can't be read: there is no such file
+1: list.fri can't be read: no such file
 
 --- rows in a type with only fields
 Item -> (name -> String, count -> Int)

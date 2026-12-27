@@ -1,0 +1,535 @@
+What small programs print, in the made-up world.
+
+--- numbers are exact
+export main = () =>
+    terminal.print!("{1 / 4} {1 / 3} {0.1 + 0.2} {4 / 2} {-7 % 3} {7 % 3} {1 / 3 * 3} {2 - 3 - 4}")
+    terminal.print!(9223372036854775807 + 1)
+    terminal.print!(9223372036854775807 * 9223372036854775807)
+    terminal.print!("{(5 / 2).round()} {(-5 / 2).round()} {(7 / 5).round()} {(-7 / 5).round()} {(-1 / 8).abs()}")
+    terminal.print!("{-0.5} {12.5.decimals(2)} {(-0.004).decimals(2)} {(2 / 3).decimals(3)} {7.decimals(0)} {0.05.decimals(1)}")
+>>>
+0.25 1/3 0.3 2 2 1 1 -5
+9223372036854775808
+85070591730234615847396907784232501249
+3 -3 1 -1 0.125
+-0.5 12.50 0.00 0.667 7 0.1
+
+--- text as numbers, and what isn't one
+read = word =>
+    whole = when word.to_int() then n => "{n}" else why => why
+    any = when word.to_number() then n => "{n}" else why => why
+    "{whole}, {any}"
+
+export main = () =>
+    for _ -> word in "12,-3,2.5,,1.,+1,1 ,007".split(",") then terminal.print!(read(word))
+    terminal.print!(when 1.divide(0) then n => "{n}" else why => why)
+    terminal.print!("{7.divide(2) or 0} {(-7).remainder(2) or 0}")
+>>>
+12, 12
+-3, -3
+"2.5" is not a whole number, 2.5
+"" is not a whole number, "" is not a number
+"1." is not a whole number, "1." is not a number
+"+1" is not a whole number, "+1" is not a number
+"1 " is not a whole number, "1 " is not a number
+7, 7
+divided by zero
+3.5 1
+
+--- data is printed as it is written
+Money -> Number
+
+Cell <-
+    Free
+    Held -> String
+    At ->
+        row -> Int
+        name -> String = "x"
+
+export main = () =>
+    record = (b -> 1, a -> "x")
+    terminal.print!("{():?} {record:?} {(1 -> 5):?} {(-1 -> 5):?}")
+    keys = ([1 / 3] -> 5, "a" -> 7)
+    terminal.print!("{keys:?} {([(b -> 1, a -> 2)] -> 6):?}")
+    said = "say \"hi\" {{x}} \\ \n"
+    terminal.print!("{said:?}")
+    cells = ([Free] -> Held -> "a", [Held -> "b"] -> Free)
+    terminal.print!("{Money -> 5:?} {cells:?} {At -> (row -> 1):?}")
+>>>
+() (a -> "x", b -> 1) (1 -> 5) (-1 -> 5)
+([1/3] -> 5, "a" -> 7) ([(a -> 2, b -> 1)] -> 6)
+"say \"hi\" {{x}} \\ \n"
+Money -> 5 ([Free] -> Held -> "a", [Held -> "b"] -> Free) At -> (name -> "x", row -> 1)
+
+--- data is equal by content
+same = (a, b) => when a == b then "same" else "other"
+
+Money -> Number
+
+export main = () =>
+    terminal.print!(same((a -> 1, b -> 2), (b -> 2, a -> 1)))
+    terminal.print!(same(("x" -> 1, "y" -> 2), ("y" -> 1, "x" -> 2)))
+    terminal.print!(same(Money -> 1 / 2, Money -> 0.5))
+    terminal.print!(same(1 / 3 * 3, 1))
+    terminal.print!(same((), for [k] -> n in 0..3 when n > 5))
+>>>
+same
+other
+same
+same
+same
+
+--- a map is kept in the order of its keys
+export main = () =>
+    words = ("b" -> 1, "a" -> 2, "ab" -> 3)
+    terminal.print!("{words:?} {([10] -> 1, [9] -> 2, [-1] -> 3, [1 / 2] -> 4):?}")
+    first = ("a" -> 1, "b" -> 2)
+    second = ("b" -> 3, "c" -> 4)
+    written = ("b" -> 0, ...first, ...second)
+    terminal.print!("{(...first, ...second):?} {(...second, ...first):?} {written:?}")
+>>>
+("a" -> 2, "ab" -> 3, "b" -> 1) (-1 -> 3, 0.5 -> 4, 9 -> 2, 10 -> 1)
+("a" -> 1, "b" -> 3, "c" -> 4) ("a" -> 1, "b" -> 2, "c" -> 4) ("a" -> 1, "b" -> 0, "c" -> 4)
+
+--- changing something deep inside
+Place -> (town -> String, zip -> Int)
+
+Person ->
+    name -> String
+    home -> Place
+
+export main = () =>
+    ann = Person -> (name -> "Ann", home -> Place -> (town -> "Lund", zip -> 1))
+    moved = Person -> (home.town -> "Malmö", ...ann)
+    terminal.print!("{moved:?}")
+>>>
+Person -> (home -> Place -> (town -> "Malmö", zip -> 1), name -> "Ann")
+
+--- loops
+export main = () =>
+    terminal.print!("{for [i] -> n in 0..6 when n % 2 == 0 then [i] -> n * n:?}")
+    rest = for _ -> n in 3..6 when n != 4
+    pairs = for [i] -> a in 1..3 and [j] -> b in 0..a then [(i -> i, j -> j)] -> a + b
+    terminal.print!("{rest:?} {pairs:?}")
+    words = for _ -> w in "a b".split(" ") then [w] -> 1
+    terminal.print!("{words:?} {(for [i] -> n in 1..3 then [i] -> n, 5 -> 9, ...(1 -> 7, 2 -> 8)):?}")
+    deep = for [i] -> n in 1..3 then [i] -> for [j] -> m in 0..n then [j] -> m
+    terminal.print!("{deep:?} {5..3:?}")
+    for [i] -> n in 0..4
+    when n > 1
+    then terminal.print!("{i} is large")
+    else terminal.print!("{i} is small")
+>>>
+(0 -> 0, 2 -> 4, 4 -> 16)
+(0 -> 3, 2 -> 5) ([(i -> 0, j -> 0)] -> 1, [(i -> 1, j -> 0)] -> 2, [(i -> 1, j -> 1)] -> 3)
+("a" -> 1, "b" -> 1) (0 -> 1, 1 -> 2, 2 -> 8, 5 -> 9)
+(0 -> (0 -> 0), 1 -> (0 -> 0, 1 -> 1)) ()
+0 is small
+1 is small
+2 is large
+3 is large
+
+--- a loop picks out what fits its pattern
+Delivery <-
+    Waiting
+    Sent -> String
+
+export main = () =>
+    all = ("ann" -> Waiting, "bo" -> Sent -> "Lund", "cia" -> Sent -> "Malmö")
+    terminal.print!("{for [name] -> Sent -> town in all then [name] -> town:?}")
+    bo = for ["bo"] -> what in all then ["it"] -> what
+    far = for [name] -> what in all when Sent -> town = what and town != "Lund"
+    terminal.print!("{bo:?} {far:?}")
+>>>
+("bo" -> "Lund", "cia" -> "Malmö")
+("it" -> Sent -> "Lund") ("cia" -> Sent -> "Malmö")
+
+--- a key that comes twice
+export main = () =>
+    terminal.print!("before")
+    terminal.print!("{for [i] -> n in 0..4 then [n % 2] -> i:?}")
+>>>
+before
+It stops:
+3: the key 0 is already taken
+
+--- a written key that comes twice
+double = (a, b) => ([a] -> 1, [b] -> 2)
+
+export main = () =>
+    fine = double("x", "y")
+    terminal.print!("{fine:?}")
+    wrong = double("x", "x")
+    terminal.print!("{wrong:?}")
+>>>
+("x" -> 1, "y" -> 2)
+It stops:
+1: the key "x" is already taken
+
+--- a failure goes out until something takes it
+half = n =>
+    when n % 2 == 0 then n / 2 else "{n} is odd"?
+
+quarter = n => half(half(n)?)?
+
+export main = () =>
+    for _ -> n in (0 -> 8, 1 -> 6) then
+        when quarter(n)
+        then part => terminal.print!("{part}")
+        else why => terminal.print!(why)
+    terminal.print!("{quarter(5) or 0}")
+>>>
+2
+3 is odd
+0
+
+--- a reason can be left alone or taken
+Problem <-
+    Down
+    Status -> Int
+
+load = n =>
+    n != 0 or Down?
+    n != 2 or Status -> 500?
+    n
+
+name = n => when load(n) else
+    Down           => "down"
+    Status -> code => "status {code}"
+
+wrapped = n => when load(n) else why => (n -> n, why -> why)?
+
+export main = () =>
+    ns = 0..3
+    terminal.print!("{for [i] -> n in ns then [i] -> name(n):?}")
+    terminal.print!("{for [i] -> n in ns when page = load(n) then [i] -> page:?}")
+    terminal.print!("{for _ -> n in ns when not load(n):?}")
+    last = when load(0) or load(2) else why => why
+    outer = when wrapped(0) else why => why
+    terminal.print!("{last:?} {outer:?}")
+    both = when load(1) and load(2) else why => why
+    terminal.print!("{both:?}")
+    half = when load(0) else
+        Down => 4
+        ...  => 5
+    terminal.print!(half * 2)
+>>>
+(0 -> "down", 1 -> 1, 2 -> "status 500")
+(1 -> 1)
+(0 -> 0, 2 -> 2)
+Status -> 500 (n -> 0, why -> Down)
+Status -> 500
+8
+
+--- an `or` belongs to the value before it
+export main = () =>
+    shelf = ("tea" -> 3)
+    a = 10 - shelf["milk"] or 7
+    b = 10 - shelf["tea"] or 7
+    c = when 1 > 2 and 2 > 1 or 2 > 1 then "yes" else "no"
+    d = when 1 > 2 or 2 > 1 and 3 > 4 then "yes" else "no"
+    e = when 2 > 1 and 1 > 2 or 2 > 1 then "yes" else "no"
+    terminal.print!("{a} {b} {c} {d} {e}")
+>>>
+3 7 no no yes
+
+--- the three words in any order
+how_many!: String => Int
+
+Problem <-
+    TooMany -> Int
+
+order = name =>
+    count = how_many!(name)
+    count <= 5 or TooMany -> count?
+    count * 10
+
+export main = () =>
+    a = when order!("tea") with how_many!(_) => 2 then n => "{n}" else why => "{why:?}"
+    b = when order!("tea") else why => "{why:?}" with how_many!(_) => 9 then n => "{n}"
+    c = when order!("tea") then n => "{n}" else why => "{why:?}" with how_many!(name) => name.len()
+    terminal.print!("{a} {b} {c}")
+>>>
+20 TooMany -> 9 30
+
+--- an answer that fails, and one inside another
+load = name =>
+    text = file.read!(name)?
+    "{name}: {text}"
+
+inner = () =>
+    when load!("a")
+    then text => text
+    else why => "inner {why}"
+    with file.read!(name) => (when name == "a" then file.read!("b")? else "other {name}")
+
+export main = () =>
+    terminal.print!(when load!("x") else why => "no: {why}" with file.read!(name) => "not {name}"?)
+    terminal.print!(when load!("bo.txt") else why => why)
+    terminal.print!(when load!("dan.txt") else why => why)
+    terminal.print!(when inner!() with file.read!(name) => "outer {name}")
+    terminal.print!(when inner!() with file.read!(_) => "gone"?)
+
+import file
+>>>
+no: not x
+bo.txt: 3 coffee
+no such file
+a: outer b
+inner gone
+
+--- an effect in a loop, answered around it
+ask!: Int => Int
+
+export main = () =>
+    found =
+        for [i] -> n in 0..4
+        when answer = ask!(n) and answer > 2
+        then [i] -> answer
+        with ask!(n) => n * 2
+    terminal.print!("{found:?}")
+    each = () => for [i] -> n in 0..4 then [i] -> ask!(n)
+    squares = when each!() with ask!(n) => n * n
+    terminal.print!("{squares:?}")
+>>>
+(2 -> 4, 3 -> 6)
+(0 -> 0, 1 -> 1, 2 -> 4, 3 -> 9)
+
+--- what was done outside stays done
+load = n =>
+    terminal.print!("loading {n}")
+    when n > 1 then n else "{n} is too small"?
+
+export main = () =>
+    both = () =>
+        a = load!(2)?
+        b = load!(1)?
+        a + b
+    when both!()
+    then sum => terminal.print!("{sum}")
+    else why => terminal.print!(why)
+    when load!(3) and load!(0) then terminal.print!("both") else terminal.print!("not both")
+>>>
+loading 2
+loading 1
+1 is too small
+loading 3
+loading 0
+not both
+
+--- arms with several values, and with a type
+Light <-
+    Red
+    Green
+
+next =
+    (Red, n)      => "red {n}"
+    (Green, 0)    => "green, and none"
+    ...(Green, n) => "green {n}"
+
+show =
+    n: Number => "{n.decimals(1)}"
+    s: String => s
+
+export main = () =>
+    text = show("x")
+    terminal.print!("{next(Red, 1)}, {next(Green, 0)}, {next(Green, 2)}, {show(2)}, {text}")
+>>>
+red 1, green, and none, green 2, 2.0, x
+
+--- patterns for maps
+read = map => when map then
+    ...                      => "no tea"
+    ("tea" -> n)             => "only tea, {n}"
+    ...("tea" -> n, ...rest) => "tea, {n}, and {rest.len()} more"
+
+first = map => when map then
+    ()                    => "nothing"
+    ([key] -> n, ...rest) => "{key} first, with {n}, then {rest:?}"
+
+pair = map => when map then
+    (before -> a, after -> b) => "{a} and {b}"
+
+export main = () =>
+    terminal.print!(read(("tea" -> 1)))
+    terminal.print!(read(("tea" -> 1, "coffee" -> 2)))
+    terminal.print!(first(("milk" -> 1, "coffee" -> 2, "sugar" -> 3)))
+    terminal.print!(first(()))
+    terminal.print!(pair((after -> 1, before -> 2)))
+>>>
+only tea, 1
+no tea
+coffee first, with 2, then ("milk" -> 1, "sugar" -> 3)
+nothing
+2 and 1
+
+--- the library
+export main = () =>
+    words = "tea,coffee,,milk".split(",")
+    dashes = words.join("-")
+    terminal.print!("{words:?} {words.len()} {dashes}")
+    more = words.push("x")
+    sorted = words.sort((a, b) => a < b?)
+    terminal.print!("{sorted:?} {more:?}")
+    terminal.print!("{words.skip(2):?} {words.keep(1):?} {words.remove(2):?}")
+    terminal.print!(words.first() or "none")
+    terminal.print!(when words.contains("milk") then "yes" else "no")
+    signs = "åäö"
+    terminal.print!("{signs.len()} {signs.chars():?}")
+    terminal.print!(when "abc".contains("bc") and not "abc".contains("ac") then "yes" else "no")
+    parts = "a=b=c".cut("=") or (before -> "", after -> "")
+    prices = ("x" -> 1.5, "y" -> 2)
+    terminal.print!("{parts:?} {prices.sum()}")
+    terminal.print!(when "abc".cut("=") then _ => "cut" else why => why)
+>>>
+(0 -> "tea", 1 -> "coffee", 2 -> "", 3 -> "milk") 4 tea-coffee--milk
+(0 -> "", 1 -> "coffee", 2 -> "milk", 3 -> "tea") (0 -> "tea", 1 -> "coffee", 2 -> "", 3 -> "milk", 4 -> "x")
+(2 -> "", 3 -> "milk") (0 -> "tea") (0 -> "tea", 1 -> "coffee", 3 -> "milk")
+tea
+yes
+3 (0 -> "å", 1 -> "ä", 2 -> "ö")
+yes
+(after -> "b=c", before -> "a") 3.5
+there is no =
+
+--- calls on the last line can go on
+count = (n, sum) => when n == 0 then sum else count(n - 1, sum + n)
+
+even = n => when n then
+    0       => "even"
+    ...some => odd(some - 1)
+
+odd = n => when n then
+    0       => "odd"
+    ...some => even(some - 1)
+
+export main = () =>
+    terminal.print!(count(1000000, 0))
+    terminal.print!(even(300001))
+>>>
+500000500000
+odd
+
+--- calls that wait for each other
+deep = n => when n == 0 then 0 else 1 + deep(n - 1)
+
+export main = () =>
+    terminal.print!(deep(50000))
+    terminal.print!(deep(-1))
+>>>
+50000
+It stops:
+1: too many calls are waiting for each other
+
+--- a mistake in the library is shown where it was called
+export main = () =>
+    parts = "a b".split("")
+    terminal.print!(parts.len())
+>>>
+It stops:
+2: a text can't be split at nothing
+
+--- the same through a function of the library
+export main = () =>
+    terminal.print!(when "a b".cut("") then "cut" else "not cut")
+>>>
+It stops:
+2: a text can't be split at nothing
+
+--- values at the top are there before anything runs
+export main = () => terminal.print!("{total} {first}")
+total = prices.sum()
+prices = (0 -> 1, 1 -> first)
+first = 2
+>>>
+3 2
+
+--- a file without main
+x = 1
+>>>
+It stops:
+1: this file has no `main`
+
+--- a trait covers types that exist already
+import show
+import stock
+
+Cell <-
+    Free
+    Cross
+
+Cell.show.text =
+    Free  => "."
+    Cross => "x"
+
+export main = () =>
+    nut = stock.Item -> (name -> "nut", count -> 3)
+    terminal.print!(show.write((0 -> Free, 1 -> "a", 2 -> 2.5, 3 -> nut, 4 -> ("in" -> 1))))
+    terminal.print!(show.write(stock.Room -> stock.Shelf -> ("b" -> nut)))
+    terminal.print!(nut.text())
+=== show.fri
+import stock
+
+export text: This => String
+
+String.text = word => "'{word}'"
+Number.text = n => "{n}"
+stock.Item.text = item => "{item.count} {item.name}"
+[].text = map =>
+    all = for [key] -> value in map then [key] -> "{key.text()}: {value.text()}"
+    inside = all.join(", ")
+    "[{inside}]"
+
+export write = thing => thing.text()
+=== stock.fri
+export Item -> (name -> String, count -> Int)
+
+export Shelf -> [String] -> Item
+
+export Room -> Shelf
+>>>
+[0: ., 1: 'a', 2: 2.5, 3: 3 nut, 4: ['in': 1]]
+['b': 3 nut]
+3 nut
+
+--- a type has the methods of what it is made from
+Box -> [Int] -> Int
+Box.top = box => box[0] or 0
+Shelf -> Box
+Shelf.all = shelf => shelf.top() + shelf.len()
+
+export main = () => terminal.print!((Shelf -> Box -> (0 -> 3, 1 -> 4)).all())
+>>>
+5
+
+--- the world outside
+export main = () =>
+    terminal.print!(input.line!() or "none")
+    file.write!("a.txt", "hello") or ()
+    terminal.print!(file.read!("a.txt") or "gone")
+    terminal.print!(when net.get!("a.com") else why => why)
+    terminal.print!(when net.get!("b.com") else why => why)
+    ask = server.next!(80)
+    server.answer!(ask, 404, "no {ask.path}")
+
+import file
+import input
+import net
+import server
+>>>
+look
+<a.txt: hello>
+hello
+page a
+no answer
+GET /notes 404 no /notes
+
+--- a port that is no port
+export main = () =>
+    ask = server.next!(70000)
+    server.answer!(ask, 200, "")
+
+import server
+>>>
+It stops:
+2: 70000 can't be a port

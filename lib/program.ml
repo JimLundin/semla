@@ -143,8 +143,9 @@ let load ~(read : string -> (string, string) result) path =
     let imported imports (item : item) =
       match item.item with
       | Import name -> (
-          let beside = Filename.concat (Filename.dirname path) (name.name ^ ".fri") in
-          let beside = if Filename.is_implicit path then name.name ^ ".fri" else beside in
+          let folder = Filename.dirname path in
+          let beside = name.name ^ ".fri" in
+          let beside = if folder = Filename.current_dir_name then beside else Filename.concat folder beside in
           let known = if Hashtbl.mem by_path name.name then name.name else beside in
           if Names.mem name.name imports then
             wrong name.at (Printf.sprintf "`%s` is imported twice" name.name) ~help:None;

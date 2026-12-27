@@ -1,5 +1,5 @@
 (* Goes through a file with small programs, and prints it as it should be: under each program what comes out now.
-   That is the mistakes in it, how it is formatted, or how it is read. *)
+   That is the mistakes in it, how it is formatted, how it is read, which colors it has, or what it prints. *)
 
 open Rostfri
 
@@ -20,31 +20,67 @@ let rec programs = function
 let rec without_end = function "" :: rest -> without_end rest | lines -> lines
 let trim lines = List.rev (without_end (List.rev lines))
 
-let contains text part =
-  let n = String.length part in
-  let rec go i = i + n <= String.length text && (String.sub text i n = part || go (i + 1)) in
-  go 0
+let is_there path = Sys.file_exists path && not (Sys.is_directory path)
 
-let prints lines = List.exists (fun line -> contains line "terminal.") lines
+(* More files stand below the first one, each after a line such as [=== stock.fri]. *)
+let files lines =
+  let starts_file = String.starts_with ~prefix:"=== " in
+  let rec go name lines =
+    let this, rest = split_at starts_file lines in
+    let prints = List.exists (fun line -> Built_in.find line "terminal." 0 <> None) this in
+    (* At the end, so that the lines keep their numbers. *)
+    let text = String.concat "\n" (if prints then this @ [ "import terminal" ] else this) ^ "\n" in
+    (name, text)
+    :: (match rest with next :: rest -> go (String.sub next 4 (String.length next - 4)) rest | [] -> [])
+  in
+  go "main.fri" lines
+
+let read files path =
+  let program = Filename.concat "programs" path in
+  match List.assoc_opt path files with
+  | Some text -> Ok text
+  | None when is_there program -> Ok (In_channel.with_open_bin program In_channel.input_all)
+  | None -> Error "no such file"
+
+let checked lines =
+  match Program.read ~read:(read (files lines)) "main.fri" with
+  | sources, Error errors -> (sources, Error errors)
+  | sources, Ok program -> (
+      let checker, roots = Checker.everything program in
+      match Report.all checker roots with [] -> (sources, Ok program) | errors -> (sources, Error errors))
+
+let say sources = List.concat_map (Diagnostic.in_lines ~file:"main.fri" sources)
 
 let mistakes lines =
-  let text = String.concat "\n" (if prints lines then lines @ [ "import terminal" ] else lines) ^ "\n" in
-  let read path =
-    if path = "main.fri" then Ok text
-    else
-      let path = Filename.concat "programs" path in
-      if Sys.file_exists path then Ok (In_channel.with_open_bin path In_channel.input_all)
-      else Error "there is no such file"
+  match checked lines with _, Ok _ -> [] | sources, Error errors -> say sources errors
+
+(* What it prints, also up to a mistake that only shows when it runs. *)
+let printed lines =
+  match checked lines with
+  | sources, Error errors -> "It has mistakes:" :: say sources errors
+  | sources, Ok program ->
+      let world, output = Made_up.world () in
+      let outcome = Interpreter.run program world in
+      let stopped = match outcome with Ok () -> [] | Error error -> "It stops:" :: say sources [ error ] in
+      trim (String.split_on_char '\n' (Buffer.contents output)) @ stopped
+
+(* Every piece with a color stands in [< >], after the first letters of the color. *)
+let colored lines =
+  let text = String.concat "\n" lines in
+  let named : Color.t -> string = function
+    | Comment -> "com"
+    | Keyword -> "key"
+    | Type -> "typ"
+    | Function -> "fun"
+    | Text -> "txt"
+    | Number -> "num"
   in
-  let sources, result = Program.read ~read "main.fri" in
-  let errors =
-    match result with
-    | Error errors -> errors
-    | Ok program ->
-        let checker, roots = Checker.everything program in
-        Report.all checker roots
+  let piece (at, pieces) ((place : Source.place), color) =
+    let between = String.sub text at (place.start - at) in
+    (place.stop, Printf.sprintf "<%s %s>" (named color) (Source.slice text place) :: between :: pieces)
   in
-  List.concat_map (Diagnostic.in_lines ~file:"main.fri" sources) errors
+  let at, pieces = List.fold_left piece (0, []) (Color.all text) in
+  String.concat "" (List.rev pieces) ^ String.sub text at (String.length text - at) |> String.split_on_char '\n'
 
 let in_lines text errors =
   List.concat_map (Diagnostic.in_lines ~file:"main.fri" [| { Source.name = "main.fri"; text } |]) errors
@@ -68,7 +104,14 @@ let trees lines =
 
 let () =
   let file = Sys.argv.(1) in
-  let result = match Filename.basename file with "mistakes.txt" -> mistakes | "layout.txt" -> formatted | _ -> trees in
+  let result =
+    match Filename.basename file with
+    | "mistakes.txt" -> mistakes
+    | "layout.txt" -> formatted
+    | "trees.txt" -> trees
+    | "colors.txt" -> colored
+    | _ -> printed
+  in
   let start, rest =
     In_channel.with_open_bin file In_channel.input_all
     |> String.split_on_char '\n'

@@ -1,5 +1,5 @@
 (executables
- (names cases formatting)
+ (names cases formatting running types)
  (libraries rostfri))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
@@ -24,9 +24,29 @@
   (run ./cases.exe %{dep:trees.txt})))
 
 (rule
+ (with-stdout-to
+  small.out
+  (run ./cases.exe %{dep:small.txt})))
+
+(rule
+ (with-stdout-to
+  colors.out
+  (run ./cases.exe %{dep:colors.txt})))
+
+(rule
  (alias runtest)
  (action
   (diff mistakes.txt mistakes.out)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff small.txt small.out)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff colors.txt colors.out)))
 
 (rule
  (alias runtest)
@@ -45,3 +65,39 @@
   (glob_files ../lib/library/*.fri))
  (action
   (run ./formatting.exe %{deps})))
+
+; What the programs print, in a world that is made up.
+
+(rule
+ (deps
+  (glob_files programs/*.fri))
+ (action
+  (with-stdout-to
+   output.out
+   (run ./running.exe %{deps}))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff output.txt output.out)))
+
+; The types that are shown inside a program.
+
+(rule
+ (deps
+  unknown.fri
+  programs/patterns.fri
+  programs/order.fri
+  programs/reasons.fri
+  programs/loops.fri
+  programs/funcs.fri
+  programs/kiosk.fri)
+ (action
+  (with-stdout-to
+   types.out
+   (run ./types.exe %{deps}))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff types.txt types.out)))
