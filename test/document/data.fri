@@ -1,0 +1,49 @@
+import terminal
+
+Point ->                    // it has all of these
+    x -> Number
+    y -> Number
+
+Payment <-                  // it is one of these
+    Unpaid
+    Status -> Int
+    Invoice ->
+        number -> Int
+        days -> Int = 30    // 30 if it's left out
+
+Json <-
+    Null
+    Whole -> Number
+    Text -> String
+    Object -> [String] -> Json
+
+Prices -> [String] -> Number    // any text is a key
+
+Player ->
+    name -> String
+
+World ->                    // a field, and any text as a key
+    turn -> Int
+    [String] -> Player
+
+Item ->
+    name -> String
+    count -> Int
+
+export main = () =>
+    nut = Item -> (name -> "nut", count -> 3)
+    bolt = Item ->                          // the same, on lines
+        name  -> "bolt"
+        count -> 10
+
+    fewer = Item -> (count -> 2, ...nut)    // a new item; nut is untouched
+    paid = Status -> 200
+    prices = Prices -> ("tea" -> 20)
+    drink = "coffee"
+    more = Prices -> ([drink] -> 25, ...prices)    // the key is what drink holds
+    a = nut.name                                // a field, always there
+    c = prices["tea"] or 0                      // a key, may be missing
+    w = World -> (turn -> 1, "ann" -> Player -> (name -> "Ann"))
+    j = Object -> ("a" -> Whole -> 5, "b" -> Text -> "x", "c" -> Null)
+    i = Invoice -> (number -> 7)
+    terminal.print!("{nut:?} {bolt:?} {fewer:?} {paid:?} {more:?} {w:?} {j:?} {i:?} {a} {c}")

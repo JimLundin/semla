@@ -1,5 +1,0 @@
-hello from up
-x: down
-[1, 2]
-"two" is not a whole number
-12 ([[1, 1]] -> (a -> 2, b -> 3), [[2, 0]] -> (a -> 3, b -> 3)) [0, 1, 4, 9, 16, 25, 36, 49] 6 [1, 0, 3, 0] (1 -> "\"two\" is not a whole number", 3 -> "\"four\" is not a whole number")

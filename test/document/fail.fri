@@ -1,0 +1,59 @@
+import terminal
+
+Bad ->
+    name -> String
+    why -> Problem
+
+Problem <-
+    Down
+    Status -> Int
+
+Shape -> String
+
+Delivery <-
+    Waiting
+    Sent -> String
+
+load = name => when name == "a" then "text" else Status -> name.len()?
+
+one = name => load(name) or "nothing"               // leaves the reason alone
+two = name => when load(name) else why => "sorry: {why:?}"
+three = name =>
+    text = when load(name) else why => Bad -> (name -> name, why -> why)?
+    text
+
+four = name =>
+    when load(name)                                 // the value comes out as it is
+    else
+        Down           => "no network"
+        Status -> code => "the server said {code}"
+
+five = name =>
+    when load(name)
+    then text => terminal.print!(text)
+    else
+        Down           => terminal.print!("no network")
+        Status -> code => terminal.print!("the server said {code}")
+
+read = line =>
+    (before -> name, after -> price) = line.cut(",") or Shape -> line?
+    "{name} costs {price}"
+
+// leaves out what isn't sent
+towns = deliveries =>
+    for [name] -> Sent -> town in deliveries then [name] -> town
+
+place = delivery => when delivery then
+    Sent -> town => town
+    Waiting      => "not sent yet"
+
+export main = () =>
+    five!("bb")
+    a = one("b")
+    b = two("b")
+    c = when three("bb") else w => "{w:?}"
+    d = four("bb")
+    e = read("a,b") or "no"
+    f = when read("a") else w => "{w:?}"
+    g = towns(("ann" -> Sent -> "Lund", "bo" -> Waiting))
+    terminal.print!("{a} {b} {c} {d} {e} {f} {g:?} {place(Waiting)}")

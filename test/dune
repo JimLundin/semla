@@ -1,6 +1,6 @@
 (executables
- (names cases formatting running types)
- (libraries rostfri))
+ (names cases formatting running types changes requests)
+ (libraries rostfri unix))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
 
@@ -62,6 +62,7 @@
  (alias runtest)
  (deps
   (glob_files programs/*.fri)
+  (glob_files document/*.fri)
   (glob_files ../lib/library/*.fri))
  (action
   (run ./formatting.exe %{deps})))
@@ -70,7 +71,8 @@
 
 (rule
  (deps
-  (glob_files programs/*.fri))
+  (glob_files programs/*.fri)
+  (glob_files document/*.fri))
  (action
   (with-stdout-to
    output.out
@@ -101,3 +103,8 @@
  (alias runtest)
  (action
   (diff types.txt types.out)))
+
+(rule
+ (alias runtest)
+ (action
+  (run ./requests.exe)))

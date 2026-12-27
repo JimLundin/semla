@@ -1,4 +1,0 @@
-bolt: 10
-gear: 7
-nut: 3
-all map checks passed

@@ -1,0 +1,59 @@
+import terminal
+
+Task ->
+    name -> String
+    state -> State
+
+State <-
+    Todo
+    Done
+
+cheap = prices =>
+    for [name] -> price in prices when price < 25 then [name] -> price
+
+doubled = prices =>
+    for [name] -> price in prices then [name] -> price * 2
+
+// what each thing in the order costs
+costs = (order, prices) =>
+    for [name] -> count in order when price = prices[name] then [name] -> count * price
+
+// every name gets a line, also the ones that have no price
+labels = (order, prices) =>
+    for [name] -> count in order
+    when prices[name]
+    then price => [name] -> "{count * price} kr"
+    else [name] -> "not sold here"
+
+// two loops give a key with two parts
+pairs = (rows, columns) =>
+    for [r] -> row in rows
+        and [c] -> column in columns
+    when row < column
+    then [(row -> r, column -> c)] -> row * column
+
+finish = (tasks, name) =>
+    for [day] -> task in tasks
+    when task.name == name
+    then [day] -> Task -> (state -> Done, ...task)
+    else [day] -> task
+
+Shelf -> [String] -> Int
+
+Shelf.sell = (shelf, order) =>
+    Shelf -> for [name] -> count in shelf then [name] -> count - order[name] or 0
+
+kept = prices => for [name] -> price in prices when price < 25
+
+export main = () =>
+    prices = ("tea" -> 20, "coffee" -> 30)
+    order = ("tea" -> 2, "milk" -> 1)
+    a = cheap(prices)
+    b = doubled(prices)
+    c = costs(order, prices)
+    l = labels(order, prices)
+    d = pairs(("a" -> 1, "b" -> 2), ("x" -> 2, "y" -> 3))
+    e = finish(("mon" -> Task -> (name -> "wash", state -> Todo)), "wash")
+    f = (Shelf -> ("tea" -> 5, "nut" -> 2)).sell(order)
+    g = kept(prices)
+    terminal.print!("{a:?}\n{b:?}\n{c:?}\n{l:?}\n{d:?}\n{e:?}\n{f:?}\n{g:?}")

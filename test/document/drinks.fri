@@ -1,0 +1,15 @@
+// drinks.fri
+import json
+import terminal
+
+Size <-
+    Small
+    Large
+
+Size.json.text =
+    Small => "\"small\""
+    Large => "\"large\""
+
+export main = () =>
+    terminal.print!(json.write(("ann" -> Small, "bo" -> Large)))    // {"ann": "small", "bo": "large"}
+    terminal.print!(json.write(("tea" -> 20)))                      // {"tea": 20}

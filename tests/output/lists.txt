@@ -1,9 +1,0 @@
-3 2 0
-3 2 1
-0 1 2 3 3
-add with 2: bolt+nut
-only list
-failed: empty line
-1 and 4 around 5
-1 items
-bolt 5 2

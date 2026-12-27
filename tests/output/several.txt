@@ -1,5 +1,0 @@
-<a.txt: page a>
-page a
-file: no name
-the server said 404
-stopped: Empty

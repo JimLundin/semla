@@ -1,0 +1,47 @@
+import terminal
+
+Payment <-
+    Unpaid
+    Status -> Int
+    Invoice ->
+        number -> Int
+        days -> Int = 30
+
+longer = (a, b) => a.len() > b.len()?
+
+describe =
+    Unpaid             => "not paid"
+    Status -> 404      => "not found"
+    ...Status -> code  => "status {code}"
+    Invoice -> invoice => "due in {invoice.days} days"
+
+escape =
+    "<"  => "&lt;"
+    ">"  => "&gt;"
+    ...c => c
+
+state = (name, count) => when count then
+    0    => "no {name}"
+    1    => "one {name} left"
+    ...n => "{n} {name} left"
+
+first = orders => when orders then
+    () => "nobody"
+    ([who] -> what, ...) => "{who} is first, with {what}"
+
+order = text =>
+    when text.cut(" ")
+    then (before -> count, after -> drink) => "{count} of {drink}"
+    else _ => "can't read it"
+
+export main = () =>
+    a = describe(Status -> 404)
+    b = describe(Status -> 5)
+    c = describe(Invoice -> (number -> 1))
+    e = escape("<")
+    g = state("tea", 3)
+    d = when longer("abc", "ab") then "longer" else "shorter"
+    h = first(("bo" -> "tea", "ann" -> "coffee"))
+    i = order("2 tea")
+    terminal.print!("{a}, {b}, {c}, {e}, {g}, {d}")
+    terminal.print!("{h}, {first(())}, {i}, {order(c)}")

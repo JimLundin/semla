@@ -1,4 +1,4 @@
---- adventure.fri
+--- programs/adventure.fri
 A cold hall. You see lamp. You can go north and east.
 Sorry, there is no key here.
 Sorry, you can't go up.
@@ -22,7 +22,7 @@ library=book>
 Saved.
 false
 
---- bills.fri
+--- programs/bills.fri
 Ann: 2201/60 or 36.68 kr
 Bo: -41/12 or -3.42 kr
 Cia: -499/15 or -33.27 kr
@@ -33,7 +33,7 @@ ten is not an amount
 nobody shares Ann;10;
 a line needs payer;amount;sharers: Ann;10
 
---- board.fri
+--- programs/board.fri
 x../.../...
 x../.o./...
 xx./.o./...
@@ -45,7 +45,7 @@ xxo/oox/xo.
 xxo/oox/xox
 681 games, won 498, lost 0
 
---- cafe.fri
+--- programs/cafe.fri
 tea: 40.00 kr
 coffee: 27.50 kr
 total: 67.50 kr
@@ -54,29 +54,29 @@ only 2 coffee left
 can't read this line: two tea
 there is no dan.txt
 
---- calc.fri
+--- programs/calc.fri
 2 * (3 + 4) - 5 = 9
 10 - 3 - 2 = 5
 2 * (3 + 4: a ) is missing
 7 +: something is missing at the end
 2 3: did not expect number
 
---- crosses.fri
+--- programs/crosses.fri
 (0 -> Cross, 1 -> Cross, 2 -> Cross, 3 -> Nought, 4 -> Nought, 5 -> Free, 6 -> Free, 7 -> Free, 8 -> Free)
 
---- div.fri
+--- programs/div.fri
 6 7 "b" "nothing"
 
---- drawing.fri
+--- programs/drawing.fri
 sky: 12.56636 Circle -> (center -> Point -> (x -> 5, y -> 5), radius -> 2, style -> Style -> (border -> (color -> Color -> (blue -> 0, green -> 0, red -> 0), width -> 3), fill -> Color -> (blue -> 0, green -> 0, red -> 0)))
 ground: 12 Group -> (0 -> Box -> (corner -> Point -> (x -> 0, y -> 0), height -> 3, style -> Style -> (border -> (color -> Color -> (blue -> 0, green -> 0, red -> 0), width -> 1), fill -> Color -> (blue -> 0, green -> 0, red -> 255)), width -> 4), 1 -> Label -> (at -> Point -> (x -> 1, y -> 1), color -> Color -> (blue -> 0, green -> 0, red -> 255), says -> "home"))
 
---- edge.fri
+--- programs/edge.fri
 <a.txt: hi>
 saved
 nothing to save
 
---- expenses2.fri
+--- programs/expenses2.fri
 <january-report.txt: food: 202 kr
 travel: 100 kr
 total: 302 kr>
@@ -93,13 +93,13 @@ no rate for XXX
 == may
 can't find may.txt
 
---- fetch.fri
+--- programs/fetch.fri
 <cache.txt: page a>
 page a
 b.com: no answer
 done
 
---- funcs.fri
+--- programs/funcs.fri
 11 15
 hello Jim
 read 7
@@ -111,7 +111,7 @@ trying
 trying
 error 404
 
---- json.fri
+--- programs/json.fri
 {"name": "bolt", "note": null, "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}}
 ["a \"quoted\" word", [], {}]
 problem: expected , or ] but found the end
@@ -119,12 +119,12 @@ problem: expected : but found 1
 problem: expected true
 problem: there is something after the end
 
---- kingdom.fri
+--- programs/kingdom.fri
 World -> (turn -> 2, "Ann" -> Player -> (gold -> 10, "Lund" -> City -> (people -> 40, work -> Building -> (crew -> 3, left -> 2, what -> "wall"), "grain" -> 12), "Ystad" -> City -> (people -> 12, work -> Idle)), "Bo" -> Player -> (gold -> 3))
 Ann has no city Malmo
 there is no player Cia
 
---- kiosk.fri
+--- programs/kiosk.fri
 orders: ("Ann" -> ("cake" -> 1, "tea" -> 2), "Bo" -> ("coffee" -> 1, "tea" -> 1))
 Ann pays 70 kr
 Bo pays 45 kr
@@ -134,7 +134,7 @@ tea: Item -> (count -> 2, price -> 20)
 only 1 coffee left
 only 2 tea left
 
---- lists.fri
+--- programs/lists.fri
 3 2 0
 3 2 1
 0 1 2 3 3
@@ -145,7 +145,7 @@ failed: empty line
 1 items
 bolt 5 2
 
---- lits.fri
+--- programs/lits.fri
 small 1
 large 3
 odd 2
@@ -158,25 +158,25 @@ the key
 lamp
 yes
 
---- loops.fri
+--- programs/loops.fri
 hello from up
 x: down
 (0 -> 1, 1 -> 2)
 "two" is not a whole number
 12 ([(i -> 1, j -> 1)] -> (a -> 2, b -> 3), [(i -> 2, j -> 0)] -> (a -> 3, b -> 3)) (0 -> 0, 1 -> 1, 2 -> 4, 3 -> 9, 4 -> 16, 5 -> 25, 6 -> 36, 7 -> 49) 6 (0 -> 1, 1 -> 0, 2 -> 3, 3 -> 0) (1 -> "\"two\" is not a whole number", 3 -> "\"four\" is not a whole number")
 
---- main.fri
+--- programs/main.fri
 stock is now worth 15
 only 3 left
 there is no gear
 
---- maptest.fri
+--- programs/maptest.fri
 bolt: 10
 gear: 7
 nut: 3
 all map checks passed
 
---- notes.fri
+--- programs/notes.fri
 GET /notes 200 
 <notes.txt: 1 milk>
 POST /notes 201 1
@@ -199,13 +199,13 @@ DELETE /notes 405 DELETE doesn't work here
 GET /x 404 there is no such page
 GET /notes 200 2. ham
 
---- order.fri
+--- programs/order.fri
 lamp comes with Post in 5 days
 chair came back: too low
 22222, 91 to pay
 invoice 31, due in 30 days
 
---- ors.fri
+--- programs/ors.fri
 try later
 try later
 broken
@@ -214,37 +214,37 @@ weekend
 weekday
 true false
 
---- patterns.fri
+--- programs/patterns.fri
 (0 -> 0, 1 -> 1, 2 -> 9, 3 -> 9) (0 -> 1, 1 -> 1, 2 -> 500, 3 -> "Text -> \"bad\"") (0 -> 5, 1 -> 1, 2 -> 7, 3 -> 7)
 (0 -> -1, 1 -> 1, 2 -> 1, 3 -> -1) (0 -> Status -> 1, 1 -> 1) (0 -> 2, 1 -> 2, 2 -> 4, 3 -> 4)
 a2 [abc has no two parts] y nothing (0 -> 3, 1 -> 0, 2 -> 0) 5
 (0 -> "starts red", 1 -> "ends green", 2 -> "not found", 3 -> "down", 4 -> "else") ([Red] -> 3) (1 -> 6) 0 10
 
---- points.fri
+--- programs/points.fri
 3 6 15
 
---- priced.fri
+--- programs/priced.fri
 
---- reasons.fri
+--- programs/reasons.fri
 ("1" -> 1, "x" -> 0) ("1" -> "1", "x" -> "\"x\" is not a whole number") (0 -> -1, 1 -> 1, 2 -> 500)
 Wrapped -> Down
 ([(i -> 0, j -> 0)] -> 2, [(i -> 0, j -> 1)] -> 2, [(i -> 1, j -> 0)] -> 3) 7 1 Status -> 500
 1000 2 yes no Down none b Status -> 500
 
---- several.fri
+--- programs/several.fri
 <a.txt: page a>
 page a
 file: no name
 the server said 404
 stopped: Empty
 
---- sides.fri
+--- programs/sides.fri
 problem: nothing there
 bad code
 text: some text
 the code means Unknown
 
---- site.fri
+--- programs/site.fri
 <index.html: <title>All notes</title>
 <h1>All notes</h1>
 <ul>
@@ -286,15 +286,15 @@ cake must start with a title
 >
 shopping links to milk, which is missing
 
---- solve.fri
+--- programs/solve.fri
 
---- sticks.fri
+--- programs/sticks.fri
 7 sticks: leave 4, score 1
 8 sticks: leave 7, score -1
 
---- stock.fri
+--- programs/stock.fri
 
---- tasks.fri
+--- programs/tasks.fri
 there is no task 9
 "x" is not a whole number
 I don't know fly
@@ -302,7 +302,79 @@ add needs a title
 [x] 1 buy milk
 [ ] 2 call Ann
 
---- words.fri
+--- programs/words.fri
 the: 3
 and: 2
+
+--- document/andor.fri
+odd 3, odd 3, 12
+
+--- document/cafe.fri
+tea: 40.00 kr
+coffee: 27.50 kr
+total: 67.50 kr
+still on the shelf: coffee, tea
+only 2 coffee left
+can't read this line: two tea
+there is no dan.txt
+
+--- document/channels.fri
+40 kr, TooMany -> 9, no cake here
+
+--- document/data.fri
+Item -> (count -> 3, name -> "nut") Item -> (count -> 10, name -> "bolt") Item -> (count -> 2, name -> "nut") Status -> 200 Prices -> ("coffee" -> 25, "tea" -> 20) World -> (turn -> 1, "ann" -> Player -> (name -> "Ann")) Object -> ("a" -> Whole -> 5, "b" -> Text -> "x", "c" -> Null) Invoice -> (days -> 30, number -> 7) nut 20
+
+--- document/drinks.fri
+{"ann": "small", "bo": "large"}
+{"tea": 20}
+
+--- document/errs.fri
+small
+
+--- document/fail.fri
+the server said 2
+nothing sorry: Status -> 1 Bad -> (name -> "bb", why -> Status -> 2) the server said 2 a costs b Shape -> "a" ("ann" -> "Lund") not sent yet
+
+--- document/func.fri
+not found, status 5, due in 30 days, &lt;, 3 tea left, longer
+ann is first, with coffee, nobody, 2 of tea, due of in 30 days
+
+--- document/json.fri
+
+--- document/kiosk.fri
+orders: ("Ann" -> ("cake" -> 1, "tea" -> 2), "Bo" -> ("coffee" -> 1, "tea" -> 1))
+Ann pays 70 kr
+Bo pays 45 kr
+cake: Item -> (count -> 3, price -> 30)
+coffee: Item -> (count -> 1, price -> 25)
+tea: Item -> (count -> 2, price -> 20)
+only 1 coffee left
+only 2 tea left
+
+--- document/lay.fri
+("a" -> 3) ([(part -> "b", who -> "ann")] -> "bolt")
+
+--- document/loops.fri
+("tea" -> 20)
+("coffee" -> 60, "tea" -> 40)
+("tea" -> 40)
+("milk" -> "not sold here", "tea" -> "40 kr")
+([(column -> "x", row -> "a")] -> 2, [(column -> "y", row -> "a")] -> 3, [(column -> "y", row -> "b")] -> 6)
+("mon" -> Task -> (name -> "wash", state -> Done))
+Shelf -> ("nut" -> 2, "tea" -> 3)
+("tea" -> 20)
+
+--- document/map.fri
+(0 -> 1, 1 -> 4, 2 -> 9) (0 -> "a", 1 -> "b") a ("b" -> 1) (0 -> 1, 1 -> 3) (0 -> "a", 1 -> "b", 2 -> "c") (0 -> "a", 1 -> "b") (0 -> 1, 1 -> 5)
+
+--- document/meth.fri
+Point -> (x -> 3, y -> 6) 15 x
+
+--- document/passed.fri
+0 kr, no cake, 0 kr
+
+--- document/priced.fri
+
+--- document/sell.fri
+no sale, 1 left, only 3 left, no such thing
 

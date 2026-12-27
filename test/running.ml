@@ -37,5 +37,5 @@ let output_of path =
   | sources, Ok program -> failed_tests sources program
 
 let () =
-  let one path = Printf.printf "--- %s\n%s\n" (Filename.basename path) (output_of path) in
+  let one path = Printf.printf "--- %s\n%s\n" path (output_of path) in
   List.iter one (List.tl (Array.to_list Sys.argv))

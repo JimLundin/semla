@@ -1,0 +1,25 @@
+import terminal
+
+Item ->
+    name -> String
+    price -> Int
+
+Order ->
+    items -> [String] -> Item
+
+prices = stock =>
+    for [name] -> item in stock when item.price > 0 then [name] -> item.price
+
+cheap = orders =>
+    for [who] -> order in orders
+        and [part] -> item in order.items
+    when item.price < 5
+        and item.name != "nut"
+    then [(who -> who, part -> part)] -> item.name
+
+export main = () =>
+    nut = Item -> (name -> "nut", price -> 3)
+    bolt = Item -> (name -> "bolt", price -> 4)
+    d = prices(("a" -> nut))
+    c = cheap(("ann" -> Order -> (items -> ("a" -> nut, "b" -> bolt))))
+    terminal.print!("{d:?} {c:?}")
