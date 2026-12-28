@@ -616,3 +616,16 @@ tea
 tea
 late 7
 8
+
+--- an `or` belongs to the call before it
+from terminal import Print!
+f = x => if x > 0 then x else ?
+export main = () => {
+    a = f(5) or 0 + 1
+    b = f(0) or 7 + 1
+    c = 1 + f(0) or 2 * 3
+    d = f(0) or f(0) or 4 + 1
+    Print!("{a} {b} {c} {d}")
+}
+>>>
+6 8 7 5
