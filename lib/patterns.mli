@@ -2,8 +2,11 @@
 
 type env = Types.slot Program.Names.t
 
-(** The key and the value of what a loop or a pattern goes through. *)
+(** The key and the value of something that is gone through. *)
 val items : State.checker -> wrong:(Types.t -> unit) -> Types.t -> Types.t * Types.t
+
+(** The values that a type stands for, if all of them are written out. *)
+val literals : State.checker -> Types.t -> Types.t list
 
 (** What the patterns in one place say about the value there. [`All] of the values have to fit one of them,
     [`All_but_rest] says that another arm takes what is left, and with [`Some] the others go somewhere else.

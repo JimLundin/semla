@@ -9,7 +9,7 @@ let asked c (l : Show.letters) =
     let asks = Show.asks_of c u in
     let is_called = List.length (List.filter (function Called_with _ -> true | _ -> false) asks) in
     let has = function
-      | Has name -> Some (Printf.sprintf "%s -> %s" name (Show.show c l (Unknown (Field (u, name)))))
+      | Has name -> Some (Printf.sprintf ".%s => %s" name (Show.show c l (Unknown (Field (u, name)))))
       | Can (name, takes) -> Some (Printf.sprintf "%s: %s" name (Show.call_of c l takes (Result (u, name, takes))))
       | _ -> None
     in
@@ -41,7 +41,7 @@ let asked c (l : Show.letters) =
   in
   go 0
 
-(** [cheap: [K] -> A => [K] -> A], and under it what [A] must have. It gets its letters before what is inside. *)
+(** [cheap: (K => A ?) => (K => A ?)], and under it what [A] must have. It gets its letters before what is inside. *)
 let describe c l key =
   let outcome = Must.find c.table key ~why:"it was worked out" in
   let { value; title; _ } = Must.find c.codes key.code.id ~why:"it was worked out" in
@@ -91,7 +91,11 @@ let of_hint c l (hint : hint) =
     | Function codes -> List.exists (function Signature _ -> false | _ -> true) codes
     | _ -> false
   in
-  let shown = Show.distinct (List.map (Show.show c l) (List.filter (fun t -> not (is_there t)) types)) in
+  let show =
+    let is_alone = Reasons.is_empty hint.fails && Reaches.is_empty hint.reaches in
+    if is_alone then Show.show c l else Show.show_simple c l
+  in
+  let shown = Show.distinct (List.map show (List.filter (fun t -> not (is_there t)) types)) in
   let shown =
     match shown with
     | _ :: _ :: _ ->
@@ -99,9 +103,14 @@ let of_hint c l (hint : hint) =
         List.filter (fun t -> t <> "()" && not (has_number && t = "Int")) shown
     | _ -> shown
   in
-  let type_ = if types = [] then "never" else String.concat " | " shown in
+  let type_ =
+    match shown with
+    | [] -> if types = [] then "never" else ""
+    | [ one ] -> one
+    | several -> "{ " ^ String.concat ", " several ^ " }"
+  in
   let after mark text = if text = "" then "" else mark ^ text in
-  let rest = after " ? " (Show.show_fails c l hint.fails) ^ after " ! " (Show.show_reaches c hint.reaches) in
+  let rest = after " " (Show.show_fails c l hint.fails) ^ after " ! " (Show.show_reaches c hint.reaches) in
   if rest = "" && (hint.known || type_ = "") then None
   else Some (": " ^ (if type_ = "" then "a function" else type_) ^ rest)
 

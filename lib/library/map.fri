@@ -1,102 +1,136 @@
-// What every map has. What makes one value of a map goes
-// through all of it.
+// What every map has. `take`, the first row and all others,
+// and `put` are built in.
 
-[].len = items =>
-    result =
-        for _ -> _ in items
-        from count = 0
-        then all -> count + 1
-    result.all
+Map with {
+    // goes through the rows in the order of their keys, and
+    // carries one value along
+    items.fold(start, step) => {
+        match items.take() {
+            row => {
+                next = step!(start, row.key, row.value)?
+                row.rest.fold!(next, step)?
+            }
+            ...? => start
+        }
+    }
 
-// goes through a map in the order of its keys, and carries
-// one value along
-[].fold = (items, start, step) =>
-    result =
-        for _ -> item in items
-        from so_far = start
-        then all -> step(so_far, item)
-    result.all
+    // a new value for every key
+    items.change(step) => {
+        items.fold!((), (new, key, item) => {
+            value = step!(key, item)?
+            new.put(key, value)
+        })?
+    }
 
-[].sum = numbers =>
-    result =
-        for _ -> n in numbers
-        from total = 0
-        then all -> total + n
-    result.all
+    // a map for every key, put together. Two of them can't
+    // have the same key.
+    items.build(step) => {
+        items.fold!((), (all, key, item) => {
+            new = step!(key, item)?
+            new.each((name, _) => assert(not all(name)))
+            (...all, ...new)
+        })?
+    }
 
-[].contains = (items, wanted) =>
-    result =
-        for _ -> item in items
-        when item == wanted
-        from found = 0
-        then found -> 1
-    result.found == 1?
-    ()
+    // a map for every name that the step gives
+    items.group(step) => {
+        items.fold!((), (groups, key, item) => {
+            name = step!(key, item)?
+            same = groups(name) or ()
+            groups.put(name, same.put(key, item))
+        })?
+    }
 
-[].join = (texts, between) =>
-    result =
-        for _ -> part in texts
-        from (text -> text, mark -> mark) = (
-            text -> ""
-            mark -> ""
+    // what passes a test
+    items.pick(test) => {
+        items.fold!((), (kept, key, item) =>
+            if test!(key, item) then kept.put(key, item) else kept
         )
-        then all -> (
-            text -> "{text}{mark}{part}"
-            mark -> between
-        )
-    result.all.text
+    }
 
-[].first =
-    ([_] -> item, ...) => item
-    ()                 => "the map is empty"?
+    // does something for every key
+    items.each(step) => {
+        items.fold!((), (_, key, item) => {
+            step!(key, item)?
+            ()
+        })?
+    }
 
-// both leave every value its key
-[].skip = (items, n) => when items then
-    ([_] -> _, ...rest) =>
-        when n > 0
-        then rest.skip(n - 1)
-        else items
-    () => ()
+    items.len() => items.fold(0, (n, _, _) => n + 1)
+    items.sum() => items.fold(0, (sum, _, n) => sum + n)
 
-[].keep = (items, n) => when items then
-    ([key] -> item, ...rest) =>
-        when n > 0
-        then ([key] -> item, ...rest.keep(n - 1))
-        else ()
-    () => ()
+    items.contains(wanted) => {
+        found = items.pick((_, item) => item == wanted?)
+        found.len() > 0?
+        ()
+    }
 
-// the keys are whole numbers from 0, so `start` must have
-// such keys already
-add_all = (start, items) =>
-    result =
-        for _ -> item in items
-        from so_far = (count -> start.len(), made -> start)
-        then all -> (
-            count -> so_far.count + 1
-            made -> (...so_far.made, [so_far.count] -> item)
-        )
-    result.all.made
+    texts.join(between) => {
+        all = texts.fold((), (all, _, text) => {
+            match all(0) {
+                before => (0 => "{before}{between}{text}")
+                ...? => (0 => text)
+            }
+        })
+        all(0) or ""
+    }
 
-[].push = (items, item) =>
-    add_all(add_all((), items), (0 -> item))
+    items.first() => {
+        row = items.take() or "the map is empty"?
+        row.value
+    }
 
-// values that are equal keep their order
-[].sort = (items, before) => when items then
-    () => ()
-    ([_] -> middle, ...rest) =>
-        smaller =
-            for [at] -> item in rest
-            when before(item, middle)
-            then [at] -> item
-        others =
-            for [at] -> item in rest
-            when not before(item, middle)
-            then [at] -> item
-        start = add_all(smaller.sort(before), (0 -> middle))
-        add_all(start, others.sort(before))
+    // without the first ones
+    items.skip(n) => {
+        match items.take() {
+            row => if n > 0 then row.rest.skip(n - 1) else items
+            ...? => ()
+        }
+    }
 
-// what is left keeps its key
-[].remove = (items, key) =>
-    for [at] -> item in items
-    when at != key
-    then [at] -> item
+    // only the first ones
+    items.keep(n) => {
+        match items.take() {
+            row => {
+                rest = row.rest
+                if n > 0
+                then rest.keep(n - 1).put(row.key, row.value)
+                else ()
+            }
+            ...? => ()
+        }
+    }
+
+    items.remove(key) => items.pick((at, _) => at != key?)
+
+    // the keys are whole numbers from 0
+    items.push(item) => add_all(add_all((), items), (0 => item))
+
+    // values that are equal keep their order
+    items.sort(before) => {
+        match items.take() {
+            row => {
+                middle = row.value
+                smaller = row.rest.pick((_, item) =>
+                    before(item, middle)?
+                )
+                others = row.rest.pick((_, item) =>
+                    not before(item, middle)?
+                )
+                start = smaller.sort(before).push(middle)
+                add_all(start, others.sort(before))
+            }
+            ...? => ()
+        }
+    }
+}
+
+// the keys of `start` are whole numbers from 0 already
+add_all = (start, items) => {
+    first = (.at => start.len(), .made => start)
+    last = items.fold(first, (so_far, _, item) => (
+        .at   => so_far.at + 1
+        .made => so_far.made.put(so_far.at, item)
+    ))
+    last.made
+}

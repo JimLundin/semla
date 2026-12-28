@@ -9,28 +9,23 @@ type kind =
   | Import
   | Export
   | Private
-  | When
+  | From
+  | With
+  | Match
+  | If
   | Then
   | Else
-  | With
-  | For
-  | In
-  | From
   | And
   | Or
   | Not
   | Open_round
   | Close_round
-  | Open_square
-  | Close_square
   | Open_curly
   | Close_curly
   | Comma
   | Colon
   | Is  (** [=] *)
   | Gives  (** [=>] *)
-  | Holds  (** [->] *)
-  | One_of  (** [<-] *)
   | Ampersand
   | Bar
   | Question

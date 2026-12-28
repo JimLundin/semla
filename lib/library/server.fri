@@ -1,10 +1,10 @@
-export next!: Int => (
-    verb -> String
-    path -> String
-    body -> String
+export Next!: Int => (
+    .verb => String
+    .path => String
+    .body => String
 )
-export answer!: (
-    (verb -> String, path -> String, body -> String)
+export Answer!: (
+    (.verb => String, .path => String, .body => String)
     Int
     String
 ) => ()

@@ -20,14 +20,22 @@ val letter : letters -> Types.unknown -> is_key:bool -> string
 val distinct : 'a list -> 'a list
 
 val asks_of : State.checker -> Types.unknown -> Types.ask list
+
+(** A value as it is written out. *)
+val literal : State.checker -> Types.literal -> string
+
+(** A type as people read it. *)
 val show : State.checker -> letters -> Types.t -> string
+
+(** With brackets around an arrow. *)
+val show_simple : State.checker -> letters -> Types.t -> string
 
 (** [(A, Int) => B ? E], for a function that isn't known. *)
 val call_of : State.checker -> letters -> Types.t list -> Types.unknown -> string
 
 val function_ : State.checker -> letters -> Types.t list -> Types.outcome -> string
 
-(** The reasons of failures, as after the [?] in a type. Nothing if there are none. *)
+(** The reasons of failures, with their [?], as in a type. Nothing if there are none. *)
 val show_fails : State.checker -> letters -> Types.Reasons.t -> string
 
 (** The effects, as after the [!] in a type. *)

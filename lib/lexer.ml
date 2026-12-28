@@ -7,28 +7,23 @@ type kind =
   | Import
   | Export
   | Private
-  | When
+  | From
+  | With
+  | Match
+  | If
   | Then
   | Else
-  | With
-  | For
-  | In
-  | From
   | And
   | Or
   | Not
   | Open_round
   | Close_round
-  | Open_square
-  | Close_square
   | Open_curly
   | Close_curly
   | Comma
   | Colon
   | Is  (** [=] *)
   | Gives  (** [=>] *)
-  | Holds  (** [->] *)
-  | One_of  (** [<-] *)
   | Ampersand
   | Bar
   | Question
@@ -58,20 +53,20 @@ type token = {
 type comment = { at : Source.place; own_line : bool; column : int; before : int  (** the number of tokens before it *) }
 type t = { tokens : token array; comments : comment list }
 
-let opens = function Open_round | Open_square | Open_curly -> true | _ -> false
-let closes = function Close_round | Close_square | Close_curly -> true | _ -> false
+let opens = function Open_round | Open_curly -> true | _ -> false
+let closes = function Close_round | Close_curly -> true | _ -> false
 
 let words =
   [
     ("import", Import);
     ("export", Export);
     ("private", Private);
-    ("when", When);
+    ("from", From);
+    ("with", With);
+    ("match", Match);
+    ("if", If);
     ("then", Then);
     ("else", Else);
-    ("with", With);
-    ("for", For);
-    ("in", In);
     ("and", And);
     ("or", Or);
     ("not", Not);
@@ -83,16 +78,12 @@ let marks =
     ("...", Rest);
     ("..", Up_to);
     ("=>", Gives);
-    ("->", Holds);
-    ("<-", One_of);
     ("==", Equal);
     ("!=", Not_equal);
     ("<=", Less_or_equal);
     (">=", Greater_or_equal);
     ("(", Open_round);
     (")", Close_round);
-    ("[", Open_square);
-    ("]", Close_square);
     ("{", Open_curly);
     ("}", Close_curly);
     (",", Comma);
@@ -140,22 +131,6 @@ let text_end text at stop =
   go (at + 1)
 
 let starts_with mark text at stop = at + String.length mark <= stop && String.sub text at (String.length mark) = mark
-
-(** [from] is only a word where a pattern comes after it, as in [from sum = 0]. Anywhere else it is a name. *)
-let mark_from tokens =
-  let is_word at =
-    at + 1 < Array.length tokens
-    &&
-    let next = tokens.(at + 1) in
-    match next.kind with
-    | _ when next.first -> false
-    | Name _ | Capital _ -> true
-    | Open_round -> next.place.start > tokens.(at).place.stop
-    | _ -> false
-  in
-  Array.mapi
-    (fun at token -> if token.kind = Name "from" && is_word at then { token with kind = From } else token)
-    tokens
 
 let read_part ~file text start stop =
   let tokens = ref [] and count = ref 0 and comments = ref [] in
@@ -216,15 +191,15 @@ let read_part ~file text start stop =
     push kind at ending
   in
   let mark at =
-    let ends_word at = at >= stop || List.mem text.[at] [ ' '; '\n'; '\r' ] in
-    let fits (mark, kind) =
-      (* `a <-1` is a comparison with -1 *)
-      starts_with mark text at stop && (kind <> One_of || ends_word (at + 2))
-    in
-    match List.find_opt fits marks with
+    match List.find_opt (fun (mark, _) -> starts_with mark text at stop) marks with
     | Some (mark, kind) -> push kind at (at + String.length mark)
     | None ->
-        let help = if text.[at] = ';' then Some "start a new line instead" else None in
+        let help =
+          match text.[at] with
+          | ';' -> Some "start a new line instead"
+          | '[' | ']' -> Some "a map is written with `( )`, and asked with `prices(\"tea\")`"
+          | _ -> None
+        in
         Diagnostic.error ?help (place at (at + 1)) (Printf.sprintf "`%c` means nothing in Rostfri" text.[at])
   in
   let is_raw at =
@@ -251,6 +226,6 @@ let read_part ~file text start stop =
         | _ -> mark at)
   in
   go start;
-  { tokens = mark_from (Array.of_list (List.rev !tokens)); comments = List.rev !comments }
+  { tokens = Array.of_list (List.rev !tokens); comments = List.rev !comments }
 
 let read ~file text = read_part ~file text 0 (String.length text)

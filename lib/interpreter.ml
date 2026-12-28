@@ -31,26 +31,26 @@ let rec has_type run (t : ty) (value : Value.t) =
   let has_type = has_type run in
   match (t.is, value) with
   | Int, Number n -> Number.is_whole n
-  | Number, Number _ | String, Text _ | Function _, (Function _ | Outside _) -> true
-  | Choices _, Choice { of_type; _ } -> Hashtbl.find_opt run.program.inner t.place = Some of_type
+  | Number, Number _ | String, Text _ | Function _, (Function _ | Outside _ | Map _) -> true
   | Either all, _ -> List.exists (fun t -> has_type t value) all
   | Named path, _ -> (
       match (Program.find run.program path, value) with
-      | Some (Type { is = { definition = { is = Choices _ | Either _; _ } as definition; _ }; _ }), _ ->
-          has_type definition value
+      | Some (Type { is = { id; definition = { is = Choices _; _ } }; _ }), Choice { of_type; _ } -> id = of_type
+      | Some (Type { is = { definition = { is = Either _; _ } as definition; _ }; _ }), _ -> has_type definition value
       | Some (Type { is = { id; _ }; _ }), Of (other, inside) -> id = other || has_type t inside
       | _ -> false)
-  | Product all, Map { fields; rows } ->
-      let field = function
-        | Field { name; ty; _ } -> Option.fold (Names.find_opt name.name fields) ~none:false ~some:(has_type ty)
-        | Keys (key, item) -> Rows.for_all (fun k v -> has_type key k && has_type item v) rows
+  | Product labels, Map { fields; rows } ->
+      let label ({ name; ty; _ } : label) =
+        Option.fold (Names.find_opt name.name fields) ~none:false ~some:(has_type ty)
       in
-      let is_open = List.exists (function Keys _ -> true | Field _ -> false) all in
-      List.for_all field all
-      && Names.cardinal fields = List.length (List.filter (function Field _ -> true | Keys _ -> false) all)
-      && (is_open || Rows.is_empty rows)
+      List.for_all label labels && Names.cardinal fields = List.length labels && Rows.is_empty rows
   | _, Of (_, inside) -> has_type t inside
   | _ -> false
+
+(** What was made with the name of this type. *)
+let rec made_with id : Value.t -> Value.t option = function
+  | Of (other, inside) -> if other = id then Some inside else made_with id inside
+  | _ -> None
 
 (** The names from around a pattern with its own, if the value fits. *)
 let rec bind run env (pattern : pattern) (value : Value.t) =
@@ -60,6 +60,11 @@ let rec bind run env (pattern : pattern) (value : Value.t) =
   match (pattern.takes, value) with
   | Any t, _ -> only_if (is_a t)
   | Named_as (name, t), _ -> if is_a t then Some (Names.add name.name value env) else None
+  | Choice_is (path, inside), Of (_, plain) -> (
+      match (Program.find run.program path, inside) with
+      | Some (Type { is = { id; _ }; _ }), Some inside -> Option.bind (made_with id value) (bind env inside)
+      | Some (Type { is = { id; _ }; _ }), None -> only_if (made_with id value <> None)
+      | _ -> bind env pattern plain)
   | _, Of (_, inside) -> bind env pattern inside
   | Is_number n, Number other -> only_if (Q.equal n other)
   | Is_text t, Text other -> only_if (t = other)
@@ -80,9 +85,8 @@ let rec bind run env (pattern : pattern) (value : Value.t) =
               Option.map (fun value -> (env, value, Names.remove name.name fields, rows)) value
           | At_number n -> row (Number n)
           | At_text t -> row (Text t)
-          | First key ->
+          | First ->
               let* first, value = Rows.min_binding_opt rows in
-              let* env = bind env key first in
               Some (env, value, fields, Rows.remove first rows)
         in
         let* env = bind env inside value in
@@ -148,7 +152,6 @@ let calculate operator a b =
   | Subtract -> Q.sub a b
   | Multiply -> Q.mul a b
   | Divide -> Q.div a b
-  | Remainder -> Number.remainder a b
 
 let holds comparison order =
   match comparison with
@@ -175,7 +178,7 @@ let add_row run place rows key value =
     Diagnostic.error place (Printf.sprintf "the key %s is already taken" (Value.write run.program key));
   Rows.add key value rows
 
-(** Changes a field, or something deeper. *)
+(** Changes a label, or something deeper. *)
 let rec change path new_ (value : Value.t) : Value.t =
   match (path, value) with
   | [], _ -> new_
@@ -183,10 +186,18 @@ let rec change path new_ (value : Value.t) : Value.t =
   | (name : name) :: path, Map { fields; rows } ->
       let inside =
         if path = [] then new_
-        else change path new_ (Must.some (Names.find_opt name.name fields) ~why:"the field is there")
+        else change path new_ (Must.some (Names.find_opt name.name fields) ~why:"the label is there")
       in
       Map { fields = Names.add name.name inside fields; rows }
-  | _ -> Value.impossible "a field of something without fields"
+  | _ -> Value.impossible "a label of something without labels"
+
+(** What a value has with this label. *)
+let label_of (value : Value.t) (name : name) =
+  match (Value.plain value : Value.t) with Map { fields; _ } -> Names.find_opt name.name fields | _ -> None
+
+(** A new map for the one in [whole], made with the same names of types. *)
+let rec with_names (whole : Value.t) (made : Value.t) : Value.t =
+  match whole with Of (id, inside) -> Of (id, with_names inside made) | _ -> made
 
 (* --- expressions *)
 
@@ -213,26 +224,28 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
   | Access (inside, name) -> (
       match Program.meaning run.program e with
       | None -> (
-          match Value.plain (value inside) with
-          | Map { fields; _ } -> Must.some (Names.find_opt name.name fields) ~why:"the field is there"
-          | _ -> Value.impossible "a field of something without fields")
+          match label_of (value inside) name with
+          | Some found -> found
+          | None -> Value.impossible "a label that isn't there")
       | meaning -> top run meaning)
   | Call { f; args; _ } -> (
       match (Program.meaning run.program f, f.it, args) with
       | Some Assert, _, [ test ] -> check run env test
       | None, Access (first, name), _ -> (
-          let first = value first in
+          let whole = value first in
           let args = List.map value args in
-          let found, first = method_of run name first in
+          match label_of whole name with
+          | Some f -> call run ~last e.place f args
+          | None -> (
+          let found, first = method_of run name whole in
           match found.body with
+          | Built_in Put -> with_names whole (built_in e.place Program.Put (first :: args))
           | Built_in f -> built_in e.place f (first :: args)
-          | Written f -> call run ~last e.place (eval run Names.empty f) (first :: args))
+          | Written f -> call run ~last e.place (eval run Names.empty f) (first :: args)))
       | _ ->
           let f = value f in
           call run ~last e.place f (List.map value args))
-  | Lookup (map, key) -> (
-      let rows = Value.rows (value map) in
-      match Rows.find_opt (value key) rows with Some found -> found | None -> nothing_fits ())
+  | Effect_name _ -> top run (Program.meaning run.program e)
   | Negate e -> Number (Q.neg (number e))
   | Calculate (operator, a, b) ->
       let a = number a in
@@ -254,22 +267,18 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
   | Fail reason -> raise (Left (value reason))
   | Pass ({ it = Call _; _ } as call) when last -> eval run ~last env call
   | Pass e -> ( try value e with Failed reason -> raise (Left reason))
-  | When { ask; branches = { then_; else_; with_ } } -> (
-      match answering run env with_ (fun () -> question run env ask) with
-      | inside, found -> branch run ~last inside found (Option.value then_ ~default:(Arms []))
-      | exception Failed reason -> Option.fold else_ ~none:Value.nothing ~some:(branch run ~last env reason))
-  | For { loops; ask; carry; branches } -> loop run env e.place loops ask carry branches
-  | Row { key; value = item; so_far } -> (
-      let key = match key with With_key key -> Either.Left (value key) | With_name name -> Either.Right name.name in
-      let item : Value.t =
-        match so_far with
-        | None -> value item
-        (* The loop knows what this key has so far. *)
-        | Some names ->
-            Function
-              { arms = [ { at = names.from; rest = false; choices = [ [ names ] ]; body = item } ]; around = env }
+  | If { test; then_; else_ } -> (
+      match value test with
+      | (_ : Value.t) -> eval run ~last env then_
+      | exception Failed _ -> Option.fold else_ ~none:Value.nothing ~some:(eval run ~last env))
+  | Match { ask; answers; failures; effects } -> (
+      let take arms found =
+        let env, e = choose run env arms [ found ] in
+        eval run ~last env e
       in
-      match key with Left key -> Value.of_rows (Rows.singleton key item) | Right name -> Value.record [ (name, item) ])
+      match answering run env effects (fun () -> value ask) with
+      | found -> if answers = [] then found else take answers found
+      | exception Failed reason when failures <> [] -> take failures reason)
   | Function arms -> Function { arms; around = env }
   | Block all -> steps run ~last env all
 
@@ -313,16 +322,17 @@ and make run (meaning : Program.meaning option) inside : Value.t =
       Of (id, with_defaults run definition value)
   | _ -> Value.impossible "something made from a name without a type"
 
-(** Adds the fields that were left out. *)
+(** Adds the labels that were left out. *)
 and with_defaults run (definition : ty) (value : Value.t) =
   match (definition.is, value) with
-  | Product all, Map { fields; rows } ->
-      let add fields = function
-        | Field { name; default = Some default; _ } when not (Names.mem name.name fields) ->
+  | Product labels, Map { fields; rows } ->
+      let add fields ({ name; default; _ } : label) =
+        match default with
+        | Some default when not (Names.mem name.name fields) ->
             Names.add name.name (eval run Names.empty default) fields
         | _ -> fields
       in
-      Value.Map { fields = List.fold_left add fields all; rows }
+      Value.Map { fields = List.fold_left add fields labels; rows }
   | _ -> value
 
 (** What is written out wins over [...], and a later [...] wins over an earlier one. *)
@@ -334,15 +344,6 @@ and record run env all =
         let place = key.place in
         let key = value key in
         (spread, add_row run place written key (value e), changes)
-    | Rows e -> (
-        match value e with
-        | Map more ->
-            let fields, rows = spread in
-            let add key item rows = add_row run e.place rows key item in
-            ( (Names.union (fun _ _ field -> Some field) fields more.fields, rows),
-              Rows.fold add more.rows written,
-              changes )
-        | _ -> Value.impossible "a loop that gives no map")
     | Spread e -> (
         let later _ _ value = Some value in
         match (spread, Value.plain (value e)) with
@@ -369,7 +370,11 @@ and call run ~last place (f : Value.t) args =
       | Diagnostic.Error error when is_library run error.place && not (is_library run place) ->
           (* Whoever called the library made the mistake. *)
           raise (Diagnostic.Error { error with place; help = None }))
-  | _ -> Value.impossible "a call of something that is no function"
+  | _ -> (
+      match (Value.plain f, args) with
+      | Map { rows; _ }, [ key ] -> (
+          match Rows.find_opt key rows with Some found -> found | None -> nothing_fits ())
+      | _ -> Value.impossible "a call of something that is no function")
 
 and body run around arms args =
   let env, e = choose run around arms args in
@@ -378,37 +383,18 @@ and body run around arms args =
 and built_in place f args =
   try Built_in.call f args with Built_in.Wrong { message; help } -> Diagnostic.error place message ?help
 
-(* --- when and for *)
-
-(** The names that the parts of a question give, and the value of the last one. *)
-and question run env ask =
-  let one (env, _) { fits; value } =
-    let found = eval run env value in
-    match fits with
-    | None -> (env, found)
-    | Some pattern -> ( match bind run env pattern found with Some env -> (env, found) | None -> nothing_fits ())
-  in
-  List.fold_left one (env, Value.nothing) ask
-
-and branch run ~last env found = function
-  | Gives e -> eval run ~last env e
-  | Arms [] -> found
-  | Arms arms ->
-      let env, e = choose run env arms [ found ] in
-      eval run ~last env e
+(* --- match *)
 
 (** Runs something, and answers what it asks the world outside. What has no arm here goes on outwards. *)
-and answering : 'a. t -> Value.t Names.t -> answer list -> (unit -> 'a) -> 'a =
- fun run env with_ go ->
+and answering : 'a. t -> Value.t Names.t -> effect_arm list -> (unit -> 'a) -> 'a =
+ fun run env effects go ->
   let arms_for (effect_ : signature Program.named) =
-    let is_for { effect_ = { library; called }; _ } =
-      match Program.effect_of run.program library called with
-      | Some other -> Program.same_effect effect_ other
-      | None -> false
+    let is_for (arm : effect_arm) =
+      Option.fold (Program.effect_of run.program arm.effect_) ~none:false ~some:(Program.same_effect effect_)
     in
-    List.filter is_for with_ |> List.map (fun (answer : answer) -> answer.arm)
+    List.filter is_for effects |> List.map (fun (own : effect_arm) -> own.arm)
   in
-  if with_ = [] then go ()
+  if effects = [] then go ()
   else
     match go () with
     | result -> result
@@ -417,57 +403,6 @@ and answering : 'a. t -> Value.t Names.t -> answer list -> (unit -> 'a) -> 'a =
         | answer -> Effect.Deep.continue k answer
         (* A [?] in the arm fails the call that asked. *)
         | exception (Left reason | Failed reason) -> Effect.Deep.discontinue k (Failed reason))
-
-and loop run env place loops ask carry ({ then_; else_; with_ } as branches) =
-  let start = Option.map (fun carry -> eval run env carry.start) carry in
-  let fields =
-    ref
-      (match start with
-      | Some start -> Names.of_list (List.map (fun n -> (n, start)) (row_names branches))
-      | None -> Names.empty)
-  in
-  let rows = ref Rows.empty in
-  (* What a row gives with [from] is a function of what its key has so far. *)
-  let next so_far (item : Value.t) =
-    match item with
-    | Function { arms; around } ->
-        let env, e = choose run around arms [ so_far ] in
-        eval run env e
-    | _ -> Value.impossible "a row that doesn't know what is there so far"
-  in
-  let add_field name item =
-    let so_far = Must.some (Names.find_opt name !fields) ~why:"every row with a name has a start" in
-    fields := Names.add name (next so_far item) !fields
-  in
-  let add_item key item =
-    rows :=
-      match start with
-      | None -> add_row run place !rows key item
-      | Some start -> Rows.add key (next (Option.value (Rows.find_opt key !rows) ~default:start) item) !rows
-  in
-  let add : Value.t -> unit = function
-    | Map more ->
-        Names.iter add_field more.fields;
-        Rows.iter add_item more.rows
-    | _ -> ()
-  in
-  let ask_for env go = answering run env with_ go in
-  let row outer as_it_was =
-    match ask_for env (fun () -> question run outer ask) with
-    | inside, found -> add (Option.fold then_ ~none:as_it_was ~some:(branch run ~last:false inside found))
-    | exception Failed reason -> Option.iter (fun else_ -> add (branch run ~last:false outer reason else_)) else_
-  in
-  let rec through inside as_it_was = function
-    | [] -> row inside as_it_was
-    | { key; item; source } :: rest ->
-        let one k value =
-          let names = Option.bind (bind run inside key k) (fun names -> bind run names item value) in
-          Option.iter (fun names -> through names (Value.of_rows (Rows.singleton k value)) rest) names
-        in
-        Rows.iter one (Value.rows (ask_for env (fun () -> eval run inside source)))
-  in
-  through env Value.nothing loops;
-  Value.Map { fields = !fields; rows = !rows }
 
 (* --- whole programs *)
 
@@ -527,7 +462,7 @@ let run ?wait (program : Program.t) world : outcome =
       Result.bind (work_out_values run world) (fun () -> call_top run world { name = called; at })
   | _ ->
       let place : place = { file = Must.last program.order ~why:"a program has a file"; start = 0; stop = 0 } in
-      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () => ..`")
+      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () => { .. }`")
 
 let test program world : ((string * outcome) list, Diagnostic.t) result =
   let run = start program in

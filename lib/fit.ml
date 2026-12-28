@@ -9,8 +9,16 @@ let farthest = 6
 
 (* --- types that are written *)
 
+(** The number of choices of a type, if none of them holds anything. Then all its values are known. *)
+let count_of_values c t =
+  match t with
+  | Named id -> (
+      match (type_named c id).is.definition.is with
+      | Choices all when List.for_all (fun (one : Syntax.choice) -> one.holds = None) all -> Some (List.length all)
+      | _ -> None)
+  | _ -> None
+
 let rec written c ?this (t : Syntax.ty) =
-  let written = written c ?this in
   match t.is with
   | Int -> Int
   | Number -> Number
@@ -20,36 +28,38 @@ let rec written c ?this (t : Syntax.ty) =
       | { from = None; name = { name = "This"; _ } }, Some this, _ -> this
       | _, _, Some (Type t) -> Named t.is.id
       | _ -> Any)
-  | Choices _ -> Option.fold (Hashtbl.find_opt c.program.inner t.place) ~none:Any ~some:(fun id -> Named id)
-  | Either all -> joined (List.map written all)
+  | Choices _ -> Any
+  | Either all -> joined (List.map (written c ?this) all)
   | Product [] -> nothing
-  | Product rows -> (
-      let fields =
-        List.filter_map
-          (function Syntax.Field { name; ty; _ } -> Some (name.name, written ty) | Syntax.Keys _ -> None)
-          rows
-      in
-      let keys =
-        List.find_map
-          (function Syntax.Keys (key, value) -> Some (written key, written value) | Syntax.Field _ -> None)
-          rows
-      in
-      match (fields, keys) with
-      | [], Some (key, value) -> Map (key, value)
-      | _ -> Record { fields = List.sort (fun (a, _) (b, _) -> compare a b) fields; keys })
+  | Product labels ->
+      let label ({ name; ty; _ } : Syntax.label) = (name.name, held c ?this ty) in
+      Record (List.sort (fun (a, _) (b, _) -> compare a b) (List.map label labels))
   | Function signature ->
       Hashtbl.replace c.signatures t.place signature;
       Function [ Signature (t.place, this) ]
 
+and held c ?this (t : Syntax.ty) =
+  let map key gives make =
+    let key = written c ?this key in
+    make key (held c ?this gives)
+  in
+  match t.is with
+  | Function { takes = [ key ]; gives; fails = Some { is = Product []; _ }; reaches = [] } ->
+      map key gives (fun key item -> Map (key, item))
+  | Function { takes = [ key ]; gives; fails = None; reaches = [] } when count_of_values c (written c ?this key) <> None
+    ->
+      map key gives (fun key item -> Total (key, item))
+  | _ -> written c ?this t
+
 let made_of c id =
-  match (type_named c id).is.definition with { is = Choices _; _ } -> Named id | definition -> written c definition
+  match (type_named c id).is.definition with { is = Choices _; _ } -> Named id | definition -> held c definition
 
 let base c t =
   let rec go steps t =
     match settled c t with
     | Named id as t when steps > 0 -> (
         match made_of c id with
-        | (Map _ | Int | Number | Text | Record _) as made -> made
+        | (Map _ | Total _ | Int | Number | Text | Record _) as made -> made
         | Named other when other <> id -> go (steps - 1) (Named other)
         | _ -> t)
     | t -> t
@@ -75,10 +85,8 @@ let rec exists c test t =
   test t
   ||
   match t with
-  | Map (key, value) | Rows (key, value) -> exists key || exists value
-  | Record { fields; keys } ->
-      List.exists (fun (_, t) -> exists t) fields
-      || Option.fold keys ~none:false ~some:(fun (key, value) -> exists key || exists value)
+  | Map (key, value) | Total (key, value) -> exists key || exists value
+  | Record labels -> List.exists (fun (_, t) -> exists t) labels
   | Joined all -> List.exists exists all
   | Function codes ->
       let around = function Written f -> List.exists (fun (_, slot) -> exists slot.ty) f.around | _ -> false in
@@ -98,17 +106,26 @@ let rec deep c t =
       let go = go (steps - 1) in
       match settled c t with
       | Map (key, value) -> Map (go key, go value)
-      | Rows (key, value) -> Rows (go key, go value)
-      | Record { fields; keys } ->
-          Record
-            {
-              fields = List.map (fun (name, t) -> (name, go t)) fields;
-              keys = Option.map (fun (k, v) -> (go k, go v)) keys;
-            }
+      | Total (key, value) -> Total (go key, go value)
+      | Record labels -> Record (List.map (fun (name, t) -> (name, go t)) labels)
       | Joined all -> join c (List.map go all)
       | t -> t
   in
   go deepest t
+
+and keep c t =
+  match exact c t with
+  | Literal _ as t -> t
+  | Joined all as t when List.for_all is_literal all -> t
+  | Record labels -> Record (List.map (fun (name, t) -> (name, keep c t)) labels)
+  | Written_map rows -> Written_map (List.map (fun (key, t) -> (key, keep c t)) rows)
+  | t -> deep c t
+
+and keep_maps c t =
+  match exact c t with
+  | Written_map _ as t -> keep c t
+  | Record labels -> Record (List.map (fun (name, t) -> (name, keep_maps c t)) labels)
+  | t -> deep c t
 
 and settle c u t =
   match deep c t with
@@ -161,12 +178,10 @@ and fits_here ~settling c given b =
       from_name || match made_of c y with Joined _ as wanted -> fits a wanted | _ -> false)
   | Named x, b -> (
       match made_of c x with Record _ | Function _ -> false | Named same when same = x -> false | made -> fits made b)
-  | Map (k, v), Map (k', v') -> both (k, v) (k', v')
-  | Record x, Record y -> (
-      List.map fst x.fields = List.map fst y.fields
-      && List.for_all Fun.id (List.map2 (fun (_, a) (_, b) -> fits a b) x.fields y.fields)
-      && match (x.keys, y.keys) with None, _ -> true | Some _, None -> false | Some x, Some y -> both x y)
-  | (Function _ as f), Function wanted ->
+  | Map (k, v), Map (k', v') | Total (k, v), (Map (k', v') | Total (k', v')) -> both (k, v) (k', v')
+  | Record x, Record y ->
+      List.map fst x = List.map fst y && List.for_all Fun.id (List.map2 (fun (_, a) (_, b) -> fits a b) x y)
+  | ((Function _ | Map _ | Total _) as f), Function wanted ->
       List.for_all (function Signature (place, this) -> function_fits c ~settling f place this | _ -> true) wanted
   | _ -> false
 
@@ -176,7 +191,7 @@ and fits_quietly c a b = fits ~settling:false c a b
 and function_fits c ~settling f place this =
   let signature = Must.find c.signatures place ~why:"every type of a function is kept" in
   let { gives; fails; reaches } = c.apply c f (List.map (written c ?this) signature.takes) in
-  fits ~settling c gives (written c ?this signature.gives)
+  fits ~settling c gives (held c ?this signature.gives)
   && Reasons.for_all (may_fail c (Option.map (written c ?this) signature.fails)) fails
   && Reaches.for_all (may_reach c signature) reaches
 
@@ -184,16 +199,36 @@ and may_fail c allowed reason =
   match (reason, allowed) with
   | Open _, _ -> true
   | _, None -> false
-  | Plain, Some allowed -> allowed = nothing
+  | (Plain | No_arm _), Some allowed -> allowed = nothing
   | Because t, Some allowed -> fits c t allowed
 
 and may_reach c (signature : Syntax.signature) = function
   | Passed _ -> true
   | Known { at; _ } ->
       let effect_ = Must.find c.effects at ~why:"every effect is kept" in
-      List.exists (fun word -> Program.covers c.program word effect_) signature.reaches
+      let is_it path =
+        match Program.effect_of c.program path with Some other -> Program.same_effect other effect_ | None -> false
+      in
+      List.exists is_it signature.reaches
 
+(* What is written out stays as it is, unless something else comes with it. *)
 and join c types =
+  match List.sort_uniq compare (List.filter (( <> ) Never) (List.map (exact c) types)) with
+  | [ one ] -> one
+  | Written_map first :: _ as all when List.for_all (has_keys_of first) all ->
+      let item (key, _) = (key, join c (List.map (item_for key) all)) in
+      Written_map (List.map item first)
+  | _ :: _ as all when List.for_all (function Joined some -> List.for_all is_literal some | t -> is_literal t) all ->
+      joined all
+  | all -> join_general c all
+
+and has_keys_of rows = function Written_map other -> List.map fst other = List.map fst rows | _ -> false
+
+and item_for key = function
+  | Written_map rows -> Option.value (List.assoc_opt key rows) ~default:Never
+  | _ -> Never
+
+and join_general c types =
   let flat = List.concat_map (fun t -> match settled c t with Joined all -> all | t -> [ t ]) types in
   let any, known = List.partition (( = ) Any) (List.filter (( <> ) Never) flat) in
   (* What is known besides [Any] still has to be right, so it stays next to it. *)
@@ -217,7 +252,7 @@ and two c a b =
   match (a, b) with
   (* These two fit each other, but only one of them says that it isn't sure. *)
   | Some_number, Int | Int, Some_number -> Some Some_number
-  | (Map _ | Record _), _ when a <> b && fits c a b && fits c b a -> by_parts c a b
+  | (Map _ | Total _ | Record _), _ when a <> b && fits c a b && fits c b a -> by_parts c a b
   | _ when fits c a b -> Some b
   | _ when fits c b a -> Some a
   | _ -> by_parts c a b
@@ -225,29 +260,34 @@ and two c a b =
 and by_parts c a b =
   let pair (k, v) (k', v') = (join c [ k; k' ], join c [ v; v' ]) in
   match (a, b) with
-  | Rows (k, v), Rows (k', v') ->
-      let k, v = pair (k, v) (k', v') in
-      Some (Rows (k, v))
-  | Map (k, v), Map (k', v') ->
+  | Total (k, v), Total (k', v') when k = k' -> Some (Total (k, join c [ v; v' ]))
+  | (Map (k, v) | Total (k, v)), (Map (k', v') | Total (k', v')) ->
       let k, v = pair (k, v) (k', v') in
       Some (Map (k, v))
-  | Record x, Record y
-    when List.map fst x.fields = List.map fst y.fields && Option.is_some x.keys = Option.is_some y.keys ->
-      let fields = List.map2 (fun (name, a) (_, b) -> (name, join c [ a; b ])) x.fields y.fields in
-      let keys = match (x.keys, y.keys) with Some x, Some y -> Some (pair x y) | _ -> None in
-      Some (Record { fields; keys })
+  | Record x, Record y when List.map fst x = List.map fst y ->
+      Some (Record (List.map2 (fun (name, a) (_, b) -> (name, join c [ a; b ])) x y))
   | Function x, Function y -> Some (Function (List.sort_uniq compare (x @ y)))
   | _ -> None
+
+(** Whether these keys are all that there can be. *)
+let has_every_key c rows =
+  match rows with
+  | (A_choice { of_type; _ }, _) :: _ -> count_of_values c (Named of_type) = Some (List.length rows)
+  | _ -> false
+
+let widen c rows =
+  let key = join_general c (List.map (fun (key, _) -> general key) rows) in
+  let item = join_general c (List.map snd rows) in
+  if has_every_key c rows then Total (key, item) else Map (key, item)
 
 let rec meets c a b =
   let one a b =
     is_open a || is_open b || fits c a b || fits c b a
     ||
     match (base c a, base c b) with
-    | Map _, Map _ -> true (* both can be empty *)
+    | (Map _ | Total _), (Map _ | Total _) -> true (* both can be empty *)
     | Record x, Record y ->
-        List.map fst x.fields = List.map fst y.fields
-        && List.for_all2 (fun (_, a) (_, b) -> meets c a b) x.fields y.fields
+        List.map fst x = List.map fst y && List.for_all2 (fun (_, a) (_, b) -> meets c a b) x y
     | a, b -> fits c a b || fits c b a
   in
   c.deep <- c.deep + 1;
@@ -256,4 +296,4 @@ let rec meets c a b =
   meets
 
 let rec gives_nothing c t =
-  match settled c t with Never | Any -> true | Map (_, value) -> gives_nothing c value | _ -> false
+  match settled c t with Never | Any -> true | Map (_, value) | Total (_, value) -> gives_nothing c value | _ -> false

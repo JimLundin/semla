@@ -42,9 +42,6 @@ type frame = {
   mutable sent : Syntax.expr list;  (** what that call sends *)
   mutable leaves : Reasons.t;
   mutable reaches : Reaches.t;
-  mutable so_far : (string option * Types.t) list;
-      (** in a loop with [from]: what each row with a name can have, and what those with a key can have *)
-  mutable given : (string option * Types.t * Types.t) list;  (** what its rows gave: the name, the key and the value *)
   work : work;
 }
 
@@ -87,6 +84,7 @@ type checker = {
   mutable stack : frame list;
   mutable deep : int;  (** how deep the comparison of two types is *)
   mutable apply : checker -> Types.t -> Types.t list -> outcome;  (** calls a function. The checker puts it here *)
+  widen : checker -> (literal * Types.t) list -> Types.t;  (** what a written map is when nothing asks for its keys *)
 }
 
 let frame c = Must.first c.stack ~why:"something is being worked out"
@@ -96,7 +94,7 @@ let ask c unknown ask =
   let before = Option.value (Hashtbl.find_opt c.asks unknown) ~default:[] in
   if not (List.mem ask before) then Hashtbl.replace c.asks unknown (List.sort compare (ask :: before));
   match ask with
-  | Has_items | Has_keys | Looked_up _ -> (
+  | Has_items | Looked_up _ -> (
       match Hashtbl.find_opt c.uses unknown with
       | Some uses ->
           (* A method that was called before this may be clear now. *)
@@ -106,8 +104,26 @@ let ask c unknown ask =
   | _ -> ()
 
 (** What an unknown type turned out to be. *)
-let rec settled c = function
-  | Unknown u as t -> ( match Hashtbl.find_opt c.bound u with Some t -> settled c t | None -> t)
+let rec exact c = function
+  | Unknown u as t -> ( match Hashtbl.find_opt c.bound u with Some t -> exact c t | None -> t)
+  | t -> t
+
+let is_literal = function Literal _ -> true | _ -> false
+
+(** The type that a value has when it isn't known which one it is. *)
+let general = function
+  | A_number { is_whole = true; _ } -> Int
+  | A_number _ -> Number
+  | A_text _ -> Text
+  | A_choice { of_type; _ } -> Named of_type
+
+(** As {!exact}, but what is written out counts as any other value. *)
+let settled c t =
+  match exact c t with
+  | Literal one -> general one
+  | Written_map rows -> c.widen c rows
+  | Joined all when List.exists is_literal all ->
+      joined (List.map (function Literal one -> general one | t -> t) all)
   | t -> t
 
 let type_named c id = Dynarray.get c.program.types id

@@ -2,11 +2,13 @@ open Syntax
 module Names = Map.Make (String)
 module Name_set = Set.Make (String)
 
-type built_in = Len | Split | Chars | Contains | To_int | To_number | Divide | Remainder | Round | Abs
+type built_in = Take | Put | Len | Split | Chars | Contains | To_int | To_number | Divide | Remainder | Round | Abs
 type owner = Maps | Texts | Numbers | A of int
 
 let built_in =
   [
+    (Maps, "take", Take);
+    (Maps, "put", Put);
     (Texts, "len", Len);
     (Texts, "split", Split);
     (Texts, "chars", Chars);
@@ -39,15 +41,18 @@ type meaning =
   | Type of type_ named
   | Choice of choice named
   | File of int
+  | Several_choices of choice named list  (** two types have a choice with this name *)
   | Assert
 
 type file = {
   name : string;  (** as it is imported *)
   items : item list;
   is_library : bool;
-  imports : int Names.t;
+  imports : int Names.t;  (** the files that it imports whole *)
+  sources_of : int Names.t;  (** and these too, if only some names are imported *)
   mutable top : meaning Names.t;
   mutable traits : signature named Names.t;
+  mutable picked_traits : int list Names.t;  (** the traits that are imported by their name, and their files *)
 }
 
 type t = {
@@ -55,7 +60,7 @@ type t = {
   files : file array;  (** a place in here is that of a [Source.place] *)
   order : int list;  (** each file after those that it imports, so the last one is what was asked for *)
   types : type_ named Dynarray.t;
-  inner : (place, int) Hashtbl.t;  (** the types inside others that got a name *)
+  fronts : (place, meaning) Hashtbl.t;  (** what stands in front of a method, which knows its type *)
   mutable methods : method_ named list;
   meanings : (int, meaning) Hashtbl.t;  (** of every expression that is a name *)
   used : (int, Name_set.t) Hashtbl.t;  (** the names from around it that a function uses *)
@@ -67,14 +72,19 @@ let main_file program = program.files.(Must.last program.order ~why:"a program h
 let is_start name = name = "main" || String.starts_with ~prefix:"test_" name
 let meaning program (e : expr) = Hashtbl.find_opt program.meanings e.id
 
-let effect_name program (effect_ : signature named) =
-  let file = file program effect_.at in
-  if file.is_library then file.name ^ "." ^ effect_.called else effect_.called
-
 let same_effect (a : signature named) (b : signature named) = a.at = b.at
 
-let covers program (word : name) (effect_ : signature named) =
-  word.name = effect_.called || word.name = (file program effect_.at).name
+(** Whether some file of the program can write it without the name of its file. *)
+let has_short_name program (effect_ : signature named) =
+  let names_it file =
+    match Names.find_opt effect_.called file.top with
+    | Some (Effect found) -> (not file.is_library) && same_effect found effect_
+    | _ -> false
+  in
+  Array.exists names_it program.files
+
+let effect_name program (effect_ : signature named) =
+  if has_short_name program effect_ then effect_.called else (file program effect_.at).name ^ "." ^ effect_.called
 
 let choices_of (definition : ty) = match definition.is with Choices all -> all | _ -> []
 
@@ -86,6 +96,12 @@ let error_ program ?help place = Printf.ksprintf (error ?help program place)
 let not_imported program (name : name) =
   error_ program name.at "`%s` isn't imported" name.name
     ~help:(Printf.sprintf "write `import %s` at the top of the file" name.name)
+
+(** An effect that has this name if its first letter is a capital, as in the older forms. *)
+let with_capital program file name =
+  match Names.find_opt (String.capitalize_ascii name) program.files.(file).top with
+  | Some (Effect effect_) -> Some effect_
+  | _ -> None
 
 (* --- loading *)
 
@@ -106,8 +122,14 @@ let load ~(read : string -> (string, string) result) path =
         errors := !errors @ found;
         None
     | Ok { items; _ } ->
-        let imports = List.fold_left imported Names.empty items in
-        Hashtbl.replace files number { name; items; is_library; imports; top = Names.empty; traits = Names.empty };
+        let sources_of = List.fold_left imported Names.empty items in
+        let is_whole name _ =
+          List.exists (fun (item : item) -> match item.item with Import n -> n.name = name | _ -> false) items
+        in
+        let imports = Names.filter is_whole sources_of in
+        let empty = Names.empty in
+        Hashtbl.replace files number
+          { name; items; is_library; imports; sources_of; top = empty; traits = empty; picked_traits = empty };
         order := number :: !order;
         Some number
   in
@@ -120,13 +142,12 @@ let load ~(read : string -> (string, string) result) path =
   let rec user_file ~loading path text =
     let imported imports (item : item) =
       match item.item with
-      | Import name -> (
+      | (Import name | Import_from (name, _)) when Names.mem name.name imports -> imports
+      | Import name | Import_from (name, _) -> (
           let folder = Filename.dirname path in
           let beside = name.name ^ ".fri" in
           let beside = if folder = Filename.current_dir_name then beside else Filename.concat folder beside in
           let known = if Hashtbl.mem by_path name.name then name.name else beside in
-          if Names.mem name.name imports then
-            wrong name.at (Printf.sprintf "`%s` is imported twice" name.name) ~help:None;
           let found =
             match Hashtbl.find_opt by_path known with
             | Some found -> found
@@ -168,7 +189,7 @@ let load ~(read : string -> (string, string) result) path =
           files;
           order = List.rev !order;
           types = Dynarray.create ();
-          inner = Hashtbl.create 16;
+          fronts = Hashtbl.create 16;
           methods = [];
           meanings = Hashtbl.create 1024;
           used = Hashtbl.create 64;
@@ -180,131 +201,210 @@ let load ~(read : string -> (string, string) result) path =
 let find program (path : path) =
   let here = file program path.name.at in
   let named (file : file) = Names.find_opt path.name.name file.top in
-  match path.from with
-  | None -> named here
-  | Some from -> (
-      match Names.find_opt from.name here.imports with
-      | None -> None
-      | Some file -> (
-          match named program.files.(file) with
-          | Some (Type { exported = true; _ } | Choice { exported = true; _ }) as found -> found
-          | _ -> None))
+  match (Hashtbl.find_opt program.fronts path.name.at, path.from) with
+  | (Some _ as found), _ -> found
+  | None, None -> named here
+  | None, Some from -> (
+      match Option.bind (Names.find_opt from.name here.imports) (fun file -> named program.files.(file)) with
+      | Some (Type { exported = true; _ } | Choice { exported = true; _ } | Effect { exported = true; _ }) as found ->
+          found
+      | _ -> None)
 
-(** Gives a name to every type that has choices, also when it is written inside another one. *)
-let rec add_type program ~exported (name : name) called (definition : ty) =
-  let id = Dynarray.length program.types in
-  let made = { called; at = name.at; exported; is = { id; definition } } in
-  Dynarray.add_last program.types made;
-  Hashtbl.replace program.inner definition.place id;
-  let inside (name : name) (ty : ty) = add_inside program ~exported name (called ^ "." ^ name.name) ty in
-  List.iteri
-    (fun number (choice : Syntax.choice) ->
-      let is = { of_type = id; number; holds = choice.holds } in
-      add_top program choice.name (Choice { called = choice.name.name; at = choice.name.at; exported; is });
-      Option.iter (inside choice.name) choice.holds)
-    (choices_of definition);
-  if choices_of definition = [] then add_inside program ~exported name called definition;
-  made
+let taken program (name : name) = error_ program name.at "`%s` already has a meaning in this file" name.name
 
-and add_inside program ~exported (name : name) called (ty : ty) =
-  match ty.is with
-  | Choices _ ->
-      let (_ : type_ named) = add_type program ~exported name called ty in
-      ()
-  | Product rows ->
-      List.iter
-        (function
-          | Field { name; ty; _ } -> add_inside program ~exported name (called ^ "." ^ name.name) ty
-          | Keys (_, value) -> add_inside program ~exported name (called ^ ".value") value)
-        rows
-  | _ -> ()
-
-and add_top program (name : name) meaning =
+let add_top program (name : name) meaning =
   let file = file program name.at in
-  if Names.mem name.name file.top then error_ program name.at "`%s` already has a meaning in this file" name.name
-  else file.top <- Names.add name.name meaning file.top
+  let add meaning = file.top <- Names.add name.name meaning file.top in
+  match (Names.find_opt name.name file.top, meaning) with
+  | None, _ -> add meaning
+  | Some (Choice other), Choice choice when other.is.of_type <> choice.is.of_type -> add (Several_choices [ other; choice ])
+  | Some (Several_choices others), Choice choice when List.for_all (fun o -> o.is.of_type <> choice.is.of_type) others ->
+      add (Several_choices (others @ [ choice ]))
+  | Some _, _ -> taken program name
+
+let add_type program ~exported (name : name) (definition : ty) =
+  let id = Dynarray.length program.types in
+  let made = { called = name.name; at = name.at; exported; is = { id; definition } } in
+  Dynarray.add_last program.types made;
+  add_top program name (Type made);
+  let choice number (choice : Syntax.choice) =
+    let is = { of_type = id; number; holds = choice.holds } in
+    add_top program choice.name (Choice { called = choice.name.name; at = choice.name.at; exported; is })
+  in
+  List.iteri choice (choices_of definition)
+
+(** Gives a name from another file its meaning here. *)
+let import_name program ~(from : name) file { name; is_effect } =
+  let other = program.files.(file) and here = program.files.(name.at.file) in
+  let is_new () =
+    match Names.find_opt name.name here.top with
+    | None -> true
+    | Some found ->
+        let place =
+          match found with
+          | Value { at; _ } | Effect { at; _ } | Type { at; _ } | Choice { at; _ } -> Some at.file
+          | Local _ | File _ | Several_choices _ | Assert -> None
+        in
+        let first = Option.map (fun file -> program.files.(file).name) place in
+        error_ program name.at "`%s` is imported twice%s" name.name
+          (Option.fold first ~none:"" ~some:(fun first -> Printf.sprintf ", from `%s` and `%s`" first from.name))
+          ~help:
+            (Printf.sprintf "write `import %s`, and then `%s.%s%s`" from.name from.name name.name
+               (if is_effect then "!" else ""));
+        false
+  in
+  let add meaning = if is_new () then here.top <- Names.add name.name meaning here.top in
+  match (Names.find_opt name.name other.top, is_effect) with
+  | Some (Effect { exported = true; _ } as found), true -> add found
+  | Some (Effect { exported = true; _ }), false ->
+      error_ program name.at "`%s` is an effect" name.name ~help:(Printf.sprintf "write `%s!`" name.name)
+  | Some ((Value { exported = true; _ } | Type { exported = true; _ } | Choice { exported = true; _ }) as found), false
+    ->
+      add found
+  | _ -> (
+      match (Names.find_opt name.name other.traits, with_capital program file name.name) with
+      | Some { exported = true; _ }, _ ->
+          let before = Option.value (Names.find_opt name.name here.picked_traits) ~default:[] in
+          here.picked_traits <- Names.add name.name (file :: before) here.picked_traits
+      | _, Some effect_ ->
+          error_ program name.at "an effect starts with a capital" ~help:(Printf.sprintf "write `%s!`" effect_.called)
+      | _ -> error_ program name.at "`%s` exports no `%s`" from.name name.name)
 
 let add_item program (item : item) =
   let named (name : name) is = { called = name.name; at = name.at; exported = item.exported; is } in
+  let source (name : name) =
+    Must.some (Names.find_opt name.name (file program name.at).sources_of) ~why:"every import is read"
+  in
   match item.item with
-  | Import name ->
-      let file = file program name.at in
-      add_top program name (File (Must.some (Names.find_opt name.name file.imports) ~why:"every import is read"))
-  | Type (name, definition) ->
-      add_top program name (Type (add_type program ~exported:item.exported name name.name definition))
+  | Import name -> (
+      match Names.find_opt name.name (file program name.at).top with
+      | Some (File _) -> error_ program name.at "`%s` is imported twice" name.name
+      | _ -> add_top program name (File (source name)))
+  | Import_from (name, all) -> List.iter (import_name program ~from:name (source name)) all
+  | Type (name, definition, _) -> add_type program ~exported:item.exported name definition
   | Trait (name, signature) ->
       let file = file program name.at in
       if Names.mem name.name file.traits then error_ program name.at "there are two traits called `%s`" name.name;
       file.traits <- Names.add name.name (named name signature) file.traits
   | Effect (name, signature) -> add_top program name (Effect (named name signature))
   | Value (name, value) -> add_top program name (Value (named name value))
-  | Method _ -> ()
+  | More _ -> ()
 
 (* --- methods *)
 
-let has_field (definition : ty) name =
+let has_label (definition : ty) name =
   match definition.is with
-  | Product rows -> List.exists (function Field f -> f.name.name = name | Keys _ -> false) rows
+  | Product labels -> List.exists (fun (label : label) -> label.name.name = name) labels
   | _ -> false
 
-let add_method program (item : item) =
+(** The files with a trait of this name that a file can see. *)
+let files_with_trait program ~here name =
+  let file = program.files.(here) in
+  let whole = List.map snd (Names.bindings file.imports) in
+  let is_exported other =
+    match Names.find_opt name program.files.(other).traits with Some trait -> trait.exported | None -> false
+  in
+  let own = if Names.mem name file.traits then [ here ] else [] in
+  let picked = Option.value (Names.find_opt name file.picked_traits) ~default:[] in
+  List.sort_uniq Int.compare (own @ picked @ List.filter is_exported whole)
+
+(** What stands in front of a method belongs to its type, also if another type has a choice with the same name. *)
+let add_front program (type_ : type_ named) (front : pattern) =
+  match front.takes with
+  | Choice_is (({ name = { name; at }; _ } as path), _) -> (
+      let is_named (other : type_ named) = other.is.id = type_.is.id in
+      let rec number at = function
+        | (choice : Syntax.choice) :: rest -> if choice.name.name = name then Some (at, choice) else number (at + 1) rest
+        | [] -> None
+      in
+      match (find program path, number 0 (choices_of type_.is.definition)) with
+      | Some (Type found), _ when is_named found -> ()
+      | _, Some (number, choice) ->
+          let is = { of_type = type_.is.id; number; holds = choice.holds } in
+          let found = { called = name; at = choice.name.at; exported = type_.exported; is } in
+          Hashtbl.replace program.fronts at (Choice found)
+      | _ ->
+          let what = if choices_of type_.is.definition = [] then "isn't" else "is no choice of" in
+          error_ program front.from "`%s` %s `%s`" name what type_.called
+            ~help:"a method starts with a value of its type, or with a name for it")
+  | _ -> ()
+
+let add_method program owner ~is_beside (method_ : Syntax.method_) =
+  let { name; value; is_private } = method_ in
+  let place = name.at in
+  let here = file program place in
+  let is_free = here.is_library in
+  let keeps =
+    match files_with_trait program ~here:place.file name.name with
+    | [ file ] -> Some file
+    | [] ->
+        if not (is_beside || is_free) then
+          error_ program place "`%s` is no trait in this file, and the type isn't from here" name.name
+            ~help:(Printf.sprintf "write a function, or a trait first: `export %s: This => ..`" name.name);
+        None
+    | files ->
+        let names = List.map (fun file -> "`" ^ program.files.(file).name ^ "`") files in
+        error_ program place "`%s` is a trait in %s, and a method can only be one of them" name.name
+          (String.concat " and " names)
+          ~help:"write this method in a file that imports only one of them";
+        None
+  in
+  (match keeps with
+  | Some file when (not is_beside) && file <> place.file ->
+      error_ program place "this file has neither the type nor the trait `%s`" name.name
+        ~help:
+          (Printf.sprintf "write it in `%s`, make a type of your own, or send a function" program.files.(file).name)
+  | _ -> ());
+  let is_same (other : method_ named) =
+    other.called = name.name && other.is.owner = owner && other.is.keeps = keeps && other.is.file = Some place.file
+  in
+  if List.exists is_same program.methods then error_ program place "this type already has a method `%s`" name.name;
+  let is = { owner; keeps; file = Some place.file; is_private; body = Written value } in
+  program.methods <- program.methods @ [ { called = name.name; at = place; exported = true; is } ]
+
+(** What stands before the dot in each arm. *)
+let fronts (method_ : Syntax.method_) =
+  let of_arm arm = List.filter_map (fun patterns -> List.nth_opt patterns 0) arm.choices in
+  match method_.value.it with Function arms -> List.concat_map of_arm arms | _ -> []
+
+let add_methods program (item : item) =
+  let of_type (type_ : type_ named) ~is_beside methods =
+    let one (method_ : Syntax.method_) =
+      List.iter (add_front program type_) (fronts method_);
+      if has_label type_.is.definition method_.name.name then
+        error_ program method_.name.at "`%s` already has a label `%s`" type_.called method_.name.name;
+      add_method program (A type_.is.id) ~is_beside method_
+    in
+    List.iter one methods
+  in
   match item.item with
-  | Method { owner; trait; name; value; is_private } -> (
-      let place = name.at in
-      let here = file program place in
-      let own_trait = Names.mem name.name here.traits in
-      let elsewhere ?(from : name option) () =
-        let place = item.place in
-        match from with
-        | Some from ->
-            error_ program place "this file has neither the type nor the trait `%s`" name.name
-              ~help:(Printf.sprintf "write it in `%s`, make a type of your own, or send a function" from.name)
-        | None ->
-            error_ program place "`%s` is no trait in this file, and the type isn't from here" name.name
-              ~help:(Printf.sprintf "write a function, or a trait first: `export %s: This => ..`" name.name)
-      in
-      let keeps () =
-        match trait with
-        | None -> if own_trait then Some place.file else None
-        | Some from -> (
-            match Names.find_opt from.name here.imports with
-            | None ->
-                not_imported program from;
-                None
-            | Some file ->
-                (match Names.find_opt name.name program.files.(file).traits with
-                | Some { exported = true; _ } -> ()
-                | _ -> error_ program place "`%s` exports no trait `%s`" from.name name.name);
-                Some file)
-      in
-      let add owner =
-        let keeps = keeps () in
-        let is_same (other : method_ named) =
-          other.called = name.name && other.is.owner = owner && other.is.keeps = keeps
-          && other.is.file = Some place.file
+  | Type (name, _, methods) -> (
+      match Names.find_opt name.name (file program name.at).top with
+      | Some (Type found) -> of_type found ~is_beside:true methods
+      | _ -> ())
+  | More (owner, methods) -> (
+      let everywhere owner =
+        let front (p : pattern) =
+          match p.takes with
+          | Any _ | Named_as _ -> ()
+          | _ -> error_ program p.from "a name stands in front of this method"
         in
-        if List.exists is_same program.methods then error_ program place "this type already has a method `%s`" name.name;
-        let is = { owner; keeps; file = Some place.file; is_private; body = Written value } in
-        program.methods <- program.methods @ [ { called = name.name; at = place; exported = true; is } ]
+        List.iter (fun m -> List.iter front (fronts m)) methods;
+        List.iter (add_method program owner ~is_beside:false) methods
       in
-      let everywhere owner = if own_trait || here.is_library then add owner else elsewhere ?from:trait () in
       match owner with
-      | Every_map -> everywhere Maps
+      | Every_map when (file program item.place).is_library -> everywhere Maps
+      | Every_map ->
+          error_ program item.place "`Map` is no type, so it can't get methods"
+            ~help:"give your map a type of its own, as in `Shelf: String => Int ? with { .. }`, or write a function"
       | Every_text -> everywhere Texts
       | Every_number -> everywhere Numbers
       | Of path -> (
           match find program path with
-          | Some (Type found) ->
-              if found.at.file <> place.file && not own_trait then elsewhere ?from:trait ()
-              else (
-                (match found.is.definition.is with
-                | Either _ ->
-                    error program path.name.at "a type joined with `|` can't have methods"
-                      ~help:"a plain value doesn't know that it belongs to it; make it a type with choices"
-                | _ -> ());
-                if has_field found.is.definition name.name then
-                  error_ program place "`%s` already has a field `%s`" found.called name.name;
-                add (A found.is.id))
+          | Some (Type found) when found.at.file = item.place.file ->
+              error_ program path.name.at "the methods of `%s` stand where it is written" found.called
+                ~help:(Printf.sprintf "write `%s: .. with { .. }`" found.called)
+          | Some (Type found) -> of_type found ~is_beside:false methods
           | _ -> error_ program path.name.at "there is no type `%s` here" path.name.name))
   | _ -> ()
 
@@ -328,7 +428,7 @@ let pick program ~here owner name =
     let is_seen (m : method_ named) =
       match m.is.keeps with
       | None -> true
-      | Some trait -> Names.exists (fun _ file -> file = trait) program.files.(here).imports
+      | Some trait -> List.mem trait (files_with_trait program ~here name)
     in
     match List.partition is_seen all with
     | [ m ], _ -> Picked m
@@ -352,6 +452,10 @@ let look_up program (path : path) =
   let found = find program path in
   (match (found, path.from) with
   | Some (Type _ | Choice _), _ -> ()
+  | Some (Several_choices all), _ ->
+      let type_ (choice : choice named) = "`" ^ (Dynarray.get program.types choice.is.of_type).called ^ "`" in
+      error_ program path.name.at "`%s` is a choice of %s" path.name.name (String.concat " and " (List.map type_ all))
+        ~help:"give one of them another name"
   | _, Some from when Names.mem from.name (file program from.at).imports ->
       error_ program path.name.at "`%s` exports no `%s`" from.name path.name.name
   | _, Some from -> not_imported program from
@@ -362,7 +466,6 @@ let look_up program (path : path) =
 type reader = {
   program : t;
   mutable uses : Name_set.t;
-  mutable elsewhere : (string * string) list;  (** names that have a value somewhere near, and why they have none here *)
 }
 
 let rec ty r ?(this = false) (t : ty) =
@@ -374,19 +477,14 @@ let rec ty r ?(this = false) (t : ty) =
       match look_up r.program path with
       | Some (Choice { called; _ }) -> error_ r.program t.place "`%s` is a choice, not a type" called
       | _ -> ())
-  | Product rows ->
-      let row seen = function
-        | Keys (key, value) ->
-            ty key;
-            ty value;
-            seen
-        | Field { name; ty = t; default; _ } ->
-            if List.mem name.name seen then error_ r.program name.at "there are two fields called `%s`" name.name;
-            ty t;
-            Option.iter (expr r Names.empty) default;
-            name.name :: seen
+  | Product labels ->
+      let label seen ({ name; ty = t; default; _ } : label) =
+        if List.mem name.name seen then error_ r.program name.at "there are two labels called `%s`" name.name;
+        ty t;
+        Option.iter (expr r Names.empty) default;
+        name.name :: seen
       in
-      let (_ : string list) = List.fold_left row [] rows in
+      let (_ : string list) = List.fold_left label [] labels in
       ()
   | Choices all -> List.iter (fun (choice : Syntax.choice) -> Option.iter ty choice.holds) all
   | Either all ->
@@ -399,13 +497,9 @@ let rec ty r ?(this = false) (t : ty) =
 
 and signature r ?(this = false) { takes; gives; fails; reaches } =
   List.iter (ty r ~this) (takes @ (gives :: Option.to_list fails));
-  let reach (name : name) =
-    let here = file r.program name.at in
-    let is_there =
-      List.mem_assoc name.name library || Names.mem name.name here.imports || here.name = name.name
-      || match Names.find_opt name.name here.top with Some (Effect _) -> true | _ -> false
-    in
-    if not is_there then error_ r.program name.at "there is no effect `%s`" name.name
+  let reach path =
+    let (_ : signature named option) = effect_of r.program path in
+    ()
   in
   List.iter reach reaches
 
@@ -425,10 +519,10 @@ and pattern r ?from scope (p : pattern) : scope =
       (match (look_up r.program path, inside) with
       | Some (Choice { is = { holds = Some _; _ }; _ }), None ->
           error_ r.program p.from "`%s` holds a value" name
-            ~help:(Printf.sprintf "write `%s -> _` if you don't need it" name)
+            ~help:(Printf.sprintf "write `%s(_)` if you don't need it" name)
       | Some (Choice { is = { holds = None; _ }; _ }), Some _ -> error_ r.program p.from "`%s` holds nothing" name
-      | Some (Type _), _ ->
-          error_ r.program p.from "`%s` is a type, not a choice" name ~help:(Printf.sprintf "write `value: %s`" name)
+      | Some (Type { is = { definition; _ }; _ }), inside when choices_of definition <> [] || inside = None ->
+          error_ r.program p.from "`%s` is a type, not a choice" name
       | _ -> ());
       Option.fold inside ~none:scope ~some:(pattern r scope)
   | Map_is { slots; others } -> (
@@ -441,7 +535,6 @@ and pattern r ?from scope (p : pattern) : scope =
           | _ -> ()
         in
         twice key;
-        let scope = match key with First key -> pattern r scope key | _ -> scope in
         let key = match key with At_field name -> At_field { name with at = p.from } | key -> key in
         (key :: seen, pattern r scope inside)
       in
@@ -453,13 +546,6 @@ and same_key a b =
 
 (* --- expressions *)
 
-(** Goes on with other names that have a value [elsewhere]. *)
-and telling r elsewhere go =
-  let outer = r.elsewhere in
-  r.elsewhere <- elsewhere;
-  go ();
-  r.elsewhere <- outer
-
 and expr r scope (e : expr) =
   let expr = expr r in
   match e.it with
@@ -470,6 +556,10 @@ and expr r scope (e : expr) =
       make r e path inside;
       Option.iter (expr scope) inside
   | Record all -> parts r scope all
+  | Effect_name path -> (
+      match effect_of r.program path with
+      | Some found -> Hashtbl.replace r.program.meanings e.id (Effect found)
+      | None -> ())
   | Access (value, name) -> if not (from_file r scope e value name) then expr scope value
   | Call { f; args; _ } -> List.iter (expr scope) (f :: args)
   | Calculate (operator, left, right) -> (
@@ -478,60 +568,24 @@ and expr r scope (e : expr) =
       let safe =
         match right.it with Number n -> Q.sign n <> 0 | Negate { it = Number n; _ } -> Q.sign n <> 0 | _ -> false
       in
-      let instead word =
-        if not safe then
+      match operator with
+      | Divide when not safe ->
           error r.program right.place "only a written number other than 0 can stand here"
-            ~help:(Printf.sprintf "use `a.%s(b)`, which fails if `b` is 0" word)
-      in
-      match operator with Divide -> instead "divide" | Remainder -> instead "remainder" | _ -> ())
-  | Lookup (a, b) | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) ->
+            ~help:"use `a.divide(b)`, which fails if `b` is 0"
+      | _ -> ())
+  | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) ->
       expr scope a;
       expr scope b
   | Negate value | Not value | Fail value | Pass value | Fits (_, value) -> expr scope value
-  | When { ask; branches } ->
-      let inside = checks r scope ask in
-      branches_ r ~then_:inside ~else_:scope ~with_:scope branches
-  | Row { key; value; so_far } ->
-      let own = Option.fold so_far ~none:[] ~some:names_in in
-      (match key with
-      | With_key key -> expr scope key
-      | With_name name when Names.mem name.name scope && not (List.mem name.name own) ->
-          error_ r.program name.at "a key that comes from a value stands in `[ ]`"
-            ~help:(Printf.sprintf "write `[%s] -> ..`. A row with a name of its own needs a new one" name.name)
-      | With_name name when so_far = None ->
-          error_ r.program name.at "a row with a name needs a `from`"
-            ~help:
-              (Printf.sprintf
-                 "there may be no rows, and `%s` needs a value then too. A text as the key is written `[\"%s\"]`"
-                 name.name name.name)
-      | With_name _ -> ());
-      telling r [] (fun () -> expr (Option.fold so_far ~none:scope ~some:(pattern r scope)) value)
-  | For { loops; ask; carry; branches } ->
-      let loop scope ({ key; item; source } : loop) =
-        expr scope source;
-        pattern r (pattern r scope key) item
+  | If { test; then_; else_ } -> List.iter (expr scope) (test :: then_ :: Option.to_list else_)
+  | Match { ask; answers; failures; effects } ->
+      expr scope ask;
+      List.iter (arm r scope) (answers @ failures);
+      let answer { effect_; arm = one } =
+        let (_ : signature named option) = effect_of r.program effect_ in
+        arm r scope one
       in
-      let in_start ({ start; _ } : carry) =
-        let of_loop (loop : loop) = names_in loop.key @ names_in loop.item in
-        let of_ask check = List.concat_map names_in (Option.to_list check.fits) in
-        let names = List.concat_map of_loop loops @ List.concat_map of_ask ask in
-        telling r
-          (List.map
-             (fun name -> (name, "a loop starts before its first row, so the start can't use what a row has"))
-             names)
-          (fun () -> expr scope start)
-      in
-      Option.iter in_start carry;
-      let row = List.fold_left loop scope loops in
-      let own = Option.fold carry ~none:[] ~some:(fun (carry : carry) -> names_in carry.names) in
-      let is_own name =
-        ( name,
-          Printf.sprintf "every key has its own `%s`, so it only stands after the `->` of a row, as in `all -> %s`" name
-            name )
-      in
-      telling r (List.map is_own own) (fun () ->
-          let inside = checks r row ask in
-          branches_ r ~then_:inside ~else_:row ~with_:scope branches)
+      List.iter answer effects
   | Function arms ->
       let before = r.uses in
       r.uses <- Name_set.empty;
@@ -558,9 +612,7 @@ and name_ r scope (e : expr) name =
   | None ->
       let help =
         match name with
-        | _ when List.mem_assoc name r.elsewhere -> List.assoc_opt name r.elsewhere
         | "true" | "false" -> Some "a test succeeds or fails; it gives no value"
-        | "if" | "is" | "match" -> Some "a question is written `when count > 0 then .. else ..`"
         | _ when List.mem_assoc name library && not (List.mem name [ "map"; "text"; "number" ]) ->
             Some (Printf.sprintf "write `import %s` at the top of the file" name)
         | _ when Names.mem name here.traits -> Some (Printf.sprintf "call it on a value, `thing.%s()`" name)
@@ -573,11 +625,14 @@ and from_file r scope (e : expr) (value : expr) (name : name) =
   let named (from : string) file =
     let other = r.program.files.(file) in
     match Names.find_opt name.name other.top with
-    | Some ((Value { exported = true; _ } | Effect { exported = true; _ }) as found) ->
+    | Some (Value { exported = true; _ } as found) ->
         Hashtbl.replace r.program.meanings e.id found
     | _ when Names.mem name.name other.traits ->
         error_ r.program name.at "`%s` is a trait" name.name
           ~help:(Printf.sprintf "call it on a value, `thing.%s()`" name.name)
+    | _ when with_capital r.program file name.name <> None ->
+        error_ r.program name.at "an effect starts with a capital"
+          ~help:(Printf.sprintf "write `%s.%s!(..)`" from (String.capitalize_ascii name.name))
     | _ -> error_ r.program name.at "`%s` exports no `%s`" from name.name
   in
   match value.it with
@@ -597,22 +652,21 @@ and make r (e : expr) (path : path) inside =
   | Some (Choice { is = { holds; _ }; _ } as found) -> (
       Hashtbl.replace r.program.meanings e.id found;
       match (holds, inside) with
-      | None, Some _ -> error e.place "`%s` holds nothing, so it stands alone" name
-      | Some _, None -> error e.place "`%s` holds a value, so write `%s -> ..`" name name
+      | None, Some _ -> error e.place "`%s` holds nothing, so it has no brackets" name
+      | Some _, None -> error e.place "`%s` holds a value, so write `%s(..)`" name name
       | _ -> ())
   | Some (Type { is = { definition; _ }; _ } as found) -> (
       Hashtbl.replace r.program.meanings e.id found;
       match (definition.is, inside) with
       | _, None -> error e.place "`%s` is a type, not a value" name
-      | (Choices _ | Either _), Some _ ->
-          error e.place "`%s` is one of several things, so it can't be made by its name" name
-            ~help:"write the choice or the value itself"
+      | Choices _, Some _ ->
+          error e.place "`%s` is one of its choices, so it can't be made by its name" name ~help:"write the choice itself"
       | _ -> ())
   | _ -> ()
 
 and parts r scope all =
   let part (fields, keys) = function
-    | Spread value | Rows value ->
+    | Spread value ->
         expr r scope value;
         (fields, keys)
     | Field_is (path, value) ->
@@ -640,39 +694,18 @@ and parts r scope all =
   let (_ : string list list * key_pattern list) = List.fold_left part ([], []) all in
   ()
 
-and checks r scope all =
-  let check scope { fits; value } =
-    expr r scope value;
-    Option.fold fits ~none:scope ~some:(pattern r ~from:value scope)
-  in
-  List.fold_left check scope all
-
-and branches_ r ~then_ ~else_ ~with_ (all : branches) =
-  let branch scope = function Gives value -> expr r scope value | Arms arms -> List.iter (arm r scope) arms in
-  Option.iter (branch then_) all.then_;
-  Option.iter (branch else_) all.else_;
-  let answer { effect_ = { library; called }; arm = one } =
-    let (_ : signature named option) = effect_of r.program ~report:true library called in
-    arm r with_ one
-  in
-  List.iter answer all.with_
-
-and effect_of program ?(report = false) (from : name option) (called : name) =
-  let here = file program called.at in
-  let found =
-    match from with
-    | None -> Names.find_opt called.name here.top
-    | Some from ->
-        Option.bind (Names.find_opt from.name here.imports) (fun file ->
-            Names.find_opt called.name program.files.(file).top)
-  in
-  match (found, from) with
-  | Some (Effect found), _ -> Some found
-  | _, Some from when report && not (Names.mem from.name here.imports) ->
-      not_imported program from;
-      None
+and effect_of program ({ from; name } as path) =
+  match find program path with
+  | Some (Effect found) -> Some found
   | _ ->
-      if report then error_ program called.at "there is no effect `%s`" called.name;
+      (match from with
+      | Some from when not (Names.mem from.name (file program name.at).imports) -> not_imported program from
+      | Some from -> error_ program name.at "`%s` exports no effect `%s!`" from.name name.name
+      | None ->
+          let has_it (_, text) = List.exists (fun word -> String.starts_with ~prefix:("export " ^ name.name ^ "!") word) (String.split_on_char '\n' text) in
+          let from = List.map fst (List.filter has_it library) in
+          let help = match from with file :: _ -> Some (Printf.sprintf "write `from %s import %s!` at the top of the file" file name.name) | [] -> None in
+          error_ program name.at "there is no effect `%s!` here" name.name ?help);
       None
 
 and arm r scope { at; choices; body; _ } =
@@ -700,13 +733,17 @@ and steps r scope = function
       steps r scope rest
 
 let resolve program (item : item) =
-  let r = { program; uses = Name_set.empty; elsewhere = [] } in
+  let r = { program; uses = Name_set.empty } in
+  let methods = List.iter (fun (m : Syntax.method_) -> expr r Names.empty m.value) in
   match item.item with
-  | Import _ -> ()
-  | Type (_, definition) -> ty r definition
+  | Import _ | Import_from _ -> ()
+  | Type (_, definition, more) ->
+      ty r definition;
+      methods more
+  | More (_, more) -> methods more
   | Trait (_, s) -> signature r ~this:true s
   | Effect (_, s) -> signature r s
-  | Value (_, value) | Method { value; _ } -> expr r Names.empty value
+  | Value (_, value) -> expr r Names.empty value
 
 (** Finds out what all names mean, or what is wrong with them. *)
 let understand program =
@@ -720,7 +757,7 @@ let understand program =
   let file number =
     let { items; _ } = program.files.(number) in
     List.iter (add_item program) items;
-    List.iter (add_method program) items;
+    List.iter (add_methods program) items;
     List.iter (resolve program) items
   in
   List.iter file program.order;

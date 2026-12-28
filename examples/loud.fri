@@ -1,0 +1,20 @@
+from terminal import Print!
+
+// anything that can be shouted
+loud: This => String
+
+String with {
+  text.loud() => "{text}!"
+}
+
+Tea: (
+  .cups => Int
+) with {
+  tea.loud() => "{tea.cups} cups!"
+}
+
+export main = () => {
+  hello = "hi".loud()
+  tea = Tea(.cups => 2).loud()
+  Print!("{hello} {tea}")
+}

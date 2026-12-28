@@ -88,19 +88,18 @@ let rec write (program : Program.t) value =
   match value with
   | Number n -> Number.show n
   | Text t -> quoted t
-  | Of (id, value) -> Printf.sprintf "%s -> %s" (type_ id).called (write value)
+  | Of (id, value) -> (type_ id).called ^ in_brackets program value
   | Choice { of_type; number; holds } ->
       let choice =
         Must.at (Program.choices_of (type_ of_type).is.definition) number ~why:"a choice is one of its type"
       in
-      choice.name.name ^ Option.fold holds ~none:"" ~some:(fun value -> " -> " ^ write value)
+      choice.name.name ^ Option.fold holds ~none:"" ~some:(in_brackets program)
   | Map { fields; rows } ->
-      let field (name, value) = name ^ " -> " ^ write value in
-      let row (key, value) =
-        match key with
-        | Number n when not (Number.has_end n) -> Printf.sprintf "[%s] -> %s" (write key) (write value)
-        | Number _ | Text _ -> Printf.sprintf "%s -> %s" (write key) (write value)
-        | _ -> Printf.sprintf "[%s] -> %s" (write key) (write value)
-      in
+      let field (name, value) = Printf.sprintf ".%s => %s" name (write value) in
+      let row (key, value) = Printf.sprintf "%s => %s" (write key) (write value) in
       "(" ^ String.concat ", " (List.map field (Names.bindings fields) @ List.map row (Rows.bindings rows)) ^ ")"
   | Function _ | Outside _ -> impossible "a function in a text"
+
+and in_brackets program value =
+  let text = write program value in
+  match value with Map _ -> text | _ -> "(" ^ text ^ ")"

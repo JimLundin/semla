@@ -42,28 +42,68 @@ let failure l unknown =
 let distinct texts = List.rev (List.fold_left (fun seen t -> if List.mem t seen then seen else t :: seen) [] texts)
 let asks_of c unknown = Option.value (Hashtbl.find_opt c.asks unknown) ~default:[]
 
+(** Of more keys or values than this, the others are left out. *)
+let most_shown = 3
+
+let literal c = function
+  | A_number { text; _ } -> text
+  | A_text text -> Value.quoted text
+  | A_choice { of_type; number } ->
+      let choices = Program.choices_of (type_named c of_type).is.definition in
+      (Must.at choices number ~why:"a choice is one of its type").name.name
+
+let one_of all = "{ " ^ String.concat ", " all ^ " }"
+
+let literals c all =
+  let first = List.filteri (fun at _ -> at < most_shown) all in
+  one_of (List.map (literal c) first @ if List.length all > most_shown then [ ".." ] else [])
+
+(** Whether the type has an arrow that isn't inside brackets, so that it needs some where another arrow stands. *)
+let rec has_arrow c t =
+  match exact c t with
+  | Written_map rows -> rows <> []
+  | t -> (
+      match settled c t with
+      | Map (Never, Never) -> false
+      | Map _ | Total _ | Function _ -> true
+      | Unknown u -> is_map c u || List.exists (function Called_with _ -> true | _ -> false) (asks_of c u)
+      | _ -> false)
+
+(** How it is used says that it is a map. *)
+and is_map c u = List.exists (function Has_items | Looked_up _ -> true | _ -> false) (asks_of c u)
+
 let rec show c l t =
+  match exact c t with
+  | Literal one -> literal c one
+  | Joined all when List.for_all is_literal all && List.length all <= most_shown ->
+      literals c (List.filter_map (function Literal one -> Some one | _ -> None) all)
+  | Written_map (_ :: _ as rows) ->
+      let keys = List.map fst rows in
+      let item = Fit.join_general c (List.map snd rows) in
+      let first = Must.first keys ~why:"the map has a key" in
+      row c l (if Fit.has_every_key c rows then show c l (general first) else literals c keys) item
+  | t -> show_general c l t
+
+and show_general c l t =
   match settled c t with
   | Never -> "never"
   | Int -> "Int"
   | Number | Some_number -> "Number"
   | Text -> "String"
   | Map (Never, Never) -> "()"
-  | Map (key, value) | Rows (key, value) -> row c l key value
-  | Record { fields; keys } ->
-      let field (name, t) = name ^ " -> " ^ show c l t in
-      let keys = Option.to_list (Option.map (fun (key, value) -> row c l key value) keys) in
-      "(" ^ String.concat ", " (List.map field fields @ keys) ^ ")"
+  | Map (key, value) -> row c l (show_simple c l key) value ^ " ?"
+  | Total (key, value) -> row c l (show_simple c l key) value
+  | Record labels ->
+      let label (name, t) = Printf.sprintf ".%s => %s" name (show c l t) in
+      "(" ^ String.concat ", " (List.map label labels) ^ ")"
   | Named id -> (type_named c id).called
-  | Joined all ->
-      let one t =
-        match settled c t with
-        | Any -> ".."
-        | Map (Never, Never) -> "()"
-        | Map _ | Function _ -> "(" ^ show c l t ^ ")"
-        | t -> show c l t
-      in
-      String.concat " | " (distinct (List.map one all))
+  | Joined all -> (
+      let one t = match settled c t with Any -> ".." | t -> show c l t in
+      (* Every [Int] is a [Number] too. *)
+      let has_number = List.mem Number all in
+      match distinct (List.map one (List.filter (fun t -> not (has_number && t = Int)) all)) with
+      | [ only ] -> only
+      | several -> one_of several)
   | Function (Signature (place, _) :: _) -> Source.slice c.program.sources.(place.file).text place
   | Function _ -> "a function"
   | Unknown u when List.mem u l.inside ->
@@ -74,11 +114,15 @@ let rec show c l t =
       let text = show_unknown c l u in
       l.inside <- List.drop 1 l.inside;
       text
-  | Any -> "anything"
+  | Any | Literal _ | Written_map _ -> "anything"
 
-and row c l key value =
-  let key = show c l key in
-  Printf.sprintf "[%s] -> %s" key (show c l value)
+(** With brackets around an arrow. *)
+and show_simple c l t =
+  let text = show c l t in
+  if has_arrow c t && not (match settled c t with Unknown u -> List.mem u l.inside | _ -> false) then "(" ^ text ^ ")"
+  else text
+
+and row c l key value = Printf.sprintf "%s => %s" key (show_simple c l value)
 
 and show_unknown c l = function
   | Reason_of u -> failure l u
@@ -87,15 +131,16 @@ and show_unknown c l = function
       if not (List.mem u l.shown) then l.shown <- l.shown @ [ u ];
       (* How it is used says that it is a map or a function. *)
       let looked_up = List.find_map (function Looked_up key -> Some key | _ -> None) asks in
-      let is_map = List.exists (function Has_items | Has_keys | Looked_up _ -> true | _ -> false) asks in
       let calls = List.filter_map (function Called_with args -> Some args | _ -> None) asks in
       match calls with
-      | _ when is_map ->
+      | _ when is_map c u ->
           let key = settled c (Option.value looked_up ~default:(Unknown (Key u))) in
           let key =
-            match key with Unknown key when asks_of c key = [] -> letter l key ~is_key:true | key -> show c l key
+            match key with
+            | Unknown key when asks_of c key = [] -> letter l key ~is_key:true
+            | key -> show_simple c l key
           in
-          Printf.sprintf "[%s] -> %s" key (show c l (Unknown (Item u)))
+          row c l key (Unknown (Item u)) ^ " ?"
       | [ args ] -> call_of c l args (Called (u, args))
       | _ ->
           let is_key = match u with Key _ -> true | _ -> is_looked_up c u in
@@ -115,26 +160,26 @@ and call_of c l takes result =
 and function_ c l takes { gives; fails; reaches } =
   let takes =
     match takes with
-    | [ one ] when match settled c one with Joined _ | Function _ -> false | _ -> true -> (
-        match settled c one with
-        | Unknown u when List.exists (function Called_with _ -> true | _ -> false) (asks_of c u) ->
-            "(" ^ show c l one ^ ")"
-        | _ -> show c l one)
+    | [ one ] -> show_simple c l one
     | all -> "(" ^ String.concat ", " (List.map (show c l) all) ^ ")"
   in
-  let gives = show c l gives in
-  let fails = match show_fails c l fails with "" -> "" | text -> " ? " ^ text in
+  let gives = show_simple c l gives in
+  let fails = match show_fails c l fails with "" -> "" | text -> " " ^ text in
   let reaches = match show_reaches c reaches with "" -> "" | text -> " ! " ^ text in
   Printf.sprintf "%s => %s%s%s" takes gives fails reaches
 
 and show_fails c l fails =
   let one = function
-    | Plain -> Some "()"
-    | Because t -> Some (show c l t)
+    | Plain | No_arm _ -> Some "()"
+    | Because t -> Some (match settled c t with Joined all -> String.concat ", " (List.map (show c l) all) | _ -> show_simple c l t)
     | Open (Some u) when Hashtbl.mem c.can_fail u -> Some (failure l u)
     | Open _ -> None
   in
-  String.concat " | " (distinct (List.filter_map one (Reasons.elements fails)))
+  match distinct (List.filter_map one (Reasons.elements fails)) with
+  | [] -> ""
+  | [ "()" ] -> "?"
+  | [ only ] -> "? " ^ only
+  | several -> "? " ^ one_of several
 
 and show_reaches c reaches =
   let one = function
@@ -150,5 +195,5 @@ let quoted c l t =
 
 let piece c l = function
   | Is t -> quoted c l t
-  | Fails fails -> "`? " ^ show_fails c l fails ^ "`"
+  | Fails fails -> "`" ^ show_fails c l fails ^ "`"
   | Reaches reaches -> "`! " ^ show_reaches c reaches ^ "`"

@@ -27,7 +27,7 @@ let starts_arm (tokens : Lexer.token array) start =
     | Gives when depth = 0 -> true
     | kind when Lexer.opens kind -> go (at + 1) (depth + 1)
     | kind when Lexer.closes kind -> depth > 0 && go (at + 1) (depth - 1)
-    | Name _ | Capital _ | Number _ | Text | Raw_text _ | Colon | Holds | Bar | Dot | Minus | Rest -> go (at + 1) depth
+    | Name _ | Capital _ | Number _ | Text | Raw_text _ | Colon | Bar | Dot | Minus | Rest -> go (at + 1) depth
     | _ -> depth > 0 && go (at + 1) depth
   in
   go start 0
@@ -44,7 +44,7 @@ let is_function (tokens : Lexer.token array) at =
   (* [price: This => Number], and [random!: Int => Int] *)
   | Some Colon, Some _ when starts_line && starts_arm tokens (at + 2) -> true
   | Some Bang, Some Colon -> starts_line
-  (* [file] and [net] in [! file & net] *)
+  (* [Read] and [Ask] in [! Read & Ask] *)
   | next, _ -> ( match kind (at - 1) with Some (Lexer.Bang | Ampersand) -> next <> Some Lexer.Dot | _ -> false)
 
 (** A text has the color of a text, and the values in its braces those of code. *)
@@ -80,7 +80,7 @@ and of_tokens ~file text tokens =
     | Number _ -> is Number
     | Capital _ -> is Type
     | Name _ -> if is_function tokens at then is Function else []
-    | Import | Export | Private | When | Then | Else | With | For | In | From | And | Or | Not | Question | Bang ->
+    | Import | Export | Private | From | With | Match | If | Then | Else | And | Or | Not | Question | Bang ->
         is Keyword
     | _ -> []
   in

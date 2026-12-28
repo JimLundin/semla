@@ -10,7 +10,14 @@ val is_all : Syntax.pattern option -> bool
 (** The keys and the values of a map, if it is one. *)
 val map_of : State.checker -> Types.t -> (Types.t * Types.t) option
 
-val record_of : State.checker -> Types.t -> ((string * Types.t) list * (Types.t * Types.t) option) option
+(** The labels of a product, if it is one. *)
+val record_of : State.checker -> Types.t -> (string * Types.t) list option
+
+(** The type in front of a pattern such as [Drink(.size => Small, ...)], and what stands in its brackets. *)
+val of_type : State.checker -> Syntax.pattern -> (int * Syntax.pattern) option
+
+(** The only value that a pattern takes, if there is just one. *)
+val literal : State.checker -> Syntax.pattern option -> Types.literal option
 
 (** Whether it looks for fields by name. *)
 val has_fields : Syntax.pattern -> bool

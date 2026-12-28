@@ -2,18 +2,26 @@
 
 type place = Source.place
 
+(** A value that is written out, such as [20] or ["tea"]. The number is written as {!Number.show} does. *)
+type literal =
+  | A_number of { text : string; is_whole : bool }
+  | A_text of string
+  | A_choice of { of_type : int; number : int }  (** one that holds nothing *)
+
 type t =
+  | Literal of literal  (** Only that value. Where nothing asks for more, it counts as an [Int] and so on. *)
+  | Written_map of (literal * t) list  (** a map with exactly these keys, in order *)
   | Never  (** no value ever comes *)
   | Int
   | Number
   | Some_number  (** a number that may be an [Int]. Something calculates with it, and nothing else is known *)
   | Text
   | Map of t * t  (** [()] is a map from [Never] to [Never] *)
-  | Record of { fields : (string * t) list;  (** in alphabetical order *) keys : (t * t) option }
+  | Total of t * t  (** a map with a value for every key, and these are the choices of a type *)
+  | Record of (string * t) list  (** a product, with its labels in alphabetical order *)
   | Named of int
   | Joined of t list  (** two or more, in order, and none of them is joined itself *)
   | Function of code list  (** all the functions that it can be, in order *)
-  | Rows of t * t  (** [[key] -> value] on its way to the loop that makes a map of it *)
   | Unknown of unknown
   | Any  (** too deep to follow, so it fits everywhere *)
 
@@ -42,7 +50,6 @@ and unknown =
 (** What an unknown type must have. *)
 type ask =
   | Has_items
-  | Has_keys
   | Looked_up of t
   | Has of string
   | Can of string * t list
@@ -51,8 +58,12 @@ type ask =
   | Ordered
   | Printed
 
-(** Why something fails. The third is as the unknown function does that gives this, or after an error. *)
-type reason = Plain | Because of t | Open of unknown option
+(** Why something fails. *)
+type reason =
+  | Plain
+  | Because of t
+  | No_arm of string  (** the function has no arm for this value, which is an error where it is called *)
+  | Open of unknown option  (** as the unknown function does that gives this, or after an error *)
 
 type reach = Known of { shown : string; at : place } | Passed of unknown option
 
@@ -91,8 +102,9 @@ let rec distance = function
 
 (** How many maps and records are inside each other. *)
 let rec depth = function
-  | Map (key, value) | Rows (key, value) -> 1 + max (depth key) (depth value)
-  | Record { fields; _ } -> 1 + deepest (List.map snd fields)
+  | Map (key, value) | Total (key, value) -> 1 + max (depth key) (depth value)
+  | Record labels -> 1 + deepest (List.map snd labels)
+  | Written_map rows -> 1 + deepest (List.map snd rows)
   | Joined all -> deepest all
   | _ -> 0
 

@@ -1,0 +1,11 @@
+// Anything that can be sold.
+
+// what it costs, in kronor
+export price: This => Number
+
+export total = things => {
+  prices = things.change((_, thing) =>
+    thing.price()
+  )
+  prices.sum()
+}

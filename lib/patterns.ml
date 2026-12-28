@@ -15,12 +15,9 @@ let items c ~wrong t =
         ask c u Has_items;
         Some (step_from (Key u), step_from (Item u))
     | _, Some found -> Some found
-    | _ -> (
-        match Cover.record_of c part with
-        | Some (_, Some found) -> Some found
-        | _ ->
-            wrong part;
-            None)
+    | _ ->
+        wrong part;
+        None
   in
   let keys, values = List.split (List.filter_map one (parts c t)) in
   (join c keys, join c values)
@@ -29,8 +26,7 @@ let items c ~wrong t =
 let is_for c part (p : pattern) =
   match p.takes with
   | Map_is _ when Cover.has_fields p -> Cover.record_of c part <> None
-  | Map_is _ -> (
-      Cover.map_of c part <> None || match Cover.record_of c part with Some (_, Some _) -> true | _ -> false)
+  | Map_is _ -> Cover.map_of c part <> None
   | _ -> (
       match Cover.type_of_pattern c p with
       | None -> true
@@ -68,6 +64,15 @@ let look_at ?(what = "") c (patterns : pattern list) t look =
         others;
       others
 
+(** The values that a type stands for, if all of them are written out. *)
+let literals c t =
+  match exact c t with
+  | Literal _ as one -> [ one ]
+  | Joined all when List.for_all is_literal all -> all
+  | _ -> []
+
+let has_literals c t = literals c t <> []
+
 let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool =
   match p.takes with
   | Any None -> (env, true)
@@ -76,11 +81,15 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
       let ty, fits =
         match (wanted, others) with
         | Some _, _ -> narrowed c p t
+        | None, Some others when has_literals c t ->
+            (* Each value that is written out is known, so what the others leave is too. *)
+            let left = List.filter (fun part -> Cover.missing c others [ part ] <> None) (literals c t) in
+            (joined left, left <> [])
         | None, Some others ->
             let is_left part = has_any c part || Cover.missing c others [ part ] <> None in
             let left = List.filter is_left (parts c t) in
             ((if left = [] || List.length left = List.length (parts c t) then settled c t else join c left), true)
-        | None, None -> (settled c t, true)
+        | None, None -> (exact c t, true)
       in
       if fits then hint c name.at ty;
       (Names.add name.name { ty; sent } env, fits)
@@ -92,10 +101,14 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
           let fits = meets c t (Named of_type) in
           match (inside, holds) with
           | Some inside, Some holds ->
-              let held = written c holds in
+              let held = held c holds in
               let (_ : Types.t list) = look_at c [ inside ] held `Some in
               (fst (bind c env inside held), fits)
           | _ -> (env, fits))
+      | Some (Type { is = { id; _ }; _ }), Some inside ->
+          let made = made_of c id in
+          let (_ : Types.t list) = look_at c [ inside ] made `Some in
+          (fst (bind c env inside made), meets c t (Named id))
       | _ -> (env, true))
   | Map_is { slots; others } ->
       let fits = settled c t = Never || List.exists (fun part -> is_open part || is_for c part p) (parts c t) in
@@ -106,11 +119,7 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
         let slot env (at, inside) =
           let env =
             match at with
-            | First first ->
-                (if fits then
-                   let (_ : Types.t list) = look_at c [ first ] key `Some in
-                   ());
-                fst (bind c env first key)
+            | First -> env
             | At_number _ | At_text _ ->
                 let wanted = match at with At_number _ -> Number | _ -> Text in
                 if fits && key <> Never && not (meets c key wanted) then
@@ -127,7 +136,8 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
         let rest part =
           match part with
           | Unknown u when slots = [] -> Unknown u
-          | _ -> ( match Cover.map_of c part with Some _ when slots = [] -> part | _ -> Map (key, item))
+          | _ when slots = [] && Cover.map_of c part <> None -> part
+          | _ -> Map (key, item)
         in
         (keep c env others (join c (List.map rest mine)), fits)
 
@@ -151,9 +161,9 @@ and bind_fields c env p t slots others =
           | Any -> Some Any
           | _ -> (
               match Cover.record_of c part with
-              | Some (fields, _) when List.mem_assoc name.name fields -> List.assoc_opt name.name fields
+              | Some fields when List.mem_assoc name.name fields -> List.assoc_opt name.name fields
               | Some _ ->
-                  fault c name.at (fun show -> Printf.sprintf "%s has no field `%s`" (show (Is part)) name.name);
+                  fault c name.at (fun show -> Printf.sprintf "%s has no label `%s`" (show (Is part)) name.name);
                   None
               | None -> None)
         in
@@ -161,18 +171,23 @@ and bind_fields c env p t slots others =
         let (_ : Types.t list) = look_at c [ inside ] held `Some in
         fst (bind c env inside held)
     | _ ->
-        fault_ c p.from "fields and keys can't stand in the same pattern";
+        fault_ c p.from "labels and keys can't stand in the same pattern";
         fst (bind c env inside Any)
   in
   let env = List.fold_left field env slots in
   let named = List.filter_map (function At_field name, _ -> Some name.name | _ -> None) slots in
+  let not_named fields = List.filter (fun name -> not (List.mem name named)) (List.map fst fields) in
+  let left = List.map not_named (List.filter_map (Cover.record_of c) (parts c t)) in
+  (match left with
+  | (name :: _) :: _ when others = None_left && not (List.mem [] left) ->
+      fault_ c p.from "this says nothing about `%s`" name ~help:"name every label, or end with `...` for the others"
+  | _ -> ());
   let rest part =
     match Cover.record_of c part with
-    | Some (fields, keys) -> (
-        match (List.filter (fun (name, _) -> not (List.mem name named)) fields, keys) with
-        | [], None -> Some nothing
-        | [], Some (key, value) -> Some (Map (key, value))
-        | fields, keys -> Some (Record { fields; keys }))
+    | Some fields -> (
+        match List.filter (fun (name, _) -> not (List.mem name named)) fields with
+        | [] -> Some nothing
+        | fields -> Some (Record fields))
     | None -> if is_open part then Some Any else None
   in
   keep c env others (join c (List.filter_map rest (parts c t)))

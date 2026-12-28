@@ -25,6 +25,13 @@ let rec signs text at =
     let length = Uchar.utf_decode_length (String.get_utf_8_uchar text at) in
     String.sub text at length :: signs text (at + length)
 
+(** The first row of a map, and all others. *)
+let take map =
+  let rows = rows map in
+  match Rows.min_binding_opt rows with
+  | Some (key, value) -> record [ ("key", key); ("value", value); ("rest", of_rows (Rows.remove key rows)) ]
+  | None -> raise (Failed nothing)
+
 let call (f : Program.built_in) arguments =
   match (f, arguments) with
   | Len, [ t ] -> whole (Source.signs (text t))
@@ -45,5 +52,7 @@ let call (f : Program.built_in) arguments =
   | Divide, [ a; b ] -> Number (Q.div (number a) (number b))
   | Remainder, [ a; b ] -> Number (Number.remainder (number a) (number b))
   | Round, [ n ] -> Number (Number.round (number n))
+  | Take, [ map ] -> take map
+  | Put, [ map; key; value ] -> of_rows (Rows.add key value (rows map))
   | Abs, [ n ] -> Number (Q.abs (number n))
   | _ -> impossible "a call with too few values"

@@ -12,7 +12,7 @@ let rec ty (t : ty) =
   | Number -> "Number"
   | String -> "String"
   | Named name -> path name
-  | Product rows -> group "all" (List.map row rows)
+  | Product labels -> group "all" (List.map label labels)
   | Choices choices ->
       let choice (c : choice) =
         match c.holds with Some holds -> group c.name.name [ ty holds ] | None -> c.name.name
@@ -21,15 +21,13 @@ let rec ty (t : ty) =
   | Either types -> group "either" (List.map ty types)
   | Function s -> signature s
 
-and row = function
-  | Field { name; ty = t; default; is_private } ->
-      let private_ = if is_private then [ "private" ] else [] in
-      group name.name (private_ @ (ty t :: List.map expr (Option.to_list default)))
-  | Keys (key, value) -> group "keys" [ ty key; ty value ]
+and label { name; ty = t; default; is_private } =
+  let private_ = if is_private then [ "private" ] else [] in
+  group name.name (private_ @ (ty t :: List.map expr (Option.to_list default)))
 
 and signature { takes; gives; fails; reaches } =
   let fails = match fails with Some t -> [ "?"; ty t ] | None -> [] in
-  let reaches = List.map (fun (name : name) -> "!" ^ name.name) reaches in
+  let reaches = List.map (fun name -> "!" ^ path name) reaches in
   group "takes" (List.map ty takes @ ("gives" :: ty gives :: fails) @ reaches)
 
 and pattern p =
@@ -46,12 +44,12 @@ and pattern p =
         | At_field name -> name.name
         | At_number n -> number n
         | At_text text -> quoted text
-        | First p -> "[" ^ pattern p ^ "]"
+        | First -> "_"
       in
       let others = match others with None_left -> [] | Ignored -> [ "..." ] | Kept name -> [ "..." ^ name.name ] in
       group "map" (List.map (fun (k, p) -> group (key k) [ pattern p ]) slots @ others)
 
-and operator = function Add -> "+" | Subtract -> "-" | Multiply -> "*" | Divide -> "/" | Remainder -> "%"
+and operator = function Add -> "+" | Subtract -> "-" | Multiply -> "*" | Divide -> "/"
 
 and comparison = function
   | Equal -> "=="
@@ -74,12 +72,12 @@ and expr e =
       in
       group "text" (List.map piece pieces)
   | Name name -> name
+  | Effect_name name -> path name ^ "!"
   | Make (name, None) -> path name
   | Make (name, Some value) -> group (path name) [ expr value ]
   | Record parts -> group "map" (List.map part parts)
   | Access (value, name) -> expr value ^ "." ^ name.name
   | Call { f; reaches; args } -> group (if reaches then "call!" else "call") (List.map expr (f :: args))
-  | Lookup (map, key) -> expr map ^ "[" ^ expr key ^ "]"
   | Negate value -> group "-" [ expr value ]
   | Calculate (op, a, b) -> group (operator op) [ expr a; expr b ]
   | Compare (sign, a, b) -> group (comparison sign) [ expr a; expr b ]
@@ -90,17 +88,14 @@ and expr e =
   | Fits (p, value) -> group "fits" [ pattern p; expr value ]
   | Fail value -> group "fail" [ expr value ]
   | Pass value -> group "pass" [ expr value ]
-  | When { ask; branches = b } -> group "when" (List.map check ask @ branches b)
-  | For { loops; ask; carry; branches = b } ->
-      let loop { key; item; source } = group "in" [ pattern key; pattern item; expr source ] in
-      let carry =
-        match carry with Some { names; start } -> [ group "from" [ pattern names; expr start ] ] | None -> []
-      in
-      let ask = if ask = [] then [] else [ group "when" (List.map check ask) ] in
-      group "for" (List.map loop loops @ ask @ carry @ branches b)
-  | Row { key; value; _ } ->
-      let key = match key with With_key key -> expr key | With_name name -> "." ^ name.name in
-      group "row" [ key; expr value ]
+  | If { test; then_; else_ } ->
+      let else_ = match else_ with Some value -> [ group "else" [ expr value ] ] | None -> [] in
+      group "if" (expr test :: group "then" [ expr then_ ] :: else_)
+  | Match { ask; answers; failures; effects } ->
+      let effect_ { effect_ = name; arm = a } = group (path name ^ "!") [ arm a ] in
+      let some word one all = if all = [] then [] else [ group word (List.map one all) ] in
+      let arms = some "answers" arm answers @ some "failures" arm failures @ some "effects" effect_ effects in
+      group "match" (expr ask :: arms)
   | Function arms -> group "function" (List.map arm arms)
   | Block steps ->
       let step = function Let (p, value) -> group "let" [ pattern p; expr value ] | Do value -> expr value in
@@ -108,44 +103,33 @@ and expr e =
 
 and part = function
   | Field_is (names, value) -> group (String.concat "." (List.map (fun (n : name) -> n.name) names)) [ expr value ]
-  | Key_is (key, value) -> group ("[" ^ expr key ^ "]") [ expr value ]
+  | Key_is (key, value) -> group "key" [ expr key; expr value ]
   | Spread value -> "..." ^ expr value
-  | Rows loop -> expr loop
-
-and check { fits; value } = match fits with Some p -> group "=" [ pattern p; expr value ] | None -> expr value
-
-and branches { then_; else_; with_ } =
-  let branch word = function
-    | None -> []
-    | Some (Gives value) -> [ group word [ expr value ] ]
-    | Some (Arms arms) -> [ group word (List.map arm arms) ]
-  in
-  let answer { effect_; arm = a } =
-    let file = match effect_.library with Some file -> file.name ^ "." | None -> "" in
-    group (file ^ effect_.called.name ^ "!") [ arm a ]
-  in
-  let answers = if with_ = [] then [] else [ group "with" (List.map answer with_) ] in
-  branch "then" then_ @ branch "else" else_ @ answers
 
 and arm { rest; choices; body; _ } =
   let choice = function [ one ] -> pattern one | several -> group "" (List.map pattern several) in
   let rest = if rest then [ "..." ] else [] in
   group "arm" (rest @ List.map choice choices @ [ "=>"; expr body ])
 
+let method_ { name; value; is_private } =
+  let private_ = if is_private then [ "private" ] else [] in
+  group "method" (private_ @ [ name.name; expr value ])
+
 let item { exported; item; _ } =
   let exported = if exported then [ "export" ] else [] in
   match item with
   | Import name -> group "import" [ name.name ]
-  | Type (name, t) -> group "type" (exported @ [ name.name; ty t ])
+  | Import_from (file, all) ->
+      let one (i : imported) = i.name.name ^ if i.is_effect then "!" else "" in
+      group "from" (file.name :: List.map one all)
+  | Type (name, t, all) -> group "type" (exported @ (name.name :: ty t :: List.map method_ all))
+  | More (owner, all) ->
+      let owner =
+        match owner with Every_map -> "Map" | Every_text -> "String" | Every_number -> "Number" | Of name -> path name
+      in
+      group "more" (owner :: List.map method_ all)
   | Trait (name, s) -> group "trait" (exported @ [ name.name; signature s ])
   | Effect (name, s) -> group "effect" (exported @ [ name.name ^ "!"; signature s ])
   | Value (name, value) -> group "value" (exported @ [ name.name; expr value ])
-  | Method { owner; trait; name; value; is_private } ->
-      let owner =
-        match owner with Every_map -> "[]" | Every_text -> "String" | Every_number -> "Number" | Of name -> path name
-      in
-      let trait = match trait with Some file -> [ file.name ] | None -> [] in
-      let private_ = if is_private then [ "private" ] else [] in
-      group "method" (private_ @ [ String.concat "." ((owner :: trait) @ [ name.name ]); expr value ])
 
 let show items = String.concat "\n" (List.map item items)

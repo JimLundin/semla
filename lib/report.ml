@@ -157,7 +157,7 @@ let starts c roots =
               Some
                 (Diagnostic.make place
                    (Printf.sprintf "nothing answers `%s!`" shown)
-                   ~help:"answer it with an arm after `with`")
+                   ~help:"answer it with an arm in a `match`")
           | _ -> None
         in
         let shown = Show.show_fails c (Show.letters ()) outcome.fails in
@@ -165,7 +165,7 @@ let starts c roots =
           if is_main && shown <> "" then
             [
               Diagnostic.make place
-                (Printf.sprintf "`main` can't have `? %s`" shown)
+                (Printf.sprintf "`main` can't have `%s`" shown)
                 ~help:"nobody calls `main`, so it has to take care of every failure";
             ]
           else []
