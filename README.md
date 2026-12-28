@@ -82,14 +82,15 @@ A page has no network, no server and only the files that it shows. A call that o
 | an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
 | a call on the last line | a tail call, so it takes no room |
 | choices and products | structs, which the garbage collector of the engine takes care of |
+| maps | a chain of structs, one for each row, in the order of the keys. The first struct is also what `take` gives |
 | texts | the texts of JavaScript, with the engine's own functions for them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
 
-Not yet, and said with its place in the program: maps and ranges, numbers that aren't whole, larger numbers, `{x:?}`, comparing data, most of what a text can do, an effect as a function, and a `?` inside the call that a `match` answers effects for.
+Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing products or maps, labels and keys in one value, an effect as a function, and a `?` inside the call that a `match` answers effects for.
 
 What a program needs is said when it is made. All but stack switching has been in browsers since Chrome 137 and Firefox 134, and works in Node 26. Stack switching is only needed for a `match` that answers effects, and is still an experiment: Chrome 159 has it behind `chrome://flags/#enable-experimental-webassembly-stack-switching`, or `--js-flags=--wasm-wasmfx`. Node 26 has it behind `--experimental-wasm-wasmfx`, but its V8 (14.6) stops with an error of its own on these programs.
 
-`host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/` in Chrome, and compares what they print with what `rostfri run` prints.
+`host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `rostfri run` prints.
 
 ## How it is built
 
@@ -105,6 +106,7 @@ A program goes through these files in `lib/`, from top to bottom:
 | `checker.ml` | works out all types, with the rule for each expression |
 | `interpreter.ml` | runs the program |
 | `to_wasm.ml` | turns a program into a wasm module instead |
+| `wasm_parts.ml` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
 | `wasm.ml` | writes such a module as bytes |
 
 | Beside them | |

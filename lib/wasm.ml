@@ -41,6 +41,9 @@ type operator =
   | Greater_or_equal_i64
   | To_i32
   | Less_i32
+  | Less_unsigned_i32
+  | Subtract_i32
+  | To_i64
   | Greater_i32
   | Less_or_equal_i32
   | Greater_or_equal_i32
@@ -64,6 +67,7 @@ type instruction =
   | Break of target
   | Break_if of target
   | Throw of tag
+  | Return
   | Call of string
   | Call_last of string  (** in place of the function that it stands in *)
   | Call_value of shape
@@ -106,7 +110,7 @@ type feature = Garbage_collection | Tail_calls | Exceptions | Stack_switching | 
 
 let rec ends all =
   match List.rev all with
-  | (Break _ | Throw _ | Unreachable | Call_last _ | Call_value_last _) :: _ -> true
+  | (Break _ | Throw _ | Return | Unreachable | Call_last _ | Call_value_last _) :: _ -> true
   | If (_, a, b) :: _ -> ends a && ends b
   | _ -> false
 
@@ -183,6 +187,7 @@ let operator = function
   | Equal_i32 -> "\x46"
   | Unequal_i32 -> "\x47"
   | Less_i32 -> "\x48"
+  | Less_unsigned_i32 -> "\x49"
   | Greater_i32 -> "\x4a"
   | Less_or_equal_i32 -> "\x4c"
   | Greater_or_equal_i32 -> "\x4e"
@@ -195,6 +200,7 @@ let operator = function
   | Less_or_equal_i64 -> "\x57"
   | Greater_or_equal_i64 -> "\x59"
   | Add_i32 -> "\x6a"
+  | Subtract_i32 -> "\x6b"
   | And_i32 -> "\x71"
   | Add_i64 -> "\x7c"
   | Subtract_i64 -> "\x7d"
@@ -206,6 +212,7 @@ let operator = function
   | And_i64 -> "\x83"
   | Xor_i64 -> "\x85"
   | To_i32 -> "\xa7"
+  | To_i64 -> "\xad"
 
 let rec code w around all = String.concat "" (List.map (instruction w around) all)
 
@@ -242,6 +249,7 @@ and instruction w around one =
       "\x1f" ^ block gives ^ many [ "\x00" ^ tag catch ^ label goes_to ] ^ code w (0 :: around) body ^ "\x0b"
   | Break l -> "\x0c" ^ label l
   | Break_if l -> "\x0d" ^ label l
+  | Return -> "\x0f"
   | Throw t -> "\x08" ^ tag t
   | Call name -> "\x10" ^ call name
   | Call_last name -> "\x12" ^ call name

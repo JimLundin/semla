@@ -113,6 +113,7 @@
   programs/cafe.fri
   programs/priced.fri
   programs/patterns.fri
+  programs/tasks.fri
   programs/words.fri)
  (action
   (with-stdout-to

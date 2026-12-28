@@ -44,6 +44,9 @@ type operator =
   | Greater_or_equal_i64
   | To_i32
   | Less_i32
+  | Less_unsigned_i32
+  | Subtract_i32
+  | To_i64
   | Greater_i32
   | Less_or_equal_i32
   | Greater_or_equal_i32
@@ -67,6 +70,7 @@ type instruction =
   | Break of target
   | Break_if of target
   | Throw of tag
+  | Return
   | Call of string
   | Call_last of string  (** in place of the function that it stands in *)
   | Call_value of shape
