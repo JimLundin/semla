@@ -429,15 +429,35 @@ g = n => match g(n) {
 
 --- a question mark that fails
 f = n => if g(n)or    ?   then 1 else?
-g = n => match n { 1=>?,? =>?,... => {a=1,?}}
+g = n => match n { 1=>?,2 =>?,... => {a=1,?}}
 h = n => {
   a = f(n)?
   ?
 }
 >>>
 f = n => if g(n) or ? then 1 else ?
-g = n => match n { 1 => ?, ? => ?, ... => { a = 1, ? } }
+g = n => match n { 1 => ?, 2 => ?, ... => { a = 1, ? } }
 h = n => {
     a = f(n)?
     ?
+}
+
+--- a match that passes its failures on
+f = n => match g(n) {A?=>0}?
+h = n => {
+  x=match g(n) {  B(k)?=>k
+  }?
+  y = (match g(n) { A? => 0 }) or ?
+  if n > 1 then match g(n) { A? => 1 }? else match g(n) { a_long_name => a_long_name, A? => 1 }?
+}
+>>>
+f = n => match g(n) { A? => 0 }?
+h = n => {
+    x = match g(n) {
+        B(k)? => k
+    }?
+    y = (match g(n) { A? => 0 }) or ?
+    if n > 1
+    then match g(n) { A? => 1 }?
+    else match g(n) { a_long_name => a_long_name, A? => 1 }?
 }

@@ -136,12 +136,20 @@ let kinds c (patterns : line) t =
     | A_number { text; is_whole } -> of_literal (if is_whole then Int else Number) (Written_out text)
     | A_choice { of_type; number } -> of_literal (Named of_type) (Choice_number number)
   in
+  let rec of_type t =
+    match exact c t with
+    | Some_of (_, numbers) ->
+        let is_there kind = match kind.test with Choice_number number -> List.mem number numbers | _ -> false in
+        List.filter is_there (of_part (settled c t))
+    | Joined all when List.exists is_some_of all -> List.concat_map of_type all
+    | _ -> List.concat_map of_part (parts c t)
+  in
   match exact c t with
   | Literal one -> [ literal one ]
   | Written_map (_ :: _) when writes_keys -> of_part t
   | Joined all when all <> [] && List.for_all is_literal all ->
       List.filter_map (function Literal one -> Some (literal one) | _ -> None) all
-  | _ -> List.concat_map of_part (parts c t)
+  | _ -> of_type t
 
 (** The patterns for what is inside, if the pattern takes this kind of value. *)
 let rec inside c (pattern : pattern option) kind : line option =
@@ -344,5 +352,33 @@ and from_first slots others =
   if List.for_all (function First, _ -> true | _ -> false) slots then Some (List.map slot slots)
   else if others = None_left && List.for_all is_written slots then Some (List.map slot (List.sort in_order slots))
   else None
+
+let left c lines t =
+  let is_left t = missing c lines [ t ] <> None in
+  let of_type id numbers =
+    match List.filter (fun number -> is_left (Some_of (id, [ number ]))) numbers with
+    | [] -> Never
+    | numbers -> Some_of (id, numbers)
+  in
+  let of_part = function
+    | t when is_open t -> t
+    | Named id as t -> (
+        match Program.choices_of (type_named c id).is.definition with
+        | [] when is_left t -> t
+        | [] -> Never
+        | all -> (
+            match of_type id (List.mapi (fun number _ -> number) all) with
+            | Some_of (_, left) when List.compare_lengths left all = 0 -> t
+            | left -> left))
+    | t when is_left t -> t
+    | _ -> Never
+  in
+  let rec go t =
+    match exact c t with
+    | Some_of (id, numbers) -> [ of_type id numbers ]
+    | Joined all when List.exists is_some_of all -> List.concat_map go all
+    | t -> List.map of_part (parts c t)
+  in
+  if List.exists (List.for_all is_all) lines then Never else join c (go t)
 
 let always_fits c p t = missing c [ [ Some p ] ] [ t ] = None

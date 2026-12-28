@@ -240,11 +240,12 @@ let column_of line word =
 let column_in f opener =
   let stop = f.parsed.layout.partner.(opener) in
   let rec arrow token =
-    if token >= stop then None
-    else if kind f token = Gives then Some token
-    else if kind f token = Comma then None
-    else if opens (kind f token) then arrow (f.parsed.layout.partner.(token) + 1)
-    else arrow (token + 1)
+    match kind f token with
+    | _ when token >= stop -> None
+    | Gives -> Some token
+    | Comma -> None
+    | mark when opens mark -> arrow (f.parsed.layout.partner.(token) + 1)
+    | _ -> arrow (token + 1)
   in
   let is_row token = f.within.(token) = opener && (token = opener + 1 || f.items.(token)) in
   let rows = List.filter is_row (List.init (stop - opener - 1) (( + ) (opener + 1))) in

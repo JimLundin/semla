@@ -57,7 +57,7 @@ main = () => {
     Print!("{x}")
 }
 >>>
-10: no arm takes the failure `Long(_)`
+10: nothing takes care of `? Long(Int)`
 11: nothing takes care of `? Problem`
 12: this never fails, so the `or` is never used
 13: this never fails, so the arms for a failure are never used
@@ -94,7 +94,7 @@ main = () => {
     Print!(maybe(free))
 }
 >>>
-9: `always` doesn't work with a function: this has `? String`, but no arm takes the failure
+9: `always` doesn't work with a function: nothing takes care of `? String`
    5: it goes wrong here
 
 --- arms
@@ -267,8 +267,8 @@ main = () => {
     Print!(x)
 }
 >>>
-7: this has `? Problem`, but no arm takes the failure
-8: no arm takes the failure `Status(_)`
+7: nothing takes care of `? Problem`
+8: nothing takes care of `? Status(Int)`
 9: the other arms leave nothing for `?`
 10: the other arms leave nothing for `?`
 11: this arm takes a value that another arm takes too
@@ -281,8 +281,9 @@ a = n => match load(n) { x => x, Up? => 0 }
 b = n => match load(n) { x => x, Down? => 0, Up? => 1 }
 main = () => Print!("{a(1)} {b(1)}")
 >>>
-4: no arm takes the failure `Problem`
-5: no arm takes the failure `Status(_)`
+4: nothing takes care of `? Problem`
+4: nothing that comes here fits this arm
+5: nothing takes care of `? Status(Int)`
 5: nothing that comes here fits this arm
 
 --- the wrong type in place of a failure
@@ -1296,3 +1297,42 @@ j = n => {
 3: a `?` stands right after what it belongs to
 4: a `?` alone takes every failure
 7: a `?` stands right after what it belongs to
+
+--- a match that leaves failures
+OrderError: { SoldOut(String), Closed, Late(Int) }
+order = n => {
+    if n > 9 then Late(3)?
+    if n > 5 then SoldOut("tea")?
+    if n > 2 then Closed? else n
+}
+one = n => match order(n) { SoldOut(_)? => 0 }?
+a = n => match one(n) { Closed? => 2 }
+b = n => match one(n) { SoldOut(_)? => 1, ? => 2 }
+c = n => match one(n) { Closed? => 2, Late(_)? => 3 }?
+d = n => match one(n) { Late(1)? => 2, Closed? => 3 }
+main = () => Print!("{a(1)} {b(1)} {c(1)} {d(1)}")
+>>>
+8: nothing takes care of `? Late(Int)`
+9: nothing that comes here fits this arm
+10: this never fails, so it needs no `?`
+11: nothing takes care of `? Late(Int)`
+
+--- an arm that only passes on every failure
+f = n => match g(n) { n => n, ? => ? }
+>>>
+1: this arm only passes the failure on
+
+--- an arm that only passes on every failure with its reason
+f = n => match g(n) { why? => why? }
+>>>
+1: this arm only passes the failure on
+
+--- an arm that only passes on the other failures
+f = n => match g(n) { No? => 0, ...why? => why? }
+>>>
+1: this arm only passes the failure on
+
+--- a question mark far from its match
+f = n => match g(n) { No? => 0 } ?
+>>>
+1: a `?` stands right after what it belongs to

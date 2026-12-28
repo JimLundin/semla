@@ -53,9 +53,8 @@ some = n => match load(n) {
 }
 
 partly = n => match load(n) {
-    Down?     => Status(1)?
-    ...other? => other?
-}
+    Down? => Status(1)?
+}?
 
 piped = n => {
     x = match load(n) {

@@ -52,6 +52,22 @@ let literal c = function
       let choices = Program.choices_of (type_named c of_type).is.definition in
       (Must.at choices number ~why:"a choice is one of its type").name.name
 
+(** Some of the choices of a type, as they are written there. *)
+let choices c id numbers =
+  let choice number =
+    let ({ name; holds } : Syntax.choice) =
+      Must.at (Program.choices_of (type_named c id).is.definition) number ~why:"a choice is one of its type"
+    in
+    let inside (t : Syntax.ty) =
+      let text = Source.slice c.program.sources.(t.place.file).text t.place in
+      if String.length text > 30 || String.contains text '\n' then "(..)"
+      else if String.starts_with text ~prefix:"(" then text
+      else "(" ^ text ^ ")"
+    in
+    name.name ^ Option.fold holds ~none:"" ~some:inside
+  in
+  List.map choice numbers
+
 let one_of all = "{ " ^ String.concat ", " all ^ " }"
 
 let literals c all =
@@ -75,6 +91,7 @@ and is_map c u = List.exists (function Has_items | Looked_up _ -> true | _ -> fa
 let rec show c l t =
   match exact c t with
   | Literal one -> literal c one
+  | Some_of (id, numbers) -> ( match choices c id numbers with [ only ] -> only | several -> one_of several)
   | Joined all when List.for_all is_literal all && List.length all <= most_shown ->
       literals c (List.filter_map (function Literal one -> Some one | _ -> None) all)
   | Written_map (_ :: _ as rows) ->
@@ -114,7 +131,7 @@ and show_general c l t =
       let text = show_unknown c l u in
       l.inside <- List.drop 1 l.inside;
       text
-  | Any | Literal _ | Written_map _ -> "anything"
+  | Any | Literal _ | Some_of _ | Written_map _ -> "anything"
 
 (** With brackets around an arrow. *)
 and show_simple c l t =
@@ -167,15 +184,27 @@ and function_ c l takes { gives; fails; reaches } =
   Printf.sprintf "%s => %s%s%s" takes gives fails reaches
 
 and show_fails c l fails =
-  let one = function
-    | Plain | No_arm _ -> Some "()"
-    | Because t ->
-        Some
-          (match settled c t with Joined all -> String.concat ", " (List.map (show c l) all) | _ -> show_simple c l t)
-    | Open (Some u) when Hashtbl.mem c.can_fail u -> Some (failure l u)
-    | Open _ -> None
+  (* What is left of a type in one place, and in another one, is shown once. *)
+  let is_part = function Because t -> is_some_of (exact c t) | _ -> false in
+  let fails =
+    if not (Reasons.exists is_part fails) then fails
+    else
+      let known, others = Reasons.partition (function Because _ -> true | _ -> false) fails in
+      let all = List.filter_map (function Because t -> Some t | _ -> None) (Reasons.elements known) in
+      Reasons.add (Because (Fit.join c all)) others
   in
-  match distinct (List.filter_map one (Reasons.elements fails)) with
+  let one = function
+    | Plain | No_arm _ -> [ "()" ]
+    | Because t -> (
+        let one t = match exact c t with Some_of (id, numbers) -> choices c id numbers | t -> [ show_simple c l t ] in
+        let all = match exact c t with Joined all when List.exists is_some_of all -> all | _ -> [] in
+        if all <> [] then List.concat_map one all
+        else
+          match settled c t with Joined all when not (is_some_of (exact c t)) -> List.map (show c l) all | _ -> one t)
+    | Open (Some u) when Hashtbl.mem c.can_fail u -> [ failure l u ]
+    | Open _ -> []
+  in
+  match distinct (List.concat_map one (Reasons.elements fails)) with
   | [] -> ""
   | [ "()" ] -> "?"
   | [ only ] -> "? " ^ only

@@ -1,8 +1,5 @@
 (** Which types fit where, and what several types give together. *)
 
-(** The number of choices of a type, if none of them holds anything. Then all its values are known. *)
-val count_of_values : State.checker -> Types.t -> int option
-
 (** A type as it is written. One with an arrow is that of a function. *)
 val written : State.checker -> ?this:Types.t -> Syntax.ty -> Types.t
 
@@ -18,9 +15,6 @@ val base : State.checker -> Types.t -> Types.t
 
 (** Everything that a value of this type can be, one by one. *)
 val parts : State.checker -> Types.t -> Types.t list
-
-(** Whether it is so for some type inside this one. *)
-val exists : State.checker -> (Types.t -> bool) -> Types.t -> bool
 
 val has_any : State.checker -> Types.t -> bool
 val has_unknown : State.checker -> Types.t -> bool

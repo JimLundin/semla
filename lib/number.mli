@@ -1,7 +1,6 @@
 (** Exact numbers. They can't be compared with [=] or [compare], so [Q.equal] and [Q.compare] do that. *)
 
 val is_whole : Q.t -> bool
-val has_end : Q.t -> bool
 
 (** [0.25] if it has an end, and otherwise [1/3]. *)
 val show : Q.t -> string

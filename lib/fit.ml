@@ -115,8 +115,8 @@ let rec deep c t =
 
 and keep c t =
   match exact c t with
-  | Literal _ as t -> t
-  | Joined all as t when List.for_all is_literal all -> t
+  | (Literal _ | Some_of _) as t -> t
+  | Joined all as t when List.for_all is_literal all || List.exists is_some_of all -> t
   | Record labels -> Record (List.map (fun (name, t) -> (name, keep c t)) labels)
   | Written_map rows -> Written_map (List.map (fun (key, t) -> (key, keep c t)) rows)
   | t -> deep c t
@@ -220,7 +220,26 @@ and join c types =
       Written_map (List.map item first)
   | _ :: _ as all when List.for_all (function Joined some -> List.for_all is_literal some | t -> is_literal t) all ->
       joined all
-  | all -> join_general c all
+  | all ->
+      let flat = List.concat_map (function Joined all -> all | t -> [ t ]) all in
+      if List.exists is_some_of flat then join_choices c flat else join_general c all
+
+(** Some choices of a type and some more of them are still only those. *)
+and join_choices c all =
+  let some, rest = List.partition is_some_of all in
+  let of_type id =
+    let more = function
+      | Some_of (other, numbers) when other = id -> numbers
+      | Literal (A_choice { of_type; number }) when of_type = id -> [ number ]
+      | _ -> []
+    in
+    let numbers = List.sort_uniq Int.compare (List.concat_map more all) in
+    let count = List.length (Program.choices_of (type_named c id).is.definition) in
+    if List.mem (Named id) all || List.length numbers = count then Named id else Some_of (id, numbers)
+  in
+  let ids = List.sort_uniq Int.compare (List.filter_map (function Some_of (id, _) -> Some id | _ -> None) some) in
+  let is_in_those = function Named id | Literal (A_choice { of_type = id; _ }) -> List.mem id ids | _ -> false in
+  joined (join c (List.filter (fun t -> not (is_in_those t)) rest) :: List.map of_type ids)
 
 and has_keys_of rows = function Written_map other -> List.map fst other = List.map fst rows | _ -> false
 and item_for key = function Written_map rows -> Option.value (List.assoc_opt key rows) ~default:Never | _ -> Never

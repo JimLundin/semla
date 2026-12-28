@@ -137,7 +137,7 @@ one = n«: Number» => match load(n)«: Number ? Problem» {
 chain = n«: Number» => match load(n)«: Number ? Problem» {
     Down?      => 1
     Status(c«: Int»)? => c
-    ...why«: Problem»?    => "{why:?}"
+    ...why«: Text(String)»?    => "{why:?}"
 }
 «chain: Number => { Number, String }»
 
@@ -157,9 +157,8 @@ some = n«: Number» => match load(n)«: Number ? Problem» {
 «some: Number => Number»
 
 partly = n«: Number» => match load(n)«: Number ? Problem» {
-    Down?     => Status(1)?
-    ...other«: Problem»? => other?
-}
+    Down? => Status(1)?
+}?
 «partly: Number => Number ? Problem»
 
 piped = n«: Number» => {
@@ -526,7 +525,7 @@ line = n«: Number» => {
 skip = n«: Number» => {
     page«: { Number, String }» = match load(n)«: Number ? Problem» {
         Down?     => 7
-        ...other«: Problem»? => "{other:?}"
+        ...other«: Status(Int)»? => "{other:?}"
     }
     page
 }

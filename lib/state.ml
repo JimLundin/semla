@@ -117,12 +117,17 @@ let general = function
   | A_text _ -> Text
   | A_choice { of_type; _ } -> Named of_type
 
+(** The whole type of a value of which more is known. *)
+let widest = function Literal one -> general one | Some_of (id, _) -> Named id | t -> t
+
+let is_some_of = function Some_of _ -> true | _ -> false
+
 (** As {!exact}, but what is written out counts as any other value. *)
 let settled c t =
   match exact c t with
-  | Literal one -> general one
+  | (Literal _ | Some_of _) as t -> widest t
   | Written_map rows -> c.widen c rows
-  | Joined all when List.exists is_literal all -> joined (List.map (function Literal one -> general one | t -> t) all)
+  | Joined all when List.exists (fun t -> is_literal t || is_some_of t) all -> joined (List.map widest all)
   | t -> t
 
 let type_named c id = Dynarray.get c.program.types id

@@ -13,9 +13,6 @@ val map_of : State.checker -> Types.t -> (Types.t * Types.t) option
 (** The labels of a product, if it is one. *)
 val record_of : State.checker -> Types.t -> (string * Types.t) list option
 
-(** The type in front of a pattern such as [Drink(.size => Small, ...)], and what stands in its brackets. *)
-val of_type : State.checker -> Syntax.pattern -> (int * Syntax.pattern) option
-
 (** The only value that a pattern takes, if there is just one. *)
 val literal : State.checker -> Syntax.pattern option -> Types.literal option
 
@@ -30,6 +27,9 @@ val missing : State.checker -> line list -> Types.t list -> string list option
 
 (** Whether some value fits both lines. *)
 val both_take : State.checker -> line -> line -> Types.t list -> bool
+
+(** What is left of the type of one value when these lines have taken theirs. *)
+val left : State.checker -> line list -> Types.t -> Types.t
 
 (** Whether every value of the type fits the pattern. *)
 val always_fits : State.checker -> Syntax.pattern -> Types.t -> bool

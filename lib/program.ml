@@ -315,8 +315,8 @@ let add_front program (type_ : type_ named) (front : pattern) =
   | Choice_is (({ name = { name; at }; _ } as path), _) -> (
       let is_named (other : type_ named) = other.is.id = type_.is.id in
       let rec number at = function
-        | (choice : Syntax.choice) :: rest ->
-            if choice.name.name = name then Some (at, choice) else number (at + 1) rest
+        | (choice : Syntax.choice) :: _ when choice.name.name = name -> Some (at, choice)
+        | _ :: rest -> number (at + 1) rest
         | [] -> None
       in
       match (find program path, number 0 (choices_of type_.is.definition)) with

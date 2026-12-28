@@ -49,7 +49,8 @@ let rec has_type run (t : ty) (value : Value.t) =
 
 (** What was made with the name of this type. *)
 let rec made_with id : Value.t -> Value.t option = function
-  | Of (other, inside) -> if other = id then Some inside else made_with id inside
+  | Of (other, inside) when other = id -> Some inside
+  | Of (_, inside) -> made_with id inside
   | _ -> None
 
 (** The names from around a pattern with its own, if the value fits. *)
@@ -105,7 +106,7 @@ let bind_all run env patterns values =
     (Some env) patterns values
 
 (** The arm that takes these values. One with [...] only gets what the others leave. *)
-let choose run env (arms : arm list) values =
+let find_arm run env (arms : arm list) values =
   let fits (arm : arm) =
     let env =
       if arm.choices = [] then Some env else List.find_map (fun all -> bind_all run env all values) arm.choices
@@ -113,9 +114,10 @@ let choose run env (arms : arm list) values =
     Option.map (fun env -> (env, arm.body)) env
   in
   let rest, others = List.partition (fun (arm : arm) -> arm.rest) arms in
-  match List.find_map fits (others @ rest) with
-  | Some found -> found
-  | None -> Value.impossible "a value that no arm takes"
+  List.find_map fits (others @ rest)
+
+let choose run env arms values =
+  match find_arm run env arms values with Some found -> found | None -> Value.impossible "a value that no arm takes"
 
 (** The method that belongs to a value, and the value as that method gets it. A [Shelf] can do what its map can. *)
 let rec method_of run (name : name) (value : Value.t) : Program.method_ * Value.t =
@@ -261,7 +263,7 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
       let found = value e in
       if bind run env pattern found = None then nothing_fits () else found
   | Fail reason -> raise (Left (value reason))
-  | Pass ({ it = Call _; _ } as call) when last -> eval run ~last env call
+  | Pass ({ it = Call _ | Match _; _ } as value) when last -> eval run ~last env value
   | Pass e -> ( try value e with Failed reason -> raise (Left reason))
   | If { test; then_; else_ } -> (
       match value test with
@@ -274,7 +276,10 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
       in
       match answering run env effects (fun () -> value ask) with
       | found -> if answers = [] then found else take answers found
-      | exception Failed reason when failures <> [] -> take failures reason)
+      | exception Failed reason -> (
+          match find_arm run env failures [ reason ] with
+          | Some (env, e) -> eval run ~last env e
+          | None -> raise (Failed reason)))
   | Function arms -> Function { arms; around = env }
   | Block all -> steps run ~last env all
 

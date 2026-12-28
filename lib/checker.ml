@@ -56,7 +56,7 @@ let answered c place fails =
   if not (Reasons.is_empty left) then
     fault c place
       (fun show -> "nothing takes care of " ^ show (Fails left))
-      ~help:"pass it on with `?`, give another value with `or`, or take care of it in a `match`"
+      ~help:"pass it on with a `?` after it, give another value with `or`, or take care of it in a `match`"
 
 (** Something takes care of all these failures, whatever the reason. *)
 let caught c fails = Reasons.iter (function Open (Some u) -> Hashtbl.replace c.can_fail u () | _ -> ()) fails
@@ -519,7 +519,13 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
         | Unknown (Reason_of u) -> Some (Open (Some u)) (* passed on as it came *)
         | t -> Some (if t = nothing then Plain else Because t)
       in
-      fail c (List.filter_map reason (match settled c t with Joined all -> all | t -> [ t ]))
+      let all =
+        match exact c t with
+        | Some_of _ as t -> [ t ]
+        | Joined all when List.exists is_some_of all -> all
+        | _ -> ( match settled c t with Joined all -> all | t -> [ t ])
+      in
+      fail c (List.filter_map reason all)
   | Pass value ->
       let t, fails = expr c env value in
       needless c value.place (Reasons.is_empty fails) "this never fails, so it needs no `?`";
@@ -1152,15 +1158,24 @@ and otherwise c env place fails = function
               (Reasons.equal fails (Reasons.singleton Plain))
               "the reason is always empty here, so there is nothing to take"
         | _ -> ());
-        arms c place all ~what:"the failure " env [ reason_type c fails ])
-  | [] ->
-      (* A function that was passed in isn't known to fail here. A call that passes one that does is looked at by
-         itself. *)
-      if Reasons.exists (function Open _ -> false | _ -> true) fails then
-        fault c place
-          (fun show -> Printf.sprintf "this has %s, but no arm takes the failure" (show (Fails fails)))
-          ~help:"write an arm such as `problem? => ..`, or pass the failure on with `?`";
-      good Never
+        let gives, more = arms c place all ~is_failure:true env [ reason_type c fails ] in
+        (gives, Reasons.union more (not_taken c all fails)))
+  | [] -> (Never, fails)
+
+(** The failures that these arms leave. *)
+and not_taken c all fails =
+  let lines = List.concat_map (fun (arm : arm) -> List.map (List.map Option.some) arm.choices) all in
+  let takes_all =
+    List.exists (fun (arm : arm) -> arm.choices = []) all || List.exists (List.for_all Cover.is_all) lines
+  in
+  let of_reason = function
+    | Because t -> (
+        match Cover.left c lines t with
+        | Never -> []
+        | left -> List.map (fun t -> Because t) (match exact c left with Joined all -> all | t -> [ t ]))
+    | (Plain | No_arm _ | Open _) as reason -> [ reason ]
+  in
+  if takes_all then Reasons.empty else Reasons.of_list (List.concat_map of_reason (Reasons.elements fails))
 
 (** Works out something whose effects are answered by these arms. *)
 and with_answers : 'a. checker -> _ -> effect_arm list -> (unit -> 'a) -> 'a =
@@ -1257,7 +1272,7 @@ and steps c env = function
 
 (** Works out arms for the values that come in. For a [whole] function, a failure in the last line of an arm has
     nothing left to take care of it. *)
-and arms c place all ?(what = "") ?(whole = false) ?(is_input = whole) env types =
+and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) env types =
   let lines_of (arm : arm) : Cover.line list =
     if arm.choices = [] then [ List.map (fun _ -> None) types ] else List.map (List.map Option.some) arm.choices
   in
@@ -1281,10 +1296,12 @@ and arms c place all ?(what = "") ?(whole = false) ?(is_input = whole) env types
   List.iteri only_written types;
   let learn at t =
     let column = List.filter_map (fun line -> Must.at line at ~why:"every line takes as many") lines in
-    let others = Patterns.look_at c column t (if takes_rest then `All_but_rest else `All) ~what in
+    let others =
+      Patterns.look_at c column t (if takes_rest then `All_but_rest else if is_failure then `Failures else `All)
+    in
     if others = [] then t else joined (List.filter (fun part -> not (List.mem part others)) (parts c t))
   in
-  covered c place what ~is_input (List.map (fun arm -> (arm, lines_of arm)) all) (List.mapi learn types);
+  covered c place ~is_failure ~is_input (List.map (fun arm -> (arm, lines_of arm)) all) (List.mapi learn types);
   let one (arm : arm) =
     let others = List.concat_map (fun (other : arm) -> if other.at = arm.at then [] else lines_of other) all in
     let bind_all patterns =
@@ -1304,7 +1321,8 @@ and arms c place all ?(what = "") ?(whole = false) ?(is_input = whole) env types
         a b
     in
     let bound = if arm.choices = [] then [ env ] else List.filter_map bind_all arm.choices in
-    needless c arm.at (bound = []) "nothing that comes here fits this arm";
+    (* For failures, {!covered} says it, since it knows which choices of a type are left. *)
+    if not is_failure then needless c arm.at (bound = []) "nothing that comes here fits this arm";
     match bound with
     (* No part of the type fits this arm, so it doesn't matter for this call. *)
     | [] -> None
@@ -1317,26 +1335,31 @@ and arms c place all ?(what = "") ?(whole = false) ?(is_input = whole) env types
   let gives, left = List.split (List.filter_map one all) in
   (join c gives, union_all left)
 
-and covered c place what ~is_input all types =
+and covered c place ~is_failure ~is_input all types =
   let lines = List.concat_map snd all in
   (match Cover.missing c lines types with
   | Some missing when is_input ->
       (* A function that doesn't take everything is only wrong where it gets what it doesn't take. *)
       (frame c).leaves <- Reasons.add (No_arm (String.concat " and " missing)) (frame c).leaves
-  | Some missing -> fault_ c place "no arm takes %s%s" what (String.concat " and " missing)
+  (* Those go on to what stands after the [match]. *)
+  | Some _ when is_failure -> ()
+  | Some missing -> fault_ c place "no arm takes %s" (String.concat " and " missing)
   | None -> ());
   if not (List.exists (has_any c) types) then
     let is_rest (arm : arm) = arm.rest || arm.choices = [] in
     let one (before, rests) ((arm : arm), own) =
       let overlap line = List.exists (fun other -> Cover.both_take c other line types) in
       let beside = if is_rest arm then rests else before in
+      let takes_some line = Cover.both_take c line line types in
+      if is_failure then
+        needless c arm.at (own <> [] && not (List.exists takes_some own)) "nothing that comes here fits this arm";
       (if List.exists (fun line -> overlap line beside) own then
          fault_ c arm.at "this arm takes a value that another arm takes too"
        else if is_rest arm then
          let others = List.concat_map (fun (other, lines) -> if is_rest other then [] else lines) all in
          needless c arm.at
            (others <> [] && Cover.missing c others types = None)
-           (if what = "" then "the other arms leave nothing for `...`" else "the other arms leave nothing for `?`"));
+           (if not is_failure then "the other arms leave nothing for `...`" else "the other arms leave nothing for `?`"));
       if is_rest arm then (before, rests @ own) else (before @ own, rests)
     in
     let (_ : Cover.line list * Cover.line list) = List.fold_left one ([], []) all in

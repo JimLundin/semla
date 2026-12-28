@@ -85,7 +85,11 @@ let hints_in c own =
   hints
 
 let of_hint c l (hint : hint) =
-  let types = List.filter (( <> ) Never) (List.map (settled c) hint.types) in
+  (* The failures that other arms left are shown one by one. The value of a literal isn't. *)
+  let known t =
+    match exact c t with Some_of _ as t -> t | Joined all as t when List.exists is_some_of all -> t | _ -> settled c t
+  in
+  let types = List.filter (( <> ) Never) (List.map known hint.types) in
   (* A function that is written here says all that there is to say. *)
   let is_there = function
     | Function codes -> List.exists (function Signature _ -> false | _ -> true) codes

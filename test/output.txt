@@ -350,6 +350,8 @@ only 2 tea left
 a: nut
 b: bolt
 
+--- document/left.fri
+
 --- document/maps.fri
 ("tea" => 20)
 ("coffee" => 60, "tea" => 40)

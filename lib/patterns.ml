@@ -32,7 +32,7 @@ let is_for c part (p : pattern) =
       | None -> true
       | Some wanted -> fits c part wanted || List.mem part (parts c wanted) || (part = Number && wanted = Int))
 
-let look_at ?(what = "") c (patterns : pattern list) t look =
+let look_at c (patterns : pattern list) t look =
   let typed = List.filter (fun p -> not (takes_all p)) patterns in
   let names_type =
     List.exists (fun (p : pattern) -> match p.takes with Any _ | Named_as _ -> true | _ -> false) typed
@@ -41,7 +41,7 @@ let look_at ?(what = "") c (patterns : pattern list) t look =
   else
     let wanted = List.filter_map (Cover.type_of_pattern c) typed in
     (* With [n: Int], the value can be anything else too. *)
-    let settles = not (names_type && look = `Some) in
+    let settles = not (names_type && (look = `Some || look = `Failures)) in
     let learn = function
       | Unknown (Reason_of _) -> ()
       (* The names of its fields are asked for one by one. *)
@@ -55,14 +55,14 @@ let look_at ?(what = "") c (patterns : pattern list) t look =
     List.iter learn all;
     let fits_none part = not (part = Never || is_open part || List.exists (is_for c part) typed) in
     let others = List.filter fits_none (parts c t) in
-    if look = `Some && List.length others < List.length all then []
-    else
-      let message = if what = "" then "no pattern here is for " else "no arm takes " ^ what in
+    if look = `Failures || (look = `Some && List.length others < List.length all) then []
+    else (
       List.iter
         (fun part ->
-          fault c (Must.first typed ~why:"some pattern asks for a type").from (fun show -> message ^ show (Is part)))
+          fault c (Must.first typed ~why:"some pattern asks for a type").from (fun show ->
+              "no pattern here is for " ^ show (Is part)))
         others;
-      others
+      others)
 
 (** The values that a type stands for, if all of them are written out. *)
 let literals c t =
@@ -83,9 +83,10 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
             let left = List.filter (fun part -> Cover.missing c others [ part ] <> None) (literals c t) in
             (joined left, left <> [])
         | None, Some others ->
-            let is_left part = has_any c part || Cover.missing c others [ part ] <> None in
-            let left = List.filter is_left (parts c t) in
-            ((if left = [] || List.length left = List.length (parts c t) then settled c t else join c left), true)
+            let left = Cover.left c others t in
+            ( (if left = Never || (settled c left = settled c t && not (is_some_of (exact c left))) then settled c t
+               else left),
+              true )
         | None, None -> (exact c t, true)
       in
       if fits then hint c name.at ty;

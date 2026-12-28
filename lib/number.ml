@@ -11,8 +11,6 @@ let decimals n =
   let left, fives = take_out (Z.of_int 5) left 0 in
   if Z.equal left Z.one then Some (max twos fives) else None
 
-let has_end n = decimals n <> None
-
 let show n =
   let top = Q.num n and bottom = Q.den n in
   match decimals n with

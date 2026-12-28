@@ -549,10 +549,7 @@ It stops:
 Size: { Small, Large }
 small = size => match size { Small => 1, Large => ? }
 large = size => if size == Large then 2 else ?
-other = size => match small(size) {
-    n => n
-    ? => ?
-}
+other = size => match small(size) { n => n + 1 }?
 last = size => {
     n = small(size) or large(size) or ?
     n > 1 or ?
@@ -567,3 +564,55 @@ export main = () => {
 0 0 0
 two
 none
+
+--- only the failures that are left
+from terminal import Print!
+OrderError: { SoldOut(String), Closed, Late(Int) }
+order = n => {
+    if n > 9 then Late(n)?
+    if n > 5 then SoldOut("tea")?
+    if n > 2 then Closed? else n
+}
+one = n => match order(n) { SoldOut(_)? => 0 }?
+tea = n => match order(n) { SoldOut("tea")? => 0 }?
+two = n => match one(n) { Closed? => 2 }?
+none = n => match two(n) { Late(k)? => k }
+rest = n => match order(n) {
+    Closed?  => "closed"
+    m        => "{m}"
+    ...why?  => match why { SoldOut(what) => what, Late(_) => "late" }
+}
+say = why => match why {
+    SoldOut(what) => what
+    Closed        => "closed"
+    Late(k)       => "late {k}"
+}
+arms = n => match one(n) {
+    m       => if m == 1 then order(7)? else m
+    Closed? => 5
+}?
+own = n => match one(n) { m => order(m + 7), Closed? => 5 }?
+count = n => match one(1) {
+    _       => if n == 0 then Late(7)? else count(n - 1)
+    Closed? => 5
+}?
+export main = () => {
+    Print!("{rest(1)} {rest(3)} {rest(7)}")
+    Print!("{none(1)} {none(3)} {none(7)} {none(12)}")
+    Print!(match one(11) { m => "{m}", why? => say(why) })
+    Print!(match tea(3) { m => "{m}", why? => say(why) })
+    Print!(match arms(1) { m => "{m}", why? => say(why) })
+    Print!(match own(1) { m => "{m}", why? => say(why) })
+    Print!(match count(200000) { m => "{m}", why? => say(why) })
+    or_eight = (match one(11) { Closed? => 1 }) or 8
+    Print!("{or_eight}")
+}
+>>>
+1 closed tea
+1 2 0 12
+late 11
+closed
+tea
+tea
+late 7
+8

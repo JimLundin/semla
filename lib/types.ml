@@ -10,6 +10,7 @@ type literal =
 
 type t =
   | Literal of literal  (** Only that value. Where nothing asks for more, it counts as an [Int] and so on. *)
+  | Some_of of int * int list  (** only these choices of a type, in order. The others were taken before *)
   | Written_map of (literal * t) list  (** a map with exactly these keys, in order *)
   | Never  (** no value ever comes *)
   | Int

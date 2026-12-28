@@ -896,7 +896,8 @@ and match_ p =
   let answers = List.filter_map (function Answer arm -> Some arm | Failure _ | Asked _ -> None) arms in
   let failures = List.filter_map (function Failure arm -> Some arm | Answer _ | Asked _ -> None) arms in
   let effects = List.filter_map (function Asked arm -> Some arm | Answer _ | Failure _ -> None) arms in
-  make p start (Match { ask; answers; failures; effects })
+  let value = make p start (Match { ask; answers; failures; effects }) in
+  if is p Question then question p value else value
 
 (** One arm: what it takes, with [|] between several patterns, and what it gives. *)
 and match_arm p =
@@ -935,6 +936,12 @@ and match_arm p =
       ~help:"leave the other patterns out, since `?` takes those failures too";
   let rest = List.exists fst heads in
   let body = body p in
+  (match (heads, body.it) with
+  | [ (_, `Failure []) ], Fail { it = Record []; _ } -> only_passes_on p start
+  | [ (_, `Failure [ [ { takes = Named_as (name, None); _ } ] ]) ], Fail { it = Name again; _ } when again = name.name
+    ->
+      only_passes_on p start
+  | _ -> ());
   let arm choices = { at = since p start; rest; choices; body } in
   let mixed () =
     Diagnostic.error (since p start) "an arm takes answers, failures or one effect, and not several of these"
@@ -951,6 +958,10 @@ and match_arm p =
         | _ -> mixed ()
       in
       Asked { effect_; arm = arm (List.map takes heads) }
+
+and only_passes_on p start =
+  Diagnostic.error (since p start) "this arm only passes the failure on"
+    ~help:"leave it out, and write `?` after the `match`, as in `match f(n) { No? => 0 }?`"
 
 and all_failures p start = Diagnostic.error (since p start) "a `?` alone takes every failure" ~help:"write `? => ..`"
 
@@ -1078,8 +1089,7 @@ let holds p : ty =
     whole)
   else ty p
 
-let owner_of (path : path) =
-  match path with
+let owner_of : path -> owner = function
   | { from = None; name = { name = "Map"; _ } } -> Every_map
   | { from = None; name = { name = "String"; _ } } -> Every_text
   | { from = None; name = { name = "Number"; _ } } -> Every_number

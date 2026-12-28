@@ -8,15 +8,14 @@ or_a = (x, y) => (first(x) or second(y))?
 
 or_b = (x, y) => match first(x) {
     v => v
-    ? => second(y)?
-}
+    ? => second(y)
+}?
 
 and_a = (x, y) => (first(x) and second(y))?
 
 and_b = (x, y) => match first(x) {
-    _ => second(y)?
-    why? => why?
-}
+    _ => second(y)
+}?
 
 not_a = x => (not first(x))?
 
