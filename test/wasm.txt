@@ -1,0 +1,67 @@
+--- wasm/count.fri
+567 bytes, tail calls, texts
+
+--- wasm/effects.fri
+934 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+
+--- wasm/failures.fri
+1391 bytes, garbage collection, exceptions, texts
+
+--- wasm/fib.fri
+139 bytes
+
+--- wasm/files.fri
+206 bytes, tail calls, exceptions, texts
+
+--- wasm/functions.fri
+790 bytes, garbage collection, tail calls, texts
+
+--- wasm/hello.fri
+73 bytes, texts
+
+--- wasm/mixed.fri
+2319 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+
+--- wasm/shapes.fri
+1259 bytes, garbage collection, tail calls, texts
+
+--- wasm/units.fri
+error: this file has no `main`
+ --> wasm/units.fri:1:1
+  |
+1 | export double = n => n * 2
+  | ^
+  = help: a program starts with `export main = () => { .. }`
+
+--- programs/points.fri
+550 bytes, garbage collection, texts
+
+--- programs/cafe.fri
+error: a map can't become wasm yet
+   --> programs/cafe.fri:105:18
+    |
+105 |     shelf = Shelf("tea" => 5, "coffee" => 2)
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+--- programs/priced.fri
+error: this file has no `main`
+ --> programs/priced.fri:1:1
+  |
+1 | // Anything that can be sold.
+  | ^
+  = help: a program starts with `export main = () => { .. }`
+
+--- programs/patterns.fri
+error: a range can't become wasm yet
+   --> programs/patterns.fri:115:12
+    |
+115 |     ones = (0..4).change((_, item) => all(item))
+    |            ^^^^^^
+
+--- programs/words.fri
+error: `split` can't become wasm yet
+ --> programs/words.fri:9:25
+  |
+9 |     counts = count(text.split(" "))
+  |                         ^^^^^
+

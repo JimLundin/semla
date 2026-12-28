@@ -1,5 +1,5 @@
 (executables
- (names cases formatting running types changes requests interfaces)
+ (names cases formatting running types changes requests interfaces compiling)
  (libraries rostfri strict unix))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
@@ -103,6 +103,26 @@
  (alias runtest)
  (action
   (diff types.txt types.out)))
+
+; How large the wasm of some programs is, and what can't be made into wasm yet. `host/check.sh` runs them.
+
+(rule
+ (deps
+  (glob_files wasm/*.fri)
+  programs/points.fri
+  programs/cafe.fri
+  programs/priced.fri
+  programs/patterns.fri
+  programs/words.fri)
+ (action
+  (with-stdout-to
+   wasm.out
+   (run ./compiling.exe %{deps}))))
+
+(rule
+ (alias runtest)
+ (action
+  (diff wasm.txt wasm.out)))
 
 (rule
  (alias runtest)

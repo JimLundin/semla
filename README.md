@@ -32,6 +32,7 @@ rostfri check FILES             say what is wrong, without running anything
 rostfri types FILES             show a file with all types that were worked out
 rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
 rostfri tree FILES              show how a file is read
+rostfri wasm FILE               make a wasm file of a program, and say what is in it
 ```
 
 ## Building it
@@ -70,6 +71,26 @@ There are two builds. `native` uses stack switching in wasm, which Chrome only h
 
 A page has no network, no server and only the files that it shows. A call that others wait for gets a new stack every 200 calls, and at 30,000 (`native`) or 200,000 (`cps`) of them the program is stopped.
 
+## Programs as wasm
+
+`rostfri wasm FILE` turns a program into a wasm file that holds nothing but the program. It leaves as much as it can to wasm:
+
+| In Rostfri | In wasm |
+| --- | --- |
+| a failure that leaves a function | an exception. Inside a function it is only a jump |
+| `match` with arms for effects | the call runs on a stack of its own, and waits there for each answer |
+| an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
+| a call on the last line | a tail call, so it takes no room |
+| choices and products | structs, which the garbage collector of the engine takes care of |
+| texts | the texts of JavaScript, with the engine's own functions for them |
+| `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
+
+Not yet, and said with its place in the program: maps and ranges, numbers that aren't whole, larger numbers, `{x:?}`, comparing data, most of what a text can do, an effect as a function, and a `?` inside the call that a `match` answers effects for.
+
+What a program needs is said when it is made. All but stack switching has been in browsers since Chrome 137 and Firefox 134, and works in Node 26. Stack switching is only needed for a `match` that answers effects, and is still an experiment: Chrome 159 has it behind `chrome://flags/#enable-experimental-webassembly-stack-switching`, or `--js-flags=--wasm-wasmfx`. Node 26 has it behind `--experimental-wasm-wasmfx`, but its V8 (14.6) stops with an error of its own on these programs.
+
+`host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/` in Chrome, and compares what they print with what `rostfri run` prints.
+
 ## How it is built
 
 A program goes through these files in `lib/`, from top to bottom:
@@ -83,6 +104,8 @@ A program goes through these files in `lib/`, from top to bottom:
 | `program.ml` | reads the imported files, and finds what every name means |
 | `checker.ml` | works out all types, with the rule for each expression |
 | `interpreter.ml` | runs the program |
+| `to_wasm.ml` | turns a program into a wasm module instead |
+| `wasm.ml` | writes such a module as bytes |
 
 | Beside them | |
 | --- | --- |
@@ -109,6 +132,7 @@ Most tests are small programs in a text file, with what comes out under each of 
 | --- | --- |
 | `mistakes.txt` | the errors in small programs |
 | `small.txt` | what small programs print |
+| `wasm.txt` | how large some programs are as wasm, and what can't be made yet |
 | `trees.txt`, `layout.txt`, `colors.txt` | how a program is read, formatted and colored |
 | `types.txt` | whole programs with their types |
 | `output.txt` | what the programs in `programs/` and the examples from the specification, `document/`, print in a made-up world |
