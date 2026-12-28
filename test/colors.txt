@@ -100,3 +100,12 @@ prices = ("tea" => 20, Small => 5)
 >>>
 <fun twice> = f => <fun f>(f)
 prices = (<txt "tea"> => <num 20>, <typ Small> => <num 5>)
+
+--- a type right below the import of an effect
+from terminal import Print!
+
+World: (.turn => Int)
+>>>
+<key from> terminal <key import> <fun Print><key !>
+
+<typ World>: (.turn => <typ Int>)

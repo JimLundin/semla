@@ -54,6 +54,8 @@ let is_effect (tokens : Lexer.token array) at =
   let kind = kind_at tokens in
   let before =
     match (kind (at - 1), kind (at - 2)) with
+    (* The [!] at the end of an import belongs to the line above. *)
+    | _ when tokens.(at).first && tokens.(at).column = 0 -> None
     | Some Lexer.Dot, Some (Lexer.Name _) -> kind (at - 3)
     | before, _ -> before
   in
