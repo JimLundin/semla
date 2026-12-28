@@ -16,6 +16,12 @@ val base : State.checker -> Types.t -> Types.t
 (** Everything that a value of this type can be, one by one. *)
 val parts : State.checker -> Types.t -> Types.t list
 
+(** The labels and keys of a product or a map. *)
+val rows_of : State.checker -> Types.t -> Types.rows option
+
+(** The key of a row such as [("tea" => Int)]. *)
+val written_key : Syntax.expr -> Types.literal
+
 val has_any : State.checker -> Types.t -> bool
 val has_unknown : State.checker -> Types.t -> bool
 

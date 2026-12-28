@@ -113,6 +113,12 @@ and show_general c l t =
   | Record labels ->
       let label (name, t) = Printf.sprintf ".%s => %s" name (show_simple c l t) in
       "(" ^ String.concat ", " (List.map label labels) ^ ")"
+  | Mixed { labels; keys; others } ->
+      let label (name, t) = Printf.sprintf ".%s => %s" name (show_simple c l t) in
+      let key (key, t) = Printf.sprintf "%s => %s" (literal c key) (show_simple c l t) in
+      let other (key, value) = Printf.sprintf "...(%s ?)" (row c l (show_simple c l key) value) in
+      let all = List.map label labels @ List.map key keys @ List.map other (Option.to_list others) in
+      "(" ^ String.concat ", " all ^ ")"
   | Named id -> (type_named c id).called
   | Joined all -> (
       let one t = match settled c t with Any -> ".." | t -> show c l t in

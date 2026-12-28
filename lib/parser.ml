@@ -273,7 +273,7 @@ let hole_end p at stop =
 (* --- types *)
 
 (** What stands between the brackets of a type. *)
-type inner = Label of label | Type_of of ty
+type inner = Label of label | Written_row of expr * ty | Open_row of ty | Type_of of ty
 
 (** One arm of a match, by what it takes. *)
 type match_arm = Answer of arm | Failure of arm | Asked of effect_arm
@@ -286,37 +286,83 @@ let rec ty p : ty =
     if is p Gives then signature p start [ first ] else first
   else
     let all = bracketed p Close_round (fun () -> inner p) in
-    let type_of = function
-      | Type_of t -> t
-      | Label { name; _ } ->
-          Diagnostic.error name.at "a type has labels, or it takes any key, but not both"
-            ~help:"give the other keys a label too, as in `.players => (String => Player ?)`"
-    in
     match all with
-    | [ Type_of inside ] ->
-        let whole = { inside with place = since p start } in
-        if is p Gives then signature p start [ whole ] else whole
     | [] when is p Gives -> signature p start []
-    | Type_of _ :: _ ->
-        let types = List.map type_of all in
-        if is p Gives then signature p start types
-        else
-          Diagnostic.error (since p start) "every part of a product has a label"
-            ~help:"write it as `(.name => String, .count => Int)`"
+    | _ :: _ :: _ when is p Gives && List.exists (function Type_of _ -> true | _ -> false) all ->
+        let type_of = function
+          | Type_of t -> t
+          | Label { name = { at; _ }; _ } | Written_row ({ place = at; _ }, _) | Open_row { place = at; _ } ->
+              Diagnostic.error at "a function takes either types or one product"
+                ~help:"put the product in `( )` of its own, `((.x => Int), String) => Int`"
+        in
+        signature p start (List.map type_of all)
     | _ ->
-        let label = function Label label -> label | Type_of _ as other -> refuse_type (type_of other) in
-        let whole = { place = since p start; is = Product (List.map label all) } in
+        let whole = in_brackets p start all in
         if is p Gives then signature p start [ whole ] else whole
+
+(** A product, or one type with brackets around it. *)
+and in_brackets p start all : ty =
+  let place = since p start in
+  match all with
+  | [ Type_of inside ] -> { inside with place }
+  | _ -> (
+      let pick f = List.filter_map f all in
+      List.iter (function Type_of t -> refuse_type t | Label _ | Written_row _ | Open_row _ -> ()) all;
+      let labels = pick (function Label label -> Some label | _ -> None) in
+      match
+        ( pick (function Written_row (key, t) -> Some (key, t) | _ -> None),
+          pick (function Open_row t -> Some t | _ -> None) )
+      with
+      | [], [] -> { place; is = Product labels }
+      | written, [] -> { place; is = Rows { labels; written; open_ = None } }
+      | written, [ open_ ] -> { place; is = Rows { labels; written; open_ = Some open_ } }
+      | _, _ :: (second : ty) :: _ -> Diagnostic.error second.place "a type has one `...` at most")
 
 and refuse_type : 'a. ty -> 'a =
  fun (t : ty) ->
   match t.is with
   | Function _ ->
-      Diagnostic.error t.place "a type has labels, or it takes any key, but not both"
-        ~help:"give the other keys a label too, as in `.players => (String => Player ?)`"
+      Diagnostic.error t.place "a row for any other key starts with `...`"
+        ~help:"write `...(String => Int ?)`, for example"
   | _ -> Diagnostic.error t.place "every part of a product has a label" ~help:"write `.name => String`, for example"
 
-and inner p = if is p Dot || is p Private then Label (label p) else Type_of (ty p)
+and inner p =
+  let start = here p in
+  if is p Dot || is p Private then Label (label p)
+  else if at_key p then
+    let key, gives = written_row p in
+    Written_row (key, gives)
+  else if eat p (Token Rest) then (
+    let refuse () =
+      Diagnostic.error (since p start) "after `...` stands the type of a map, in `( )`"
+        ~help:"write `...(String => Int ?)`, for example"
+    in
+    if not (is p Open_round) then refuse ();
+    let t = without_arrow p in
+    match t.is with Function { takes = [ _ ]; _ } -> Open_row t | _ -> refuse ())
+  else Type_of (ty p)
+
+(** Whether a key that is written out comes, as in [("tea" => Int)]. *)
+and at_key p = match ahead p 0 with Token (Number _ | Text | Raw_text _ | Minus) -> true | _ -> false
+
+and written_row p =
+  let key = written_key p in
+  need p Gives "`=>`";
+  let gives = without_arrow p in
+  if is p Question then
+    Diagnostic.error (here p) "a key that is written out is always there, so asking for it can't fail"
+      ~help:"leave the `?` out, or the whole row if the key may be missing";
+  if is p Bang || is p Gives then unexpected p "the next row";
+  (key, gives)
+
+(** A number or a text in front of [=>]. *)
+and written_key p =
+  let start = here p in
+  match literal p "a key" with
+  | At_number n -> make p start (Number n)
+  | At_text "" -> make p start (Text [])
+  | At_text text -> make p start (Text [ Plain text ])
+  | At_field _ | First -> unexpected p "a key"
 
 and label p : label =
   let is_private = eat p (Token Private) in
@@ -354,11 +400,7 @@ and without_arrow p : ty =
   if not (is p Open_round) then simple p
   else
     let all = bracketed p Close_round (fun () -> inner p) in
-    match all with
-    | [ Type_of inside ] -> { inside with place = since p start }
-    | all ->
-        let label = function Label label -> label | Type_of t -> refuse_type t in
-        { place = since p start; is = Product (List.map label all) }
+    in_brackets p start all
 
 and signature p start takes : ty =
   need p Gives "`=>`";
@@ -843,13 +885,7 @@ and part p : part =
       let key = make p start (Make (path p "a choice", None)) in
       Key_is (key, value ())
   | _ ->
-      let key =
-        match literal p "a key" with
-        | At_number n -> make p start (Number n)
-        | At_text "" -> make p start (Text [])
-        | At_text text -> make p start (Text [ Plain text ])
-        | At_field _ | First -> unexpected p "a key"
-      in
+      let key = written_key p in
       Key_is (key, value ())
 
 (* --- if and match *)

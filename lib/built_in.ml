@@ -32,6 +32,9 @@ let take map =
   | Some (key, value) -> record [ ("key", key); ("value", value); ("rest", of_rows (Rows.remove key rows)) ]
   | None -> raise (Failed nothing)
 
+(** The labels stay. *)
+let with_rows map rows = match plain map with Map { fields; _ } -> Map { fields; rows } | _ -> of_rows rows
+
 let call (f : Program.built_in) arguments =
   match (f, arguments) with
   | Len, [ t ] -> whole (Source.signs (text t))
@@ -53,6 +56,7 @@ let call (f : Program.built_in) arguments =
   | Remainder, [ a; b ] -> Number (Number.remainder (number a) (number b))
   | Round, [ n ] -> Number (Number.round (number n))
   | Take, [ map ] -> take map
-  | Put, [ map; key; value ] -> of_rows (Rows.add key value (rows map))
+  | Put, [ map; key; value ] -> with_rows map (Rows.add key value (rows map))
+  | Remove, [ map; key ] -> with_rows map (Rows.remove key (rows map))
   | Abs, [ n ] -> Number (Q.abs (number n))
   | _ -> impossible "a call with too few values"

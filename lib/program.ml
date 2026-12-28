@@ -2,13 +2,28 @@ open Syntax
 module Names = Map.Make (String)
 module Name_set = Set.Make (String)
 
-type built_in = Take | Put | Len | Split | Chars | Contains | To_int | To_number | Divide | Remainder | Round | Abs
+type built_in =
+  | Take
+  | Put
+  | Remove
+  | Len
+  | Split
+  | Chars
+  | Contains
+  | To_int
+  | To_number
+  | Divide
+  | Remainder
+  | Round
+  | Abs
+
 type owner = Maps | Texts | Numbers | A of int
 
 let built_in =
   [
     (Maps, "take", Take);
     (Maps, "put", Put);
+    (Maps, "remove", Remove);
     (Texts, "len", Len);
     (Texts, "split", Split);
     (Texts, "chars", Chars);
@@ -294,9 +309,7 @@ let add_item program (item : item) =
 (* --- methods *)
 
 let has_label (definition : ty) name =
-  match definition.is with
-  | Product labels -> List.exists (fun (label : label) -> label.name.name = name) labels
-  | _ -> false
+  List.exists (fun (label : label) -> label.name.name = name) (labels_of definition)
 
 (** The files with a trait of this name that a file can see. *)
 let files_with_trait program ~here name =
@@ -469,6 +482,12 @@ let look_up program (path : path) =
   | _ -> error_ program path.name.at "there is no type or choice called `%s`" path.name.name);
   found
 
+let same_literal (a : expr) (b : expr) =
+  match (a.it, b.it) with Number a, Number b -> Q.equal a b | Text a, Text b -> a = b | _ -> false
+
+let may_be_one_of (key : expr) written =
+  match key.it with Number _ | Text ([] | [ Plain _ ]) -> List.exists (same_literal key) written | _ -> written <> []
+
 (** What is being read: the names from around each function are collected on the way. *)
 type reader = { program : t; mutable uses : Name_set.t }
 
@@ -481,15 +500,24 @@ let rec ty r ?(this = false) (t : ty) =
       match look_up r.program path with
       | Some (Choice { called; _ }) -> error_ r.program t.place "`%s` is a choice, not a type" called
       | _ -> ())
-  | Product labels ->
+  | Product _ | Rows _ -> (
       let label seen ({ name; ty = t; default; _ } : label) =
         if List.mem name.name seen then error_ r.program name.at "there are two labels called `%s`" name.name;
         ty t;
         Option.iter (expr r Names.empty) default;
         name.name :: seen
       in
-      let (_ : string list) = List.fold_left label [] labels in
-      ()
+      let (_ : string list) = List.fold_left label [] (labels_of t) in
+      match t.is with
+      | Rows { written; open_; _ } ->
+          let one seen ((key : expr), t) =
+            if List.exists (same_literal key) seen then error_ r.program key.place "this key is written twice";
+            ty t;
+            key :: seen
+          in
+          let (_ : expr list) = List.fold_left one [] written in
+          Option.iter ty open_
+      | _ -> ())
   | Choices all -> List.iter (fun (choice : Syntax.choice) -> Option.iter ty choice.holds) all
   | Either all ->
       let is wanted (t : Syntax.ty) = t.is = wanted in

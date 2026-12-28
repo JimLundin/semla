@@ -13,6 +13,10 @@ let rec ty (t : ty) =
   | String -> "String"
   | Named name -> path name
   | Product labels -> group "all" (List.map label labels)
+  | Rows { labels; written; open_ } ->
+      let row (key, t) = group (expr key) [ ty t ] in
+      let rest t = group "..." [ ty t ] in
+      group "all" (List.map label labels @ List.map row written @ List.map rest (Option.to_list open_))
   | Choices choices ->
       let choice (c : choice) =
         match c.holds with Some holds -> group c.name.name [ ty holds ] | None -> c.name.name

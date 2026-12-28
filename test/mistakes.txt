@@ -808,7 +808,7 @@ main = () => {
 a = (.x => 1, "y" => 2)
 T: (.turn => Int, String => Int ?)
 >>>
-2: a type has labels, or it takes any key, but not both
+2: a row for any other key starts with `...`
 
 --- a type that holds itself in arms
 Word: { Written(Word), Blank }
@@ -1247,7 +1247,6 @@ Size: { Small, Small }
 --- labels and keys in a value
 a = (.x => 1, "y" => 2)
 >>>
-1: labels and keys can't stand in the same `( )`
 
 --- the rest is not last
 f = x => match x { (..., .a => b) => b }
@@ -1336,3 +1335,144 @@ f = n => match g(n) { No? => 0, ...why? => why? }
 f = n => match g(n) { No? => 0 } ?
 >>>
 1: a `?` stands right after what it belongs to
+
+--- using what has labels and keys
+Cafe: (.name => String, ...(String => Int ?))
+Stock: ("tea" => Int, ...(String => Int ?))
+Fixed: (.name => String, 1 => String)
+Both: (1 => String, ...(String => Int ?))
+cafe = Cafe(.name => "Rost", "tea" => 5)
+stock = Stock("tea" => 5)
+fixed = Fixed(.name => "a", 1 => "one")
+a = () => cafe.len()
+b = () => cafe("tea")
+c = () => cafe(5) or 0
+d = () => stock("pie")
+e = () => fixed(2)
+f = () => fixed.put(2, "x")
+g = () => fixed.put(1, 5)
+h = () => cafe.remove(3)
+i = () => cafe.put("x", "y")
+j = () => Both(1 => "a").len()
+k = () => cafe == stock or 0
+main = () => ()
+>>>
+8: `Cafe` has no method `len`
+9: nothing takes care of `?`
+10: the key has to be `String`, but this is `Int`
+11: nothing takes care of `?`
+12: `fixed` has no `2`
+13: `Fixed` only has the keys that its type names
+14: what `Fixed` holds has to be `String`, but this is `Int`
+15: the key has to be `String`, but this is `Int`
+16: what `Cafe` holds has to be `Int`, but this is `String`
+17: `Both` has no method `len`
+18: `Cafe` and `Stock` can never be equal
+
+--- making what has labels and keys
+Cafe: (.name => String, ...(String => Int ?))
+Stock: ("tea" => Int, ...(String => Int ?))
+Fixed: (.name => String, 1 => String)
+Both: (1 => String, ...(String => Int ?))
+cafe = Cafe(.name => "Rost", "tea" => 5)
+stock = Stock("tea" => 5)
+fixed = Fixed(.name => "a", 1 => "one")
+a = () => Cafe("a" => 1)
+b = () => Cafe(.name => "x", 1 => 1)
+c = () => Cafe(.name => "x", "a" => "b")
+d = () => Stock("pie" => 1)
+e = () => Stock(...("pie" => 1))
+f = () => Fixed(.name => "x")
+g = () => Fixed(.name => "x", 1 => "a", 2 => "b")
+h = () => Fixed(...cafe, 1 => "a")
+main = () => ()
+>>>
+8: `Cafe` needs `name`
+9: the key has to be `String`, but this is `Int`
+10: the value has to be `Int`, but this is `String`
+11: `Stock` needs `"tea"`
+12: `Stock` needs `"tea"`
+13: `Fixed` needs `1`
+14: `Fixed` has no key `2`
+15: this can have any key, and the type only has those that it names
+
+--- patterns for labels and keys
+Cafe: (.name => String, ...(String => Int ?))
+Stock: ("tea" => Int, ...(String => Int ?))
+Fixed: (.name => String, 1 => String)
+Both: (1 => String, ...(String => Int ?))
+cafe = Cafe(.name => "Rost", "tea" => 5)
+stock = Stock("tea" => 5)
+fixed = Fixed(.name => "a", 1 => "one")
+a = () => {
+    (.name => n) = cafe
+    n
+}
+b = () => match cafe { (.name => n) => n }
+c = () => match cafe { ("tea" => t) => t, ... => 0 }
+d = () => match cafe { (.name => n, 5 => t, ...) => t, ... => 0 }
+e = () => match cafe { (.name => "x", ...) => 1, (.name => _) => 2, ... => 3 }
+main = () => ()
+>>>
+9: this pattern may not fit
+12: no arm takes `Cafe` with 1 other key
+13: this says nothing about `name`
+14: `Cafe` has no such key
+15: this arm takes a value that another arm takes too
+
+--- a type with a row without dots
+A: (.a => Int, String => Int ?)
+main = () => ()
+>>>
+1: a row for any other key starts with `...`
+
+--- a type with a row without brackets
+A: (.a => Int, ...String => Int ?)
+main = () => ()
+>>>
+1: after `...` stands the type of a map, in `( )`
+
+--- a type with a row that is a function
+A: (.a => Int, ...(String => Int))
+main = () => ()
+>>>
+1: this is a function, and can't be stored
+
+--- a type with a row twice
+A: (.a => Int, ...(String => Int ?), ...(Int => Int ?))
+main = () => ()
+>>>
+1: a type has one `...` at most
+
+--- a type with a row that is written but may fail
+A: ("a" => Int ?)
+main = () => ()
+>>>
+1: a key that is written out is always there, so asking for it can't fail
+
+--- a type with a row written twice
+A: ("a" => Int, "a" => Int)
+main = () => ()
+>>>
+1: this key is written twice
+
+--- a type with a row that holds something else
+A: ("a" => String, ...(String => Int ?))
+main = () => ()
+>>>
+1: any other key like this one has `Int`, so this has to have that too
+
+--- a type with a row called put
+A: (.put => String, ...(String => Int ?))
+main = () => ()
+>>>
+1: `put` changes a key here, so it can't be a label too
+
+--- a text after three dots
+a = (..."pie", .name => "y", "c" => 4)
+b = (..."pie", "c" => 4)
+c = (...5, .name => "y")
+>>>
+1: only a product or a map can stand after `...`, and this is `String`
+2: a map is needed here, but this is `String`
+3: only a product or a map can stand after `...`, and this is `Int`

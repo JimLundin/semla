@@ -7,7 +7,20 @@ module Names : Map.S with type key = string
 module Name_set : Set.S with type elt = string
 
 (** Functions that can't be written in Rostfri itself. *)
-type built_in = Take | Put | Len | Split | Chars | Contains | To_int | To_number | Divide | Remainder | Round | Abs
+type built_in =
+  | Take
+  | Put
+  | Remove
+  | Len
+  | Split
+  | Chars
+  | Contains
+  | To_int
+  | To_number
+  | Divide
+  | Remainder
+  | Round
+  | Abs
 
 (** What a method belongs to. An [Int] has those of a number. *)
 type owner = Maps | Texts | Numbers | A of int
@@ -76,6 +89,9 @@ val choices_of : ty -> Syntax.choice list
 
 (** The type or the choice with this name, as seen from the file where it is written. *)
 val find : t -> path -> meaning option
+
+(** Whether this key can be one of those that a type has written out. *)
+val may_be_one_of : expr -> expr list -> bool
 
 type pick =
   | Picked of method_ named

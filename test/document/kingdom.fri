@@ -1,0 +1,113 @@
+from terminal import Print!
+
+// A turn-based game: players have cities,
+// and cities have stores and work.
+World: (
+    .turn => Int
+    ...(String => Player ?)
+) with {
+    world.harvest(who, where, amount) => {
+        player = world(who)
+            or "there is no player {who}"?
+        city = player(where)
+            or "{who} has no city {where}"?
+        full = city.store("grain", amount)
+        world.put(who, player.put(where, full))
+    }
+
+    World(.turn => turn, ...players).end_turn() => World(
+        .turn => turn + 1
+        ...players.change((_, player) => player.end_turn())
+    )
+
+    world.show_harvest(who, where) => {
+        text = match world.harvest(who, where, 7) {
+            next => "{next.end_turn():?}"
+            problem? => problem
+        }
+        Print!(text)
+    }
+}
+
+Player: (
+    .gold => Int
+    ...(String => City ?)
+) with {
+    Player(.gold => gold, ...cities).end_turn() => Player(
+        .gold => gold
+        ...cities.change((_, city) => city.end_turn())
+    )
+}
+
+// `...` is what is in store.
+City: (
+    .people => Int
+    .work => Work
+    ...(String => Int ?)
+) with {
+    city.store(what, amount) => {
+        before = city(what) or 0
+        city.put(what, before + amount)
+    }
+
+    city.end_turn() => City(
+        .work => city.work.end_turn()
+        ...city
+    )
+}
+
+Work: {
+    Idle
+    Building(.what => String, .left => Int, .crew => Int)
+    Training(.unit => String, .left => Int)
+} with {
+    Idle.end_turn() => Idle
+
+    Building(project).end_turn() => {
+        left = project.left - project.crew
+        if left <= 0
+        then Idle
+        else Building(.left => left, ...project)
+    }
+
+    Training(course).end_turn() => {
+        left = course.left - 1
+        if left <= 0
+        then Idle
+        else Training(.left => left, ...course)
+    }
+}
+
+export main = () => {
+    wall = Building(
+        .what => "wall"
+        .left => 5
+        .crew => 3
+    )
+    guards = Training(.unit => "guard", .left => 1)
+    lund = City(
+        .people => 40
+        .work   => wall
+        "grain" => 5
+    )
+    ystad = City(
+        .people => 12
+        .work   => guards
+    )
+    ann = Player(
+        .gold   => 10
+        "Lund"  => lund
+        "Ystad" => ystad
+    )
+    world = World(
+        .turn => 1
+        "Ann" => ann
+        "Bo"  => Player(.gold => 3)
+    )
+
+    world.show_harvest!("Ann", "Lund")
+    world.show_harvest!("Ann", "Malmo")
+    world.show_harvest!("Cia", "Lund")
+    (.turn => turn, ...players) = world
+    Print!("{players.len()} players, turn {turn}")
+}

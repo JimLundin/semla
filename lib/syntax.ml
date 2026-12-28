@@ -16,6 +16,9 @@ and ty_is =
   | String
   | Named of path
   | Product of label list  (** what it has, all of it. Without labels it is [()], nothing. *)
+  | Rows of { labels : label list; written : (expr * ty) list; open_ : ty option }
+      (** A product that has keys too: some that are always there, as in [("tea" => Int)], and in [...(String => Int ?)]
+          any others, by the type of such a map. *)
   | Choices of choice list  (** it is one of these *)
   | Either of ty list  (** [{ Number, String }] *)
   | Function of signature  (** also a map, where a value holds it *)
@@ -125,6 +128,8 @@ and item_is =
   | Trait of name * signature
   | Effect of name * signature
   | Value of name * expr
+
+let labels_of (t : ty) = match t.is with Product labels | Rows { labels; _ } -> labels | _ -> []
 
 (** Whether a pattern takes any value, whatever it is. *)
 let takes_all (pattern : pattern) = match pattern.takes with Any None | Named_as (_, None) -> true | _ -> false

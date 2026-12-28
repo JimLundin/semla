@@ -14,6 +14,8 @@ type test =
       (** a product. [several]: other products come here too, so a pattern without all labels may be for one of those;
           otherwise it is a mistake that has been told already *)
   | Rows of literal list  (** a map with exactly these keys, in their order *)
+  | Mixture of { labels : string list; keys : literal list; count : int; more : bool; several : bool }
+      (** labels, keys that are always there, and this many other keys, or more *)
   | Written_out of string
   | Whole  (** any other [Int] *)
   | Other of bool  (** everything else, and whether something of the type is written out *)
@@ -21,10 +23,17 @@ type test =
 type kind = { part : t;  (** the part of the type that it belongs to *) test : test; holds : t list }
 
 let is_all = Option.fold ~none:true ~some:takes_all
-let map_of c t = match base c t with Map (key, value) | Total (key, value) -> Some (key, value) | _ -> None
+
+let map_of c t =
+  match base c t with
+  | Map (key, value) | Total (key, value) -> Some (key, value)
+  | Mixed { keys; others; _ } when keys <> [] || others <> None ->
+      let all = List.map (fun (key, t) -> (general key, t)) keys @ Option.to_list others in
+      Some (join_general c (List.map fst all), join_general c (List.map snd all))
+  | _ -> None
 
 (** The keys of a map that was written out, and what it holds, such as [("tea" => 20, "pie" => 30)]. *)
-let rows_of c t =
+let written_rows c t =
   match exact c t with
   | Written_map rows -> Some rows
   | Total (key, value) -> (
@@ -36,7 +45,8 @@ let rows_of c t =
       | _ -> None)
   | _ -> None
 
-let record_of c t = match base c t with Record labels -> Some labels | _ -> None
+let record_of c t =
+  match base c t with Record labels | Mixed { labels = _ :: _ as labels; _ } -> Some labels | _ -> None
 
 (** The type in front of a pattern such as [Drink(.size => Small, ...)], and what stands in its brackets. *)
 let of_type c (p : pattern) =
@@ -61,6 +71,12 @@ let has_fields (p : pattern) =
   | _ -> false
 
 let is_written = function (At_number _ | At_text _), _ -> true | _ -> false
+
+(** Whether a part of a pattern is for this key. *)
+let is_key key = function
+  | At_text text, _ -> key = A_text text
+  | At_number n, _ -> key = A_number { text = Number.show n; is_whole = Number.is_whole n }
+  | _ -> false
 
 let type_of_pattern c (p : pattern) =
   match p.takes with
@@ -119,10 +135,21 @@ let kinds c (patterns : line) t =
       | _ -> [ kind (Other false) ]
     in
     match (record_of c part, longest, map_of c part) with
+    | _, Some longest, _ when match base c part with Mixed _ -> true | _ -> false -> (
+        let { labels; keys; others } = Must.some (rows_of c part) ~why:"it has rows" in
+        let of_count (key, value) count =
+          let more = count > longest in
+          let test = Mixture { labels = List.map fst labels; keys = List.map fst keys; count; more; several } in
+          let others = List.concat (List.init count (fun _ -> [ key; value ])) in
+          kind test ~holds:(List.map snd labels @ List.map snd keys @ others)
+        in
+        match others with
+        | Some others -> List.init (longest + 2) (of_count others)
+        | None -> [ of_count (Never, Never) 0 ])
     | Some labels, _, _ when longest <> None && List.exists has_fields patterns ->
         [ kind (Fields { several }) ~holds:(List.map snd labels) ]
-    | _, Some _, Some _ when writes_keys && rows_of c part <> None ->
-        let rows = Option.value (rows_of c part) ~default:[] in
+    | _, Some _, Some _ when writes_keys && written_rows c part <> None ->
+        let rows = Option.value (written_rows c part) ~default:[] in
         [ kind (Rows (List.map fst rows)) ~holds:(List.map snd rows) ]
     | _, Some longest, Some (key, value) ->
         List.init (longest + 2) (fun length ->
@@ -195,15 +222,30 @@ let rec inside c (pattern : pattern option) kind : line option =
               if List.for_all is_there slots && ((not several) || others <> None_left || count = List.length fields)
               then Some (List.map of_field fields)
               else None
-          | Rows keys ->
-              let at key = function
-                | At_text text, _ -> key = A_text text
-                | At_number n, _ -> key = A_number { text = Number.show n; is_whole = Number.is_whole n }
-                | _ -> false
+          | Mixture { labels; keys; count = more; several; _ } ->
+              let fields, rows = List.partition (function At_field _, _ -> true | _ -> false) slots in
+              let written, firsts = List.partition is_written rows in
+              let find is_it = Option.map snd (List.find_opt is_it slots) in
+              let field name = find (function At_field other, _ -> other.name = name | _ -> false) in
+              let left = List.length keys - List.length written + more - List.length firsts in
+              let is_there = function
+                | At_field name, _ -> List.mem name.name labels
+                | First, p -> keys = [] || takes_all p
+                (* If any other key that is written out is there, is never sure. *)
+                | slot -> List.exists (fun key -> is_key key slot) keys
               in
-              let is_there slot = List.exists (fun key -> at key slot) keys in
+              let is_whole = left = 0 && (List.length fields = List.length labels || not several) in
+              if List.for_all is_there slots && left >= 0 && (others <> None_left || is_whole) then
+                let first at = if keys = [] then Option.map snd (List.nth_opt firsts at) else None in
+                Some
+                  (List.map field labels
+                  @ List.map (fun key -> find (is_key key)) keys
+                  @ List.concat (List.init more (fun at -> [ None; first at ])))
+              else None
+          | Rows keys ->
+              let is_there slot = List.exists (fun key -> is_key key slot) keys in
               if List.for_all is_there slots && (others <> None_left || count = List.length keys) then
-                Some (List.map (fun key -> Option.map snd (List.find_opt (at key) slots)) keys)
+                Some (List.map (fun key -> Option.map snd (List.find_opt (is_key key) slots)) keys)
               else None
           | Length { count = length; _ } when length = count || (length > count && others <> None_left) ->
               (* If a key that is written out is there, is never sure. *)
@@ -223,6 +265,16 @@ let rec split count = function
 
 let show_kind c kind held =
   let quoted t = Show.quoted c (Show.letters ()) t in
+  let with_fields whole names held =
+    let field at name =
+      match List.nth_opt held at with
+      | None | Some "_" -> None
+      | Some text -> Some (Printf.sprintf "%s in `%s`" text name)
+    in
+    match List.filter_map Fun.id (List.mapi field names) with
+    | [] -> whole
+    | fields -> Printf.sprintf "%s with %s" whole (String.concat " and " fields)
+  in
   match (kind.test, base c kind.part) with
   | Choice_number number, Named id -> (
       let choice =
@@ -237,12 +289,12 @@ let show_kind c kind held =
   | Length { count = 1; more = false; others }, _ -> if others then "a map with another key" else "a map with 1 key"
   | Length { count; more; others }, _ ->
       Printf.sprintf "a map with %d%s%s keys" count (if more then " or more" else "") (if others then " other" else "")
-  | Fields _, _ when List.for_all (( = ) "_") held -> quoted kind.part
-  | Fields _, _ ->
-      let field (name, _) text = if text = "_" then None else Some (Printf.sprintf "%s in `%s`" text name) in
-      let fields = Option.value (record_of c kind.part) ~default:[] in
-      Printf.sprintf "%s with %s" (quoted kind.part)
-        (String.concat " and " (List.filter_map Fun.id (List.map2 field fields held)))
+  | Mixture { labels; count = 0; _ }, _ -> with_fields (quoted kind.part) labels held
+  | Mixture { count; more; _ }, _ ->
+      Printf.sprintf "%s with %d%s other %s" (quoted kind.part) count
+        (if more then " or more" else "")
+        (if count = 1 then "key" else "keys")
+  | Fields _, _ -> with_fields (quoted kind.part) (List.map fst (Option.value (record_of c kind.part) ~default:[])) held
   | Rows keys, _ ->
       "a map with only " ^ String.concat " and " (List.map (fun key -> "`" ^ Show.literal c key ^ "`") keys)
   | Written_out text, Text -> Printf.sprintf "`\"%s\"`" text
@@ -293,9 +345,23 @@ let rec both_take c (a : line) (b : line) types =
   | (Some { takes = Map_is x; _ } as p) :: a, (Some { takes = Map_is y; _ } as q) :: b, t :: rest
     when List.exists is_written (x.slots @ y.slots) ->
       let overlap part =
+        let fields, _ = List.partition (function At_field _, _ -> true | _ -> false) x.slots in
+        let same = function
+          | At_field name, p -> (
+              let is_it = function At_field other, _ -> other.name = name.name | _ -> false in
+              match (List.find_opt is_it y.slots, record_of c part) with
+              | Some (_, q), Some labels ->
+                  let held = Option.value (List.assoc_opt name.name labels) ~default:Any in
+                  both_take c [ Some p ] [ Some q ] [ held ]
+              | _ -> true)
+          | _ -> true
+        in
+        let only_keys = List.filter (function At_field _, _ -> false | _ -> true) in
         match map_of c part with
         | None -> false
-        | Some (key, item) -> maps_overlap c (x.slots, x.others) (y.slots, y.others) key item
+        | Some (key, item) ->
+            List.for_all same fields
+            && maps_overlap c (only_keys x.slots, x.others) (only_keys y.slots, y.others) key item
       in
       List.exists overlap (parts c (as_map c [ p; q ] t)) && both_take c a b rest
   | p :: a, q :: b, t :: rest ->

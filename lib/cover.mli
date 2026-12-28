@@ -13,6 +13,9 @@ val map_of : State.checker -> Types.t -> (Types.t * Types.t) option
 (** The labels of a product, if it is one. *)
 val record_of : State.checker -> Types.t -> (string * Types.t) list option
 
+(** Whether a part of a pattern is for this key. *)
+val is_key : Types.literal -> Syntax.key_pattern * Syntax.pattern -> bool
+
 (** The only value that a pattern takes, if there is just one. *)
 val literal : State.checker -> Syntax.pattern option -> Types.literal option
 

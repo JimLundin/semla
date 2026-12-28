@@ -20,11 +20,15 @@ type t =
   | Map of t * t  (** [()] is a map from [Never] to [Never] *)
   | Total of t * t  (** a map with a value for every key, and these are the choices of a type *)
   | Record of (string * t) list  (** a product, with its labels in alphabetical order *)
+  | Mixed of rows  (** what is none of these: labels with keys, or a map with keys that are always there *)
   | Named of int
   | Joined of t list  (** two or more, in order, and none of them is joined itself *)
   | Function of code list  (** all the functions that it can be, in order *)
   | Unknown of unknown
   | Any  (** too deep to follow, so it fits everywhere *)
+
+(** Labels in alphabetical order, keys that are always there in their order, and what any other key has. *)
+and rows = { labels : (string * t) list; keys : (literal * t) list; others : (t * t) option }
 
 and code =
   | Written of callee
@@ -96,6 +100,14 @@ let joined types =
   let flat = List.concat_map (function Joined all -> all | Never -> [] | t -> [ t ]) types in
   match List.sort_uniq compare flat with [] -> Never | [ one ] -> one | all -> Joined all
 
+(** The simplest type with these rows. *)
+let of_rows rows =
+  match { rows with others = (match rows.others with Some (Never, _) -> None | others -> others) } with
+  | { labels = []; keys = []; others = None } -> nothing
+  | { labels = []; keys = []; others = Some (key, value) } -> Map (key, value)
+  | { labels; keys = []; others = None } -> Record labels
+  | rows -> Mixed rows
+
 let rec distance = function
   | Parameter _ -> 0
   | Key u | Item u | Field (u, _) | Result (u, _, _) | Called (u, _) -> 1 + distance u
@@ -106,6 +118,9 @@ let rec depth = function
   | Map (key, value) | Total (key, value) -> 1 + max (depth key) (depth value)
   | Record labels -> 1 + deepest (List.map snd labels)
   | Written_map rows -> 1 + deepest (List.map snd rows)
+  | Mixed { labels; keys; others } ->
+      let others = match others with Some (key, value) -> [ key; value ] | None -> [] in
+      1 + deepest (List.map snd labels @ List.map snd keys @ others)
   | Joined all -> deepest all
   | _ -> 0
 

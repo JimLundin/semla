@@ -335,6 +335,12 @@ longer, 2 of tea, 2
 
 --- document/json.fri
 
+--- document/kingdom.fri
+World(.turn => 2, "Ann" => Player(.gold => 10, "Lund" => City(.people => 40, .work => Building(.crew => 3, .left => 2, .what => "wall"), "grain" => 12), "Ystad" => City(.people => 12, .work => Idle)), "Bo" => Player(.gold => 3))
+Ann has no city Malmo
+there is no player Cia
+2 players, turn 1
+
 --- document/kiosk.fri
 orders: ("Ann" => ("cake" => 1, "tea" => 2), "Bo" => ("coffee" => 1, "tea" => 1))
 Ann pays 70 kr
@@ -363,6 +369,12 @@ coffee
 
 --- document/meth.fri
 Point(.x => 3, .y => 6) 15 x
+
+--- document/mixed.fri
+Rost 6 2
+Cafe(.name => "Rost", "cola" => 2, "pie" => 3, "tea" => 5)
+Cafe(.name => "Rost", "pie" => 6, "tea" => 10)
+Cafe(.name => "Rost", "pie" => 3)
 
 --- document/passed.fri
 0 kr, "no cake", 0 kr, ()

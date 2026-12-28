@@ -461,3 +461,25 @@ h = n => {
     then match g(n) { A? => 1 }?
     else match g(n) { a_long_name => a_long_name, A? => 1 }?
 }
+
+--- a type with labels and keys
+Cafe:(.name=>String,...( String=>Int ? ))
+Cafe2: (
+  .name => String
+  ...(String=>Int ?)
+  "tea"=>Int
+)
+Long: (.name => String, .address => String, "tea" => Int, ...(String => Int ?))
+>>>
+Cafe: (.name => String, ...(String => Int ?))
+Cafe2: (
+    .name => String
+    ...(String => Int ?)
+    "tea" => Int
+)
+Long: (
+    .name => String
+    .address => String
+    "tea" => Int
+    ...(String => Int ?)
+)

@@ -629,3 +629,72 @@ export main = () => {
 }
 >>>
 6 8 7 5
+
+--- labels and keys in one type
+from terminal import Print!
+Cafe: (
+    .name => String
+    ...(String => Int ?)
+)
+Stock: ("tea" => Int, ...(String => Int ?))
+Color: { Red, Blue }
+Paint: (.name => String, ...(Color => Int))
+Shop: { Closed, Open(.name => String, ...(String => Int ?)), Full(String => Int ?) }
+Only: (.name => String, 1 => String)
+cafe = Cafe(.name => "Rost", "tea" => 5)
+stock = Stock("tea" => 5, "pie" => 1)
+kind = c => match c {
+    Cafe(.name => name) => "{name} is empty"
+    Cafe(.name => _, "tea" => n) => "only {n} tea"
+    ...Cafe(.name => name, ...rest) => "{name} has {rest.len()}"
+}
+more = (c, k) => c.put(k, 1)
+named = c => {
+    n = c("tea") or 0
+    "{c.name} {n}"
+}
+both = c => c.put("nut", 9).name
+free = (.name => "x", "a" => 1)
+sum = c => {
+    (.name => n, "a" => a, ...rest) = c or "no"?
+    "{n} {a} {rest:?}"
+}
+export main = () => {
+    Print!(kind(cafe))
+    Print!(kind(Cafe(.name => "Leer")))
+    Print!(kind(cafe.put("nut", 2)))
+    m = more(cafe, "nut")
+    Print!("{m:?} {stock:?}")
+    t = stock("tea") + 1
+    gone = stock.remove("tea")
+    p = stock.remove("pie")
+    Print!("{t} {gone:?} {p:?} {stock.len()}")
+    x = named(cafe)
+    y = both(cafe)
+    Print!("{x} {y} {free:?}")
+    paint = Paint(.name => "p", Red => 1, Blue => 2)
+    r = paint(Red)
+    Print!("{r} {paint:?}")
+    z = sum(free) or "none"
+    w = free.put("b", 3)
+    Print!(z)
+    big = (...free, .name => "y", "c" => 4)
+    Print!("{big:?}")
+    o = Only(.name => "o", 1 => "one")
+    q = o(1)
+    Print!("{q}")
+    s = Open(.name => "s", "k" => 2)
+    Print!(match s { Closed => "c", Open(.name => n, ...items) => "{n} {items:?}", Full(_) => "f" })
+}
+>>>
+only 5 tea
+Leer is empty
+Rost has 2
+Cafe(.name => "Rost", "nut" => 1, "tea" => 5) Stock("pie" => 1, "tea" => 5)
+6 ("pie" => 1) Stock("tea" => 5) 2
+Rost 5 Rost (.name => "x", "a" => 1)
+1 Paint(.name => "p", Red => 1, Blue => 2)
+x 1 ()
+(.name => "y", "a" => 1, "c" => 4)
+one
+s ("k" => 2)

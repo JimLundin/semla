@@ -1,5 +1,5 @@
 // What every map has. `take`, the first row and all others,
-// and `put` are built in.
+// `put` and `remove` are built in.
 
 Map with {
     // goes through the rows in the order of their keys, and
@@ -107,8 +107,6 @@ Map with {
             ? => ()
         }
     }
-
-    items.remove(key) => items.pick((at, _) => at != key?)
 
     // the keys are whole numbers from 0
     items.push(item) =>

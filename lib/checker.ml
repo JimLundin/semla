@@ -131,7 +131,40 @@ let effects_of c (signature : signature) =
 (** What the functions of a map that are built in give: [take] the first row and the rest, and [put] a new map. *)
 let of_map c (f : Program.built_in) whole rest =
   let key, item = Patterns.items c ~wrong:ignore whole in
+  let rows = match base c whole with Mixed rows -> Some rows | _ -> None in
+  let is_key t = match exact c t with Literal one -> Some one | _ -> None in
+  (* It is only known what is done with it. *)
+  let has_labels =
+    match whole with
+    | Unknown u ->
+        List.exists (function Has _ -> true | _ -> false) (Option.value (Hashtbl.find_opt c.asks u) ~default:[])
+    | _ -> false
+  in
   match rest with
+  | [ _; _ ] when f = Program.Put && has_labels -> { not_yet with gives = whole }
+  | [ _ ] when f = Program.Remove && has_labels -> { not_yet with gives = whole }
+  | [ new_key ] when f = Program.Remove -> (
+      match rows with
+      | None -> { not_yet with gives = Map (key, item) }
+      | Some rows ->
+          let is_it (key, _) = match is_key new_key with Some one -> one = key | None -> true in
+          let gone, keys = List.partition is_it rows.keys in
+          let all = List.map (fun (key, t) -> (general key, t)) gone @ Option.to_list rows.others in
+          let others =
+            if gone = [] then rows.others
+            else Some (join_general c (List.map fst all), join_general c (List.map snd all))
+          in
+          { not_yet with gives = of_rows { rows with keys; others } })
+  | [ new_key; new_item ] when f = Program.Put && rows <> None -> (
+      List.iteri (fun at t -> is_data c (sent_as c (at + 1)) t) rest;
+      let rows = Must.some rows ~why:"that was asked" in
+      match is_key new_key with
+      | Some one when List.mem_assoc one rows.keys ->
+          let row (key, t) = (key, if key = one then join c [ t; new_item ] else t) in
+          { not_yet with gives = of_rows { rows with keys = List.map row rows.keys } }
+      | _ ->
+          let others = Some (join_general c [ key; new_key ], join_general c [ item; new_item ]) in
+          { not_yet with gives = of_rows { rows with keys = []; others } })
   | [ new_key; new_item ] when f = Program.Put ->
       List.iteri (fun at t -> is_data c (sent_as c (at + 1)) t) rest;
       let key = join_general c [ key; new_key ] and item = join_general c [ item; new_item ] in
@@ -141,7 +174,9 @@ let of_map c (f : Program.built_in) whole rest =
       { not_yet with gives = row; fails = Reasons.singleton Plain }
 
 let built_in c (f : Program.built_in) args =
-  let takes = match f with Put -> 3 | Take | Len | Chars | To_int | To_number | Round | Abs -> 1 | _ -> 2 in
+  let takes =
+    match f with Put -> 3 | Remove -> 2 | Take | Len | Chars | To_int | To_number | Round | Abs -> 1 | _ -> 2
+  in
   let is wanted =
     let one at t =
       let what =
@@ -175,7 +210,7 @@ let built_in c (f : Program.built_in) args =
     | Remainder -> or_ (Because Text) [ Number; Number ] (number_of c args)
     | Round -> sure [ Number ] Int
     | Abs -> sure [ Number ] (number_of c args)
-    | Put | Take -> ( match args with whole :: rest -> of_map c f whole rest | [] -> broken)
+    | Put | Remove | Take -> ( match args with whole :: rest -> of_map c f whole rest | [] -> broken)
 
 (** What comes of something that isn't known. *)
 let open_ u =
@@ -330,6 +365,8 @@ and asked c (map : expr) t (key : expr) key_type =
   let wanted = join_general c [ key_type ] in
   let one part =
     match (part, Cover.map_of c part) with
+    | _, Some _ when match base c part with Mixed _ -> true | _ -> false ->
+        fst (asked_rows c map (Must.some (rows_of c part) ~why:"it has rows") key key_type)
     | Unknown u, _ ->
         ask c u (Looked_up (deep c key_type));
         step_from (Item u)
@@ -346,9 +383,34 @@ and asked c (map : expr) t (key : expr) key_type =
   | Written_map rows -> (asked_written c map rows key key_type, Reasons.empty)
   | t ->
       let all = parts c t in
-      let is_total part = match base c part with Total _ -> true | _ -> false in
+      let is_total part =
+        match (base c part, rows_of c part) with
+        | Total _, _ -> true
+        | Mixed _, Some rows -> is_sure c rows key_type
+        | _ -> false
+      in
       let fails = if all <> [] && List.for_all is_total all then Reasons.empty else Reasons.singleton Plain in
       (join c (List.map one all), fails)
+
+(** Whether every key that this can be is always there. *)
+and is_sure c (rows : rows) key_type =
+  let is_there = function Literal one -> List.mem_assoc one rows.keys | _ -> false in
+  rows.others = None || match Patterns.literals c key_type with [] -> false | all -> List.for_all is_there all
+
+(** Asks what has labels too, or keys that are always there. *)
+and asked_rows c map (rows : rows) (key : expr) key_type =
+  match rows.others with
+  | None -> (asked_written c map rows.keys key key_type, Reasons.empty)
+  | Some (own, item) ->
+      let is_open_key = function Literal one -> not (List.mem_assoc one rows.keys) | _ -> true in
+      let all = match Patterns.literals c key_type with [] -> [ key_type ] | all -> all in
+      let left = List.filter is_open_key all in
+      if left <> [] && not (own = Never || is_open (settled c own)) then
+        must c key (join_general c left)
+          (join_general c (own :: List.map (fun (key, _) -> general key) rows.keys))
+          "the key";
+      let of_key = function Literal one -> Option.value (List.assoc_opt one rows.keys) ~default:item | _ -> item in
+      (join c (List.map of_key all), if left = [] then Reasons.empty else Reasons.singleton Plain)
 
 (** A map that is written out has a known sum of keys, so asking it for one of them can't fail. *)
 and asked_written c (map : expr) rows (key : expr) key_type =
@@ -594,6 +656,10 @@ and field c (value : expr) t (name : name) =
             if is_private c part name.name then
               fault c name.at (fun show -> Printf.sprintf "`%s` is private in %s" name.name (show (Is part)));
             t
+        | _ when made_of_unknown c part <> None && Hashtbl.mem c.fields name.name ->
+            let u = Must.some (made_of_unknown c part) ~why:"that was asked" in
+            ask c u (Has name.name);
+            step_from (Field (u, name.name))
         | _ ->
             let help =
               if find_method c part name <> Not_there then Some "it has a method with this name, so call it" else None
@@ -604,6 +670,12 @@ and field c (value : expr) t (name : name) =
   in
   join c (List.map one (parts c t))
 
+(** What a map was made from with [put], if nothing is known about that. It may have labels too, which stay. *)
+and made_of_unknown c t =
+  match settled c t with
+  | Map (key, _) -> List.find_map (function Unknown (Key u) -> Some u | _ -> None) (parts c key)
+  | _ -> None
+
 and is_private c t name =
   match t with
   | Named id -> (
@@ -611,8 +683,10 @@ and is_private c t name =
       found.at.file <> here c
       &&
       match found.is.definition.is with
-      | Product labels -> List.exists (fun (label : label) -> label.is_private && label.name.name = name) labels
-      | _ -> false)
+      | _ ->
+          List.exists
+            (fun (label : label) -> label.is_private && label.name.name = name)
+            (labels_of found.is.definition))
   | _ -> false
 
 and compared c (e : expr) how (left, a) (right, b) =
@@ -697,14 +771,38 @@ and record c env all =
         | None -> fault_ c first.at "there is no `%s` to change" first.name
       in
       List.iter one !deeper;
-      let mixed (key : expr) = fault_ c key.place "labels and keys can't stand in the same `( )`" in
-      List.iter (fun (key, _, _) -> mixed key) !rows;
-      List.iter (fun (value, t) -> if Cover.map_of c t <> None && t <> nothing then mixed value) !spreads;
-      Record (List.sort (fun (a, _) (b, _) -> compare a b) !fields)
-  | None -> rows_of c !rows !spreads
+      mixture c (List.sort (fun (a, _) (b, _) -> compare a b) !fields) !rows !spreads
+  | None ->
+      let is_mixed (_, t) = match base c t with Mixed _ -> true | _ -> false in
+      if List.exists is_mixed !spreads then mixture c [] !rows !spreads else map_from c !rows !spreads
+
+(** The type of labels and keys together. *)
+and mixture c labels rows spreads =
+  let can_spread ((value : expr), t) =
+    let is_wrong part = not (part = Never || is_open part || rows_of c part <> None) in
+    let wrong part =
+      fault c value.place ~about:(value, part) (fun show ->
+          "only a product or a map can stand after `...`, and this is " ^ show (Is part))
+    in
+    List.iter wrong (List.filter is_wrong (parts c t))
+  in
+  List.iter can_spread spreads;
+  let of_spread (_, t) = Option.map (fun (rows : rows) -> (rows.keys, rows.others)) (rows_of c t) in
+  let spread = List.filter_map of_spread spreads in
+  let written = List.map (fun (key, _, item) -> (written_key key, item)) rows in
+  let others = List.filter_map snd spread in
+  (* What a map with any keys holds may take the place of a key from another one. *)
+  let more = List.map snd others in
+  let from_spread = List.map (fun (key, t) -> (key, join c (t :: more))) (List.concat_map fst spread) in
+  let add found (key, item) = if List.mem_assoc key found then found else (key, item) :: found in
+  let keys = List.sort compare (List.fold_left add [] (written @ from_spread)) in
+  let others =
+    if others = [] then None else Some (join_general c (List.map fst others), join_general c (List.map snd others))
+  in
+  of_rows { labels; keys; others }
 
 (** The type of a map from its rows and the maps after [...]. The first ones win. *)
-and rows_of c rows spreads =
+and map_from c rows spreads =
   let own (key, own, item) =
     Option.map
       (fun one -> (one, item))
@@ -750,13 +848,15 @@ and make c env (e : expr) inside =
 
 (** Checks what a type or a choice holds. [whole] is the type with its name, and [made] is what it is made of. *)
 and made_from c env (e : expr) name whole made (definition : ty) (inside : expr) =
-  let labels = match definition.is with Product labels -> labels | _ -> [] in
+  let labels = labels_of definition in
   match (made, inside.it) with
-  | Record fields, Record all -> typed_parts c env e name whole made labels fields None all
+  | Record fields, Record all -> typed_parts c env e name whole made labels fields [] None all
+  | Mixed { labels = fields; keys; others }, Record all ->
+      typed_parts c env e name whole made labels fields keys others all
   | Total (key, value), Record all ->
-      typed_parts c env e name whole made [] [] (Some (key, value)) all;
+      typed_parts c env e name whole made [] [] [] (Some (key, value)) all;
       every_key c env inside name key all
-  | Map (key, value), Record all -> typed_parts c env e name whole made [] [] (Some (key, value)) all
+  | Map (key, value), Record all -> typed_parts c env e name whole made [] [] [] (Some (key, value)) all
   | _ -> must c inside (data c env inside) made (Printf.sprintf "what `%s` holds" name)
 
 (** A map with a value for every choice names all of them, or takes the rest from another one. *)
@@ -784,8 +884,22 @@ and every_key c env (inside : expr) name key all =
     let names = List.map (fun one -> "`" ^ Show.literal c one ^ "`") left in
     fault_ c inside.place "`%s` needs %s" name (String.concat " and " names) ~help:"it has a value for every key"
 
-and typed_parts c env (e : expr) name whole made labels fields keys all =
-  let whole_spread = ref false in
+and typed_parts c env (e : expr) name whole made labels fields sure_keys keys all =
+  let whole_spread = ref false and found_keys = ref [] in
+  let no_key place key =
+    if sure_keys = [] then fault_ c place "`%s` has only labels, and no keys" name
+    else fault_ c place "`%s` has no key %s" name key
+  in
+  let row (place : expr) at_value (key, item) =
+    match (List.assoc_opt key sure_keys, keys) with
+    | Some wanted, _ ->
+        found_keys := key :: !found_keys;
+        must c at_value item wanted (Printf.sprintf "`%s`" (Show.literal c key))
+    | None, Some (wanted_key, wanted) ->
+        must c place (Literal key) wanted_key "the key";
+        must c at_value item wanted "the value"
+    | None, None -> no_key place.place ("`" ^ Show.literal c key ^ "`")
+  in
   let wrong_field (field : name) = fault_ c field.at "`%s` has no label `%s`" name field.name in
   let replaced field = List.exists (function Field_is ([ n ], _) -> n.name = field | _ -> false) all in
   let part = function
@@ -805,11 +919,12 @@ and typed_parts c env (e : expr) name whole made labels fields keys all =
     | Key_is (key, value) ->
         let k = data c env key in
         let v = data c env value in
-        (match keys with
-        | None -> fault_ c key.place "`%s` has only labels, and no keys" name
-        | Some (wanted_key, wanted) ->
+        (match (literal_of c key, keys) with
+        | Some one, _ -> row key value (one, v)
+        | None, Some (wanted_key, wanted) ->
             must c key k wanted_key "the key";
-            must c value v wanted "the value");
+            must c value v wanted "the value"
+        | None, None -> no_key key.place "like this one");
         []
     | Spread value -> (
         let t = settled c (sure c env value) in
@@ -822,7 +937,13 @@ and typed_parts c env (e : expr) name whole made labels fields keys all =
             settle c u whole;
             whole_spread := true;
             []
+        | Unknown _, None, _ when fields <> [] ->
+            (* Only a call says what this has. *)
+            whole_spread := true;
+            []
         | _, Some more, _ when fields <> [] ->
+            let rows = Must.some (rows_of c t) ~why:"it has labels" in
+            spread_rows c value rows row keys;
             let one (field, t) =
               match List.assoc_opt field fields with
               | None -> fault_ c value.place "`%s` has no label `%s`" name field
@@ -830,6 +951,10 @@ and typed_parts c env (e : expr) name whole made labels fields keys all =
             in
             List.iter one more;
             List.map fst more
+        | _, None, _ when (fields <> [] || sure_keys <> []) && Cover.map_of c t <> None ->
+            let rows = Must.some (rows_of c (sure c env value)) ~why:"it is a map" in
+            spread_rows c value rows row keys;
+            []
         | _, _, Some (wanted_key, wanted) ->
             let k, v = goes_through c value t in
             must c value k wanted_key "the key";
@@ -846,11 +971,27 @@ and typed_parts c env (e : expr) name whole made labels fields keys all =
     List.exists (fun (label : label) -> label.name.name = field && label.default <> None) labels
   in
   let missing = List.filter (fun (field, _) -> not (List.mem field found || has_default field)) fields in
-  if missing <> [] && not !whole_spread then
-    let names = List.map (fun (field, _) -> Printf.sprintf "`%s`" field) missing in
+  let missing_keys = List.filter (fun (key, _) -> not (List.mem key !found_keys)) sure_keys in
+  if (missing <> [] || missing_keys <> []) && not !whole_spread then
+    let names =
+      List.map (fun (field, _) -> Printf.sprintf "`%s`" field) missing
+      @ List.map (fun (key, _) -> "`" ^ Show.literal c key ^ "`") missing_keys
+    in
     fault_ c e.place "`%s` needs %s" name (String.concat " and " names)
 
 (* --- calls of functions and methods *)
+
+(** The keys of a value after [...], where a type with keys of its own is made. *)
+and spread_rows c (value : expr) (rows : rows) row keys =
+  List.iter (row value value) rows.keys;
+  match (rows.others, keys) with
+  | None, _ -> ()
+  | Some (key, item), Some (wanted_key, wanted) ->
+      must c value key wanted_key "the key";
+      must c value item wanted "each value"
+  | Some (key, _), None ->
+      if settled c key <> Never then
+        fault_ c value.place "this can have any key, and the type only has those that it names"
 
 and call c env (e : expr) (f : expr) marked args =
   match (Program.meaning c.program f, f.it) with
@@ -940,7 +1081,7 @@ and method_ c (name : name) t value args =
             match find_method c first name with
             | Found (f, own) ->
                 (* What is made from a map works the same way, so it stays unknown which of them this is. *)
-                let own = match (first, f) with Map _, Written _ -> part | _ -> own in
+                let own = match (first, f) with Map _, (Written _ | Built_in (Put | Remove)) -> part | _ -> own in
                 apply c (Function [ f ]) (own :: args)
             | _ -> broken)
         | None when Hashtbl.mem c.methods name.name ->
@@ -956,6 +1097,7 @@ and method_ c (name : name) t value args =
   let of_known part =
     match find_method c part name with
     | Found (Built_in Put, first) when is_named part -> put_in c part first args
+    | Found (Built_in Remove, first) when is_named part -> remove_in c part first args
     | Found (f, first) -> (
         let found = apply c (Function [ f ]) (first :: args) in
         (* A new value for every key, so none of them is lost. *)
@@ -989,7 +1131,21 @@ and method_ c (name : name) t value args =
   (if !without <> [] then
      let without = if List.length !without = List.length all then settled c t else joined !without in
      let is_trait = own_trait c name.name <> None in
-     fault c name.at ~about:(value, without) (fun show ->
+     let labels = Option.value (Cover.record_of c without) ~default:[] in
+     let is_mixed = match base c without with Mixed _ -> true | _ -> false in
+     let is_for_maps =
+       List.exists
+         (fun (m : _ Program.named) -> m.Program.called = name.name && m.is.Program.owner = Program.Maps)
+         c.program.methods
+     in
+     let help =
+       if is_mixed && is_for_maps then
+         let named = String.concat ", " (List.map (fun (label, _) -> Printf.sprintf ".%s => %s" label label) labels) in
+         if labels = [] then Some "it has keys of several types, and this only works on a map with one"
+         else Some (Printf.sprintf "it has labels too, so take the map out first, `(%s, ...rest) = ..`" named)
+       else None
+     in
+     fault c name.at ?help ~about:(value, without) (fun show ->
          if is_trait then Printf.sprintf "%s doesn't keep the trait `%s`" (show (Is without)) name.name
          else Printf.sprintf "%s has no method `%s`" (show (Is without)) name.name));
   if outcomes = [] then broken
@@ -1002,9 +1158,19 @@ and method_ c (name : name) t value args =
 
 (** [put] on a map whose type has a name gives one of the same type, so the key and the value have to fit. *)
 and put_in c whole first args =
-  let key, item = Patterns.items c ~wrong:ignore first in
   (match args with
   | [ new_key; new_item ] ->
+      let key, item =
+        match (base c first, exact c new_key) with
+        | Mixed { keys; _ }, Literal one when List.mem_assoc one keys ->
+            (general one, Option.value (List.assoc_opt one keys) ~default:Any)
+        | Mixed { others = Some row; _ }, _ -> row
+        | Mixed { others = None; _ }, _ ->
+            fault_ c (sent_as c 1).place "`%s` only has the keys that its type names"
+              (match whole with Named id -> (type_named c id).called | _ -> "this");
+            (Any, Any)
+        | _ -> Patterns.items c ~wrong:ignore first
+      in
       let shown = match whole with Named id -> (type_named c id).called | _ -> "this map" in
       must c (sent_as c 1) new_key key (Printf.sprintf "the key in `%s`" shown);
       must c (sent_as c 2) new_item item (Printf.sprintf "what `%s` holds" shown)
@@ -1013,9 +1179,31 @@ and put_in c whole first args =
       ());
   { not_yet with gives = whole }
 
+(** [remove] too, unless that can take a key that the type says is always there. *)
+and remove_in c whole first args =
+  match args with
+  | [ gone ] ->
+      let key, _ = Patterns.items c ~wrong:ignore first in
+      if not (key = Never || is_open (settled c key)) then must c (sent_as c 1) (join_general c [ gone ]) key "the key";
+      let keys = match rows_of c first with Some rows -> rows.keys | None -> [] in
+      let may_go = match literal_of c (sent_as c 1) with Some one -> List.mem_assoc one keys | None -> keys <> [] in
+      let is_total = match base c first with Total _ -> true | _ -> false in
+      if may_go || is_total then of_map c Program.Remove first args else { not_yet with gives = whole }
+  | _ ->
+      let (_ : bool) = right_count c 1 (List.length args) in
+      broken
+
 (** The trait with this name in the file that is worked on. *)
 and own_trait c name =
   Option.map (fun (t : signature Program.named) -> t.is) (Names.find_opt name c.program.files.(here c).traits)
+
+(** Whether this is a map with one type of key, and no labels. *)
+and is_one_map c t =
+  match rows_of c t with
+  | Some { labels = []; keys; others } -> (
+      let all = List.map (fun (key, _) -> general key) keys @ List.map fst (Option.to_list others) in
+      match join_general c all with Joined _ -> false | _ -> true)
+  | _ -> false
 
 (** The method of a type, and the type that it gets first. A [Shelf] can do what its map can. *)
 and find_method c t (name : name) : found =
@@ -1031,6 +1219,9 @@ and find_method c t (name : name) : found =
     let owner : Program.owner option =
       match t with
       | Map _ | Total _ -> Some Maps
+      | Mixed _ when is_one_map c t -> Some Maps
+      (* These are about one key, so the labels don't matter. *)
+      | Mixed _ when name.name = "put" || name.name = "remove" -> Some Maps
       | Text -> Some Texts
       | Int | Number | Some_number -> Some Numbers
       | _ -> None
@@ -1046,7 +1237,7 @@ and find_method c t (name : name) : found =
       let next () =
         match made_of c id with
         | Named other when other <> id -> find_method c (Named other) name
-        | (Map _ | Total _ | Text | Int | Number) as made -> of_base made
+        | (Map _ | Total _ | Mixed _ | Text | Int | Number) as made -> of_base made
         | _ -> Not_there
       in
       match pick (A id) with
@@ -1080,6 +1271,8 @@ and known_by_methods c u name =
     let from_base name =
       match base c (Named t.is.id) with
       | Map _ | Total _ -> has Maps name
+      | Mixed _ as t when is_one_map c t -> has Maps name
+      | Mixed _ -> name = "put" || name = "remove"
       | Text -> has Texts name
       | Int | Number -> has Numbers name
       | _ -> false
@@ -1382,8 +1575,28 @@ let promises c file =
         in
         fault_ c t.place "this is a function, and can't be stored" ~help
     | Function { gives; _ }, _ -> is_held gives
-    | Product labels, _ -> List.iter label labels
+    | (Product _ | Rows _), _ -> (
+        List.iter label (labels_of t);
+        match t.is with Rows { written; open_; _ } -> rows_held t written open_ | _ -> ())
     | _ -> ()
+  and rows_held t written open_ =
+    List.iter (fun (_, t) -> is_held t) written;
+    Option.iter is_held open_;
+    (match held c t with
+    | Mixed { keys; others = Some (key, item); _ } ->
+        let one (at, (written : ty)) =
+          let own = List.assoc_opt (written_key at) keys in
+          if fits c (general (written_key at)) key && own <> Some item then
+            fault c written.place (fun show ->
+                Printf.sprintf "any other key like this one has %s, so this has to have that too" (show (Is item)))
+        in
+        List.iter one written
+    | _ -> ());
+    let is_taken ({ name; _ } : label) =
+      if name.name = "put" || name.name = "remove" then
+        fault_ c name.at "`%s` changes a key here, so it can't be a label too" name.name
+    in
+    List.iter is_taken (labels_of t)
   and label ({ name; ty; default; _ } : label) =
     Option.iter (fun e -> must c e (sure c Names.empty e) (held c ty) (Printf.sprintf "`%s`" name.name)) default;
     is_held ty
@@ -1444,12 +1657,17 @@ let collect c =
   let field name = Hashtbl.replace c.fields name () in
   let rec ty (t : ty) =
     match t.is with
-    | Product labels ->
+    | Product _ | Rows _ -> (
         List.iter
           (fun (label : label) ->
             field label.name.name;
             ty label.ty)
-          labels
+          (labels_of t);
+        match t.is with
+        | Rows { written; open_; _ } ->
+            List.iter (fun (_, t) -> ty t) written;
+            Option.iter ty open_
+        | _ -> ())
     | Choices all -> List.iter (fun (choice : choice) -> Option.iter ty choice.holds) all
     | Either all -> List.iter ty all
     | Function s -> signature s

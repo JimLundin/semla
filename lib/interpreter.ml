@@ -27,6 +27,10 @@ let top_value run at = Lazy.force (Must.find run.tops at ~why:"every name at the
 
 (* --- what a value is *)
 
+(** A number or a text that is written out. *)
+let literal (e : expr) =
+  match e.it with Number n -> Value.Number n | Text [ Plain text ] -> Value.Text text | _ -> Value.Text ""
+
 let rec has_type run (t : ty) (value : Value.t) =
   let has_type = has_type run in
   match (t.is, value) with
@@ -39,13 +43,25 @@ let rec has_type run (t : ty) (value : Value.t) =
       | Some (Type { is = { definition = { is = Either _; _ } as definition; _ }; _ }), _ -> has_type definition value
       | Some (Type { is = { id; _ }; _ }), Of (other, inside) -> id = other || has_type t inside
       | _ -> false)
-  | Product labels, Map { fields; rows } ->
-      let label ({ name; ty; _ } : label) =
-        Option.fold (Names.find_opt name.name fields) ~none:false ~some:(has_type ty)
-      in
-      List.for_all label labels && Names.cardinal fields = List.length labels && Rows.is_empty rows
+  | Product labels, Map { fields; rows } -> has_labels run labels fields && Rows.is_empty rows
+  | Rows { labels; written; open_ }, Map { fields; rows } -> (
+      let written = List.map (fun (key, t) -> (literal key, t)) written in
+      let row (key, t) = Option.fold (Rows.find_opt key rows) ~none:false ~some:(has_type t) in
+      let others = Rows.filter (fun key _ -> not (List.exists (fun (k, _) -> Value.compare k key = 0) written)) rows in
+      has_labels run labels fields && List.for_all row written
+      &&
+      match open_ with
+      | Some { is = Function { takes = [ key ]; gives; _ }; _ } ->
+          Rows.for_all (fun k item -> has_type key k && has_type gives item) others
+      | _ -> Rows.is_empty others)
   | _, Of (_, inside) -> has_type t inside
   | _ -> false
+
+and has_labels run labels fields =
+  let label ({ name; ty; _ } : label) =
+    Option.fold (Names.find_opt name.name fields) ~none:false ~some:(has_type run ty)
+  in
+  List.for_all label labels && Names.cardinal fields = List.length labels
 
 (** What was made with the name of this type. *)
 let rec made_with id : Value.t -> Value.t option = function
@@ -197,6 +213,20 @@ let label_of (value : Value.t) (name : name) =
 let rec with_names (whole : Value.t) (made : Value.t) : Value.t =
   match whole with Of (id, inside) -> Of (id, with_names inside made) | _ -> made
 
+(** Whether a map has a value for every key. *)
+let is_total (t : ty) = match t.is with Function { fails = None; _ } -> true | _ -> false
+
+(** Whether a type can lose a key that it says is always there, as the checker sees it. *)
+let rec may_lose run (whole : Value.t) (key : expr) =
+  match whole with
+  | Of (id, inside) -> (
+      match (Dynarray.get run.program.types id).is.definition.is with
+      | Rows { written; open_; _ } ->
+          Program.may_be_one_of key (List.map fst written) || Option.fold open_ ~none:false ~some:is_total
+      | Function _ -> is_total (Dynarray.get run.program.types id).is.definition
+      | _ -> may_lose run inside key)
+  | _ -> false
+
 (* --- expressions *)
 
 (** With [last], nothing in the function has anything left to do after this, so a call takes the place of the function.
@@ -231,6 +261,7 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
       | Some Assert, _, [ test ] -> check run env test
       | None, Access (first, name), _ -> (
           let whole = value first in
+          let sent = args in
           let args = List.map value args in
           match label_of whole name with
           | Some f -> call run ~last e.place f args
@@ -238,6 +269,9 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
               let found, first = method_of run name whole in
               match found.body with
               | Built_in Put -> with_names whole (built_in e.place Program.Put (first :: args))
+              | Built_in Remove ->
+                  let less = built_in e.place Program.Remove (first :: args) in
+                  if List.exists (may_lose run whole) sent then less else with_names whole less
               | Built_in f -> built_in e.place f (first :: args)
               | Written f -> call run ~last e.place (eval run Names.empty f) (first :: args)))
       | _ ->
@@ -326,7 +360,7 @@ and make run (meaning : Program.meaning option) inside : Value.t =
 (** Adds the labels that were left out. *)
 and with_defaults run (definition : ty) (value : Value.t) =
   match (definition.is, value) with
-  | Product labels, Map { fields; rows } ->
+  | (Product labels | Rows { labels; _ }), Map { fields; rows } ->
       let add fields ({ name; default; _ } : label) =
         match default with
         | Some default when not (Names.mem name.name fields) ->

@@ -110,7 +110,8 @@ let rec bind c ?(sent = false) ?others (env : env) (p : pattern) t : env * bool 
       | _ -> (env, true))
   | Map_is { slots; others } ->
       let fits = settled c t = Never || List.exists (fun part -> is_open part || is_for c part p) (parts c t) in
-      if Cover.has_fields p then (bind_fields c env p t slots others, fits)
+      let is_mixed part = match base c part with Mixed _ -> true | _ -> false in
+      if Cover.has_fields p || List.exists is_mixed (parts c t) then (bind_fields c env p t slots others, fits)
       else
         let mine = List.filter (fun part -> is_open part || is_for c part p) (parts c t) in
         let key, item = items c ~wrong:ignore (joined mine) in
@@ -146,7 +147,7 @@ and keep c env others rest =
       Names.add name.name { ty = rest; sent = false } env
   | None_left | Ignored -> env
 
-(** [(count -> n, price -> p)], for a record. *)
+(** [(.count => n, "tea" => tea, ...rest)], for what has labels or keys that are always there. *)
 and bind_fields c env p t slots others =
   let field env (at, inside) =
     match at with
@@ -168,9 +169,29 @@ and bind_fields c env p t slots others =
         let held = join c (List.filter_map one (parts c t)) in
         let (_ : Types.t list) = look_at c [ inside ] held `Some in
         fst (bind c env inside held)
-    | _ ->
-        fault_ c p.from "labels and keys can't stand in the same pattern";
-        fst (bind c env inside Any)
+    | At_number _ | At_text _ | First ->
+        let one part =
+          match (part, rows_of c part) with
+          | Unknown u, _ ->
+              ask c u Has_items;
+              Some (step_from (Item u))
+          | Any, _ -> Some Any
+          | _, None -> None
+          | _, Some { labels; keys; others } -> (
+              let wanted = match at with At_number _ -> Some Number | At_text _ -> Some Text | _ -> None in
+              match (List.find_opt (fun (key, _) -> Cover.is_key key (at, inside)) keys, others, wanted) with
+              | Some (_, item), _, _ -> Some item
+              | None, Some (key, item), Some wanted when is_open (settled c key) || meets c key wanted -> Some item
+              | None, _, None when keys <> [] || others <> None ->
+                  Some (join c (List.map snd keys @ List.map snd (Option.to_list others)))
+              | _ ->
+                  if labels <> [] || keys <> [] then
+                    fault c p.from (fun show -> Printf.sprintf "%s has no such key" (show (Is part)));
+                  None)
+        in
+        let held = join c (List.filter_map one (parts c t)) in
+        let (_ : Types.t list) = look_at c [ inside ] held `Some in
+        fst (bind c env inside held)
   in
   let env = List.fold_left field env slots in
   let named = List.filter_map (function At_field name, _ -> Some name.name | _ -> None) slots in
@@ -181,11 +202,20 @@ and bind_fields c env p t slots others =
       fault_ c p.from "this says nothing about `%s`" name ~help:"name every label, or end with `...` for the others"
   | _ -> ());
   let rest part =
-    match Cover.record_of c part with
-    | Some fields -> (
-        match List.filter (fun (name, _) -> not (List.mem name named)) fields with
-        | [] -> Some nothing
-        | fields -> Some (Record fields))
+    match rows_of c part with
+    | Some { labels; keys; others } ->
+        let labels = List.filter (fun (name, _) -> not (List.mem name named)) labels in
+        let is_named key = List.exists (Cover.is_key key) slots in
+        let takes_first = List.exists (function First, _ -> true | _ -> false) slots in
+        let left = List.filter (fun (key, _) -> not (is_named key)) keys in
+        (* The first key may be any of these. *)
+        let keys, more = if takes_first then ([], left) else (left, []) in
+        let more = List.map (fun (key, t) -> (general key, t)) more @ Option.to_list others in
+        let others =
+          if more = [] then None else Some (join_general c (List.map fst more), join_general c (List.map snd more))
+        in
+        if labels = [] && others = None && keys <> [] then Some (Written_map keys)
+        else Some (of_rows { labels; keys; others })
     | None -> if is_open part then Some Any else None
   in
   keep c env others (join c (List.filter_map rest (parts c t)))
