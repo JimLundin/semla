@@ -1336,7 +1336,7 @@ and covered c place what ~is_input all types =
          let others = List.concat_map (fun (other, lines) -> if is_rest other then [] else lines) all in
          needless c arm.at
            (others <> [] && Cover.missing c others types = None)
-           "the other arms leave nothing for `...`");
+           (if what = "" then "the other arms leave nothing for `...`" else "the other arms leave nothing for `?`"));
       if is_rest arm then (before, rests @ own) else (before @ own, rests)
     in
     let (_ : Cover.line list * Cover.line list) = List.fold_left one ([], []) all in

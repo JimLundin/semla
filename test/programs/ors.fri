@@ -27,7 +27,7 @@ small = n => match n {
 show = n => match load(n) {
     page => Print!(page)
     Down? | Full? => Print!("try later")
-    ...? => Print!("broken")
+    ? => Print!("broken")
 }
 
 export main = () => {

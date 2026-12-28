@@ -69,7 +69,7 @@ Balances: String => Number ? with {
                         .amount => amount
                     ))
             }
-            ...? => ()
+            ? => ()
         }
     }
 }

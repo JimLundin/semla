@@ -35,7 +35,7 @@ Shelf: String => Item ? with {
 
     shelf.price(name) => match shelf(name) {
         item => item.price
-        ...? => 0
+        ? => 0
     }
 }
 

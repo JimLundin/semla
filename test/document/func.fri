@@ -40,7 +40,7 @@ state = (name, count) => match count {
 // and the text after it
 order = text => match text.cut(" ") {
     (.before => n, .after => drink) => "{n} of {drink}"
-    ...? => "can't read it"
+    ? => "can't read it"
 }
 
 export main = () => {

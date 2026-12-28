@@ -30,7 +30,7 @@ small = word => word.len() < 5?
 
 apply = (items, start, step) => match items.take() {
     row => apply(row.rest, step(start, row.value), step)
-    ...? => start
+    ? => start
 }
 
 joined = (shelf, other) => (...shelf, ...other)

@@ -117,7 +117,7 @@ html = signs => match signs {
     (_ => "[", ...rest) => match read_link(rest) {
         link =>
             "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
-        ...? => plain("[", rest)
+        ? => plain("[", rest)
     }
     ...(_ => c, ...rest) => plain(escape(c), rest)
 }
@@ -127,7 +127,7 @@ plain = (start, rest) => "{start}{html(rest)}"
 marked = (rest, mark, tag) => match cut(rest, mark) {
     found =>
         "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
-    ...? => plain(mark, rest)
+    ? => plain(mark, rest)
 }
 
 outside = target => target.contains("://")?
@@ -143,9 +143,9 @@ targets = chars => match chars.take() {
             row.key
             link.target
         )
-        ...? => targets(row.rest)
+        ? => targets(row.rest)
     }
-    ...? => ()
+    ? => ()
 }
 
 block = line => match line.chars() {

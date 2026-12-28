@@ -173,7 +173,7 @@ name = n => match load(n) {
 }
 short = n => match load(n) {
     page => "fine"
-    ...? => "not there"
+    ? => "not there"
 }
 wrapped = n => match load(n) {
     page => page
@@ -190,7 +190,7 @@ export main = () => {
     half = match load(0) {
         n => n
         Down? => 4
-        ...? => 5
+        ? => 5
     }
     Print!("{half * 2}")
 }

@@ -48,7 +48,7 @@ explain = (url, name) =>
         Down? => "no network"
         Status(code)? => "the server said {code}"
         Missing(file)? => "file: {file}"
-        ...? => "something else"
+        ? => "something else"
     }
 
 export main = () => {

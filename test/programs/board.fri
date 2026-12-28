@@ -39,7 +39,7 @@ Board: Int => Cell ? with {
             .change((_, row) => row(0) or Free)
         match winners.first() {
             winner => Won(winner)
-            ...? =>
+            ? =>
                 if board.free().len() == 0
                 then Draw
                 else Going

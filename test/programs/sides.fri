@@ -20,7 +20,7 @@ show = n => {
     match from_code(n) {
         Unknown => Print!("the code means Unknown")
         Short(have) => Print!("short {have}")
-        ...? => Print!("bad code")
+        ? => Print!("bad code")
     }
 }
 

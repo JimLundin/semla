@@ -53,7 +53,7 @@ digits = text => match text.take() {
             row.value
         )
         else ()
-    ...? => ()
+    ? => ()
 }
 
 read_number = text => {

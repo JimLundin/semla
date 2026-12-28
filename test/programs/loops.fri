@@ -47,7 +47,7 @@ show_numbers = words => match read_all(words) {
 
 gcd = (a, b) => match a.remainder(b) {
     rest => gcd(b, rest)
-    ...? => a
+    ? => a
 }
 
 squares_from = n =>

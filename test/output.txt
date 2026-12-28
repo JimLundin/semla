@@ -367,6 +367,17 @@ Point(.x => 3, .y => 6) 15 x
 
 --- document/priced.fri
 
+--- document/same.fri
+failed: second 1 | failed: second 1
+30 | 30
+2 | 2
+failed: first 1 | failed: first 1
+failed: second 1 | failed: second 1
+30 | 30
+went well | went well
+failed | failed
+no yes | no yes
+
 --- document/sell.fri
 no sale, 1 left, only 3 left, no such thing
 

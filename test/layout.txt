@@ -109,12 +109,12 @@ b = (
 
 --- one line stays
 f = a => if a > 0 then "more" else "none"
-g = xs => match xs(1) { x => x, ...? => 2 }
+g = xs => match xs(1) { x => x, ? => 2 }
 h = (.a => 1, .b => 2)
 Size: { Small, Large }
 >>>
 f = a => if a > 0 then "more" else "none"
-g = xs => match xs(1) { x => x, ...? => 2 }
+g = xs => match xs(1) { x => x, ? => 2 }
 h = (.a => 1, .b => 2)
 Size: { Small, Large }
 
@@ -123,7 +123,7 @@ f = a => if a > 0
   then "more"
   else "none"
 g = xs => match xs(1) {
-  x => x, ...? => 2 }
+  x => x, ? => 2 }
 h = (
   .a => 1, .b => 2)
 Size: {
@@ -135,7 +135,7 @@ f = a =>
     else "none"
 g = xs => match xs(1) {
     x => x
-    ...? => 2
+    ? => 2
 }
 h = (
     .a => 1, .b => 2
@@ -411,3 +411,18 @@ g = x =>
     if x > 1
     then "a text that takes some room here" // more
     else "another text that takes room"
+
+--- a question mark that takes every failure
+f = n => match g(n) {Down? => 1,x=>x,? =>0}
+g = n => match g(n) {
+  x => x
+  why?   => 1
+  ?      => 0
+}
+>>>
+f = n => match g(n) { Down? => 1, x => x, ? => 0 }
+g = n => match g(n) {
+    x => x
+    why? => 1
+    ? => 0
+}

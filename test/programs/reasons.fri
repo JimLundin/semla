@@ -75,7 +75,7 @@ apart = ns => match ns.first() {
     first => match load(first) {
         why? => "{why:?}"
     }
-    ...? => "()"
+    ? => "()"
 }
 
 passed_if = (n, f) => if f(n) then "a" else "b"

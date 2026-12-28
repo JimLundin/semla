@@ -41,7 +41,7 @@ small = word«: A» => word.len()«: Number» < 5?
 
 apply = (items«: K => A ?», start«: B», step«: C») => match items.take()«: (.key => K, .rest => (K => A ?), .value => A) ?» {
     row«: (.key => K, .rest => (K => A ?), .value => A)» => apply(row.rest«: K => A ?», step(start, row.value«: A»)«: D», step)«: { .., D }»
-    ...? => start
+    ? => start
 }
 «apply: (K => A ?, B, C) => { .., B, D }»
 «  where C is a function (B, A) => D, and is a function (D, A) => F»
@@ -130,7 +130,7 @@ load = n«: Number» => {
 
 one = n«: Number» => match load(n)«: Number ? Problem» {
     Down? => 0
-    ...?  => 9
+    ? => 9
 }
 «one: Number => Number»
 
@@ -143,7 +143,7 @@ chain = n«: Number» => match load(n)«: Number ? Problem» {
 
 again = n«: Number» => match load(n)«: Number ? Problem» {
     Down? => load(n + 5)«: Number ? Problem» or 7
-    ...?  => 7
+    ? => 7
 }
 «again: Number => Number»
 
@@ -165,7 +165,7 @@ partly = n«: Number» => match load(n)«: Number ? Problem» {
 piped = n«: Number» => {
     x«: Number» = match load(n)«: Number ? Problem» {
         Down? => 1
-        ...?  => 2
+        ? => 2
     }
     x * 2«: Number»
 }
@@ -560,7 +560,7 @@ apart = ns«: K => Number ?» => match ns.first()«: Number ? String» {
     first«: Number» => match load(first)«: Number ? Problem» {
         why«: Problem»? => "{why:?}"
     }
-    ...? => "()"
+    ? => "()"
 }
 «apart: (K => Number ?) => { Number, String }»
 
@@ -657,7 +657,7 @@ show_numbers = words«: K => String ?» => match read_all(words)«: (K => Int ?)
 
 gcd = (a«: Number», b«: Number») => match a.remainder(b)«: Number ? String» {
     rest«: Number» => gcd(b, rest)«: Number»
-    ...? => a
+    ? => a
 }
 «gcd: (Number, Number) => Number»
 
@@ -854,7 +854,7 @@ Shelf: String => Item ? with {
 
     shelf«: Shelf».price(name«: String») => match shelf(name)«: Item ?» {
         item«: Item» => item.price«: Int»
-        ...? => 0
+        ? => 0
     }
 }
 «Shelf.sell: (Shelf, String => Number ? E ! ..) => Shelf ! ..»

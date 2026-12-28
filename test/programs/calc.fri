@@ -15,14 +15,14 @@ read_tokens = chars => match chars.take() {
         row.value
         row.rest
     )
-    ...? => ()
+    ? => ()
 }
 
 read_from = (at, c, rest) => match c {
     " " => read_tokens(rest)
     ... => match c.to_int() {
         digit => read_number(at, digit, rest)
-        ...?  => read_tokens(rest).put(at, Sign(c))
+        ? => read_tokens(rest).put(at, Sign(c))
     }
 }
 
@@ -35,13 +35,13 @@ read_number = (at, n, chars) => {
             n * 10 + digit
             chars.skip(1)
         )
-        ...? => read_tokens(chars).put(at, Num(n))
+        ? => read_tokens(chars).put(at, Num(n))
     }
 }
 
 next_name = tokens => match tokens.first() {
     token => token.name()
-    ...? => "end"
+    ? => "end"
 }
 
 single = tokens => {
@@ -105,7 +105,7 @@ calculate = written => {
     result = sums(read_tokens(written.chars()))?
     match result.rest.first() {
         token => "did not expect {token.name()}"?
-        ...? => result.value
+        ? => result.value
     }
 }
 

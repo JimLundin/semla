@@ -110,7 +110,7 @@ Game: (
     // one line after another, until the gate is open or there are no more lines
     game.play_all() => match Line!() {
         line => game.play_line!(line)
-        ...? => game
+        ? => game
     }
 
     game.play_line(line) => {

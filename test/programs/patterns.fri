@@ -30,7 +30,7 @@ load = n => {
 
 one = n => match load(n) {
     Down? => 0
-    ...?  => 9
+    ? => 9
 }
 
 chain = n => match load(n) {
@@ -41,7 +41,7 @@ chain = n => match load(n) {
 
 again = n => match load(n) {
     Down? => load(n + 5) or 7
-    ...?  => 7
+    ? => 7
 }
 
 some = n => match load(n) {
@@ -60,7 +60,7 @@ partly = n => match load(n) {
 piped = n => {
     x = match load(n) {
         Down? => 1
-        ...?  => 2
+        ? => 2
     }
     x * 2
 }

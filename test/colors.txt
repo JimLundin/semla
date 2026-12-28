@@ -34,7 +34,7 @@ f = n => match g!(n) {
     0 | 1 => "few"
     ...text => text
     Down? => "none"
-    ...? => 5
+    ? => 5
     file.Read!(_) => "2 tea"
 }
 g = n => if n > 0 and not n > 5 or 1 == n? then n else 0
@@ -43,7 +43,7 @@ g = n => if n > 0 and not n > 5 or 1 == n? then n else 0
     <num 0> | <num 1> => <txt "few">
     ...text => text
     <typ Down><key ?> => <txt "none">
-    ...<key ?> => <num 5>
+    <key ?> => <num 5>
     file.<fun Read><key !>(_) => <txt "2 tea">
 }
 <fun g> = n => <key if> n > <num 0> <key and> <key not> n > <num 5> <key or> <num 1> == n<key ?> <key then> n <key else> <num 0>

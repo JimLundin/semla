@@ -878,14 +878,14 @@ and match_ p =
 and match_arm p =
   let start = here p in
   let head () =
+    let first = here p in
     let rest = eat p (Token Rest) in
     let library = is_name p 0 && ahead p 1 = Token Dot in
-    if rest && (is p Gives || is p Question) then
-      ( rest,
-        if is p Question then (
-          question_mark p;
-          `Failure [])
-        else `Answer [] )
+    if is p Question then (
+      skip p;
+      if rest then all_failures p first;
+      (true, `Failure []))
+    else if rest && is p Gives then (rest, `Answer [])
     else if (library && is_capital p 2 && ahead p 3 = Token Bang) || (is_capital p 0 && ahead p 1 = Token Bang) then (
       let path = path p "an effect" in
       bang p "the effect";
@@ -896,12 +896,17 @@ and match_arm p =
       let pattern = pattern p in
       ( rest,
         if is p Question then (
-          question_mark p;
+          tight_before p (advance p);
+          (match pattern.takes with Any None -> all_failures p first | _ -> ());
           `Failure [ [ pattern ] ])
         else `Answer [ [ pattern ] ] )
   in
   let rec more found = if eat p (Token Bar) then more (head () :: found) else List.rev found in
   let heads = more [ head () ] in
+  let is_all = function _, `Failure [] -> true | _ -> false in
+  if List.length heads > 1 && List.exists is_all heads then
+    Diagnostic.error (since p start) "a `?` that takes every failure stands alone in its arm"
+      ~help:"leave the other patterns out, since `?` takes those failures too";
   let rest = List.exists fst heads in
   let body = body p in
   let arm choices = { at = since p start; rest; choices; body } in
@@ -921,7 +926,7 @@ and match_arm p =
       in
       Asked { effect_; arm = arm (List.map takes heads) }
 
-and question_mark p = tight_before p (advance p)
+and all_failures p start = Diagnostic.error (since p start) "a `?` alone takes every failure" ~help:"write `? => ..`"
 
 (* --- functions *)
 

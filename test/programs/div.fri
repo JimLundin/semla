@@ -2,7 +2,7 @@ from terminal import Print!
 
 gcd = (a, b) => match a.remainder(b) {
     rest => gcd(b, rest)
-    ...? => a
+    ? => a
 }
 
 Names: Int => String ?

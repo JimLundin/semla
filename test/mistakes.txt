@@ -49,7 +49,7 @@ check = word => {
 a = word => match check(word) { w => w, Empty? => "-" }
 b = word => check(word)
 c = n => n + 1 or 0
-d = n => match n + 1 { m => m, ...? => 0 }
+d = n => match n + 1 { m => m, ? => 0 }
 e = n => match n > 0 { why? => why }
 f = word => if word.to_int() then "number" else "word"
 main = () => {
@@ -259,9 +259,9 @@ load = n => {
 }
 a = n => match load(n) { x => x }
 b = n => match load(n) { x => x, Down? => 0 }
-c = n => match load(n) { x => x, Down? => 0, Status(_)? => 1, ...? => 2 }
-d = n => match load(n) { x => x, why? => 1, ...? => 2 }
-e = n => match load(n) { x => x, Status(404)? => 0, ...Status(_)? => 1, ...? => 2 }
+c = n => match load(n) { x => x, Down? => 0, Status(_)? => 1, ? => 2 }
+d = n => match load(n) { x => x, why? => 1, ? => 2 }
+e = n => match load(n) { x => x, Status(404)? => 0, ...Status(_)? => 1, ? => 2 }
 main = () => {
     x = "{a(1)} {b(1)} {c(1)} {d(1)} {e(1)}"
     Print!(x)
@@ -269,8 +269,8 @@ main = () => {
 >>>
 7: this has `? Problem`, but no arm takes the failure
 8: no arm takes the failure `Status(_)`
-9: the other arms leave nothing for `...`
-10: the other arms leave nothing for `...`
+9: the other arms leave nothing for `?`
+10: the other arms leave nothing for `?`
 11: this arm takes a value that another arm takes too
 
 --- a failure of another type
@@ -454,8 +454,8 @@ f = () => Ask!("a")
 g = () => match f!() { n => n, Ask!(_) => 3 }
 h = () => match f!() { n => n, Ask!(_) => "no" }
 i = () => match f!() { n => n, Ask!(_) => "no"? }
-j = () => match Try!("a") { n => n, ...? => 0, Try!(_) => "no"? }
-k = () => match Try!("a") { n => n, ...? => 0, Try!(_) => 3? }
+j = () => match Try!("a") { n => n, ? => 0, Try!(_) => "no"? }
+k = () => match Try!("a") { n => n, ? => 0, Try!(_) => 3? }
 l = () => match f!() { n => n, Tell!(_) => () }
 m = () => match Ask!("b") + Ask!("c") { n => n, Ask!("b") => 1, Ask!("c") => 2 }
 n = () => match f!() { n => n, Ask!(3) => 1, ...Ask!(_) => 2 }
@@ -749,7 +749,7 @@ g = m => ("a" => m, ...m(("b" => m)))
 f = n => "no"?
 main = () => match f(1) {
     x => Print!(x.foo)
-    ...? => Print!("no")
+    ? => Print!("no")
 }
 >>>
 3: this always fails, so the arms for an answer are never used
@@ -823,12 +823,12 @@ main = () => Print!("{f(Written(Written(Blank)))}")
 Bad: { Low, High }
 f = n => if n > 1 then n else Low?
 main = () => {
-    a = match f(1) { n => n, problem? => 1, ...? => 2 }
+    a = match f(1) { n => n, problem? => 1, ? => 2 }
     b = match f(1) { n => n, Low? => 1, Low? => 2, High? => 3 }
     Print!("{a} {b}")
 }
 >>>
-4: the other arms leave nothing for `...`
+4: the other arms leave nothing for `?`
 5: this arm takes a value that another arm takes too
 
 --- where the value was made
@@ -935,10 +935,10 @@ main = () => 1
 --- questions
 prices = name => match name { "tea" => 20, ... => "no"? }
 a = name => if prices(name) and prices("nut") then 1 else 0
-b = name => match prices(name) and prices("nut") { n => n + 1, ...? => 0 }
-c = name => match prices(name) or prices("nut") { n => n + 1, ...? => 0 }
+b = name => match prices(name) and prices("nut") { n => n + 1, ? => 0 }
+c = name => match prices(name) or prices("nut") { n => n + 1, ? => 0 }
 d = name => if not prices(name) then 0 else 1
-e = name => match prices(name) or 5 { n => n, ...? => 3 }
+e = name => match prices(name) or 5 { n => n, ? => 3 }
 g = name => if not 5 then 1 else 2
 main = () => Print!("1")
 >>>
@@ -1257,3 +1257,14 @@ f = x => match x { (..., .a => b) => b }
 f = x => match x { Ask!(_)? => 1 }
 >>>
 1: expected `=>`, but there is `?`
+
+--- old: every failure, with more than a question mark
+f = n => match g(n) { x => x, ...? => 0 }
+f = n => match g(n) { x => x, _? => 0 }
+f = n => match g(n) { x => x, Down? | ? => 0 }
+h = _
+>>>
+1: a `?` alone takes every failure
+2: a `?` alone takes every failure
+3: a `?` that takes every failure stands alone in its arm
+4: `_` has no value

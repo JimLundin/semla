@@ -20,14 +20,14 @@ doubled = prices => prices.change((_, price) => price * 2)
 costs = (order, prices) =>
     order.build((name, count) => match prices(name) {
         price => ().put(name, count * price)
-        ...? => ()
+        ? => ()
     })
 
 // every name gets a line
 labels = (order, prices) =>
     order.change((name, count) => match prices(name) {
         price => "{count * price} kr"
-        ...? => "not sold here"
+        ? => "not sold here"
     })
 
 // two maps give a key with two parts

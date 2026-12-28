@@ -34,7 +34,7 @@ if a then match b { c => d } else e
 if a then b
 if a and b or c then d
 match a { b => c }
-match a { b? => c, ...? => d, ... => e }
+match a { b? => c, ? => d, ... => e }
 match a!() { Ask!(1, _) => c, file.Read!(x) => d }
 match a { 1 | 2 => c, ...n => d }
 match a { Card(5) => c, Drink(.size => Small, ...) => d, ...(.a => x, ...rest) => e }
@@ -135,7 +135,7 @@ if a and b or c then d
     (if (and a (or b c)) (then d))
 match a { b => c }
     (match a (answers (arm b => c)))
-match a { b? => c, ...? => d, ... => e }
+match a { b? => c, ? => d, ... => e }
     (match a (answers (arm ... => e)) (failures (arm b => c) (arm ... => d)))
 match a!() { Ask!(1, _) => c, file.Read!(x) => d }
     (match (call! a) (effects (Ask! (arm ( 1 _) => c)) (file.Read! (arm x => d))))

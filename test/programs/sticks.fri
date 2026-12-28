@@ -18,5 +18,5 @@ export main = () => {
 show = left => match solve.best(Sticks(left)) {
     next =>
         Print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
-    ...? => Print!("no move")
+    ? => Print!("no move")
 }
