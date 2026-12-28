@@ -1655,6 +1655,8 @@ let work_out_promises c file =
 let collect c =
   let program = c.program in
   let field name = Hashtbl.replace c.fields name () in
+  (* What [take] gives. *)
+  List.iter field [ "key"; "rest"; "value" ];
   let rec ty (t : ty) =
     match t.is with
     | Product _ | Rows _ -> (

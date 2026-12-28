@@ -241,6 +241,8 @@ and instruction w around one =
   | Unreachable -> "\x00"
   | Block (l, gives, body) -> "\x02" ^ block gives ^ code w (l :: around) body ^ "\x0b"
   | Loop (l, gives, body) -> "\x03" ^ block gives ^ code w (l :: around) body ^ "\x0b"
+  (* What comes after the first part needs no `else` if that part never gets there. *)
+  | If (_, a, b) when b <> [] && ends a -> instruction w around (If ([], a, [])) ^ code w around b
   | If (gives, a, b) ->
       let around = 0 :: around in
       let otherwise = if b = [] then "" else "\x05" ^ code w around b in

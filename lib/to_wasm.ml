@@ -1234,8 +1234,8 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
   | Remove ->
       put_keys_in_order m first;
       into want Anything (value Anything first @ sent @ [ help m "remove" ])
-  | Len -> into want Whole (value Words first @ [ Number 0L; help m "signs" ])
-  | Chars -> into want Anything (value Words first @ [ Number 0L; help m "chars" ])
+  | Len -> into want Whole (value Words first @ [ help m "signs" ])
+  | Chars -> into want Anything (value Words first @ [ help m "chars" ])
   | Split -> into want Anything (texts (first :: args) @ [ Number 0L; help m "split" ])
   | Contains ->
       let test = [ help m "where"; Number_i32 0; Operate Less_i32 ] in

@@ -1,11 +1,14 @@
+--- wasm/big.fri
+3260 bytes, garbage collection, tail calls, texts
+
 --- wasm/count.fri
-567 bytes, tail calls, texts
+566 bytes, tail calls, texts
 
 --- wasm/effects.fri
 934 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/failures.fri
-1391 bytes, garbage collection, exceptions, texts
+1390 bytes, garbage collection, exceptions, texts
 
 --- wasm/fib.fri
 139 bytes
@@ -19,8 +22,11 @@
 --- wasm/hello.fri
 73 bytes, texts
 
+--- wasm/lexer.fri
+5784 bytes, garbage collection, tail calls, exceptions, texts
+
 --- wasm/maps.fri
-4785 bytes, garbage collection, tail calls, exceptions, texts
+4826 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/mixed.fri
 2319 bytes, garbage collection, tail calls, exceptions, stack switching, texts
@@ -35,6 +41,9 @@ error: this file has no `main`
 1 | export double = n => n * 2
   | ^
   = help: a program starts with `export main = () => { .. }`
+
+--- wasm/writer.fri
+3035 bytes, garbage collection, tail calls, texts
 
 --- programs/points.fri
 550 bytes, garbage collection, texts
@@ -62,7 +71,7 @@ error: `:?` can't become wasm yet
    |                     ^^^
 
 --- programs/tasks.fri
-2986 bytes, garbage collection, tail calls, exceptions, texts
+2984 bytes, garbage collection, tail calls, exceptions, texts
 
 --- programs/words.fri
 2177 bytes, garbage collection, tail calls, exceptions, texts

@@ -231,37 +231,39 @@ let helpers : func list =
          (* Without another mark this ends at -1, which is past the end. *)
          @ [ Get 0; Number_i32 0; Get 3; Call "part"; Text_to_any; Make row ]);
     };
-    (* How many units of the engine the first sign takes: 2 if it is a large one. *)
-    {
-      name = "first size";
-      takes = [ Extern ];
-      gives = [ I32 ];
-      locals = [];
-      body =
-        [ Get 0; Number_i32 0; Call "code at"; Number_i32 0xffff; Operate Greater_i32; Number_i32 1; Operate Add_i32 ];
-    };
-    (* The second input is the key of the first sign. *)
-    {
-      name = "chars";
-      takes = [ Extern; I64 ];
-      gives = [ Any ];
-      locals = [];
-      body =
-        [ Get 0; Call "length"; Operate Zero_i32; If ([], nothing @ [ Return ], []); Get 1; Make boxed ]
-        @ [ Get 0; Get 0; Call "first size"; Number_i32 (-1); Call "part"; Get 1; Number 1L; Operate Add_i64 ]
-        @ [ Call "chars"; Get 0; Number_i32 0; Get 0; Call "first size"; Call "part"; Text_to_any; Make row ];
-    };
-    (* The second input is how many signs were counted before. *)
+    (* A large sign takes two units of the engine. *)
     {
       name = "signs";
-      takes = [ Extern; I64 ];
+      takes = [ Extern ];
       gives = [ I64 ];
-      locals = [];
+      locals = [ I32; I64 ];
       body =
-        (let next =
-           [ Get 0; Get 0; Call "first size"; Number_i32 (-1); Call "part"; Get 1; Number 1L; Operate Add_i64 ]
+        (let again = new_label () and at = 1 and found = 2 in
+         let one =
+           [ Get 0; Get at; Call "code at"; Number_i32 0xffff; Operate Greater_i32; Number_i32 1; Operate Add_i32 ]
+           @ [ Get at; Operate Add_i32; Set at; Get found; Number 1L; Operate Add_i64; Set found; Break again ]
          in
-         [ Get 0; Call "length"; If ([], next @ [ Call_last "signs" ], []); Get 1 ]);
+         [ Loop (again, [], [ Get at; Get 0; Call "length"; Operate Less_i32; If ([], one, []) ]); Get found ]);
+    };
+    (* From the last sign to the first. *)
+    {
+      name = "chars";
+      takes = [ Extern ];
+      gives = [ Any ];
+      locals = [ I32; I32; I64; Any ];
+      body =
+        (let again = new_label () and at = 1 and stop = 2 and key = 3 and rows = 4 in
+         let one =
+           [ Get at; Set stop; Get at; Number_i32 (-1); Operate Add_i32; Get 0; Get at; Number_i32 (-1) ]
+           @ [ Operate Add_i32; Call "code at"; Number_i32 0xfc00; Operate And_i32; Number_i32 0xdc00 ]
+           @ [ Operate Equal_i32; Operate Subtract_i32; Set at; Get key; Number (-1L); Operate Add_i64; Tee key ]
+           @ [
+               Make boxed; Get rows; Get 0; Get at; Get stop; Call "part"; Text_to_any; Make row; Set rows; Break again;
+             ]
+         in
+         [ Get 0; Call "signs"; Set key; Get 0; Call "length"; Set at ]
+         @ nothing
+         @ [ Set rows; Loop (again, [], [ Get at; If ([], one, []) ]); Get rows ]);
     };
     (* The number in a text, and whether there is one. *)
     {

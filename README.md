@@ -88,7 +88,7 @@ A page has no network, no server and only the files that it shows. A call that o
 
 Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing products or maps, labels and keys in one value, an effect as a function, and a `?` inside the call that a `match` answers effects for.
 
-What a program needs is said when it is made. All but stack switching has been in browsers since Chrome 137 and Firefox 134, and works in Node 26. Stack switching is only needed for a `match` that answers effects, and is still an experiment: Chrome 159 has it behind `chrome://flags/#enable-experimental-webassembly-stack-switching`, or `--js-flags=--wasm-wasmfx`. Node 26 has it behind `--experimental-wasm-wasmfx`, but its V8 (14.6) stops with an error of its own on these programs.
+What a program needs is said when it is made. All but stack switching has been in browsers since Chrome 137, Firefox 134 and Safari 26.2, and works in Node 26. Stack switching is only needed for a `match` that answers effects, and is still an experiment: Chrome 159 has it behind `chrome://flags/#enable-experimental-webassembly-stack-switching`, or `--js-flags=--wasm-wasmfx`. Node 26 has it behind `--experimental-wasm-wasmfx`, but its V8 (14.6) stops with an error of its own on these programs. The first versions of Node 27 run them with `--wasm-wasmfx`.
 
 `host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `rostfri run` prints.
 
