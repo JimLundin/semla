@@ -20,6 +20,8 @@ const examples = {
     files: { "adventure.fri": null },
   },
   crosses: { title: "Noughts and crosses", about: "Finds the best move with a solver that works for any game.", files: { "crosses.fri": null, "solve.fri": null } },
+  mixed: { title: "Labels and open keys", about: "`Cafe` has a name, and next to it a count for each thing it sells.", files: { "mixed.fri": null } },
+  kingdom: { title: "Kingdom", about: "A turn of a game. Players have cities, and cities have stores and work.", files: { "kingdom.fri": null } },
   own: {
     title: "Your own",
     about: "An empty start. It stays in this browser.",
