@@ -71,7 +71,6 @@ let file program (place : place) = program.files.(place.file)
 let main_file program = program.files.(Must.last program.order ~why:"a program has a file")
 let is_start name = name = "main" || String.starts_with ~prefix:"test_" name
 let meaning program (e : expr) = Hashtbl.find_opt program.meanings e.id
-
 let same_effect (a : signature named) (b : signature named) = a.at = b.at
 
 (** Whether some file of the program can write it without the name of its file. *)
@@ -217,8 +216,10 @@ let add_top program (name : name) meaning =
   let add meaning = file.top <- Names.add name.name meaning file.top in
   match (Names.find_opt name.name file.top, meaning) with
   | None, _ -> add meaning
-  | Some (Choice other), Choice choice when other.is.of_type <> choice.is.of_type -> add (Several_choices [ other; choice ])
-  | Some (Several_choices others), Choice choice when List.for_all (fun o -> o.is.of_type <> choice.is.of_type) others ->
+  | Some (Choice other), Choice choice when other.is.of_type <> choice.is.of_type ->
+      add (Several_choices [ other; choice ])
+  | Some (Several_choices others), Choice choice when List.for_all (fun o -> o.is.of_type <> choice.is.of_type) others
+    ->
       add (Several_choices (others @ [ choice ]))
   | Some _, _ -> taken program name
 
@@ -314,7 +315,8 @@ let add_front program (type_ : type_ named) (front : pattern) =
   | Choice_is (({ name = { name; at }; _ } as path), _) -> (
       let is_named (other : type_ named) = other.is.id = type_.is.id in
       let rec number at = function
-        | (choice : Syntax.choice) :: rest -> if choice.name.name = name then Some (at, choice) else number (at + 1) rest
+        | (choice : Syntax.choice) :: rest ->
+            if choice.name.name = name then Some (at, choice) else number (at + 1) rest
         | [] -> None
       in
       match (find program path, number 0 (choices_of type_.is.definition)) with
@@ -345,15 +347,13 @@ let add_method program owner ~is_beside (method_ : Syntax.method_) =
     | files ->
         let names = List.map (fun file -> "`" ^ program.files.(file).name ^ "`") files in
         error_ program place "`%s` is a trait in %s, and a method can only be one of them" name.name
-          (String.concat " and " names)
-          ~help:"write this method in a file that imports only one of them";
+          (String.concat " and " names) ~help:"write this method in a file that imports only one of them";
         None
   in
   (match keeps with
   | Some file when (not is_beside) && file <> place.file ->
       error_ program place "this file has neither the type nor the trait `%s`" name.name
-        ~help:
-          (Printf.sprintf "write it in `%s`, make a type of your own, or send a function" program.files.(file).name)
+        ~help:(Printf.sprintf "write it in `%s`, make a type of your own, or send a function" program.files.(file).name)
   | _ -> ());
   let is_same (other : method_ named) =
     other.called = name.name && other.is.owner = owner && other.is.keeps = keeps && other.is.file = Some place.file
@@ -426,9 +426,7 @@ let pick program ~here owner name =
     match List.find_opt (keeps here) all with Some m -> Picked m | None -> Not_there
   else
     let is_seen (m : method_ named) =
-      match m.is.keeps with
-      | None -> true
-      | Some trait -> List.mem trait (files_with_trait program ~here name)
+      match m.is.keeps with None -> true | Some trait -> List.mem trait (files_with_trait program ~here name)
     in
     match List.partition is_seen all with
     | [ m ], _ -> Picked m
@@ -454,19 +452,25 @@ let look_up program (path : path) =
   | Some (Type _ | Choice _), _ -> ()
   | Some (Several_choices all), _ ->
       let type_ (choice : choice named) = "`" ^ (Dynarray.get program.types choice.is.of_type).called ^ "`" in
-      error_ program path.name.at "`%s` is a choice of %s" path.name.name (String.concat " and " (List.map type_ all))
+      error_ program path.name.at "`%s` is a choice of %s" path.name.name
+        (String.concat " and " (List.map type_ all))
         ~help:"give one of them another name"
   | _, Some from when Names.mem from.name (file program from.at).imports ->
-      error_ program path.name.at "`%s` exports no `%s`" from.name path.name.name
+      let help =
+        match found with
+        | Some (Effect _) -> Some (Printf.sprintf "write `%s.%s!`, with a `!`" from.name path.name.name)
+        | _ -> None
+      in
+      error_ program path.name.at "`%s` exports no `%s`" from.name path.name.name ?help
   | _, Some from -> not_imported program from
+  | Some (Effect _), None ->
+      error_ program path.name.at "`%s` is an effect" path.name.name
+        ~help:(Printf.sprintf "write `%s!`, with a `!`" path.name.name)
   | _ -> error_ program path.name.at "there is no type or choice called `%s`" path.name.name);
   found
 
 (** What is being read: the names from around each function are collected on the way. *)
-type reader = {
-  program : t;
-  mutable uses : Name_set.t;
-}
+type reader = { program : t; mutable uses : Name_set.t }
 
 let rec ty r ?(this = false) (t : ty) =
   let ty = ty r ~this in
@@ -625,8 +629,7 @@ and from_file r scope (e : expr) (value : expr) (name : name) =
   let named (from : string) file =
     let other = r.program.files.(file) in
     match Names.find_opt name.name other.top with
-    | Some (Value { exported = true; _ } as found) ->
-        Hashtbl.replace r.program.meanings e.id found
+    | Some (Value { exported = true; _ } as found) -> Hashtbl.replace r.program.meanings e.id found
     | _ when Names.mem name.name other.traits ->
         error_ r.program name.at "`%s` is a trait" name.name
           ~help:(Printf.sprintf "call it on a value, `thing.%s()`" name.name)
@@ -660,7 +663,8 @@ and make r (e : expr) (path : path) inside =
       match (definition.is, inside) with
       | _, None -> error e.place "`%s` is a type, not a value" name
       | Choices _, Some _ ->
-          error e.place "`%s` is one of its choices, so it can't be made by its name" name ~help:"write the choice itself"
+          error e.place "`%s` is one of its choices, so it can't be made by its name" name
+            ~help:"write the choice itself"
       | _ -> ())
   | _ -> ()
 
@@ -681,17 +685,18 @@ and parts r scope all =
         expr r scope value;
         let written =
           match key.it with
-          | Number n -> Some (At_number n)
-          | Text [] -> Some (At_text "")
-          | Text [ Plain text ] -> Some (At_text text)
+          | Number n -> Some (`Number (Q.to_string n))
+          | Text [] -> Some (`Text "")
+          | Text [ Plain text ] -> Some (`Text text)
+          | Make ({ from; name }, None) -> Some (`Choice (Option.map (fun (from : name) -> from.name) from, name.name))
           | _ -> None
         in
         (match written with
-        | Some key' when List.exists (same_key key') keys -> error r.program key.place "this key is written twice"
+        | Some same when List.mem same keys -> error r.program key.place "this key is written twice"
         | _ -> ());
         (fields, Option.to_list written @ keys)
   in
-  let (_ : string list list * key_pattern list) = List.fold_left part ([], []) all in
+  let (_ : string list list * _) = List.fold_left part ([], []) all in
   ()
 
 and effect_of program ({ from; name } as path) =
@@ -702,9 +707,17 @@ and effect_of program ({ from; name } as path) =
       | Some from when not (Names.mem from.name (file program name.at).imports) -> not_imported program from
       | Some from -> error_ program name.at "`%s` exports no effect `%s!`" from.name name.name
       | None ->
-          let has_it (_, text) = List.exists (fun word -> String.starts_with ~prefix:("export " ^ name.name ^ "!") word) (String.split_on_char '\n' text) in
+          let has_it (_, text) =
+            List.exists
+              (fun word -> String.starts_with ~prefix:("export " ^ name.name ^ "!") word)
+              (String.split_on_char '\n' text)
+          in
           let from = List.map fst (List.filter has_it library) in
-          let help = match from with file :: _ -> Some (Printf.sprintf "write `from %s import %s!` at the top of the file" file name.name) | [] -> None in
+          let help =
+            match from with
+            | file :: _ -> Some (Printf.sprintf "write `from %s import %s!` at the top of the file" file name.name)
+            | [] -> None
+          in
           error_ program name.at "there is no effect `%s!` here" name.name ?help);
       None
 

@@ -1,51 +1,56 @@
-import terminal
+from terminal import Print!
 
-Payment <-
+Payment: {
     Unpaid
-    Status -> Int
-    Invoice ->
-        number -> Int
-        days -> Int = 30
+    Status(Int)
+    Invoice(
+        .number => Int
+        .days => Int = 30
+    )
+}
 
 longer = (a, b) => a.len() > b.len()?
 
-describe =
-    Unpaid             => "not paid"
-    Status -> 404      => "not found"
-    ...Status -> code  => "status {code}"
-    Invoice -> invoice => "due in {invoice.days} days"
+describe = payment => match payment {
+    Unpaid => "not paid"
+    Status(404) => "not found"
+    ...Status(code) => "status {code}"
+    Invoice(it) => "due in {it.days} days"
+}
 
-escape =
-    "<"  => "&lt;"
-    ">"  => "&gt;"
-    ...c => c
+escape = c => match c {
+    "<" => "&lt;"
+    ">" => "&gt;"
+    ... => c
+}
 
-state = (name, count) => when count then
+// text by text, all known: a map
+prices = (
+    "tea"   => 20
+    "latte" => 45
+)
+
+state = (name, count) => match count {
     0    => "no {name}"
     1    => "one {name} left"
     ...n => "{n} {name} left"
+}
 
-first = orders => when orders then
-    () => "nobody"
-    ([who] -> what, ...) => "{who} is first, with {what}"
+// cut gives the text before the mark,
+// and the text after it
+order = text => match text.cut(" ") {
+    (.before => n, .after => drink) => "{n} of {drink}"
+    ...? => "can't read it"
+}
 
-order = text =>
-    when text.cut(" ")
-    then (before -> count, after -> drink) =>
-        "{count} of {drink}"
-    else _ => "can't read it"
-
-export main = () =>
-    a = describe(Status -> 404)
-    b = describe(Status -> 5)
-    c = describe(Invoice -> (number -> 1))
+export main = () => {
+    a = describe(Status(404))
+    b = describe(Status(5))
+    c = describe(Invoice(.number => 1))
     e = escape("<")
     g = state("tea", 3)
-    d =
-        when longer("abc", "ab")
-        then "longer"
-        else "shorter"
-    h = first(("bo" -> "tea", "ann" -> "coffee"))
     i = order("2 tea")
-    terminal.print!("{a}, {b}, {c}, {e}, {g}, {d}")
-    terminal.print!("{h}, {first(())}, {i}, {order(c)}")
+    d = if longer("abc", "ab") then "longer" else "shorter"
+    Print!("{a}, {b}, {c}, {e}, {g}")
+    Print!("{d}, {i}, {prices.len()}")
+}

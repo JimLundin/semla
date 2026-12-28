@@ -1,93 +1,117 @@
 // A task list that takes typed commands.
-import terminal
+from terminal import Print!
 
-Progress <-
+Progress: {
     Todo
     Done
+}
 
-Task ->
-    id -> Int
-    title -> String
-    progress -> Progress = Todo
+Task: (
+    .id       => Int
+    .title    => String
+    .progress => Progress = Todo
+) with {
+    task.show() => {
+        mark = if task.progress == Done then "x" else " "
+        "[{mark}] {task.id} {task.title}"
+    }
+}
 
-Task.show = task =>
-    mark = when task.progress == Done then "x" else " "
-    "[{mark}] {task.id} {task.title}"
+State: (
+    .tasks => (Int => Task ?)
+    .next  => Int
+) with {
+    state.add(title) => {
+        task = Task(
+            .id    => state.next
+            .title => title
+        )
+        State(
+            .tasks => state.tasks.put(
+                state.next
+                task
+            )
+            .next => state.next + 1
+        )
+    }
 
-State ->
-    tasks -> [Int] -> Task
-    next -> Int
+    state.finish(id) => {
+        known =
+            state.tasks.pick((_, task) => task.id == id?)
+        known.len() > 0 or "there is no task {id}"?
+        tasks = state.tasks.change((_, task) =>
+            if task.id == id
+            then Task(.progress => Done, ...task)
+            else task
+        )
+        State(.tasks => tasks, ...state)
+    }
 
-State.add = (state, title) =>
-    task = Task -> (id -> state.next, title -> title)
-    State -> (
-        tasks -> ([state.next] -> task, ...state.tasks)
-        next  -> state.next + 1
-    )
+    state.run(command) => match command {
+        Add(title) => state.add(title)
+        Finish(id) => state.finish(id)?
+        Show => {
+            state.tasks.each!((_, task) =>
+                Print!(task.show())
+            )
+            state
+        }
+    }
 
-State.finish = (state, id) =>
-    known = for _ -> task in state.tasks when task.id == id
-    known.len() > 0 or "there is no task {id}"?
-    tasks =
-        for [i] -> task in state.tasks
-        when task.id == id
-        then [i] -> Task -> (progress -> Done, ...task)
-        else [i] -> task
-    State -> (tasks -> tasks, ...state)
+    state.step(line) => {
+        command = read_command(line)?
+        state.run!(command)?
+    }
 
-State.run = (state, command) => when command then
-    Add -> title => state.add(title)
-    Finish -> id => state.finish(id)?
-    Show =>
-        for _ -> task in state.tasks then
-            terminal.print!(task.show())
+    state.run_all(lines) => lines.fold!(
         state
+        (now, _, line) => match now.step!(line) {
+            problem? => {
+                Print!(problem)
+                now
+            }
+        }
+    )
+}
 
-State.step = (state, line) =>
-    command = read_command(line)?
-    state.run!(command)?
-
-State.run_all = (start, lines) =>
-    ran =
-        for _ -> line in lines
-        from state = start
-        then last ->
-            when state.step!(line)
-            else problem =>
-                terminal.print!(problem)
-                state
-    ran.last
-
-Command <-
-    Add -> String
-    Finish -> Int
+Command: {
+    Add(String)
+    Finish(Int)
     Show
+}
 
-read_command = line =>
+read_command = line => {
     words = line.split(" ")
     rest = words.skip(1).join(" ")
     name = words.first() or ""
-    when name then
+    match name {
         "add" =>
-            when rest == ""
+            if rest == ""
             then "add needs a title"?
-            else Add -> rest
-        "done" =>
+            else Add(rest)
+        "done" => {
             id = rest.to_int()?
-            Finish -> id
+            Finish(id)
+        }
         "show" => Show
         ... => "I don't know {name}"?
+    }
+}
 
-export main = () =>
+export main = () => {
     lines = (
-        0 -> "add buy milk"
-        1 -> "add call Ann"
-        2 -> "done 1"
-        3 -> "done 9"
-        4 -> "done x"
-        5 -> "fly"
-        6 -> "add"
-        7 -> "show"
+        0 => "add buy milk"
+        1 => "add call Ann"
+        2 => "done 1"
+        3 => "done 9"
+        4 => "done x"
+        5 => "fly"
+        6 => "add"
+        7 => "show"
     )
-    _ = (State -> (tasks -> (), next -> 1)).run_all!(lines)
+    _ = State(
+        .tasks => ()
+        .next  => 1
+    ).run_all!(lines)
     ()
+}

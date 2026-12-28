@@ -66,10 +66,7 @@ let look_at ?(what = "") c (patterns : pattern list) t look =
 
 (** The values that a type stands for, if all of them are written out. *)
 let literals c t =
-  match exact c t with
-  | Literal _ as one -> [ one ]
-  | Joined all when List.for_all is_literal all -> all
-  | _ -> []
+  match exact c t with Literal _ as one -> [ one ] | Joined all when List.for_all is_literal all -> all | _ -> []
 
 let has_literals c t = literals c t <> []
 

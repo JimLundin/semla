@@ -4,17 +4,17 @@ from terminal import Print!
 loud: This => String
 
 String with {
-  text.loud() => "{text}!"
+    text.loud() => "{text}!"
 }
 
 Tea: (
-  .cups => Int
+    .cups => Int
 ) with {
-  tea.loud() => "{tea.cups} cups!"
+    tea.loud() => "{tea.cups} cups!"
 }
 
 export main = () => {
-  hello = "hi".loud()
-  tea = Tea(.cups => 2).loud()
-  Print!("{hello} {tea}")
+    hello = "hi".loud()
+    tea = Tea(.cups => 2).loud()
+    Print!("{hello} {tea}")
 }

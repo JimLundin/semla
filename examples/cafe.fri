@@ -7,137 +7,107 @@ from terminal import Print!
 Size: { Small, Large }
 
 Drink: (
-  .name  => String
-  .count => Int
-  .size  => Size = Small
+    .name  => String
+    .count => Int
+    .size  => Size = Small
 ) with {
-  drink.price() => {
-    each = match drink.size {
-      Small => 20
-      Large => 27.5
+    drink.price() => {
+        each = match drink.size {
+            Small => 20
+            Large => 27.5
+        }
+        each * drink.count
     }
-    each * drink.count
-  }
 }
 
 OrderError: {
-  NoFile(String)
-  Unreadable(String)
-  SoldOut(
-    .name => String
-    .left => Int
-  )
+    NoFile(String)
+    Unreadable(String)
+    SoldOut(.name => String, .left => Int)
 } with {
-  NoFile(name).explain() =>
-    "there is no {name}"
-  Unreadable(line).explain() =>
-    "can't read this: {line}"
-  SoldOut(item).explain() =>
-    "only {item.left} {item.name} left"
+    NoFile(name).explain() => "there is no {name}"
+    Unreadable(line).explain() => "can't read this: {line}"
+    SoldOut(item).explain() =>
+        "only {item.left} {item.name} left"
 }
 
 Shelf: String => Int ? with {
-  // what is left when a drink is sold
-  shelf.sell(drink) => {
-    left = shelf(drink.name) or 0
-    if left < drink.count
-    then SoldOut(
-      .name => drink.name
-      .left => left
-    )?
-    else shelf.put(
-      drink.name
-      left - drink.count
-    )
-  }
+    // what is left when a drink is sold
+    shelf.sell(drink) => {
+        left = shelf(drink.name) or 0
+        if left < drink.count
+        then SoldOut(.name => drink.name, .left => left)?
+        else shelf.put(drink.name, left - drink.count)
+    }
 
-  shelf.sell_all(drinks) => {
-    drinks.fold(
-      shelf
-      (left, _, drink) =>
-        left.sell(drink)?
-    )?
-  }
+    shelf.sell_all(drinks) => {
+        drinks.fold(shelf, (left, _, drink) =>
+            left.sell(drink)?
+        )?
+    }
 }
 
-// asked for the total, answers with
-// how much to take off
+// asked for the total, answers with how much to take off
 Discount!: Number => Number
 
 // "2 tea" or "1 large coffee"
 read_drink = line => {
-  match line.split(" ") {
-    (0 => count, 1 => name) => {
-      n = count.to_int()
-        or Unreadable(line)?
-      Drink(.name => name, .count => n)
+    match line.split(" ") {
+        (0 => count, 1 => name) => {
+            n = count.to_int() or Unreadable(line)?
+            Drink(.name => name, .count => n)
+        }
+        (0 => count, 1 => "large", 2 => name) => {
+            n = count.to_int() or Unreadable(line)?
+            Drink(
+                .name  => name
+                .count => n
+                .size  => Large
+            )
+        }
+        ... => Unreadable(line)?
     }
-    (
-      0 => count
-      1 => "large"
-      2 => name
-    ) => {
-      n = count.to_int()
-        or Unreadable(line)?
-      Drink(
-        .name  => name
-        .count => n
-        .size  => Large
-      )
-    }
-    ... => Unreadable(line)?
-  }
 }
 
-kronor = amount =>
-  "{amount.decimals(2)} kr"
+kronor = amount => "{amount.decimals(2)} kr"
 
 receipt = (shelf, name) => {
-  text = Read!(name) or NoFile(name)?
-  drinks = text
-    .split("\n")
-    .pick((_, row) => row != ""?)
-    .change((_, row) =>
-      read_drink(row)?
-    )?
-  left = shelf.sell_all(drinks)?
-  still = left
-    .pick((_, n) => n > 0?)
-    .change((kind, _) => kind)
-    .join(", ")
-  rows = drinks
-    .change((_, drink) => {
-      cost = kronor(drink.price())
-      "{drink.name}: {cost}\n"
-    })
-    .join("")
-  total = priced.total(drinks)
-  pay = kronor(total - Discount!(total))
-  "{rows}to pay: {pay}\nleft: {still}"
+    text = Read!(name) or NoFile(name)?
+    drinks = text
+        .split("\n")
+        .pick((_, row) => row != ""?)
+        .change((_, row) => read_drink(row)?)?
+    left = shelf.sell_all(drinks)?
+    still = left
+        .pick((_, n) => n > 0?)
+        .change((kind, _) => kind)
+        .join(", ")
+    rows = drinks
+        .change((_, drink) => {
+            cost = kronor(drink.price())
+            "{drink.name}: {cost}\n"
+        })
+        .join("")
+    total = priced.total(drinks)
+    pay = kronor(total - Discount!(total))
+    "{rows}to pay: {pay}\nleft: {still}"
 }
 
 show = (shelf, name) => {
-  match receipt!(shelf, name) {
-    text => Print!(text)
-    problem? =>
-      Print!(problem.explain())
-    Discount!(total) =>
-      if total > 50 then 5 else 0
-  }
+    match receipt!(shelf, name) {
+        text => Print!(text)
+        problem? => Print!(problem.explain())
+        Discount!(total) => if total > 50 then 5 else 0
+    }
 }
 
 export main = () => {
-  shelf = Shelf(
-    "tea"    => 5
-    "coffee" => 2
-  )
-  names = (
-    0 => "ann.txt"
-    1 => "bo.txt"
-    2 => "cia.txt"
-    3 => "dan.txt"
-  )
-  names.each!((_, name) =>
-    show!(shelf, name)
-  )
+    shelf = Shelf("tea" => 5, "coffee" => 2)
+    names = (
+        0 => "ann.txt"
+        1 => "bo.txt"
+        2 => "cia.txt"
+        3 => "dan.txt"
+    )
+    names.each!((_, name) => show!(shelf, name))
 }

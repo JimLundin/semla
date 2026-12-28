@@ -63,7 +63,12 @@ let caught c fails = Reasons.iter (function Open (Some u) -> Hashtbl.replace c.c
 
 (** The type of what the arms for a failure get. *)
 let reason_type c fails =
-  let one = function Plain | No_arm _ -> nothing | Because t -> t | Open (Some u) -> Unknown (Reason_of u) | Open None -> Any in
+  let one = function
+    | Plain | No_arm _ -> nothing
+    | Because t -> t
+    | Open (Some u) -> Unknown (Reason_of u)
+    | Open None -> Any
+  in
   join c (List.map one (Reasons.elements fails))
 
 let has_function c t =
@@ -92,8 +97,7 @@ let number_of c types =
   else Some_number
 
 (** The value that a branch or a function ends with is shown, unless it is plain to see. *)
-let hint_end c (e : expr) t =
-  match e.it with Record (_ :: _) | Make _ | Calculate _ -> hint c e.place t | _ -> ()
+let hint_end c (e : expr) t = match e.it with Record (_ :: _) | Make _ | Calculate _ -> hint c e.place t | _ -> ()
 
 (* --- calls *)
 
@@ -362,7 +366,7 @@ and asked_written c (map : expr) rows (key : expr) key_type =
       Hashtbl.replace c.bound u (joined (List.map (fun one -> Literal one) all));
       c.changed <- true;
       item_of all
-  | t when is_open t || t = Never || has_every_key c rows && fits c t wanted -> item_of all
+  | t when is_open t || t = Never || (has_every_key c rows && fits c t wanted) -> item_of all
   | t when not (fits c t wanted) ->
       must c key t wanted "the key";
       item_of all
@@ -456,7 +460,9 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
   | Name name -> good (name_ c env e name)
   | Make (_, inside) -> good (make c env e inside)
   | Effect_name _ -> (
-      match Program.meaning c.program e with Some (Effect { at; _ }) -> good (Function [ Outside at ]) | _ -> good Never)
+      match Program.meaning c.program e with
+      | Some (Effect { at; _ }) -> good (Function [ Outside at ])
+      | _ -> good Never)
   | Record all -> good (record c env all)
   | Access (value, name) -> (
       match Program.meaning c.program e with
@@ -693,7 +699,13 @@ and record c env all =
 
 (** The type of a map from its rows and the maps after [...]. The first ones win. *)
 and rows_of c rows spreads =
-  let own (key, own, item) = Option.map (fun one -> (one, item)) (match literal_of c key with None -> (match exact c own with Literal one -> Some one | _ -> None) | found -> found) in
+  let own (key, own, item) =
+    Option.map
+      (fun one -> (one, item))
+      (match literal_of c key with
+      | None -> ( match exact c own with Literal one -> Some one | _ -> None)
+      | found -> found)
+  in
   let of_spread (_, t) =
     match exact c t with Written_map rows -> Some rows | t when t = nothing -> Some [] | _ -> None
   in
@@ -749,14 +761,15 @@ and every_key c env (inside : expr) name key all =
   in
   let given = function
     | Key_is (key, _) -> Option.to_list (literal_of c key)
-    | Spread value -> (
-        match exact c (sure c env value) with Written_map rows -> List.map fst rows | _ -> [])
+    | Spread value -> ( match exact c (sure c env value) with Written_map rows -> List.map fst rows | _ -> [])
     | Field_is _ -> []
   in
   let wanted =
     match settled c key with
     | Named of_type ->
-        List.mapi (fun number _ -> A_choice { of_type; number }) (Program.choices_of (type_named c of_type).is.definition)
+        List.mapi
+          (fun number _ -> A_choice { of_type; number })
+          (Program.choices_of (type_named c of_type).is.definition)
     | _ -> []
   in
   let given = List.concat_map given all in
@@ -846,7 +859,7 @@ and call c env (e : expr) (f : expr) marked args =
       let t = sure c env value in
       let types = List.map (sure c env) args in
       called c e marked ~sent:false (value :: args) (fun () -> method_ c name t value types)
-  | meaning, _ ->
+  | meaning, _ -> (
       let sent =
         match (meaning, f.it) with
         | Some (Local _), Name name -> (
@@ -862,7 +875,7 @@ and call c env (e : expr) (f : expr) marked args =
           (t, fails)
       | _ ->
           let types = List.map (sure c env) args in
-          called c e marked ~sent args (fun () -> apply c t types)
+          called c e marked ~sent args (fun () -> apply c t types))
 
 (** Whether this is a label with a map, which is asked, and not a method. *)
 and is_label c t (name : name) =
@@ -941,7 +954,8 @@ and method_ c (name : name) t value args =
         let found = apply c (Function [ f ]) (first :: args) in
         (* A new value for every key, so none of them is lost. *)
         match (base c first, f, found.gives) with
-        | Total (key, _), Written { id; _ }, Map (_, item) when name.name = "change" && c.program.files.(file_of c id).is_library ->
+        | Total (key, _), Written { id; _ }, Map (_, item)
+          when name.name = "change" && c.program.files.(file_of c id).is_library ->
             { found with gives = Total (key, item) }
         | _ -> found)
     | Not_there ->
@@ -1009,7 +1023,11 @@ and find_method c t (name : name) : found =
   in
   let of_base t : found =
     let owner : Program.owner option =
-      match t with Map _ | Total _ -> Some Maps | Text -> Some Texts | Int | Number | Some_number -> Some Numbers | _ -> None
+      match t with
+      | Map _ | Total _ -> Some Maps
+      | Text -> Some Texts
+      | Int | Number | Some_number -> Some Numbers
+      | _ -> None
     in
     match Option.map pick owner with
     | Some (Picked m) -> found t m
@@ -1335,7 +1353,8 @@ let promises c file =
         let help =
           match signature with
           | { fails = None; reaches = []; takes = [ _ ]; _ } -> "write a `?` last if it only has some of the keys"
-          | { reaches = []; takes = [ _ ]; _ } -> "a map gives no reason when a key is missing, so nothing stands after `?`"
+          | { reaches = []; takes = [ _ ]; _ } ->
+              "a map gives no reason when a key is missing, so nothing stands after `?`"
           | _ -> "give the function to a function instead"
         in
         fault_ c t.place "this is a function, and can't be stored" ~help
@@ -1343,9 +1362,7 @@ let promises c file =
     | Product labels, _ -> List.iter label labels
     | _ -> ()
   and label ({ name; ty; default; _ } : label) =
-    Option.iter
-      (fun e -> must c e (sure c Names.empty e) (held c ty) (Printf.sprintf "`%s`" name.name))
-      default;
+    Option.iter (fun e -> must c e (sure c Names.empty e) (held c ty) (Printf.sprintf "`%s`" name.name)) default;
     is_held ty
   in
   let item (item : item) =
@@ -1393,17 +1410,7 @@ let work_out_promises c file =
   let e = { id = -1 - file; place = { file; start = 0; stop = 0 }; it = Record [] } in
   let work = new_work () in
   c.stack <-
-    [
-      {
-        key = promises_key file;
-        file;
-        at = e;
-        sent = [];
-        leaves = Reasons.empty;
-        reaches = Reaches.empty;
-        work;
-      };
-    ];
+    [ { key = promises_key file; file; at = e; sent = []; leaves = Reasons.empty; reaches = Reaches.empty; work } ];
   promises c file;
   c.stack <- [];
   Hashtbl.replace c.finished (promises_key file) work

@@ -10,7 +10,8 @@ Number with {
         size = rounded.abs()
         digits = "{size}"
         missing = 0..places + 1 - digits.len()
-        padded = missing.fold(digits, (text, _, _) => "0{text}")
+        padded =
+            missing.fold(digits, (text, _, _) => "0{text}")
         signs = padded.chars()
         whole = signs.keep(signs.len() - places).join("")
         rest = signs.skip(signs.len() - places).join("")

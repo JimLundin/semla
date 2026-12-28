@@ -2,392 +2,404 @@ Programs, and how they are formatted. After a change on purpose, `dune promote` 
 
 --- spaces
 f=(a,b)=>a+b*-2
-g   =   x=>x [ 1 ]  or  0
+g   =   x=>x ( 1 )  or  0
 h = f( 1 ,2 ) . len( )
-a: This=>Int?String!file&net
-b!:Int=>Int
-T->[Int]->String
-U <-
-  A
-  B->Int
+a: This=>Int?String!file.Read&Ask
+B!:Int=>Int
+T:String=>( Int=>String ? )?
+U:{A,B(Int)}
+P:(.a=>Int=3,private .b=>{Int,String})
+q=(.a=>1,"b"=>2 , ... c)
 >>>
 f = (a, b) => a + b * -2
-g = x => x[1] or 0
+g = x => x(1) or 0
 h = f(1, 2).len()
-a: This => Int ? String ! file & net
-b!: Int => Int
-T -> [Int] -> String
-U <-
-    A
-    B -> Int
+a: This => Int ? String ! file.Read & Ask
+B!: Int => Int
+T: String => (Int => String ?) ?
+U: { A, B(Int) }
+P: (.a => Int = 3, private .b => { Int, String })
+q = (.a => 1, "b" => 2, ...c)
 
---- arms in columns
-f =
+--- arms on lines
+f = n => match n {
   0 => "none"
   1 | 2 => "few"
   ...n => "many"
-g =
+}
+g = n => match n {
   0 => "none"
   "a long text that is written" => "much further to the right"
-h =
+}
+h = n => match n {
   0 => "none"
-  12 =>
+  12 => {
     a = 1
     a
+  }
+}
 >>>
-f =
-    0     => "none"
+f = n => match n {
+    0 => "none"
     1 | 2 => "few"
-    ...n  => "many"
-g =
+    ...n => "many"
+}
+g = n => match n {
     0 => "none"
     "a long text that is written" =>
         "much further to the right"
-h =
+}
+h = n => match n {
     0 => "none"
-    12 =>
+    12 => {
         a = 1
         a
+    }
+}
 
---- parts in columns
-Item ->
-  name -> String
-  price -> Int
-a = Item ->
-  name -> "nut"
-  price -> 5
+--- columns that somebody made stay
+f = n => match n {
+  0      => "none"
+  1 | 2  => "few"
+  ...n   => "many"
+}
+a = Item(
+  .name    => "nut"
+  .price   => 5
+)
+>>>
+f = n => match n {
+    0     => "none"
+    1 | 2 => "few"
+    ...n  => "many"
+}
+a = Item(
+    .name  => "nut"
+    .price => 5
+)
+
+--- parts on lines
+Item: (
+  .name => String
+  .price => Int
+)
+a = Item(
+  .name => "nut",
+  .price => 5
+)
 b = (
-  "tea" -> 1,
-  "coffee" -> 2,
+  "tea" => 1,
+  "coffee" => 2,
   ...a
 )
 >>>
-Item ->
-    name -> String
-    price -> Int
-a = Item ->
-    name  -> "nut"
-    price -> 5
-
+Item: (
+    .name => String
+    .price => Int
+)
+a = Item(
+    .name => "nut"
+    .price => 5
+)
 b = (
-    "tea"    -> 1
-    "coffee" -> 2
+    "tea" => 1
+    "coffee" => 2
     ...a
 )
 
---- an empty line after a value on lines
-f = () =>
-  a = Item ->
-    name -> "nut"
-  b = Item ->
-    name -> "tea"
-  // about c
-  c = 1
-  a
->>>
-f = () =>
-    a = Item ->
-        name -> "nut"
-
-    b = Item ->
-        name -> "tea"
-
-    // about c
-    c = 1
-    a
-
 --- one line stays
-f = a => when a > 0 then "more" else "none"
-g = xs => for [i] -> x in xs when x > 1 and x < 5 then [i] -> x
+f = a => if a > 0 then "more" else "none"
+g = xs => match xs(1) { x => x, ...? => 2 }
+h = (.a => 1, .b => 2)
+Size: { Small, Large }
 >>>
-f = a => when a > 0 then "more" else "none"
-g = xs =>
-    for [i] -> x in xs
-    when x > 1 and x < 5
-    then [i] -> x
+f = a => if a > 0 then "more" else "none"
+g = xs => match xs(1) { x => x, ...? => 2 }
+h = (.a => 1, .b => 2)
+Size: { Small, Large }
 
 --- lines stay
-f = a =>
-  when a > 0
+f = a => if a > 0
   then "more"
   else "none"
+g = xs => match xs(1) {
+  x => x, ...? => 2 }
+h = (
+  .a => 1, .b => 2)
+Size: {
+  Small, Large }
 >>>
 f = a =>
-    when a > 0
+    if a > 0
     then "more"
     else "none"
+g = xs => match xs(1) {
+    x => x
+    ...? => 2
+}
+h = (
+    .a => 1, .b => 2
+)
+Size: {
+    Small
+    Large
+}
 
 --- some on lines
-f = a => when a > 0
+f = a => if a > 0
   then "more" else "none"
-g = xs =>
-  for [i] -> x in xs when x > 1
-    and x < 5 then [i] -> x
 h = a =>
-  when a > 0 then "more"
+  if a > 0 then "more"
   else "none"
 >>>
 f = a =>
-    when a > 0
+    if a > 0
     then "more"
     else "none"
-g = xs =>
-    for [i] -> x in xs
-    when x > 1
-        and x < 5
-    then [i] -> x
 h = a =>
-    when a > 0
+    if a > 0
     then "more"
     else "none"
 
---- bodies further in
-f = a =>
-  when a > 0 then
-    "more"
-  else
-    "none"
-g = a => when a > 0 then
-    "more"
-  else
-    "none"
-h = a =>
-  when a else why =>
-    b = why
-    b
+--- bodies
+f = a => { b = 1, b }
+g = a => {
+ b = 1
+  // about c
+ c = 2
+
+
+ b + c
+}
+h = a => { a }
 >>>
-f = a =>
-    when a > 0 then
-        "more"
-    else
-        "none"
-g = a =>
-    when a > 0 then
-        "more"
-    else
-        "none"
-h = a =>
-    when a else why =>
-        b = why
-        b
+f = a => { b = 1, b }
+g = a => {
+    b = 1
+    // about c
+    c = 2
+
+    b + c
+}
+h = a => { a }
+
+--- brackets that say nothing
+f = (a) => (a)
+g = ((a) => a)(5)
+T: (Int) => (Int)
+>>>
+f = a => (a)
+g = (a => a)(5)
+T: (Int) => (Int)
 
 --- too long
-f = (a, b) => when a.something_long_to_look_at(b) > 1000 then a.another_long_thing(b) else b.and_the_last_long_thing(a)
-g = xs => for [i] -> x in xs when x.something_long_to_look_at(b) > 1000 and x.another_long_thing(b) > 5 then [i] -> x
-h = xs => for [i] -> x in xs then x.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
+f = (a, b) => if a.something_long_to_look_at(b) > 1000 then a.another_long_thing(b) else b.and_the_last_long_thing(a)
+g = xs => xs.pick((_, x) => x.something_long_to_look_at(b) > 1000 and x.another_long_thing(b) > 5?)
+h = xs => xs.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
+i = (first, second) => match first.something_long(second) { answer => answer + 1, why? => 0, Ask!(_) => 5 }
 >>>
 f = (a, b) =>
-    when a.something_long_to_look_at(b) > 1000
+    if a.something_long_to_look_at(b) > 1000
     then a.another_long_thing(b)
     else b.and_the_last_long_thing(a)
-g = xs =>
-    for [i] -> x in xs
-    when x.something_long_to_look_at(b) > 1000
-        and x.another_long_thing(b) > 5
-    then [i] -> x
-h = xs => for [i] -> x in xs then
-    x.something_long_to_look_at(b)
-        .and_something_more(b)
-        .and_the_last_long_thing(a)
+g = xs => xs.pick((_, x) =>
+    x.something_long_to_look_at(b) > 1000
+        and x.another_long_thing(b) > 5?
+)
+h = xs => xs
+    .something_long_to_look_at(b)
+    .and_something_more(b)
+    .and_the_last_long_thing(a)
+i = (first, second) => match first.something_long(second) {
+    answer => answer + 1
+    why? => 0
+    Ask!(_) => 5
+}
 
 --- comments
 // first
-f = a => // beside
+f = a => { // beside
     // further in
     b = 1
   // between
     b
+    // at the end
+}
 // last
+
+
 g = 1
-
-
 // two empty lines before this
+h = ( // after a bracket
+    .a => 1 // beside a
+    // before b
+    .b => 2
+)
 >>>
 // first
-f = a => // beside
+f = a => { // beside
     // further in
     b = 1
     // between
     b
+    // at the end
+}
 // last
+
 g = 1
-
 // two empty lines before this
+h = ( // after a bracket
+    .a => 1 // beside a
+    // before b
+    .b => 2
+)
 
---- every word
-f = () =>
-  when a!() with ask!(_) => 1
-    then b => b
-    else
-      Low => 1
-      High => 2
+--- a type with methods
+Size: { Small, Large } with { Small.price() => 20, Large.price() => 30,
+  private size.twice() => size.price() * 2
+}
+stock.Item with { item.text() => item.name }
 >>>
-f = () =>
-    when a!()
-    with ask!(_) => 1
-    then b => b
-    else
-        Low  => 1
-        High => 2
+Size: { Small, Large } with {
+    Small.price() => 20
+    Large.price() => 30
+    private size.twice() => size.price() * 2
+}
+stock.Item with { item.text() => item.name }
+
+--- imports
+import file
+from terminal import Print!
+from stock import Item,count,   Shelf
+from a_file_with_a_long_name import something_with_a_long_name, something_else, Other
+>>>
+import file
+from terminal import Print!
+from stock import Item, count, Shelf
+from a_file_with_a_long_name import something_with_a_long_name,
+    something_else, Other
 
 --- not a program
-f = when
+f = match
 >>>
 2: expected a value, but the file ends
 
---- from
-f = m => for _ -> n in m   from sum=0  then all->sum+n
-g = m =>
-  for _ -> n in m
-        and _ -> k in m
-      when n > k from (a->a,b->b)=(a->0,b->0)
-      then big->(a -> a + 1, b -> b)
-h = m =>
-    for _ -> n in m when n > 1
-    // what every key starts with
-    from sum = 0 then all -> sum + n
-i = m =>
-    for _ -> a_long_name in m when a_long_name > 5 from another_long_name = 0 then all -> another_long_name + 1
-j = m =>
-    for _ -> n in m
-    from all = (
-        a -> 0,
-        b -> 1
-    )
-    then [n] ->
-       when n > 1 then all.a else 2
->>>
-f = m => for _ -> n in m from sum = 0 then all -> sum + n
-g = m =>
-    for _ -> n in m
-        and _ -> k in m
-    when n > k
-    from (a -> a, b -> b) = (a -> 0, b -> 0)
-    then big -> (a -> a + 1, b -> b)
-h = m =>
-    for _ -> n in m
-    when n > 1
-    // what every key starts with
-    from sum = 0
-    then all -> sum + n
-i = m =>
-    for _ -> a_long_name in m
-    when a_long_name > 5
-    from another_long_name = 0
-    then all -> another_long_name + 1
-j = m =>
-    for _ -> n in m
-    from all = (
-        a -> 0
-        b -> 1
-    )
-    then [n] ->
-        when n > 1 then all.a else 2
-
---- long: a value, a loop, a choice
-f = (first, second) =>
-    prices = ("tea" -> 25, "coffee" -> 30, "chocolate" -> 45)
-    nut = Item -> (name -> "nut", price -> 5, parts -> (0 -> "shell", 1 -> "seed"))
-    costs = for [name] -> count in order when price = prices[name] then [name] -> count * price
-    for [person] -> bill in costs then terminal.print!("{person} pays {bill} kr")
-    kind = when costs.sum() > 100 and first > 10 then "a lot of money" else "not that much"
+--- long: a value, steps, a test
+f = (first, second) => {
+    prices = ("tea" => 25, "coffee" => 30, "chocolate" => 45, "milk" => 12)
+    nut = Item(.name => "nut", .price => 5, .parts => (0 => "shell", 1 => "seed"))
+    costs = order.change((name, count) => (prices(name) or 0) * count * (1 + tax))
+    costs.each!((person, bill) => Print!("{person} pays {bill} kr"))
+    kind = if costs.sum() > 100 and first > 10 then "a lot of money" else "not that much"
     costs
+}
 >>>
-f = (first, second) =>
+f = (first, second) => {
     prices = (
-        "tea"       -> 25
-        "coffee"    -> 30
-        "chocolate" -> 45
+        "tea" => 25
+        "coffee" => 30
+        "chocolate" => 45
+        "milk" => 12
     )
-    nut = Item -> (
-        name  -> "nut"
-        price -> 5
-        parts -> (0 -> "shell", 1 -> "seed")
+    nut = Item(
+        .name => "nut"
+        .price => 5
+        .parts => (0 => "shell", 1 => "seed")
     )
-    costs =
-        for [name] -> count in order
-        when price = prices[name]
-        then [name] -> count * price
-    for [person] -> bill in costs then
-        terminal.print!("{person} pays {bill} kr")
+    costs = order.change((name, count) =>
+        (prices(name) or 0) * count * (1 + tax)
+    )
+    costs.each!((person, bill) =>
+        Print!("{person} pays {bill} kr")
+    )
     kind =
-        when costs.sum() > 100 and first > 10
+        if costs.sum() > 100 and first > 10
         then "a lot of money"
         else "not that much"
     costs
+}
 
 --- long: the outermost place first
-f = x => higher(for [i] -> item in x then [i] -> item.price, lowest(x, 1000), 12)
-g = (state, tasks) => terminal.print!(show_all((0 -> state.next, 1 -> tasks.len(), 2 -> 0)))
+g = (state, tasks) => Print!(show_all((0 => state.next, 1 => tasks.len(), 2 => 0)))
 h = text => text.cut(",") or text.cut(";") or "there is no mark in {text}"?
 i = board => board.place(board.best(turn).spot, turn).tally(computer, turn.other())
 j = (a, b) => a.length * a.width * a.height + b.length * b.width * b.height
-k = line_of_the_file =>
-    (0 -> day, 1 -> kind, 2 -> written) = line_of_the_file.split(",")
+k = line_of_the_file => {
+    (0 => day, 1 => kind, 2 => written) = line_of_the_file.split(",")
     day
+}
 >>>
-f = x => higher(
-    for [i] -> item in x then [i] -> item.price
-    lowest(x, 1000)
-    12
-)
-g = (state, tasks) => terminal.print!(show_all((
-    0 -> state.next
-    1 -> tasks.len()
-    2 -> 0
+g = (state, tasks) => Print!(show_all((
+    0 => state.next
+    1 => tasks.len()
+    2 => 0
 )))
 h = text => text.cut(",")
     or text.cut(";")
     or "there is no mark in {text}"?
-i = board => board.place(board.best(turn).spot, turn)
+i = board => board
+    .place(board.best(turn).spot, turn)
     .tally(computer, turn.other())
 j = (a, b) => a.length * a.width * a.height
     + b.length * b.width * b.height
-k = line_of_the_file =>
-    (0 -> day, 1 -> kind, 2 -> written) =
+k = line_of_the_file => {
+    (0 => day, 1 => kind, 2 => written) =
         line_of_the_file.split(",")
     day
+}
 
 --- long: arms
-f = x => when x then
-    Circle -> circle => 3.14159 * circle.radius * circle.radius * 1000
-    Box -> box => Box -> (style -> box.style.thicken(by), size -> 3, ...box)
+f = x => match x {
+    Circle(circle) => 3.14159 * circle.radius * circle.radius * 1000
+    Box(box) => Box(.style => box.style.thicken(by), .size => 3, ...box)
     Dot => 0
+}
 >>>
-f = x => when x then
-    Circle -> circle =>
+f = x => match x {
+    Circle(circle) =>
         3.14159 * circle.radius * circle.radius * 1000
-    Box -> box => Box -> (
-        style -> box.style.thicken(by)
-        size  -> 3
+    Box(box) => Box(
+        .style => box.style.thicken(by)
+        .size => 3
         ...box
     )
     Dot => 0
+}
 
 --- long: types
-export answer!: ((verb -> String, path -> String, body -> String), Int, String) => ()
+export Answer!: ((.verb => String, .path => String, .body => String), Int, String) => ()
+Payment: { Unpaid, Card(.last_digits => String, .day => String), Invoice(Int) }
 >>>
-export answer!: (
-    (verb -> String, path -> String, body -> String)
+export Answer!: (
+    (.verb => String, .path => String, .body => String)
     Int
     String
 ) => ()
+Payment: {
+    Unpaid
+    Card(.last_digits => String, .day => String)
+    Invoice(Int)
+}
 
 --- long: nothing to break
-f = () =>
-    terminal.print!("a text that is longer than the line can be stays as it is")
+f = () => {
+    Print!("a text that is longer than the line can be stays as it is")
     a_name_that_goes_on_and_on = another_name_that_goes_on_and_on
+    a_name_that_goes_on_and_on
+}
 >>>
-f = () =>
-    terminal.print!("a text that is longer than the line can be stays as it is")
+f = () => {
+    Print!("a text that is longer than the line can be stays as it is")
     a_name_that_goes_on_and_on =
         another_name_that_goes_on_and_on
+    a_name_that_goes_on_and_on
+}
 
---- long: a part on a line of its own, and comments
+--- long: comments inside
 f = () => add(1, // one
     a_long_name_for_a_function(2, 3), a_long_name_for_a_function(4, 5))
 g = x =>
-    when x > 1 then "a text that takes some room here" // more
+    if x > 1 then "a text that takes some room here" // more
     else "another text that takes room"
 >>>
 f = () => add(
@@ -396,6 +408,6 @@ f = () => add(
     a_long_name_for_a_function(4, 5)
 )
 g = x =>
-    when x > 1
+    if x > 1
     then "a text that takes some room here" // more
     else "another text that takes room"

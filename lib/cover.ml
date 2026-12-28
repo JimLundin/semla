@@ -10,7 +10,10 @@ type test =
   | Choice_number of int
   | Length of { count : int; more : bool; others : bool }
       (** a map with this many keys, or more. [others]: some keys are written out, and these are any others *)
-  | Fields
+  | Fields of { several : bool }
+      (** a product. [several]: other products come here too, so a pattern without all labels may be for one of those;
+          otherwise it is a mistake that has been told already *)
+  | Rows of literal list  (** a map with exactly these keys, in their order *)
   | Written_out of string
   | Whole  (** any other [Int] *)
   | Other of bool  (** everything else, and whether something of the type is written out *)
@@ -18,8 +21,21 @@ type test =
 type kind = { part : t;  (** the part of the type that it belongs to *) test : test; holds : t list }
 
 let is_all = Option.fold ~none:true ~some:takes_all
-
 let map_of c t = match base c t with Map (key, value) | Total (key, value) -> Some (key, value) | _ -> None
+
+(** The keys of a map that was written out, and what it holds, such as [("tea" => 20, "pie" => 30)]. *)
+let rows_of c t =
+  match exact c t with
+  | Written_map rows -> Some rows
+  | Total (key, value) -> (
+      let one = function Literal one -> Some one | _ -> None in
+      match exact c key with
+      | Literal one -> Some [ (one, value) ]
+      | Joined all when all <> [] && List.for_all is_literal all ->
+          Some (List.map (fun key -> (key, value)) (List.filter_map one all))
+      | _ -> None)
+  | _ -> None
+
 let record_of c t = match base c t with Record labels -> Some labels | _ -> None
 
 (** The type in front of a pattern such as [Drink(.size => Small, ...)], and what stands in its brackets. *)
@@ -82,6 +98,7 @@ let kinds c (patterns : line) t =
     in
     List.exists has_written patterns
   in
+  let several = List.length (List.filter (fun part -> record_of c part <> None) (parts c t)) > 1 in
   let of_part part =
     let kind ?(holds = []) test = { part; test; holds } in
     let written_out pick = List.map (fun text -> kind (Written_out text)) (written pick) in
@@ -103,7 +120,10 @@ let kinds c (patterns : line) t =
     in
     match (record_of c part, longest, map_of c part) with
     | Some labels, _, _ when longest <> None && List.exists has_fields patterns ->
-        [ kind Fields ~holds:(List.map snd labels) ]
+        [ kind (Fields { several }) ~holds:(List.map snd labels) ]
+    | _, Some _, Some _ when writes_keys && rows_of c part <> None ->
+        let rows = Option.value (rows_of c part) ~default:[] in
+        [ kind (Rows (List.map fst rows)) ~holds:(List.map snd rows) ]
     | _, Some longest, Some (key, value) ->
         List.init (longest + 2) (fun length ->
             let test = Length { count = length; more = length > longest; others = writes_keys } in
@@ -118,6 +138,7 @@ let kinds c (patterns : line) t =
   in
   match exact c t with
   | Literal one -> [ literal one ]
+  | Written_map (_ :: _) when writes_keys -> of_part t
   | Joined all when all <> [] && List.for_all is_literal all ->
       List.filter_map (function Literal one -> Some (literal one) | _ -> None) all
   | _ -> List.concat_map of_part (parts c t)
@@ -157,14 +178,24 @@ let rec inside c (pattern : pattern option) kind : line option =
       | Map_is { slots; others } -> (
           let count = List.length slots in
           match kind.test with
-          | Fields ->
+          | Fields { several } ->
               let fields = Option.value (record_of c kind.part) ~default:[] in
               let is_there = function At_field name, _ -> List.mem_assoc name.name fields | _ -> false in
               let of_field (field, _) =
                 List.find_map (function At_field name, p when name.name = field -> Some p | _ -> None) slots
               in
-              if List.for_all is_there slots && (others <> None_left || count = List.length fields) then
-                Some (List.map of_field fields)
+              if List.for_all is_there slots && ((not several) || others <> None_left || count = List.length fields)
+              then Some (List.map of_field fields)
+              else None
+          | Rows keys ->
+              let at key = function
+                | At_text text, _ -> key = A_text text
+                | At_number n, _ -> key = A_number { text = Number.show n; is_whole = Number.is_whole n }
+                | _ -> false
+              in
+              let is_there slot = List.exists (fun key -> at key slot) keys in
+              if List.for_all is_there slots && (others <> None_left || count = List.length keys) then
+                Some (List.map (fun key -> Option.map snd (List.find_opt (at key) slots)) keys)
               else None
           | Length { count = length; _ } when length = count || (length > count && others <> None_left) ->
               (* If a key that is written out is there, is never sure. *)
@@ -198,12 +229,14 @@ let show_kind c kind held =
   | Length { count = 1; more = false; others }, _ -> if others then "a map with another key" else "a map with 1 key"
   | Length { count; more; others }, _ ->
       Printf.sprintf "a map with %d%s%s keys" count (if more then " or more" else "") (if others then " other" else "")
-  | Fields, _ when List.for_all (( = ) "_") held -> quoted kind.part
-  | Fields, _ ->
+  | Fields _, _ when List.for_all (( = ) "_") held -> quoted kind.part
+  | Fields _, _ ->
       let field (name, _) text = if text = "_" then None else Some (Printf.sprintf "%s in `%s`" text name) in
       let fields = Option.value (record_of c kind.part) ~default:[] in
       Printf.sprintf "%s with %s" (quoted kind.part)
         (String.concat " and " (List.filter_map Fun.id (List.map2 field fields held)))
+  | Rows keys, _ ->
+      "a map with only " ^ String.concat " and " (List.map (fun key -> "`" ^ Show.literal c key ^ "`") keys)
   | Written_out text, Text -> Printf.sprintf "`\"%s\"`" text
   | Written_out text, _ -> Printf.sprintf "`%s`" text
   | Whole, _ -> "an `Int`"

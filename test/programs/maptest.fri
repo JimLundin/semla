@@ -1,28 +1,51 @@
-import terminal
+from terminal import Print!
 
-Size <-
+Size: {
     Small
     Large
-Part ->
-    name -> String
-    size -> Size
-export main = () =>
-    a = ("nut" -> 3, "bolt" -> 10, "gear" -> 7)
-    b = ("bolt" -> 10, "nut" -> 3, ...("gear" -> 7))
+}
+
+Part: (
+    .name => String
+    .size => Size
+)
+
+Counts: String => Int ?
+
+export main = () => {
+    a = (
+        "nut"  => 3
+        "bolt" => 10
+        "gear" => 7
+    )
+    b = (
+        "bolt" => 10
+        "nut" => 3
+        ...("gear" => 7)
+    )
     assert(a == b)
-    assert(("nut" -> 4, ...a) != a)
-    assert(("nut" -> 3, ...("nut" -> 4, ...a)) == a)
-    assert(("x" -> 1, ...a).remove("x") == a)
-    assert(a["bolt"] or 0 == 10)
-    assert(a["none"] or -1 == -1)
-    assert(("nut" -> 9, ...a).len() == 3)
-    small = Part -> (name -> "nut", size -> Small)
-    large = Part -> (name -> "nut", size -> Large)
-    p = ([small] -> 1, [large] -> 2)
-    q = ([large] -> 2, [small] -> 1)
+    assert(("nut" => 4, ...a) != a)
+    assert((
+        "nut" => 3
+        ...("nut" => 4, ...a)
+    ) == a)
+    assert(("x" => 1, ...a).remove("x") == a)
+    assert(a("bolt") == 10)
+    counts = Counts(...a)
+    assert((counts("no{1}") or -1) == -1)
+    assert(("nut" => 9, ...a).len() == 3)
+    small = Part(.name => "nut", .size => Small)
+    large = Part(.name => "nut", .size => Large)
+    p = ().put(small, 1).put(large, 2)
+    q = ().put(large, 2).put(small, 1)
     assert(p == q)
-    outer1 = ([a] -> 1, [a.remove("nut")] -> 2)
-    outer2 = ([b.remove("nut")] -> 2, [b] -> 1)
+    outer1 = ()
+        .put(a, 1)
+        .put(a.remove("nut"), 2)
+    outer2 = ()
+        .put(b.remove("nut"), 2)
+        .put(b, 1)
     assert(outer1 == outer2)
-    for [name] -> n in a then terminal.print!("{name}: {n}")
-    terminal.print!("all map checks passed")
+    a.each!((key, n) => Print!("{key}: {n}"))
+    Print!("all map checks passed")
+}

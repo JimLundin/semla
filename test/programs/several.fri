@@ -1,48 +1,68 @@
-import file
-import net
-import terminal
+from file import Write!
+from net import Get!
+from terminal import Print!
 
-NetError <-
+NetError: {
     Down
-    Status -> Int
-FileError <-
-    Missing -> String
-    Full
-ParseError <-
-    Empty
+    Status(Int)
+}
 
-get = url =>
+FileError: {
+    Missing(String)
+    Full
+}
+
+ParseError: { Empty }
+
+get = url => {
     url != "" or Down?
-    url != "old" or Status -> 404?
-    net.get!(url) or Down?
-save = (name, page) =>
-    name != "" or Missing -> "no name"?
-    file.write!(name, page) or Full?
+    url != "old" or Status(404)?
+    Get!(url) or Down?
+}
+
+save = (name, page) => {
+    name != "" or Missing("no name")?
+    Write!(name, page) or Full?
+}
 // passes on both kinds without any wrapping
-load = (url, name) =>
+load = (url, name) => {
     page = get!(url)?
     save!(name, page)?
     page
+}
 // a longer list takes everything from a shorter one
-load_all = (urls, name) =>
+load_all = (urls, name) => {
     urls.len() > 0 or Empty?
-    for [i] -> url in urls then [i] -> load!(url, name)?
-retry = (tries, step) =>
-    when step!() else error =>
-        when tries > 1
+    urls.change!((_, url) => load!(url, name)?)?
+}
+
+retry = (tries, step) => match step!() {
+    error? =>
+        if tries > 1
         then retry!(tries - 1, step)?
         else error?
+}
+
 explain = (url, name) =>
-    when retry!(5, () => load!(url, name)?)
-    else
-        Down            => "no network"
-        Status -> code  => "the server said {code}"
-        Missing -> file => "file: {file}"
-        ...             => "something else"
-export main = () =>
-    terminal.print!(explain!("a.com", "a.txt"))
-    terminal.print!(explain!("a.com", ""))
-    terminal.print!(explain!("old", "a.txt"))
-    when load_all!((), "a.txt")
-    then pages => terminal.print!("{pages:?}")
-    else problem => terminal.print!("stopped: {problem:?}")
+    match retry!(5, () => load!(url, name)?) {
+        Down? => "no network"
+        Status(code)? => "the server said {code}"
+        Missing(file)? => "file: {file}"
+        ...? => "something else"
+    }
+
+export main = () => {
+    Print!(explain!(
+        "a.com"
+        "a.txt"
+    ))
+    Print!(explain!("a.com", ""))
+    Print!(explain!(
+        "old"
+        "a.txt"
+    ))
+    match load_all!((), "a.txt") {
+        pages => Print!("{pages:?}")
+        problem? => Print!("stopped: {problem:?}")
+    }
+}

@@ -44,7 +44,9 @@ Map with {
     // what passes a test
     items.pick(test) => {
         items.fold!((), (kept, key, item) =>
-            if test!(key, item) then kept.put(key, item) else kept
+            if test!(key, item)
+            then kept.put(key, item)
+            else kept
         )
     }
 
@@ -83,7 +85,10 @@ Map with {
     // without the first ones
     items.skip(n) => {
         match items.take() {
-            row => if n > 0 then row.rest.skip(n - 1) else items
+            row =>
+                if n > 0
+                then row.rest.skip(n - 1)
+                else items
             ...? => ()
         }
     }
@@ -94,7 +99,9 @@ Map with {
             row => {
                 rest = row.rest
                 if n > 0
-                then rest.keep(n - 1).put(row.key, row.value)
+                then rest
+                    .keep(n - 1)
+                    .put(row.key, row.value)
                 else ()
             }
             ...? => ()
@@ -104,7 +111,8 @@ Map with {
     items.remove(key) => items.pick((at, _) => at != key?)
 
     // the keys are whole numbers from 0
-    items.push(item) => add_all(add_all((), items), (0 => item))
+    items.push(item) =>
+        add_all(add_all((), items), (0 => item))
 
     // values that are equal keep their order
     items.sort(before) => {

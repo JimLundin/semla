@@ -1,36 +1,42 @@
-import terminal
+from terminal import Print!
 
-Problem <-
-    NoDrink -> String
-    TooMany -> Int
+Problem: {
+    NoDrink(String)
+    TooMany(Int)
+}
 
-menu = ("tea" -> 20, "coffee" -> 35)
+Menu: String => Int ?
 
-how_many!: String => Int
+menu = Menu("tea" => 20, "coffee" => 35)
 
-order = name =>
-    price = menu[name] or NoDrink -> name?
-    count = how_many!(name)
-    count <= 5 or TooMany -> count?
+// an effect of your own, not answered
+How_many!: String => Int
+
+order = name => {
+    price = menu(name) or NoDrink(name)?
+    count = How_many!(name)
+    count <= 5 or TooMany(count)?
     price * count
+}
 
-// takes the value and the failure; the effect goes on to
-// the caller
-bill = name =>
-    when order!(name)
-    then kronor => "{kronor} kr"
-    else
-        NoDrink -> drink => "no {drink} here"
-        TooMany -> count => "{count} is too many"
+// takes the value and the failure;
+// the effect goes on to the caller
+bill = name => match order!(name) {
+    kronor => "{kronor} kr"
+    NoDrink(drink)? => "no {drink} here"
+    TooMany(count)? => "{count} is too many"
+}
 
-export main = () =>
-    // takes the effect; bill can't fail
-    two = when bill!("tea") with how_many!(_) => 2
+export main = () => {
+    // answers the effect; bill can't fail
+    two = match bill!("tea") {
+        How_many!(_) => 2
+    }
     // all three, in another order
-    lots =
-        when order!("coffee")
-        with how_many!(_) => 9
-        else why => "{why:?}"
-        then kronor => "{kronor} kr"
-    cake = when bill!("cake") with how_many!(_) => 1
-    terminal.print!("{two}, {lots}, {cake}")
+    lots = match order!("coffee") {
+        kronor => "{kronor} kr"
+        why? => "{why:?}"
+        How_many!(_) => 9
+    }
+    Print!("{two}, {lots}")
+}

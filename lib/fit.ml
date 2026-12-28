@@ -223,10 +223,7 @@ and join c types =
   | all -> join_general c all
 
 and has_keys_of rows = function Written_map other -> List.map fst other = List.map fst rows | _ -> false
-
-and item_for key = function
-  | Written_map rows -> Option.value (List.assoc_opt key rows) ~default:Never
-  | _ -> Never
+and item_for key = function Written_map rows -> Option.value (List.assoc_opt key rows) ~default:Never | _ -> Never
 
 and join_general c types =
   let flat = List.concat_map (fun t -> match settled c t with Joined all -> all | t -> [ t ]) types in
@@ -286,8 +283,7 @@ let rec meets c a b =
     ||
     match (base c a, base c b) with
     | (Map _ | Total _), (Map _ | Total _) -> true (* both can be empty *)
-    | Record x, Record y ->
-        List.map fst x = List.map fst y && List.for_all2 (fun (_, a) (_, b) -> meets c a b) x y
+    | Record x, Record y -> List.map fst x = List.map fst y && List.for_all2 (fun (_, a) (_, b) -> meets c a b) x y
     | a, b -> fits c a b || fits c b a
   in
   c.deep <- c.deep + 1;

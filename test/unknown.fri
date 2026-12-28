@@ -1,37 +1,72 @@
-// What the checker finds out about a type when nobody says what it is.
-Drink ->
-    name -> String
-    price -> Number
+// What the checker finds out about a type when nobody says
+// what it is.
+import file
 
-Name -> String
+Drink: (
+    .name => String
+    .price => Number
+)
 
-Name.shout = name => "{name}!"
+Shelf: String => Int ? with {
+    shelf.low() => shelf.pick((_, count) => count < 3?)
+}
+
+Ask!: String => Int
 
 command = line => line.split(" ").first() or ""
 
-total = items => items.fold(0, (sum, item) => sum + item.price)
+total = items =>
+    items.fold(0, (sum, _, item) => sum + item.price)
 
-count = items => items.fold((), (all, item) => ([item.name] -> all[item.name] or 0 + 1, ...all))
+count = items => items.fold((), (all, _, item) =>
+    all.put(item.name, (all(item.name) or 0) + 1)
+)
 
 last = items => items.skip(items.len() - 1).first()?
 
-call = name => name.shout()
+call = shelf => shelf.low()
 
 small = word => word.len() < 5?
 
-apply = (items, start, step) => when items then
-    () => start
-    ([_] -> item, ...rest) => apply(rest, step(start, item), step)
+apply = (items, start, step) => match items.take() {
+    row => apply(row.rest, step(start, row.value), step)
+    ...? => start
+}
 
-joined = (shelf, other) => (for [name] -> count in shelf, ...other)
+joined = (shelf, other) => (...shelf, ...other)
 
-cost = (prices, order) =>
-    costs = for [name] -> count in order when price = prices[name] then [name] -> count * price
-    costs.sum() + prices["bag"] or 0
+// a written map has only its own keys
+prices = ("tea" => 20, "pie" => 30.5)
 
-answered = ask =>
-    when file.read!(ask("tea"))
-    then text => "{text}"
-    else why => why
+cost = drink => match drink {
+    "tea" => 20
+    "pie" => 30
+}
 
-import file
+ask = name => cost(name)
+
+known = name => prices(name)
+
+other = name => match name {
+    "tea" => 20
+    ... => "no {name}"?
+}
+
+bill = order => {
+    costs = order.change((name, count) =>
+        count * (other(name) or 0)
+    )
+    costs.sum()
+}
+
+answered = ask => match file.Read!(ask("tea")) {
+    text => "{text}"
+    why? => why
+}
+
+part = n => Ask!("{n}") + 1
+
+whole = n => match part!(n) {
+    answer => answer
+    Ask!(name) => name.len()
+}

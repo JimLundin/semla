@@ -1,24 +1,30 @@
-import terminal
+from terminal import Print!
 
-StockError <-
+StockError: {
     Unknown
-    Short -> Int
-read = n =>
-    when n == 0
-    then "nothing there"?
-    else "some text"
+    Short(Int)
+}
+
+read = n => if n == 0 then "nothing there"? else "some text"
+
 from_code = code =>
-    when code == 1
+    if code == 1
     then Unknown
     else "no such code"?
-show = n =>
-    when read(n)
-    then text => terminal.print!("text: {text}")
-    else problem => terminal.print!("problem: {problem}")
-    when from_code(n)
-    then
-        Unknown => terminal.print!("the code means Unknown")
-        Short -> have => terminal.print!("short {have}")
-    else terminal.print!("bad code")
-export main = () =>
-    for _ -> n in (0 -> 0, 1 -> 1) then show!(n)
+
+show = n => {
+    match read(n) {
+        text => Print!("text: {text}")
+        problem? => Print!("problem: {problem}")
+    }
+    match from_code(n) {
+        Unknown => Print!("the code means Unknown")
+        Short(have) => Print!("short {have}")
+        ...? => Print!("bad code")
+    }
+}
+
+export main = () => {
+    codes = (0 => 0, 1 => 1)
+    codes.each!((_, item) => show!(item))
+}

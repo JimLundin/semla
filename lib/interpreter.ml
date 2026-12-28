@@ -147,11 +147,7 @@ let rec method_of run (name : name) (value : Value.t) : Program.method_ * Value.
 let nothing_fits () = raise (Failed Value.nothing)
 
 let calculate operator a b =
-  match operator with
-  | Add -> Q.add a b
-  | Subtract -> Q.sub a b
-  | Multiply -> Q.mul a b
-  | Divide -> Q.div a b
+  match operator with Add -> Q.add a b | Subtract -> Q.sub a b | Multiply -> Q.mul a b | Divide -> Q.div a b
 
 let holds comparison order =
   match comparison with
@@ -237,11 +233,11 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
           match label_of whole name with
           | Some f -> call run ~last e.place f args
           | None -> (
-          let found, first = method_of run name whole in
-          match found.body with
-          | Built_in Put -> with_names whole (built_in e.place Program.Put (first :: args))
-          | Built_in f -> built_in e.place f (first :: args)
-          | Written f -> call run ~last e.place (eval run Names.empty f) (first :: args)))
+              let found, first = method_of run name whole in
+              match found.body with
+              | Built_in Put -> with_names whole (built_in e.place Program.Put (first :: args))
+              | Built_in f -> built_in e.place f (first :: args)
+              | Written f -> call run ~last e.place (eval run Names.empty f) (first :: args)))
       | _ ->
           let f = value f in
           call run ~last e.place f (List.map value args))
@@ -372,8 +368,7 @@ and call run ~last place (f : Value.t) args =
           raise (Diagnostic.Error { error with place; help = None }))
   | _ -> (
       match (Value.plain f, args) with
-      | Map { rows; _ }, [ key ] -> (
-          match Rows.find_opt key rows with Some found -> found | None -> nothing_fits ())
+      | Map { rows; _ }, [ key ] -> ( match Rows.find_opt key rows with Some found -> found | None -> nothing_fits ())
       | _ -> Value.impossible "a call of something that is no function")
 
 and body run around arms args =

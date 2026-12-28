@@ -6,52 +6,60 @@ x = "a {n.len()} {{b}} {c:?}\"" + r"{n}"
 x = <txt "a >{n.<fun len>()}<txt  {{b}} >{c:?}<txt \""> + <txt r"{n}">
 
 --- a name that looks like a type is a name
-Row -> (number -> Int, name -> String = "")
+Row: (.number => Int, .name => String = "")
 next = (int, n: Number) => int + n
 >>>
-<typ Row> -> (number -> <typ Int>, name -> <typ String> = <txt "">)
+<typ Row>: (.number => <typ Int>, .name => <typ String> = <txt "">)
 <fun next> = (int, n: <typ Number>) => int + n
 
 --- functions are colored where they are named and called
 a = (x, y) => b!(x.c())
-d =
-    0 => 1
-price: This => Int ! file & net
-random!: Int => Int
-x = Sent -> (y -> z)
+price: This => Int ! file.Read & Ask
+Random!: Int => Int
+x = Sent((.y => z))
 w = v
-(u)
+u = (.y => z)
+f = file.Read!(n)
 >>>
 <fun a> = (x, y) => <fun b><key !>(x.<fun c>())
-<fun d> =
-    <num 0> => <num 1>
-<fun price>: <typ This> => <typ Int> <key !> <fun file> & <fun net>
-<fun random><key !>: <typ Int> => <typ Int>
-x = <typ Sent> -> (y -> z)
+<fun price>: <typ This> => <typ Int> <key !> file.<fun Read> & <fun Ask>
+<fun Random><key !>: <typ Int> => <typ Int>
+x = <typ Sent>((.y => z))
 w = v
-(u)
+u = (.y => z)
+f = file.<fun Read><key !>(n)
 
---- the words of a question
-f = n =>
-    when g!(n) and not n > 0
-    then text => text
-    else ... => "none"
-    with file.read!(_) => "2 tea"
+--- the words of a match and a test
+f = n => match g!(n) {
+    0 | 1 => "few"
+    ...text => text
+    Down? => "none"
+    ...? => 5
+    file.Read!(_) => "2 tea"
+}
+g = n => if n > 0 and not n > 5 or 1 == n? then n else 0
 >>>
-<fun f> = n =>
-    <key when> <fun g><key !>(n) <key and> <key not> n > <num 0>
-    <key then> text => text
-    <key else> ... => <txt "none">
-    <key with> file.<fun read><key !>(_) => <txt "2 tea">
+<fun f> = n => <key match> <fun g><key !>(n) {
+    <num 0> | <num 1> => <txt "few">
+    ...text => text
+    <typ Down><key ?> => <txt "none">
+    ...<key ?> => <num 5>
+    file.<fun Read><key !>(_) => <txt "2 tea">
+}
+<fun g> = n => <key if> n > <num 0> <key and> <key not> n > <num 5> <key or> <num 1> == n<key ?> <key then> n <key else> <num 0>
 
---- the words of a loop, and comments
+--- imports, and comments
 // all of it
 import file
-export g = xs => for [k] -> x in xs when x > 0 or 1 > 2?   // some
+from terminal import Print!
+from stock import Item, count
+export g = xs => 2   // some
 >>>
 <com // all of it>
 <key import> file
-<key export> <fun g> = xs => <key for> [k] -> x <key in> xs <key when> x > <num 0> <key or> <num 1> > <num 2><key ?>   <com // some>
+<key from> terminal <key import> <fun Print><key !>
+<key from> stock <key import> <typ Item>, count
+<key export> <fun g> = xs => <num 2>   <com // some>
 
 --- å is one sign
 // å
@@ -65,37 +73,30 @@ a = "never closed
 >>>
 a = "never closed
 
---- a method has the colors of its type and a function
-X.b =
-    x: Int => int
-Number.p.c = x => string.d
-[].string = x => x
+--- a type with methods
+Size: { Small, Large(Int) } with {
+    Small.price() => 20
+    private Large(n).price() => n
+    size.twice() => size.price() * 2
+}
+Shelf: String => (Size => Int) ?
+export stock.Item with {
+    item.text() => item.name
+}
 >>>
-<typ X>.<fun b> =
-    x: <typ Int> => int
-<typ Number>.p.<fun c> = x => string.d
-[].<fun string> = x => x
+<typ Size>: { <typ Small>, <typ Large>(<typ Int>) } <key with> {
+    <typ Small>.<fun price>() => <num 20>
+    <key private> <typ Large>(n).<fun price>() => n
+    size.<fun twice>() => size.<fun price>() * <num 2>
+}
+<typ Shelf>: <typ String> => (<typ Size> => <typ Int>) <key ?>
+<key export> stock.<typ Item> <key with> {
+    item.<fun text>() => item.name
+}
 
---- an arrow stands in a type or before a value
-export p: (This, Int => Int) => Int
-a = Cash -> n: Int => n
-X -> (d -> Int)
-Y <-
-    Z -> [String] -> Int
+--- a function and a map are both written with an arrow
+twice = f => f(f)
+prices = ("tea" => 20, Small => 5)
 >>>
-<key export> <fun p>: (<typ This>, <typ Int> => <typ Int>) => <typ Int>
-<fun a> = <typ Cash> -> n: <typ Int> => n
-<typ X> -> (d -> <typ Int>)
-<typ Y> <-
-    <typ Z> -> [<typ String>] -> <typ Int>
-
---- from is only a word before a pattern
-f = m => for _ -> n in m from sum = 0 then all -> sum + n
-g = m => for _ -> n in m from (a -> a) = (a -> 1) then all -> (a -> a)
-from = from => (from -> from(1))
-h = p => p.from
->>>
-<fun f> = m => <key for> _ -> n <key in> m <key from> sum = <num 0> <key then> all -> sum + n
-<fun g> = m => <key for> _ -> n <key in> m <key from> (a -> a) = (a -> <num 1>) <key then> all -> (a -> a)
-<fun from> = from => (from -> <fun from>(<num 1>))
-<fun h> = p => p.from
+<fun twice> = f => <fun f>(f)
+prices = (<txt "tea"> => <num 20>, <typ Small> => <num 5>)

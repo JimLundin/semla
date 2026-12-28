@@ -16,7 +16,6 @@ type owner = Maps | Texts | Numbers | A of int
 type 'a named = { called : string; at : place; exported : bool; is : 'a }
 
 type type_ = { id : int; definition : ty }
-
 type choice = { of_type : int; number : int;  (** among those of its type *) holds : ty option }
 type body = Written of expr | Built_in of built_in
 
@@ -73,7 +72,6 @@ val meaning : t -> expr -> meaning option
 val effect_name : t -> signature named -> string
 
 val same_effect : signature named -> signature named -> bool
-
 val choices_of : ty -> Syntax.choice list
 
 (** The type or the choice with this name, as seen from the file where it is written. *)

@@ -1,97 +1,142 @@
-import terminal
+from terminal import Print!
 
-// A turn-based game: players have cities, and cities have
-// stores and work.
-World ->
-    turn -> Int
-    [String] -> Player
+// A turn-based game: players have cities, and cities have stores and work.
+World: (
+    .turn    => Int
+    .players => (String => Player ?)
+) with {
+    world.harvest(who, where, amount) => {
+        player = world.players(who)
+            or "there is no player {who}"?
+        city = player.cities(where)
+            or "{who} has no city {where}"?
+        stored = city.store("grain", amount)
+        cities = player.cities.put(where, stored)
+        richer = Player(.cities => cities, ...player)
+        players = world.players.put(who, richer)
+        World(.players => players, ...world)
+    }
 
-World.harvest = (world, who, where, amount) =>
-    player = world[who] or "there is no player {who}"?
-    city = player[where] or "{who} has no city {where}"?
-    richer = Player -> (
-        [where] -> city.store("grain", amount)
-        ...player
-    )
-    World -> ([who] -> richer, ...world)
-
-World.end_turn = world =>
-    World ->
-        turn -> world.turn + 1
-        for [i] -> player in world
-        then [i] -> player.end_turn()
-
-Player ->
-    gold -> Int
-    [String] -> City
-
-Player.end_turn = player =>
-    Player ->
-        gold -> player.gold
-        for [i] -> city in player
-        then [i] -> City -> (
-            work -> city.work.end_turn()
-            ...city
+    world.end_turn() => {
+        players = world.players
+        World(
+            .turn    => world.turn + 1
+            .players => players.change((_, player) =>
+                player.end_turn()
+            )
         )
+    }
 
-City ->
-    people -> Int
-    work -> Work
-    [String] -> Int             // what is in store
+    world.show_harvest(place) => match world.harvest(
+        place.who
+        place.where
+        7
+    ) {
+        next => Print!("{next.end_turn():?}")
+        problem? => Print!(problem)
+    }
+}
 
-City.store = (city, what, amount) =>
-    City -> ([what] -> city[what] or 0 + amount, ...city)
+Player: (
+    .gold   => Int
+    .cities => (String => City ?)
+) with {
+    player.end_turn() => {
+        cities = player.cities.change((_, city) =>
+            City(.work => city.work.end_turn(), ...city)
+        )
+        Player(.cities => cities, ...player)
+    }
+}
 
-Work <-
+City: (
+    .people => Int
+    .work   => Work
+    .stores => (String => Int ?)
+) with {
+    city.store(what, amount) => {
+        stored = city.stores(what) or 0
+        stores = city.stores.put(what, stored + amount)
+        City(.stores => stores, ...city)
+    }
+}
+
+Work: {
     Idle
-    Building ->
-        what -> String
-        left -> Int
-        crew -> Int
-    Training ->
-        unit -> String
-        left -> Int
-
-Work.end_turn =
-    Idle => Idle
-    Building -> project =>
-        left = project.left - project.crew
-        when left <= 0
-        then Idle
-        else Building -> (left -> left, ...project)
-    Training -> course =>
-        when course.left <= 1
-        then Idle
-        else
-            Training -> (left -> course.left - 1, ...course)
-
-export main = () =>
-    wall = Building -> (
-        what -> "wall"
-        left -> 5
-        crew -> 3
+    Building(
+        .what => String
+        .left => Int
+        .crew => Int
     )
-    guards = Training -> (unit -> "guard", left -> 1)
-    world = World ->
-        turn -> 1
-        "Ann" -> Player ->
-            gold -> 10
-            "Lund" -> City -> (
-                people  -> 40
-                work    -> wall
-                "grain" -> 5
-            )
-            "Ystad" -> City -> (
-                people -> 12
-                work   -> guards
-            )
-        "Bo" -> Player -> (gold -> 3)
+    Training(
+        .unit => String
+        .left => Int
+    )
+} with {
+    Idle.end_turn() => Idle
+    Building(project).end_turn() => {
+        left = project.left - project.crew
+        if left <= 0
+        then Idle
+        else Building(
+            .left => left
+            ...project
+        )
+    }
+    Training(course).end_turn() =>
+        if course.left <= 1
+        then Idle
+        else Training(
+            .left => course.left - 1
+            ...course
+        )
+}
 
-    for _ -> (0 -> who, 1 -> where) in (
-        0 -> (0 -> "Ann", 1 -> "Lund")
-        1 -> (0 -> "Ann", 1 -> "Malmo")
-        2 -> (0 -> "Cia", 1 -> "Lund")
-    ) then
-        when world.harvest(who, where, 7)
-        then next => terminal.print!("{next.end_turn():?}")
-        else problem => terminal.print!(problem)
+export main = () => {
+    wall = Building(
+        .what => "wall"
+        .left => 5
+        .crew => 3
+    )
+    guards = Training(
+        .unit => "guard"
+        .left => 1
+    )
+    world = World(
+        .turn    => 1
+        .players => (
+            "Ann" => Player(
+                .gold   => 10
+                .cities => (
+                    "Lund"  => City(
+                        .people => 40
+                        .work   => wall
+                        .stores => ("grain" => 5)
+                    )
+                    "Ystad" => City(
+                        .people => 12
+                        .work   => guards
+                        .stores => ()
+                    )
+                )
+            )
+            "Bo"  => Player(.gold => 3, .cities => ())
+        )
+    )
+
+    places = (
+        0 => (
+            .who   => "Ann"
+            .where => "Lund"
+        )
+        1 => (
+            .who   => "Ann"
+            .where => "Malmo"
+        )
+        2 => (
+            .who   => "Cia"
+            .where => "Lund"
+        )
+    )
+    places.each!((_, place) => world.show_harvest!(place))
+}

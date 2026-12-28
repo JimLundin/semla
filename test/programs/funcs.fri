@@ -1,49 +1,66 @@
-import terminal
+from terminal import Print!
 
-Problem ->
-    line -> Int
-    about -> String
+Problem: (
+    .line  => Int
+    .about => String
+)
 
 apply = (n, change) => change(n)
 
-parse = (line, word) =>
-    when word.to_int()
-    else about => Problem -> (line -> line, about -> about)?
+parse = (line, word) => match word.to_int() {
+    about? => Problem(
+        .line  => line
+        .about => about
+    )?
+}
 
 // two checks before the real work, without nesting
-share = (total, people) =>
+share = (total, people) => {
     people != 0 or "nobody to share with"?
     total >= people or "not enough for {people}"?
     half = total / 2
     half + people
+}
 
 try_twice = step => step!() or step!()?
 
-busy = n => when n > 0 then 404? else n
+busy = n => if n > 0 then 404? else n
 
-export main = () =>
+show_parsed = word => match parse(3, word) {
+    n => Print!("read {n}")
+    p? => Print!("line {p.line}: {p.about}")
+}
+
+show_share = people => match share(10, people) {
+    each => Print!("{each}")
+    problem? => Print!(problem)
+}
+
+export main = () => {
     step = 10
     add = x => x + step
     a = apply(1, add)
     b = add(5)
-    terminal.print!("{a} {b}")
+    Print!("{a} {b}")
 
-    say = name => terminal.print!("hello {name}")
+    say = name => Print!("hello {name}")
     say!("Jim")
 
-    for _ -> word in (0 -> "7", 1 -> "x") then
-        when parse(3, word)
-        then n => terminal.print!("read {n}")
-        else p =>
-            terminal.print!("line {p.line}: {p.about}")
-    for _ -> people in (0 -> 3, 1 -> 0, 2 -> 11) then
-        when share(10, people)
-        then each => terminal.print!("{each}")
-        else problem => terminal.print!(problem)
-    attempt = () =>
-        terminal.print!("trying")
+    words = (0 => "7", 1 => "x")
+    words.each!((_, item) => show_parsed!(item))
+    crowds = (
+        0 => 3
+        1 => 0
+        2 => 11
+    )
+    crowds.each!((_, item) => show_share!(item))
+    attempt = () => {
+        Print!("trying")
         n = busy(1)?
         n
-    when try_twice!(attempt)
-    then n => terminal.print!("{n}")
-    else code => terminal.print!("error {code}")
+    }
+    match try_twice!(attempt) {
+        n => Print!("{n}")
+        code? => Print!("error {code}")
+    }
+}

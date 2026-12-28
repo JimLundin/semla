@@ -4,12 +4,7 @@
     line goes on with the line above, and so does one that starts with [then] or [else]. *)
 
 type shape = Token of Lexer.kind | Next | End
-
-type piece = {
-  shape : shape;
-  place : Source.place;
-  token : int;  (** the token that it is, or that it stands before *)
-}
+type piece = { shape : shape; place : Source.place; token : int  (** the token that it is, or that it stands before *) }
 
 type t = {
   pieces : piece array;

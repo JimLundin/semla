@@ -4,8 +4,8 @@
 export price: This => Number
 
 export total = things => {
-  prices = things.change((_, thing) =>
-    thing.price()
-  )
-  prices.sum()
+    prices = things.change((_, thing) =>
+        thing.price()
+    )
+    prices.sum()
 }

@@ -17,8 +17,8 @@ let code = function
 let plain = "\027[39m"
 let wanted ~is_terminal = is_terminal && Option.value (Sys.getenv_opt "NO_COLOR") ~default:"" = ""
 
-(** Whether a function starts at this token: an arm, with its [=>] before anything that no pattern has. *)
-let starts_arm (tokens : Lexer.token array) start =
+(** Whether a function, or the type of one, starts at this token: what it takes stands before its [=>]. *)
+let starts_function (tokens : Lexer.token array) start =
   let rec go at depth =
     at < Array.length tokens
     && (at = start || depth > 0 || not tokens.(at).first)
@@ -27,25 +27,39 @@ let starts_arm (tokens : Lexer.token array) start =
     | Gives when depth = 0 -> true
     | kind when Lexer.opens kind -> go (at + 1) (depth + 1)
     | kind when Lexer.closes kind -> depth > 0 && go (at + 1) (depth - 1)
-    | Name _ | Capital _ | Number _ | Text | Raw_text _ | Colon | Bar | Dot | Minus | Rest -> go (at + 1) depth
+    | Name _ | Capital _ | Dot -> go (at + 1) depth
     | _ -> depth > 0 && go (at + 1) depth
   in
   go start 0
 
+let kind_at (tokens : Lexer.token array) at =
+  if at >= 0 && at < Array.length tokens then Some tokens.(at).kind else None
+
 let is_function (tokens : Lexer.token array) at =
-  let kind at = if at >= 0 && at < Array.length tokens then Some tokens.(at).kind else None in
+  let kind = kind_at tokens in
   let starts_line = (tokens.(at).first && tokens.(at).column = 0) || kind (at - 1) = Some Lexer.Export in
   match (kind (at + 1), kind (at + 2)) with
-  (* [f(x)] and [f!(x)] *)
+  (* [f(x)], [f!(x)], and a method where it is written, [shelf.sell(drink) => ..] *)
   | Some Open_round, _ when not tokens.(at + 1).first -> true
   | Some Bang, Some Open_round -> true
-  (* [name = x => ..], or [name =] with arms under it *)
-  | Some Is, Some _ when starts_arm tokens (at + 2) -> true
-  (* [price: This => Number], and [random!: Int => Int] *)
-  | Some Colon, Some _ when starts_line && starts_arm tokens (at + 2) -> true
-  | Some Bang, Some Colon -> starts_line
-  (* [Read] and [Ask] in [! Read & Ask] *)
-  | next, _ -> ( match kind (at - 1) with Some (Lexer.Bang | Ampersand) -> next <> Some Lexer.Dot | _ -> false)
+  (* [name = x => ..] *)
+  | Some Is, Some _ -> starts_function tokens (at + 2)
+  (* the trait [price: This => Number] *)
+  | Some Colon, Some _ -> starts_line && starts_function tokens (at + 2)
+  | _ -> false
+
+(** An effect is written as a type, and does what a function does: [Read!(name)], [Ask!: Int => Int], and both names in
+    [! file.Read & Ask]. *)
+let is_effect (tokens : Lexer.token array) at =
+  let kind = kind_at tokens in
+  let before =
+    match (kind (at - 1), kind (at - 2)) with
+    | Some Lexer.Dot, Some (Lexer.Name _) -> kind (at - 3)
+    | before, _ -> before
+  in
+  (* In [This => Int ! file.Read] the [!] belongs to what comes after it. *)
+  let ends = match kind (at + 2) with Some (Lexer.Name _ | Capital _) -> tokens.(at + 2).first | _ -> true in
+  (kind (at + 1) = Some Lexer.Bang && ends) || before = Some Lexer.Bang || before = Some Lexer.Ampersand
 
 (** A text has the color of a text, and the values in its braces those of code. *)
 let rec of_text ~file text (place : Source.place) =
@@ -78,7 +92,7 @@ and of_tokens ~file text tokens =
     | Text -> of_text ~file text token.place
     | Raw_text _ -> is Text
     | Number _ -> is Number
-    | Capital _ -> is Type
+    | Capital _ -> is (if is_effect tokens at then Function else Type)
     | Name _ -> if is_function tokens at then is Function else []
     | Import | Export | Private | From | With | Match | If | Then | Else | And | Or | Not | Question | Bang ->
         is Keyword

@@ -1,31 +1,44 @@
 import stock
-import terminal
+from terminal import Print!
 
-report = (shop, name, n) =>
-    when shop.take(name, n)
-    then left => "stock is now worth {left.value()}"
-    else
-        stock.Unknown       => "there is no {name}"
-        stock.Short -> have => "only {have} left"
+report = (shop, name, n) => match shop.take(name, n) {
+    left => "stock is now worth {left.value()}"
+    stock.Unknown? => "there is no {name}"
+    stock.Short(have)? => "only {have} left"
+}
 
-export main = () =>
-    shop = stock.Stock -> (
-        0 -> stock.Item -> (
-            name  -> "bolt"
-            count -> 10
-            price -> 2
+export main = () => {
+    shop = stock.Stock(
+        0 => stock.Item(
+            .name  => "bolt"
+            .count => 10
+            .price => 2
         )
-        1 -> stock.Item -> (
-            name  -> "nut"
-            count -> 3
-            price -> 1
+        1 => stock.Item(
+            .name  => "nut"
+            .count => 3
+            .price => 1
         )
     )
-    terminal.print!(report(shop, "bolt", 4))
-    terminal.print!(report(shop, "nut", 5))
-    terminal.print!(report(shop, "gear", 1))
+    Print!(report(
+        shop
+        "bolt"
+        4
+    ))
+    Print!(report(
+        shop
+        "nut"
+        5
+    ))
+    Print!(report(
+        shop
+        "gear"
+        1
+    ))
+}
 
 test_unknown_item = () =>
-    when (stock.Stock -> ()).take("gear", 1)
-    then "there is no gear"?
-    else error => assert(error == stock.Unknown)
+    match stock.Stock().take("gear", 1) {
+        ... => "there is no gear"?
+        error? => assert(error == stock.Unknown)
+    }

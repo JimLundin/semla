@@ -1,159 +1,179 @@
 // An order from a shop, and changes deep inside it.
-import terminal
+from terminal import Print!
 
-Order ->
-    id -> Int
-    customer ->
-        name -> String
-        address ->
-            street -> String
-            town ->
-                name -> String
-                postcode -> String
-    lines -> [Int] -> Line
-    payment -> Payment
-
-// four levels down: order, customer, address, town
-Order.fix_postcode = (order, postcode) =>
-    Order -> (
-        customer.address.town.postcode -> postcode
+Order: (
+    .id       => Int
+    .customer => (
+        .name    => String
+        .address => (
+            .street => String
+            .town   => (
+                .name     => String
+                .postcode => String
+            )
+        )
+    )
+    .lines    => (Int => Line ?)
+    .payment  => Payment
+) with {
+    // four levels down: order, customer, address, town
+    order.fix_postcode(postcode) => Order(
+        .customer.address.town.postcode => postcode
         ...order
     )
 
-Order.send = (order, product, sent) =>
-    lines =
-        for [i] -> line in order.lines
-        when line.product == product
-        then [i] -> Line -> (delivery -> sent, ...line)
-        else [i] -> line
-    Order -> (lines -> lines, ...order)
+    order.send(product, sent) => {
+        lines = order.lines.change((_, line) =>
+            if line.product == product
+            then Line(.delivery => sent, ...line)
+            else line
+        )
+        Order(.lines => lines, ...order)
+    }
 
-Order.delay = (order, tracking, days) =>
-    lines = for [i] -> line in order.lines then
-        [i] -> Line -> (
-            delivery -> line.delivery.delay(tracking, days)
+    order.delay(tracking, days) => {
+        lines = order.lines.change((_, line) => Line(
+            .delivery => line.delivery.delay(
+                tracking
+                days
+            )
             ...line
+        ))
+        Order(.lines => lines, ...order)
+    }
+
+    order.remind() => {
+        Invoice(invoice) = order.payment
+            or "order {order.id} has no invoice"?
+        reminded = Invoice(
+            .reminders => invoice.reminders + 1
+            ...invoice
         )
-    Order -> (lines -> lines, ...order)
+        Order(.payment => reminded, ...order)
+    }
 
-Order.remind = order =>
-    Invoice -> invoice = order.payment
-        or "order {order.id} has no invoice"?
-    reminded = Invoice -> (
-        reminders -> invoice.reminders + 1
-        ...invoice
-    )
-    Order -> (payment -> reminded, ...order)
+    order.total() => {
+        costs = order.lines.change((_, line) => line.cost())
+        costs.sum()
+    }
+}
 
-Order.total = order =>
-    costs =
-        for [i] -> line in order.lines
-        then [i] -> line.cost()
-    costs.sum()
+Line: (
+    .product  => String
+    .price    => Number
+    .count    => Int
+    .delivery => Delivery
+) with {
+    line.cost() =>
+        line.price * line.count - line.delivery.refund()
 
-Line ->
-    product -> String
-    price -> Number
-    count -> Int
-    delivery -> Delivery
+    line.describe() =>
+        "{line.product} {line.delivery.describe()}"
+}
 
-Line.cost = line =>
-    line.price * line.count - line.delivery.refund()
-
-Line.describe = line =>
-    "{line.product} {line.delivery.describe()}"
-
-Delivery <-
+Delivery: {
     Waiting
-    Sent ->
-        carrier -> String
-        tracking -> String
-        days -> Int
-    Returned ->
-        reason -> String
-        refund -> Number
-
-Delivery.delay = (delivery, tracking, days) =>
-    when delivery then
-        Sent -> parcel =>
-            when parcel.tracking == tracking then
-                Sent -> (
-                    days -> parcel.days + days
-                    ...parcel
-                )
-            else
-                delivery
-        ... => delivery
-
-Delivery.refund =
-    Returned -> back => back.refund
-    ...              => 0
-
-Delivery.describe =
-    Waiting => "is waiting"
-    Sent -> parcel =>
-        "comes with {parcel.carrier} in {parcel.days} days"
-    Returned -> back => "came back: {back.reason}"
-
-Payment <-
-    Unpaid
-    Card ->
-        last_digits -> String
-        day -> String
-    Invoice ->
-        number -> Int
-        days -> Int
-        reminders -> Int = 0
-
-Payment.describe =
-    Unpaid => "not paid"
-    Card -> card =>
-        "paid with card {card.last_digits} on {card.day}"
-    Invoice -> invoice =>
-        "invoice {invoice.number}, due in {invoice.days} days"
-
-export main = () =>
-    town = (name -> "Lund", postcode -> "22100")
-    order = Order ->
-        id -> 7
-        customer -> (
-            name -> "Ann"
-            address -> (
-                street -> "Main Street 1"
-                town   -> town
-            )
-        )
-        lines -> (
-            0 -> Line -> (
-                product  -> "lamp"
-                price    -> 40
-                count    -> 1
-                delivery -> Waiting
-            )
-            1 -> Line -> (
-                product -> "chair"
-                price -> 25.5
-                count -> 4
-                delivery -> Returned -> (
-                    reason -> "too low"
-                    refund -> 51
-                )
-            )
-        )
-        payment -> Invoice -> (number -> 31, days -> 30)
-
-    parcel = Sent -> (
-        carrier  -> "Post"
-        tracking -> "A1"
-        days     -> 2
+    Sent(
+        .carrier => String
+        .tracking => String
+        .days => Int
     )
-    changed = order.fix_postcode("22222")
+    Returned(
+        .reason => String
+        .refund => Number
+    )
+} with {
+    delivery.delay(tracking, days) => match delivery {
+        Sent(parcel) =>
+            if parcel.tracking == tracking
+            then Sent(
+                .days => parcel.days + days
+                ...parcel
+            )
+            else delivery
+        ... => delivery
+    }
+
+    Returned(back).refund() => back.refund
+    ..._.refund() => 0
+
+    Waiting.describe() => "is waiting"
+    Sent(parcel).describe() =>
+        "comes with {parcel.carrier} in {parcel.days} days"
+    Returned(back).describe() => "came back: {back.reason}"
+}
+
+Payment: {
+    Unpaid
+    Card(
+        .last_digits => String
+        .day => String
+    )
+    Invoice(
+        .number => Int
+        .days => Int
+        .reminders => Int = 0
+    )
+} with {
+    Unpaid.describe() => "not paid"
+    Card(card).describe() =>
+        "paid with card {card.last_digits} on {card.day}"
+    Invoice(invoice).describe() =>
+        "invoice {invoice.number}, due in {invoice.days} days"
+}
+
+export main = () => {
+    town = (
+        .name     => "Lund"
+        .postcode => "22100"
+    )
+    order = Order(
+        .id       => 7
+        .customer => (
+            .name    => "Ann"
+            .address => (
+                .street => "Main Street 1"
+                .town   => town
+            )
+        )
+        .lines    => (
+            0 => Line(
+                .product  => "lamp"
+                .price    => 40
+                .count    => 1
+                .delivery => Waiting
+            )
+            1 => Line(
+                .product => "chair"
+                .price => 25.5
+                .count => 4
+                .delivery => Returned(
+                    .reason => "too low"
+                    .refund => 51
+                )
+            )
+        )
+        .payment  => Invoice(
+            .number => 31
+            .days   => 30
+        )
+    )
+
+    parcel = Sent(
+        .carrier  => "Post"
+        .tracking => "A1"
+        .days     => 2
+    )
+    changed = order
+        .fix_postcode("22222")
         .send("lamp", parcel)
         .delay("A1", 3)
-    for _ -> line in changed.lines then
-        terminal.print!(line.describe())
-    terminal.print!("{changed.customer.address.town.postcode}, {changed.total()} to pay")
-    when changed.remind()
-    then reminded =>
-        terminal.print!(reminded.payment.describe())
-    else problem => terminal.print!(problem)
+    changed.lines.each!((_, line) =>
+        Print!(line.describe())
+    )
+    Print!("{changed.customer.address.town.postcode}, {changed.total()} to pay")
+    match changed.remind() {
+        reminded => Print!(reminded.payment.describe())
+        problem? => Print!(problem)
+    }
+}

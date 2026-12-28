@@ -94,7 +94,7 @@ and show_general c l t =
   | Map (key, value) -> row c l (show_simple c l key) value ^ " ?"
   | Total (key, value) -> row c l (show_simple c l key) value
   | Record labels ->
-      let label (name, t) = Printf.sprintf ".%s => %s" name (show c l t) in
+      let label (name, t) = Printf.sprintf ".%s => %s" name (show_simple c l t) in
       "(" ^ String.concat ", " (List.map label labels) ^ ")"
   | Named id -> (type_named c id).called
   | Joined all -> (
@@ -159,9 +159,7 @@ and call_of c l takes result =
 
 and function_ c l takes { gives; fails; reaches } =
   let takes =
-    match takes with
-    | [ one ] -> show_simple c l one
-    | all -> "(" ^ String.concat ", " (List.map (show c l) all) ^ ")"
+    match takes with [ one ] -> show_simple c l one | all -> "(" ^ String.concat ", " (List.map (show c l) all) ^ ")"
   in
   let gives = show_simple c l gives in
   let fails = match show_fails c l fails with "" -> "" | text -> " " ^ text in
@@ -171,7 +169,9 @@ and function_ c l takes { gives; fails; reaches } =
 and show_fails c l fails =
   let one = function
     | Plain | No_arm _ -> Some "()"
-    | Because t -> Some (match settled c t with Joined all -> String.concat ", " (List.map (show c l) all) | _ -> show_simple c l t)
+    | Because t ->
+        Some
+          (match settled c t with Joined all -> String.concat ", " (List.map (show c l) all) | _ -> show_simple c l t)
     | Open (Some u) when Hashtbl.mem c.can_fail u -> Some (failure l u)
     | Open _ -> None
   in

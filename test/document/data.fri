@@ -1,56 +1,77 @@
-import terminal
+from terminal import Print!
 
-Point ->                    // it has all of these
-    x -> Number
-    y -> Number
+Point: (
+    .x => Number
+    .y => Number
+)
 
-Payment <-                  // it is one of these
+Payment: {
     Unpaid
-    Status -> Int
-    Invoice ->
-        number -> Int
-        days -> Int = 30    // 30 if it's left out
+    Status(Int)
+    Invoice(
+        .number => Int
+        .days => Int = 30
+    )
+}
 
-Json <-
+Json: {
     Null
-    Whole -> Number
-    Text -> String
-    Object -> [String] -> Json
+    Whole(Number)
+    Text(String)
+    Object(String => Json ?)
+}
 
-Prices -> [String] -> Number    // any text is a key
+// some texts have a price
+Prices: String => Number ?
 
-Player ->
-    name -> String
+Color: {
+    Red
+    Green
+}
 
-World ->                    // a field, and any text as a key
-    turn -> Int
-    [String] -> Player
+// every color has a number
+Stock: Color => Int
 
-Item ->
-    name -> String
-    count -> Int
+Player: (.name => String)
 
-export main = () =>
-    nut = Item -> (name -> "nut", count -> 3)
-    bolt = Item ->                          // the same, on lines
-        name  -> "bolt"
-        count -> 10
+World: (
+    .turn => Int
+    .players => (String => Player ?)
+)
 
-    fewer = Item -> (count -> 2, ...nut)    // a new item; nut is untouched
-    paid = Status -> 200
-    prices = Prices -> ("tea" -> 20)
+Item: (
+    .name  => String
+    .count => Int
+)
+
+export main = () => {
+    nut = Item(.name => "nut", .count => 3)
+    // a new item; nut is untouched
+    fewer = Item(.count => 2, ...nut)
+    paid = Status(200)
+    prices = Prices("tea" => 20)
     drink = "coffee"
-    more = Prices -> ([drink] -> 25, ...prices)    // the key is what drink holds
-    a = nut.name                                // a field, always there
-    c = prices["tea"] or 0                      // a key, may be missing
-    w = World -> (
-        turn  -> 1
-        "ann" -> Player -> (name -> "Ann")
+    // the key is what drink holds
+    more = prices.put(drink, 25)
+    stock = Stock(
+        Red => 5
+        Green => 0
     )
-    j = Object -> (
-        "a" -> Whole -> 5
-        "b" -> Text -> "x"
-        "c" -> Null
+
+    a = nut.name  // always there
+    b = prices("tea") or 0  // may be missing
+    c = stock(Green)  // always there
+    w = World(
+        .turn => 1
+        .players => ("ann" => Player(.name => "Ann"))
     )
-    i = Invoice -> (number -> 7)
-    terminal.print!("{nut:?} {bolt:?} {fewer:?} {paid:?} {more:?} {w:?} {j:?} {i:?} {a} {c}")
+    j = Object(
+        "a" => Whole(5)
+        "b" => Text("x")
+        "c" => Null
+    )
+    i = Invoice(.number => 7)
+    Print!("{nut:?} {fewer:?} {paid:?}")
+    Print!("{more:?} {w:?} {j:?}")
+    Print!("{i:?} {a} {b} {c}")
+}

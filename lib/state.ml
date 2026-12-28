@@ -122,8 +122,7 @@ let settled c t =
   match exact c t with
   | Literal one -> general one
   | Written_map rows -> c.widen c rows
-  | Joined all when List.exists is_literal all ->
-      joined (List.map (function Literal one -> general one | t -> t) all)
+  | Joined all when List.exists is_literal all -> joined (List.map (function Literal one -> general one | t -> t) all)
   | t -> t
 
 let type_named c id = Dynarray.get c.program.types id

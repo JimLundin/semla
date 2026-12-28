@@ -1,46 +1,61 @@
-import terminal
+from terminal import Print!
 
-Maybe <-
-    Some -> Int
+Maybe: {
+    Some(Int)
     None
+} with {
+    Some(0).inside() => "zero"
+    ...Some(n).inside() => "{n}"
+    None.inside() => "nothing"
+}
 
-Maybe.inside =
-    Some -> 0    => "zero"
-    ...Some -> n => "{n}"
-    None         => "nothing"
-Word <-
-    Written -> String
+Word: {
+    Written(String)
     Blank
+} with {
+    Written("key").word() => "the key"
+    ...Written(w).word() => w
+    Blank.word() => "nothing"
+}
 
-Word.word =
-    Written -> "key" => "the key"
-    ...Written -> w  => w
-    Blank            => "nothing"
-size =
+size = name => match name {
     "small" => 1
     "large" => 3
     ...     => 2
-many =
-    0   => "none"
-    1   => "one"
+}
+
+many = n => match n {
+    0 => "none"
+    1 => "one"
     ... => "many"
-Answer <-
+}
+
+Answer: {
     Yes
     No
-both =
+}
+
+both = (
     Yes => "yes"
     No  => "no"
-export main = () =>
-    for _ -> w in (
-        0 -> "small"
-        1 -> "large"
-        2 -> "odd"
-    ) then
-        terminal.print!("{w} {size(w)}")
-    for _ -> n in (0 -> 0, 1 -> 1, 2 -> 7) then
-        terminal.print!(many(n))
-    terminal.print!((Some -> 0).inside())
-    terminal.print!((Some -> 5).inside())
-    terminal.print!((Written -> "key").word())
-    terminal.print!((Written -> "lamp").word())
-    terminal.print!(both(Yes))
+)
+
+export main = () => {
+    words = (
+        0 => "small"
+        1 => "large"
+        2 => "odd"
+    )
+    words.each!((_, w) => Print!("{w} {size(w)}"))
+    numbers = (
+        0 => 0
+        1 => 1
+        2 => 7
+    )
+    numbers.each!((_, n) => Print!(many(n)))
+    Print!(Some(0).inside())
+    Print!(Some(5).inside())
+    Print!(Written("key").word())
+    Print!(Written("lamp").word())
+    Print!(both(Yes))
+}

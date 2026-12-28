@@ -1,24 +1,26 @@
-import terminal
+from terminal import Print!
 
-Point ->
-    x -> Number
-    y -> Number
+Point: (
+    .x => Number
+    .y => Number
+) with {
+    p.times(n: Number) =>
+        Point(.x => p.x * n, .y => p.y * n)
+    p.times(q: Point) => p.x * q.x + p.y * q.y
+}
 
-Point.times =
-    (p, n: Number) => Point -> (x -> p.x * n, y -> p.y * n)
-    (p, q: Point)  => p.x * q.x + p.y * q.y
-
-Cell <-
+Cell: {
     Free
     Cross
     Nought
+} with {
+    Free.sign() => "."
+    Cross.sign() => "x"
+    Nought.sign() => "o"
+}
 
-Cell.sign =
-    Free   => "."
-    Cross  => "x"
-    Nought => "o"
-
-export main = () =>
-    p = Point -> (x -> 1, y -> 2)
+export main = () => {
+    p = Point(.x => 1, .y => 2)
     q = p.times(3)
-    terminal.print!("{q:?} {p.times(q)} {Cross.sign()}")
+    Print!("{q:?} {p.times(q)} {Cross.sign()}")
+}
