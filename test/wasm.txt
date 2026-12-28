@@ -19,6 +19,9 @@
 --- wasm/hello.fri
 73 bytes, texts
 
+--- wasm/maps.fri
+4785 bytes, garbage collection, tail calls, exceptions, texts
+
 --- wasm/mixed.fri
 2319 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
@@ -37,11 +40,11 @@ error: this file has no `main`
 550 bytes, garbage collection, texts
 
 --- programs/cafe.fri
-error: a map can't become wasm yet
-   --> programs/cafe.fri:105:18
-    |
-105 |     shelf = Shelf("tea" => 5, "coffee" => 2)
-    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+error: a number that isn't whole can't become wasm yet
+  --> programs/cafe.fri:17:22
+   |
+17 |             Large => 27.5
+   |                      ^^^^
 
 --- programs/priced.fri
 error: this file has no `main`
@@ -52,16 +55,15 @@ error: this file has no `main`
   = help: a program starts with `export main = () => { .. }`
 
 --- programs/patterns.fri
-error: a range can't become wasm yet
-   --> programs/patterns.fri:115:12
-    |
-115 |     ones = (0..4).change((_, item) => all(item))
-    |            ^^^^^^
+error: `:?` can't become wasm yet
+  --> programs/patterns.fri:39:21
+   |
+39 |     ...why?    => "{why:?}"
+   |                     ^^^
+
+--- programs/tasks.fri
+2986 bytes, garbage collection, tail calls, exceptions, texts
 
 --- programs/words.fri
-error: `split` can't become wasm yet
- --> programs/words.fri:9:25
-  |
-9 |     counts = count(text.split(" "))
-  |                         ^^^^^
+2177 bytes, garbage collection, tail calls, exceptions, texts
 
