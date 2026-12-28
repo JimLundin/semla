@@ -31,7 +31,7 @@ problems = words => words
     .change((_, word) => failed(word) or "")
 
 failed = word => match word.to_int() {
-    ... => ()?
+    ... => ?
     problem? => problem
 }
 

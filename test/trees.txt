@@ -11,6 +11,10 @@ a and b?
 a or b?
 a or b or c and d?
 (a or b)?
+?
+a or ?
+f(1) or ?
+a and ?
 ()?
 n - f(1) or 0
 n - xs(a) or 0
@@ -89,8 +93,16 @@ a or b or c and d?
     (and (or (or a b) c) (fail d))
 (a or b)?
     (pass (or a b))
-()?
+?
     (fail (map))
+a or ?
+    (or a (fail (map)))
+f(1) or ?
+    (or (call f 1) (fail (map)))
+a and ?
+    (and a (fail (map)))
+()?
+    1: a `?` alone fails without a reason
 n - f(1) or 0
     (- n (or (call f 1) 0))
 n - xs(a) or 0

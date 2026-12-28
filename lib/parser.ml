@@ -181,6 +181,14 @@ let bracketed p close item =
   go []
 
 let tight_before p (piece : Layout.piece) = p.marks.tight_before.(piece.token) <- true
+
+(** A [?] belongs to what it stands right after. With a space between, it would be one of its own. *)
+let question_mark p =
+  let mark = advance p in
+  if mark.token > 0 && p.tokens.(mark.token - 1).place.stop < mark.place.start then
+    Diagnostic.error mark.place "a `?` stands right after what it belongs to" ~help:"write `f(n)?`, without a space";
+  tight_before p mark
+
 let tight_after p (piece : Layout.piece) = p.marks.tight_after.(piece.token) <- true
 
 (** Reads what stands after the opener [=] or [=>] that was read last. *)
@@ -580,14 +588,26 @@ and has_ended p = p.asked = p.at
 
 and test p =
   let start = here p in
-  let asked value = if is p Question && not (has_ended p) then question p value else value in
+  let one () =
+    if is p Question then fails_alone p
+    else
+      let value = maybe p in
+      if is p Question && not (has_ended p) then question p value else value
+  in
   let rec go left =
     if is p Or && not (has_ended p) then (
       skip p;
-      go (make p start (Or (left, asked (maybe p)))))
+      go (make p start (Or (left, one ()))))
     else left
   in
-  go (asked (maybe p))
+  go (one ())
+
+(** A [?] with nothing before it fails without a reason. *)
+and fails_alone p =
+  let start = here p in
+  skip p;
+  p.asked <- p.at;
+  make p start (Fail (make p start (Record [])))
 
 (** Reads the [?] after a value. Data becomes the reason of a failure, and anything else passes its own on. *)
 and question p (value : expr) =
@@ -596,8 +616,9 @@ and question p (value : expr) =
     | Number _ | Text _ | Name _ | Make _ | Record _ | Access _ | Negate _ | Function _ | Calculate _ | Up_to _ -> true
     | _ -> false
   in
-  let mark = advance p in
-  tight_before p mark;
+  question_mark p;
+  if value.it = Record [] then
+    Diagnostic.error (since p value.place) "a `?` alone fails without a reason" ~help:"write `?` without the `()`";
   p.asked <- p.at;
   make p value.place (if is_data value then Fail value else Pass value)
 
@@ -673,8 +694,11 @@ and factor p =
     let rec go left =
       if is p Or && not (has_ended p) then (
         skip p;
-        let right = if is p Minus then factor p else call p in
-        let right = if is p Question && not (has_ended p) then question p right else right in
+        let one () =
+          let right = if is p Minus then factor p else call p in
+          if is p Question && not (has_ended p) then question p right else right
+        in
+        let right = if is p Question then fails_alone p else one () in
         go (make p start (Or (left, right))))
       else left
     in
@@ -896,8 +920,10 @@ and match_arm p =
       let pattern = pattern p in
       ( rest,
         if is p Question then (
-          tight_before p (advance p);
-          (match pattern.takes with Any None -> all_failures p first | _ -> ());
+          question_mark p;
+          (match pattern.takes with
+          | Any None | Map_is { slots = []; others = None_left } -> all_failures p first
+          | _ -> ());
           `Failure [ [ pattern ] ])
         else `Answer [ [ pattern ] ] )
   in

@@ -21,7 +21,7 @@ and_b = (x, y) => match first(x) {
 not_a = x => (not first(x))?
 
 not_b = x => match first(x) {
-    _ => ()?
+    _ => ?
     ? => ()
 }
 

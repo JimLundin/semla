@@ -544,3 +544,26 @@ export main = () => {
 >>>
 It stops:
 3: 70000 can't be a port
+
+--- a failure without a reason
+Size: { Small, Large }
+small = size => match size { Small => 1, Large => ? }
+large = size => if size == Large then 2 else ?
+other = size => match small(size) {
+    n => n
+    ? => ?
+}
+last = size => {
+    n = small(size) or large(size) or ?
+    n > 1 or ?
+    if n == 2 then "two" else ?
+}
+export main = () => {
+    Print!("{small(Large) or 0} {large(Small) or 0} {other(Large) or 0}")
+    Print!(last(Large) or "none")
+    Print!(last(Small) or "none")
+}
+>>>
+0 0 0
+two
+none

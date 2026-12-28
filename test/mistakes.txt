@@ -1268,3 +1268,31 @@ h = _
 2: a `?` alone takes every failure
 3: a `?` that takes every failure stands alone in its arm
 4: `_` has no value
+
+--- old: a failure without a reason, written with brackets
+f = n => if n > 1 then n else ()?
+>>>
+1: a `?` alone fails without a reason
+
+--- a question mark that has nothing to fail
+f = ? + 1
+g = 1 + ?
+>>>
+1: expected a new line, but there is `+`
+2: expected a value, but there is `?`
+
+--- a question mark that stands apart
+f = n => g(n) ?
+g = n => f(n)??
+h = n => match f(n) { Down ? => 1 }
+i = n => match f(n) { ()? => 1 }
+j = n => {
+    f(n)
+        ?
+}
+>>>
+1: a `?` stands right after what it belongs to
+2: expected a new line, but there is `?`
+3: a `?` stands right after what it belongs to
+4: a `?` alone takes every failure
+7: a `?` stands right after what it belongs to

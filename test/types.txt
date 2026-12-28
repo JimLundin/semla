@@ -638,7 +638,7 @@ problems = words«: K => String ?» => words
 «problems: (K => String ?) => (K => String ?)»
 
 failed = word«: String» => match word.to_int()«: Int ? String» {
-    ... => ()?
+    ... => ?
     problem«: String»? => problem
 }
 «failed: String => String ?»

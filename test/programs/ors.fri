@@ -21,7 +21,7 @@ day = name => match name {
 
 small = n => match n {
     0 | 1 | 2 => ()
-    ...       => ()?
+    ...       => ?
 }
 
 show = n => match load(n) {
