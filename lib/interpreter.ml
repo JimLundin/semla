@@ -410,9 +410,6 @@ and filled run ~last place (fill_ : Program.fill) first ~whole : Value.t =
   | Built_in ((Put | Remove | Split | Contains | Bytes_add) as f) -> Built_in (f, whole)
   | Built_in f -> built_in place f [ whole ]
   | From (id, _) -> (
-      (* What isn't filled in there can only come from the whole value. *)
-      let is_whole = (Dynarray.get run.program.types id).is.unfilled = [] in
-      let first = if is_whole then convert run id first else first in
       match fill run (A id) fill_.label with
       | Some fill -> filled run ~last place fill first ~whole:first
       | None -> Value.impossible "a label that isn't filled in")

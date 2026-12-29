@@ -699,3 +699,39 @@ x 1 ()
 (.name = "y", "a" = 1, "c" = 4)
 one
 s ("k" = 2)
+
+--- a row that replaces one that was taken in
+from terminal import Print!
+Drink: (
+    .name -> String
+
+    .price = 20
+    .shown = "{.name}: {this.price} kr"
+    .both  = count -> count * .price
+)
+Tea: (
+    ...Drink
+    .leaves -> Int
+
+    .price = 10 + .leaves
+)
+Green: (...Tea, .price = 1)
+Payment: (
+    ...{ Cash, Card(Int) }
+
+    .fee   = 1
+    .total = .fee + match this { Cash -> 0, Card(n) -> n }
+)
+Order: (...Payment, .number -> Int, .fee = 3)
+show = drink -> drink.shown
+main = () -> {
+    tea = Tea(.name = "Black", .leaves = 5)
+    Print!("{tea.shown}, {tea.both(2)}")
+    Print!(show(Green(.name = "Green", .leaves = 5)))
+    Print!(show(Drink(.name = "Cola")))
+    order = Order(...Card(5), .number = 1)
+    Print!("{order.total}")
+}
+>>>
+It has mistakes:
+20: a `match` can't stand here

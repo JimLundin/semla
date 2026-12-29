@@ -991,8 +991,6 @@ and filled c (fill : Program.fill) receiver =
         else { not_yet with gives = Function [ Built_in (f, receiver) ] }
     | From (id, all) -> (
         let parent = Named (id, List.map (held c ~inputs:(inputs owner)) all) in
-        (* What isn't filled in there can only come from the whole value. *)
-        let receiver = if (type_named c id).is.unfilled = [] then parent else receiver in
         match Program.fill c.program (A id) fill.label with
         | Some fill -> go fill ~owner:parent receiver
         | None -> broken)

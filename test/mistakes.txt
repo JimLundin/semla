@@ -1741,3 +1741,16 @@ main = () -> ()
 >>>
 8: `add` doesn't work with `Tree(Int)`, `Int`: no pattern here is for `Int`
    3: it goes wrong here
+
+--- a row that replaces one that was taken in, with another type
+from terminal import Print!
+Drink: (.name -> String, .price = 20, .more = .price + 1)
+Free: (...Drink, .price = "nothing")
+main = () -> {
+    free = Free(.name = "Water")
+    Print!(free.price)
+    Print!("{free.more}")
+}
+>>>
+7: `Drink.more` doesn't work with `Free`: each side of `+` has to be `Number`, but this is `String`
+   2: it goes wrong here
