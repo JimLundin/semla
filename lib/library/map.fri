@@ -1,5 +1,5 @@
 # What every map has. `take`, the first row and all others,
-# `put` and `remove` are built in.
+# `put`, `remove` and `len` are built in.
 
 Map: (
     # goes through the rows in the order of their keys, and
@@ -48,7 +48,6 @@ Map: (
         ()
     })?
 
-    .len = this.fold(0, (n, _, _) -> n + 1)
     .sum = this.fold(0, (sum, _, n) -> sum + n)
 
     .contains = wanted -> {

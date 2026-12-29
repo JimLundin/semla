@@ -29,10 +29,10 @@
 6831 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/many.fri
-2638 bytes, garbage collection, tail calls, texts
+2641 bytes, garbage collection, tail calls, texts
 
 --- wasm/maps.fri
-6204 bytes, garbage collection, tail calls, exceptions, texts
+6212 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/mixed.fri
 2207 bytes, garbage collection, tail calls, exceptions, stack switching, texts
@@ -52,7 +52,7 @@ error: this file has no `main`
   = help: a program starts with `export main = () => { .. }`
 
 --- wasm/writer.fri
-4395 bytes, garbage collection, tail calls, texts
+4353 bytes, garbage collection, tail calls, texts
 
 --- programs/points.fri
 454 bytes, garbage collection, tail calls, texts
@@ -80,10 +80,10 @@ error: `:?` can't become wasm yet
    |           ^^^
 
 --- programs/tasks.fri
-4177 bytes, garbage collection, tail calls, exceptions, texts
+4144 bytes, garbage collection, tail calls, exceptions, texts
 
 --- programs/words.fri
-3343 bytes, garbage collection, tail calls, exceptions, texts
+3340 bytes, garbage collection, tail calls, exceptions, texts
 
 --- document/any_loud.fri
 238 bytes, garbage collection, texts

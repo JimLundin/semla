@@ -186,7 +186,9 @@ let turn from into =
 
 let into want from code = if ends code then code else code @ turn from want
 
-(** What [take] gives for a map: the key and the value of the first row, and all other rows. *)
+(** How many rows a map has that isn't empty. *)
+let how_many (rows : named) =
+  rows.get @ [ As choice; Take (choice, 1); As node; Take (node, 4); As boxed; Take (boxed, 0) ]
 
 (** The nodes of a map for these rows, which are in order. *)
 let nodes rows =
@@ -468,7 +470,7 @@ let how_it_fails m (e : expr) =
   in
   let built_in : Program.built_in -> failing = function
     | Take | Contains | To_int | To_number | Code | Char | Byte | To_text -> Here
-    | Put | Remove | Len | Split | Chars | Round | Abs | To_bytes | Bytes_len | Bytes_add -> Never_fails
+    | Put | Remove | Map_len | Len | Split | Chars | Round | Abs | To_bytes | Bytes_len | Bytes_add -> Never_fails
   in
   let by_label (e : expr) (first : expr) (name : name) =
     let t = type_of m first in
@@ -1060,8 +1062,7 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
   | None_left when sure -> (code, names)
   | None_left ->
       (* All keys are there, so the size tells if there are more. *)
-      let size = all.get @ [ As choice; Take (choice, 1); As node; Take (node, 4); As boxed; Take (boxed, 0) ] in
-      (code @ size @ [ Number (Int64.of_int (List.length slots)); Operate Unequal_i64; Break_if missed ], names)
+      (code @ how_many all @ [ Number (Int64.of_int (List.length slots)); Operate Unequal_i64; Break_if missed ], names)
   | Kept name -> (code, Names.add name.name { rest with type_ = value.type_ } names)
 
 (** The arms for these values, each in the form [want]. [otherwise] is what happens if none takes them, and [None] if the
@@ -1522,6 +1523,9 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
   | Remove ->
       put_keys_in_order m name.at before_label;
       into want Anything (first Anything @ sent @ [ help m "remove" ])
+  | Map_len ->
+      let code, (rows : named) = keep around Types.Any Anything (first Anything) in
+      into want Whole (code @ rows.get @ [ Is choice; If ([ I64 ], how_many rows, [ Number 0L ]) ])
   | Len -> into want Whole (first Words @ Wasm_text.count)
   | Chars -> into want Anything (first Words @ [ help m "chars" ])
   | Split ->

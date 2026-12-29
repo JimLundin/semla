@@ -73,6 +73,7 @@ let call (f : Program.built_in) arguments =
   | To_text, [ b ] -> if String.is_valid_utf_8 (bytes b) then Text (bytes b) else fail "these bytes are no text"
   | Round, [ n ] -> Number (Number.round (number n))
   | Take, [ map ] -> take map
+  | Map_len, [ map ] -> whole (Rows.cardinal (rows map))
   | Put, [ map; key; value ] -> with_rows map (Rows.add key value (rows map))
   | Remove, [ map; key ] -> with_rows map (Rows.remove key (rows map))
   | Abs, [ n ] -> Number (Q.abs (number n))

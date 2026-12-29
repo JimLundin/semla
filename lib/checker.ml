@@ -207,10 +207,12 @@ let of_map c (f : Program.built_in) whole rest =
 let takes_more : Program.built_in -> int = function
   | Put -> 2
   | Remove | Split | Contains | Bytes_add -> 1
-  | Take | Len | Chars | To_int | To_number | Code | To_bytes | Round | Abs | Char | Byte | Bytes_len | To_text -> 0
+  | Take | Map_len | Len | Chars | To_int | To_number | Code | To_bytes | Round | Abs | Char | Byte | Bytes_len
+  | To_text ->
+      0
 
 (** [args] starts with what stands before the dot. *)
-let built_in c (f : Program.built_in) args =
+let rec built_in c (f : Program.built_in) args =
   let takes = takes_more f in
   let is wanted =
     let one at t =
@@ -245,6 +247,9 @@ let built_in c (f : Program.built_in) args =
     | Char -> or_ (Because Text) [] Text
     | Byte -> or_ (Because Text) [] Bytes
     | Bytes_len -> sure [] Int
+    | Map_len ->
+        let (_ : outcome) = built_in c Take args in
+        sure [] Int
     | Bytes_add -> sure [ Bytes ] Bytes
     | To_text -> or_ (Because Text) [] Text
     | Put | Remove | Take -> ( match args with whole :: rest -> of_map c f whole rest | [] -> broken)
@@ -2057,6 +2062,8 @@ let collect c =
   let field name = Hashtbl.replace c.fields name () in
   (* What [take] gives. *)
   List.iter field [ "key"; "rest"; "value" ];
+  (* Maps, texts and [Bytes] all have it. *)
+  field "len";
   let loose name =
     field name;
     Hashtbl.replace c.loose_fields name ()
