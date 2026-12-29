@@ -18,7 +18,8 @@ Version: (
     .major -> Int
     .minor -> Int
 
-    .before = other -> if .major == other.major
+    .before = other ->
+        if .major == other.major
         then .minor < other.minor?
         else .major < other.major?
 )
