@@ -1752,5 +1752,24 @@ main = () -> {
     Print!("{free.more}")
 }
 >>>
-7: `Drink.more` doesn't work with `Free`: each side of `+` has to be `Number`, but this is `String`
+3: `Drink.more` doesn't work with `Free`: each side of `+` has to be `Number`, but this is `String`
    2: it goes wrong here
+
+--- a function that was taken in, with a row that was replaced
+Drink: (.name -> String, .price = 20, .less = n -> .price - n)
+Free: (...Drink, .price = "nothing")
+main = () -> ()
+>>>
+2: `Drink.less` doesn't work with `Number`: each side of `-` has to be `Number`, but this is `String`
+   1: it goes wrong here
+
+--- a row that comes in two ways, and one of them has replaced it
+Named: (.name -> String, .hello = "I am {.name}")
+Cook: (...Named, .dish -> String)
+Singer: (...Named, .song -> String, .hello = "la {.name}")
+Both: (...Cook, ...Named)
+Wrong: (...Cook, ...Singer)
+Star: (...Cook, ...Singer, .hello = Singer(this).hello)
+main = () -> ()
+>>>
+5: `Cook` and `Singer` both fill in `.hello`

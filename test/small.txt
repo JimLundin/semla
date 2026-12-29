@@ -720,7 +720,8 @@ Payment: (
     ...{ Cash, Card(Int) }
 
     .fee   = 1
-    .total = .fee + match this { Cash -> 0, Card(n) -> n }
+    .total = .fee + .taken
+    .taken = match this { Cash -> 0, Card(n) -> n }
 )
 Order: (...Payment, .number -> Int, .fee = 3)
 show = drink -> drink.shown
@@ -733,5 +734,7 @@ main = () -> {
     Print!("{order.total}")
 }
 >>>
-It has mistakes:
-20: a `match` can't stand here
+Black: 15 kr, 30
+Green: 1 kr
+Cola: 20 kr
+8

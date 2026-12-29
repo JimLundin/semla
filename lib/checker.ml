@@ -1188,8 +1188,9 @@ and make c env (e : expr) inside =
           Never
       | [], None -> Never
       | [], Some inside ->
-          let given = given c env inside in
-          let inputs = infer_from c (List.length inputs) definition given in
+          let count = List.length inputs in
+          let given = only_own c id count definition (given c env inside) in
+          let inputs = infer_from c count definition given in
           let whole = Named (id, inputs) in
           made_from c e called whole (made_of c id inputs) definition inside given;
           whole)
@@ -1218,6 +1219,20 @@ and given c env (inside : expr) =
       in
       Parts (List.map part all)
   | _ -> Whole_given (data c env inside)
+
+(** In a row that was taken in, [this] may have more than its own type, so [Person(...this, .name = name)] drops the rest.
+*)
+and only_own c id count definition given =
+  let one = function
+    | Spread_given (({ it = Name "this"; _ } as value), t) as part -> (
+        match settled c t with
+        | Named (other, _) when other <> id ->
+            let inputs = infer_from c count definition (Parts [ part ]) in
+            if converts c t (made_of c id inputs) then Spread_given (value, Named (id, inputs)) else part
+        | _ -> part)
+    | part -> part
+  in
+  match given with Parts all -> Parts (List.map one all) | Whole_given _ -> given
 
 (** What stands for the inputs of a type, from what a value of it is made with. *)
 and infer_from c count (definition : ty) given =
@@ -1930,6 +1945,23 @@ let keeps c (t : Program.type_ Program.named) (promise : Program.promise) =
       go found.gives promise.says
   | _ -> ()
 
+(** A row that was taken in works with the rows of this type, which can be others than where it was written. *)
+let taken_in c (t : Program.type_ Program.named) =
+  let whole = Named (t.is.id, List.map (fun name -> Rigid (name, t.at)) t.is.inputs) in
+  let one (fill : Program.fill) =
+    match fill.value with
+    | From _ -> (
+        (frame c).at <- { (frame c).at with place = t.at };
+        (frame c).sent <- [];
+        match (filled c fill whole).gives with
+        | Function [ Written f ] ->
+            let (_ : outcome) = work_out c f (own_arguments c f.id) in
+            ()
+        | _ -> ())
+    | Own _ | Built_in _ -> ()
+  in
+  if t.is.unfilled = [] then List.iter one t.is.fills
+
 (** Default values have to fit their labels, what a value holds has to be data, and what is filled in has to be what
     a type that was taken in says. *)
 let promises c file =
@@ -1997,7 +2029,8 @@ let promises c file =
         in
         is_held { definition with is }
     | all -> List.iter (fun (choice : choice) -> if here choice.name.at then Option.iter is_held choice.holds) all);
-    List.iter (keeps c t) t.is.promises
+    List.iter (keeps c t) t.is.promises;
+    taken_in c t
   in
   Dynarray.iter (fun (t : Program.type_ Program.named) -> if here t.at then of_type t) c.program.types
 

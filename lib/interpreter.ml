@@ -219,7 +219,14 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
       match Program.meaning run.program e with
       | Some (Local _) -> Must.some (Names.find_opt name env) ~why:"the name stands around it"
       | meaning -> top run meaning)
-  | Make (_, inside) -> make run (Program.meaning run.program e) (Option.map value inside)
+  | Make (_, inside) ->
+      let meaning = Program.meaning run.program e in
+      let held (inside : expr) =
+        match (inside.it, meaning) with
+        | Record all, Some (Type { is = { id; _ }; _ }) -> record run env ~of_type:id all
+        | _ -> value inside
+      in
+      make run meaning (Option.map held inside)
   | Record all -> record run env all
   | Access (inside, name) -> (
       match Program.meaning run.program e with
@@ -374,8 +381,16 @@ and with_defaults run labels fields =
   List.fold_left add fields labels
 
 (** What is written out wins over [...], and a later [...] wins over an earlier one. *)
-and record run env all =
+and record run env ?of_type all =
   let value = eval run env in
+  (* In a row that was taken in, [this] may have more than its own type. *)
+  let own (whole : Value.t) id =
+    let has (label : label) = has_label run whole label.name.name in
+    let { definition; _ } : Program.type_ = (Dynarray.get run.program.types id).is in
+    match whole with
+    | Of (other, _) when other <> id && List.for_all has (labels_of definition) -> convert run id whole
+    | _ -> whole
+  in
   let part (spread, written, changes) = function
     | Field_is (path, e) -> (spread, written, (path, value e) :: changes)
     | Key_is (key, e) ->
@@ -384,7 +399,7 @@ and record run env all =
         (spread, add_row run place written key (value e), changes)
     | Spread e -> (
         let later _ _ value = Some value in
-        let whole = value e in
+        let whole = match (e.it, of_type) with Name "this", Some id -> own (value e) id | _ -> value e in
         match (spread, Value.plain whole) with
         | (fields, rows), Map more ->
             ((Names.union later fields more.fields, Rows.union later rows more.rows), written, changes)

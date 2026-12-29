@@ -1,0 +1,37 @@
+from terminal import Print!
+
+Person: (
+    .name -> String
+    .born -> Int
+
+    .age     = year -> year - .born
+    .renamed = name -> Person(...this, .name = name)
+)
+
+# all that a person has, and a job
+Employee: (
+    ...Person
+    .title -> String
+    .pay   -> Number
+
+    .badge = year -> "{.name}, {.title}, {.age(year)}"
+)
+
+Team: (.boss -> Person)
+
+export main = () -> {
+    ann = Person(.name = "Ann", .born = 1990)
+    bo = Employee(
+        ...ann
+        .name  = "Bo"
+        .title = "cook"
+        .pay   = 30000
+    )
+    Print!(bo.badge(2026))
+    team = Team(.boss = Person(bo))
+    Print!("{team:?}")
+    new = bo.renamed("Cia")
+    Print!("{new:?}")
+    cia = Employee(...bo, ...new)
+    Print!(cia.badge(2026))
+}
