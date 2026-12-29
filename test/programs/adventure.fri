@@ -98,11 +98,14 @@ Game: (
             .says = "You carry {listed(.bag)}."
         )
 
-        (0 = "unlock") -> .unlock?
-        (0 = "go", 1 = way) -> .go(way)?
+        (0 = "unlock")          -> .unlock?
+        (0 = "go", 1 = way)     -> .go(way)?
         (0 = "take", 1 = thing) -> .take(thing)?
-        ...(_ = word, ...) -> "I don't understand {word}"?
-        () -> "say something"?
+
+        ... -> {
+            word = line.split(" ").first or "say something"?
+            "I don't understand {word}"?
+        }
     }
 
     .to_text = {
@@ -194,16 +197,19 @@ new_game = () -> {
     )
 }
 
-listed = all -> match all {
-    ()         -> "nothing"
-    (_ = only) -> only
+listed = all -> match all.take {
+    row -> if row.rest == ()
+        then row.value
+        else several(all)
 
-    ... -> {
-        size = all.len - 1
-        start = all.keep(size).join(", ")
-        last = all.skip(size).join("")
-        "{start} and {last}"
-    }
+    ? -> "nothing"
+}
+
+several = all -> {
+    size = all.len - 1
+    start = all.keep(size).join(", ")
+    last = all.skip(size).join("")
+    "{start} and {last}"
 }
 
 names = written -> {
@@ -212,7 +218,7 @@ names = written -> {
 }
 
 from_text = saved -> {
-    (_ = here, _ = bag, ...lines) = saved.split("\n")
+    (0 = here, 1 = bag, ...lines) = saved.split("\n")
         or "the saved game is too short"?
     lying = lines.build((_, line) -> read_room(line)?)?
     Game(

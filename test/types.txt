@@ -140,7 +140,11 @@ one = n«: Number» -> match load(n)«: Number ? Problem» {
 chain = n«: Number» -> match load(n)«: Number ? Problem» {
     Down?      -> 1
     Status(c«: Int»)? -> c
-    ...why«: Text(String)»?    -> "{why:?}"
+
+    Text(text«: String»)? -> {
+        why«: Problem» = Text(text)
+        "{why:?}"
+    }
 }
 «chain: Number -> { Number, String }»
 
@@ -151,13 +155,17 @@ again = n«: Number» -> match load(n)«: Number ? Problem» {
 «again: Number -> Number»
 
 some = n«: Number» -> match load(n)«: Number ? Problem» {
-    Status(404)? -> 0
-
-    ...why«: Problem»? -> if why == Down or why == Text("bad")
-        then -1
-        else 1
+    why«: Problem»? -> weight(why)«: Int»
 }
 «some: Number -> Number»
+
+weight = why«: Problem» -> match why {
+    Status(404) -> 0
+    Down        -> -1
+    Text("bad") -> -1
+    ...         -> 1
+}
+«weight: Problem -> Int»
 
 partly = n«: Number» -> match load(n)«: Number ? Problem» {
     Down? -> Status(1)?
@@ -200,7 +208,7 @@ typed = v«: Number» -> {
 «typed: Number -> Number»
 
 deep = r«: Reply» -> match r {
-    Good(_ = Red, ...)     -> "starts red"
+    Good(0 = Red, ...)     -> "starts red"
     Good(0 = Green, 1 = _) -> "ends green"
     Bad(Status(404))       -> "not found"
     Bad(Down)              -> "down"
@@ -232,14 +240,16 @@ told = f«: () -> A ? E» -> match f()«: A ? E» {
 «told: (() -> A ? E) -> { String, A }»
 
 export main = () -> {
-    ones«: Int -> Int ?» = (0..4).change((_, item«: Int») -> all(item)«: Int»)
-    chains«: Int -> { Int, String } ?» = (0..4).change((_, item«: Int») -> chain(item)«: { Int, String }»)
-    agains«: Int -> Int ?» = (0..4).change((_, item«: Int») -> again(item)«: Int»)
-    somes«: Int -> Int ?» = (0..4).change((_, item«: Int») -> some(item)«: Int»)
-    partlys«: Int -> { Int, Problem } ?» = (0..2).change((_, n«: Int») -> match partly(n)«: Int ? Problem» {
-        why«: Problem»? -> why
-    })
-    pipeds«: Int -> Int ?» = (0..4).change((_, item«: Int») -> piped(item)«: Int»)
+    numbers«: Int -> Int ?» = (0 = 0, 1 = 1, 2 = 2, 3 = 3)
+    ones«: Int -> Int ?» = numbers.change((_, item«: Int») -> all(item)«: Int»)
+    chains«: Int -> { Int, String } ?» = numbers.change((_, item«: Int») -> chain(item)«: { Int, String }»)
+    agains«: Int -> Int ?» = numbers.change((_, item«: Int») -> again(item)«: Int»)
+    somes«: Int -> Int ?» = numbers.change((_, item«: Int») -> some(item)«: Int»)
+    partlys«: Int -> { Int, Problem } ?» =
+        (0 = 0, 1 = 1).change((_, n«: Int») -> match partly(n)«: Int ? Problem» {
+            why«: Problem»? -> why
+        })
+    pipeds«: Int -> Int ?» = numbers.change((_, item«: Int») -> piped(item)«: Int»)
     Print!("{ones:?} {chains:?} {agains:?}")
     Print!("{somes:?} {partlys:?} {pipeds:?}")
     a«: String» = told(() -> shape("a;bc")«: String ? String»?)
@@ -554,8 +564,8 @@ line = n«: Number» -> {
 
 skip = n«: Number» -> {
     page«: { Number, String }» = match load(n)«: Number ? Problem» {
-        Down?     -> 7
-        ...other«: Status(Int)»? -> "{other:?}"
+        Down?         -> 7
+        Status(code«: Int»)? -> "Status({code})"
     }
     page
 }
@@ -728,14 +738,16 @@ export main = () -> {
         .pick((_, item«: Item») -> item.count«: Int» < 5?)«: (.item -> Int, .order -> Int) -> Item ?»
         .change((_, item«: Item») -> item.count«: Int» * item.price«: Int»)
     total«: Int» = costs.sum
-    n«: Int» = 4
-    pairs«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?» = (1..n)
-        .build((_, a«: Int») -> (a..n).build((_, b«: Int») ->
-            ().put((.a = a, .b = b), (
-                .a = a
-                .b = b
-            ))«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
-        )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»)«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
+    numbers«: Int -> Int ?» = (0 = 1, 1 = 2, 2 = 3)
+    pairs«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?» = numbers
+        .build((_, a«: Int») ->
+            numbers.pick((_, b«: Int») -> b >= a?)«: Int -> Int ?».build((_, b«: Int») ->
+                ().put((.a = a, .b = b), (
+                    .a = a
+                    .b = b
+                ))«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
+            )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
+        )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
         .pick((_, pair«: (.a -> Int, .b -> Int)») -> pair.a«: Int» + pair.b«: Int» > 4?)
     squares«: Int -> Int ?» = squares_from(0)
     show!("up")

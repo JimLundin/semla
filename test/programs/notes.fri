@@ -71,9 +71,9 @@ State: (
 
     .handle = request -> match request.path.split("/") {
         (0 = "", 1 = "notes") -> match request.verb {
-            "GET"   -> .all
-            "POST"  -> .add(request.body)?
-            ...verb -> NotAllowed(verb)?
+            "GET"  -> .all
+            "POST" -> .add(request.body)?
+            ...    -> NotAllowed(request.verb)?
         }
 
         (0 = "", 1 = "notes", 2 = written) -> {
@@ -87,7 +87,7 @@ State: (
                 )?
 
                 "DELETE" -> .remove(id)?
-                ...verb  -> NotAllowed(verb)?
+                ...      -> NotAllowed(request.verb)?
             }
         }
 

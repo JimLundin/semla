@@ -5,7 +5,7 @@ from terminal import Print!
 Sticks: (
     ...Int
 
-    .moves = (1..4)
+    .moves = (0 = 1, 1 = 2, 2 = 3)
         .pick((_, n) -> n <= this?)
         .change((_, n) -> Sticks(this - n))
 

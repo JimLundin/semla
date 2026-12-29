@@ -45,8 +45,8 @@ line = n -> {
 
 skip = n -> {
     page = match load(n) {
-        Down?     -> 7
-        ...other? -> "{other:?}"
+        Down?         -> 7
+        Status(code)? -> "Status({code})"
     }
     page
 }

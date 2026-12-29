@@ -186,7 +186,17 @@ lines = (
 )
 
 export main = () -> {
-    empty = Board((0..9).change((_, _) -> Free))
+    empty = Board((
+        0 = Free
+        1 = Free
+        2 = Free
+        3 = Free
+        4 = Free
+        5 = Free
+        6 = Free
+        7 = Free
+        8 = Free
+    ))
     empty.play!(Cross)
     all = empty.tally(Nought, Cross)
     Print!("{all.games} games, won {all.won}, lost {all.lost}")

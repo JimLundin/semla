@@ -1,14 +1,14 @@
 # Taking maps apart and putting them together with ...
 from terminal import Print!
 
-first = items -> match items {
-    ()              -> "empty"?
-    (_ = item, ...) -> item
+first = items -> {
+    row = items.take or "empty"?
+    row.value
 }
 
-last = items -> match items {
-    ()                  -> "empty"?
-    (_ = item, ...rest) -> last(rest) or item
+last = items -> {
+    row = items.take or "empty"?
+    last(row.rest) or row.value
 }
 
 # a map is in the order of its keys
@@ -34,19 +34,19 @@ run = line -> match words(line) {
 }
 
 told = words -> match words {
-    (_ = command) -> "only {command}"
+    (0 = command) -> "only {command}"
+    ()            -> "nothing"
 
-    ...(_ = command, ...names) -> {
-        count = names.len
+    ... -> {
+        command = words.first or ""
+        names = words.skip(1)
         joined = names.join("+")
-        "{command} with {count}: {joined}"
+        "{command} with {names.len}: {joined}"
     }
-
-    () -> "nothing"
 }
 
 ends = other -> match other {
-    (_ = a, _ = c, ...rest) -> {
+    (0 = a, 1 = c, ...rest) -> {
         b = last(rest) or c
         n = c + rest.sum - b
         "{a} and {b} around {n}"

@@ -3,16 +3,11 @@
 Number: (
     # 12.5.decimals(2) is "12.50"
     .decimals = places -> {
-        range = 0..places
-        scale = range.fold(1, (so_far, _, _) -> so_far * 10)
-        scaled = this * scale
+        scaled = this * power(places)
         rounded = scaled.round
         size = rounded.abs
         digits = "{size}"
-        missing = 0..places + 1 - digits.len
-        padded =
-            missing.fold(digits, (text, _, _) -> "0{text}")
-        signs = padded.chars
+        signs = pad(digits, places + 1).chars
         whole = signs.keep(signs.len - places).join("")
         rest = signs.skip(signs.len - places).join("")
         minus = if rounded < 0 then "-" else ""
@@ -21,3 +16,11 @@ Number: (
             else "{minus}{whole}.{rest}"
     }
 )
+
+# 10 * 10 * .., as often as n says
+power = n -> if n > 0 then 10 * power(n - 1) else 1
+
+# with zeros in front, until it is long enough
+pad = (digits, size) -> if digits.len < size
+    then pad("0{digits}", size)
+    else digits
