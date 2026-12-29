@@ -35,10 +35,11 @@ Map: (
     })?
 
     # what passes a test
-    .pick = test -> this.fold!((), (kept, key, item) ->
-        if test!(key, item)
-        then kept.put(key, item)
-        else kept
+    .pick = test -> this.fold!(
+        ()
+        (kept, key, item) -> if test!(key, item)
+            then kept.put(key, item)
+            else kept
     )
 
     # does something for every key
@@ -80,8 +81,10 @@ Map: (
         row -> {
             rest = row.rest
             if n > 0
-            then rest.keep(n - 1).put(row.key, row.value)
-            else ()
+                then rest
+                    .keep(n - 1)
+                    .put(row.key, row.value)
+                else ()
         }
 
         ? -> ()

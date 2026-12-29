@@ -60,11 +60,11 @@ single = tokens -> {
         Sign("(") -> {
             inside = sums(row.rest)?
             if next_name(inside.rest) == ")"
-            then (
-                .value = inside.value
-                .rest  = inside.rest.skip(1)
-            )
-            else "a ) is missing"?
+                then (
+                    .value = inside.value
+                    .rest  = inside.rest.skip(1)
+                )
+                else "a ) is missing"?
         }
 
         ...Sign(s) -> "did not expect {s}"?

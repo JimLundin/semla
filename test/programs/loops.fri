@@ -8,14 +8,12 @@ Item: (
     .price -> Int
 )
 
-fetch = url ->
-    if url == "up"
+fetch = url -> if url == "up"
     then (.text = "hello from {url}")
     else "down"?
 
 fetch_retry = (tries, url) -> match fetch(url) {
-    problem? ->
-        if tries > 1
+    problem? -> if tries > 1
         then fetch_retry(tries - 1, url)?
         else problem?
 }
@@ -50,8 +48,7 @@ gcd = (a, b) -> match a % b {
     ?    -> a
 }
 
-squares_from = n ->
-    if n * n >= 50
+squares_from = n -> if n * n >= 50
     then ()
     else squares_from(n + 1).put(n, n * n)
 

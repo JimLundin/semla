@@ -27,10 +27,10 @@ Order: (
     )
 
     .send = (product, sent) -> {
-        lines = .lines.change((_, line) ->
-            if line.product == product
-            then Line(.delivery = sent, ...line)
-            else line
+        lines = .lines.change(
+            (_, line) -> if line.product == product
+                then Line(.delivery = sent, ...line)
+                else line
         )
         Order(.lines = lines, ...this)
     }
@@ -91,8 +91,7 @@ Delivery: (
     }
 
     .delay = (tracking, days) -> match this {
-        Sent(parcel) ->
-            if parcel.tracking == tracking
+        Sent(parcel) -> if parcel.tracking == tracking
             then Sent(
                 .days = parcel.days + days
                 ...parcel

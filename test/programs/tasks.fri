@@ -40,8 +40,7 @@ State: (
         known =
             .tasks.pick((_, task) -> task.id == id?)
         known.len > 0 or "there is no task {id}"?
-        tasks = .tasks.change((_, task) ->
-            if task.id == id
+        tasks = .tasks.change((_, task) -> if task.id == id
             then Task(.progress = Done, ...task)
             else task
         )
@@ -87,8 +86,7 @@ read_command = line -> {
     rest = words.skip(1).join(" ")
     name = words.first or ""
     match name {
-        "add" ->
-            if rest == ""
+        "add" -> if rest == ""
             then "add needs a title"?
             else Add(rest)
 

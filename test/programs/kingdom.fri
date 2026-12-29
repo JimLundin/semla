@@ -82,15 +82,14 @@ Work: (
         Building(project) -> {
             left = project.left - project.crew
             if left <= 0
-            then Idle
-            else Building(
-                .left = left
-                ...project
-            )
+                then Idle
+                else Building(
+                    .left = left
+                    ...project
+                )
         }
 
-        Training(course) ->
-            if course.left <= 1
+        Training(course) -> if course.left <= 1
             then Idle
             else Training(
                 .left = course.left - 1

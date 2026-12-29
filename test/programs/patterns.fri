@@ -47,8 +47,7 @@ again = n -> match load(n) {
 some = n -> match load(n) {
     Status(404)? -> 0
 
-    ...why? ->
-        if why == Down or why == Text("bad")
+    ...why? -> if why == Down or why == Text("bad")
         then -1
         else 1
 }

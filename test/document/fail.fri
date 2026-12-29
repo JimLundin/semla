@@ -17,8 +17,7 @@ Delivery: {
     Sent(String)
 }
 
-load = name ->
-    if name == "a"
+load = name -> if name == "a"
     then "text"
     else Status(name.len)?
 

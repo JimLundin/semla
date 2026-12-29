@@ -34,8 +34,7 @@ Board: (
         others.len == 0?
     }
 
-    .moves =
-        if .lost
+    .moves = if .lost
         then ()
         else .cells
             .pick((_, cell) -> cell == Free?)

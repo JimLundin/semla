@@ -17,15 +17,15 @@ export Stock: (
     .take = (name, n) -> {
         found = .find(name) or Unknown?
         if found.count < n
-        then Short(found.count)?
-        else Stock(.change((_, item) ->
-            if item.name == name
-            then Item(
-                .count = item.count - n
-                ...item
-            )
-            else item
-        ))
+            then Short(found.count)?
+            else Stock(.change(
+                (_, item) -> if item.name == name
+                    then Item(
+                        .count = item.count - n
+                        ...item
+                    )
+                    else item
+            ))
     }
 
     .value = {

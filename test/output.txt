@@ -351,6 +351,34 @@ no: a byte is a whole number from 0 to 255
 8
 same
 
+--- document/c_change.fri
+Change(.after = 30, .before = 35)
+Change(.after = "tea", .before = "chai")
+
+--- document/c_effect.fri
+120
+108
+
+--- document/c_fail.fri
+4 left
+sold out
+no cola here
+0
+
+--- document/c_map.fri
+20 15
+("cola" = 30, "tea" = 40)
+3 things cost 80 kr
+
+--- document/c_order.fri
+1: card 42
+2: cash
+Card(42)
+
+--- document/c_type.fri
+20 27.5 24.75
+Drink(.name = "tea", .size = Large)
+
 --- document/cell.fri
 2
 word: chai

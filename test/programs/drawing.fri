@@ -6,10 +6,10 @@ Drawing: (
     .layers -> Int -> Layer ?
 
     .on_layer = (name, step) -> {
-        layers = .layers.change((_, layer) ->
-            if layer.name == name
-            then layer.change(step)
-            else layer
+        layers = .layers.change(
+            (_, layer) -> if layer.name == name
+                then layer.change(step)
+                else layer
         )
         Drawing(.layers = layers, ...this)
     }

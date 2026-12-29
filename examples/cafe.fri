@@ -43,8 +43,8 @@ Shelf: (
     .sell = drink -> {
         left = this(drink.name) or 0
         if left < drink.count
-        then SoldOut(.name = drink.name, .left = left)?
-        else .put(drink.name, left - drink.count)
+            then SoldOut(.name = drink.name, .left = left)?
+            else .put(drink.name, left - drink.count)
     }
 
     .sell_all = drinks -> {

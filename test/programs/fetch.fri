@@ -4,8 +4,7 @@ from terminal import Print!
 
 # tries again until it works; the last error is passed on
 retry = (tries, step) -> match step!() {
-    problem? ->
-        if tries > 1
+    problem? -> if tries > 1
         then retry!(tries - 1, step)?
         else problem?
 }

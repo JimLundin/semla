@@ -137,8 +137,7 @@ h = (
 Size: {
   Small, Large }
 >>>
-f = a ->
-    if a > 0
+f = a -> if a > 0
     then "more"
     else "none"
 g = xs -> match xs(1) {
@@ -160,12 +159,10 @@ h = a ->
   if a > 0 then "more"
   else "none"
 >>>
-f = a ->
-    if a > 0
+f = a -> if a > 0
     then "more"
     else "none"
-h = a ->
-    if a > 0
+h = a -> if a > 0
     then "more"
     else "none"
 
@@ -206,8 +203,7 @@ g = xs -> xs.pick((_, x) -> x.something_long_to_look_at(b) > 1000 and x.another_
 h = xs -> xs.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
 i = (first, second) -> match first.something_long(second) { answer -> answer + 1, why? -> 0, Ask!(_) -> 5 }
 >>>
-f = (a, b) ->
-    if a.something_long_to_look_at(b) > 1000
+f = (a, b) -> if a.something_long_to_look_at(b) > 1000
     then a.another_long_thing(b)
     else b.and_the_last_long_thing(a)
 g = xs -> xs.pick((_, x) ->
@@ -320,8 +316,7 @@ f = (first, second) -> {
     costs.each!((person, bill) ->
         Print!("{person} pays {bill} kr")
     )
-    kind =
-        if costs.sum > 100 and first > 10
+    kind = if costs.sum > 100 and first > 10
         then "a lot of money"
         else "not that much"
     costs
@@ -414,8 +409,7 @@ f = () -> add(
     a_long_name_for_a_function(2, 3)
     a_long_name_for_a_function(4, 5)
 )
-g = x ->
-    if x > 1
+g = x -> if x > 1
     then "a text that takes some room here" # more
     else "another text that takes room"
 
@@ -465,8 +459,11 @@ h = n -> {
     }?
     y = (match g(n) { A? -> 0 }) or ?
     if n > 1
-    then match g(n) { A? -> 1 }?
-    else match g(n) { a_long_name -> a_long_name, A? -> 1 }?
+        then match g(n) { A? -> 1 }?
+        else match g(n) {
+            a_long_name -> a_long_name
+            A?          -> 1
+        }?
 }
 
 --- a type with labels and keys

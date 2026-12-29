@@ -240,11 +240,10 @@ export main = () -> {
     }
     match from_text(game.to_text) {
         again -> {
-            same =
-                if Game(
-                    .gate = Open
-                    ...again
-                ) == game
+            same = if Game(
+                .gate = Open
+                ...again
+            ) == game
                 then "true"
                 else "false"
             Print!(same)

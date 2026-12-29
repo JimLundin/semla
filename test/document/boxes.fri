@@ -10,8 +10,7 @@ packed = (eggs, size) -> {
 # what one box costs, or 0 when there are none
 each = (total, boxes) -> total / boxes or 0
 
-judged = (total, boxes) ->
-    if total / boxes > 30
+judged = (total, boxes) -> if total / boxes > 30
     then "dear"
     else "not dear"
 

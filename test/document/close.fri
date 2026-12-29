@@ -10,8 +10,8 @@ Connection: (
     .ask = sql -> {
         Print!("  ask {sql}")
         if sql == "bad"
-        then "the query failed"?
-        else "row from {.name}"
+            then "the query failed"?
+            else "row from {.name}"
     }
 
     .close = () -> Print!("close {.name}")

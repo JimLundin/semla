@@ -61,22 +61,21 @@ Balances: (
         match last.first {
             high -> {
                 low = sorted.first or high
-                amount =
-                    if -low.sum < high.sum
+                amount = if -low.sum < high.sum
                     then -low.sum
                     else high.sum
                 left = this
                     .change(low.name, amount)
                     .change(high.name, -amount)
                 if high.sum == 0
-                then ()
-                else left
-                    .settle(step + 1)
-                    .put(step, (
-                        .payer  = low.name
-                        .payee  = high.name
-                        .amount = amount
-                    ))
+                    then ()
+                    else left
+                        .settle(step + 1)
+                        .put(step, (
+                            .payer  = low.name
+                            .payee  = high.name
+                            .amount = amount
+                        ))
             }
 
             ? -> ()

@@ -1,0 +1,25 @@
+from terminal import Print!
+
+Shelf: String -> Int ?
+Problem: { Unknown(String), SoldOut }
+
+taken = (shelf, name) -> {
+    left = shelf(name) or Unknown(name)?
+    if left > 0 then left - 1 else SoldOut?
+}
+
+say = (shelf, name) -> match taken(shelf, name) {
+    left -> "{left} left"
+
+    Unknown(what)? -> "no {what} here"
+    SoldOut?       -> "sold out"
+}
+
+export main = () -> {
+    shelf = Shelf("tea" = 5, "pie" = 0)
+    Print!(say(shelf, "tea"))
+    Print!(say(shelf, "pie"))
+    Print!(say(shelf, "cola"))
+    count = taken(shelf, "pie") or 0
+    Print!("{count}")
+}
