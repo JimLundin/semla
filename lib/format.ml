@@ -396,9 +396,7 @@ let last_function f opener =
   match List.rev (parts_of f opener) with
   | [] -> None
   | part :: _ ->
-      let is_row =
-        match kind f part with Dot | Number _ | Text | Minus | Capital _ -> true | _ -> false
-      in
+      let is_row = match kind f part with Dot | Number _ | Text | Minus | Capital _ -> true | _ -> false in
       let is_arrow token = f.within.(token) = opener && kind f token = Gives && f.body_end.(token) = Some stop in
       if is_row then None else List.find_opt is_arrow (between part (stop - 1))
 
