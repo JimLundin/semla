@@ -1,1 +1,1 @@
-export get!: String => String ? String
+export Get!: String -> String ? String

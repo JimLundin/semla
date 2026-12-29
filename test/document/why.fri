@@ -1,0 +1,17 @@
+from terminal import Print!
+
+first = x -> if x > 1 then x else "first"?
+
+second = x -> if x > 2 then x else "second"?
+
+show = x -> match first(x) and second(x) {
+    n    -> "{n}"
+    why? -> why
+}
+
+gone = x -> if not first(x) then "failed" else "went well"
+
+export main = () -> {
+    Print!("{show(1)} {show(2)} {show(3)}")
+    Print!("{gone(1)} {gone(2)}")
+}

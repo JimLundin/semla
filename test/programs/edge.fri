@@ -1,11 +1,17 @@
-import file
-import terminal
+from file import Write!
+from terminal import Print!
 
-save = text =>
+save = text -> {
     text != "" or "nothing to save"?
-    file.write!("a.txt", text)?
-export main = () =>
-    for _ -> text in (0 -> "hi", 1 -> "") then
-        when save!(text)
-        then terminal.print!("saved")
-        else problem => terminal.print!(problem)
+    Write!("a.txt", text)?
+}
+
+export main = () -> {
+    texts = (0 = "hi", 1 = "")
+    texts.each!((_, item) -> show!(item))
+}
+
+show = text -> match save!(text) {
+    ...      -> Print!("saved")
+    problem? -> Print!(problem)
+}

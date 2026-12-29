@@ -1,126 +1,171 @@
-import terminal
+from terminal import Print!
 
-// Patterns after `or` and `else`, in steps, in keys and
-// inside each other.
-Problem <-
+# Patterns after `or` and `else`, in steps, in keys and inside each other.
+Problem: {
     Down
-    Status -> Int
-    Text -> String
-Color <-
+    Status(Int)
+    Text(String)
+}
+
+Color: {
     Red
     Green
-Size <-
-    Low
-Reply <-
-    Good -> [Int] -> Color
-    Bad -> Problem
+}
 
-load = n =>
+Size: { Low }
+
+Problems: String -> Problem ?
+
+Reply: {
+    Good(Int -> Color ?)
+    Bad(Problem)
+}
+
+load = n -> {
     n != 0 or Down?
-    n != 2 or Status -> 500?
-    n != 3 or Text -> "bad"?
+    n != 2 or Status(500)?
+    n != 3 or Text("bad")?
     n
+}
 
-one = n =>
-    when load(n)
-    else
-        Down => 0
-        ...  => 9
-chain = n =>
-    when load(n)
-    else
-        Down        => 1
-        Status -> c => c
-        ...why      => "{why:?}"
-again = n =>
-    when load(n)
-    else
-        Down => load(n + 5) or 7
-        ...  => 7
-some = n =>
-    when load(n)
-    else
-        Status -> 404 => 0
-        ...why =>
-            when why == Down or why == Text -> "bad"
-            then -1
-            else 1
-partly = n =>
-    when load(n)
-    else
-        Down     => Status -> 1?
-        ...other => other?
-piped = n =>
-    x =
-        when load(n)
-        else
-            Down => 1
-            ...  => 2
+one = n -> match load(n) {
+    Down? -> 0
+    ?     -> 9
+}
+
+chain = n -> match load(n) {
+    Down?      -> 1
+    Status(c)? -> c
+
+    Text(text)? -> {
+        why = Text(text)
+        "{why:?}"
+    }
+}
+
+again = n -> match load(n) {
+    Down? -> load(n + 5) or 7
+    ?     -> 7
+}
+
+some = n -> match load(n) {
+    why? -> weight(why)
+}
+
+weight = why -> match why {
+    Status(404) -> 0
+    Down        -> -1
+    Text("bad") -> -1
+    ...         -> 1
+}
+
+partly = n -> match load(n) {
+    Down? -> Status(1)?
+}?
+
+piped = n -> {
+    x = match load(n) {
+        Down? -> 1
+        ?     -> 2
+    }
     x * 2
+}
 
-shape = line =>
-    (0 -> a, 1 -> b) = line.split(",")
+shape = line -> {
+    (0 = a, 1 = b) = line.split(",")
         or line.split(";")
         or "{line} has no two parts"?
-    "{a}{b.len()}"
+    "{a}{b.len}"
+}
 
-pair = line =>
-    (0 -> _, 1 -> b) = line.split(",")?
+pair = line -> {
+    (0 = _, 1 = b) = line.split(",")?
     b
+}
 
-value = (map, key) =>
-    Status -> n = map[key] or "none"?
+value = (map, key) -> {
+    Status(n) = map(key) or "none"?
     n
+}
 
-typed = v =>
-    n: Int = v or 0
+typed = v -> {
+    n = v
     n + 1
+}
 
-deep = r => when r then
-    Good -> ([_] -> Red, ...) => "starts red"
-    Good -> (0 -> Green, 1 -> _) => "ends green"
-    Bad -> Status -> 404 => "not found"
-    Bad -> Down => "down"
-    ... => "else"
+deep = r -> match r {
+    Good(0 = Red, ...)     -> "starts red"
+    Good(0 = Green, 1 = _) -> "ends green"
+    Bad(Status(404))       -> "not found"
+    Bad(Down)              -> "down"
+    ...                    -> "else"
+}
 
-counted = counts => for [Red] -> n in counts
-second = xs => for 1 -> x in xs
-whole = n => when n > 9 then n else Low?
-als = n =>
-    when whole(n) then x => x else Low => 0
+counted = counts -> counts.pick((color, _) -> color == Red?)
 
-all = n => one(n)
-told = f =>
-    when f() else why => "[{why}]"
+second = xs -> xs.pick((i, _) -> i == 1?)
 
-export main = () =>
-    ones = for [i] -> n in 0..4 then [i] -> all(n)
-    chains = for [i] -> n in 0..4 then [i] -> chain(n)
-    agains = for [i] -> n in 0..4 then [i] -> again(n)
-    somes = for [i] -> n in 0..4 then [i] -> some(n)
-    partlys = for [i] -> n in 0..2 then
-        [i] -> when partly(n) else why => why
-    pipeds = for [i] -> n in 0..4 then [i] -> piped(n)
-    terminal.print!("{ones:?} {chains:?} {agains:?}")
-    terminal.print!("{somes:?} {partlys:?} {pipeds:?}")
-    a = told(() => shape("a;bc")?)
-    b = told(() => shape("abc")?)
+whole = n -> if n > 9 then n else Low?
+
+als = n -> match whole(n) {
+    x    -> x
+    Low? -> 0
+}
+
+all = n -> one(n)
+
+told = f -> match f() {
+    why? -> "[{why}]"
+}
+
+export main = () -> {
+    numbers = (0 = 0, 1 = 1, 2 = 2, 3 = 3)
+    ones = numbers.change((_, item) -> all(item))
+    chains = numbers.change((_, item) -> chain(item))
+    agains = numbers.change((_, item) -> again(item))
+    somes = numbers.change((_, item) -> some(item))
+    partlys =
+        (0 = 0, 1 = 1).change((_, n) -> match partly(n) {
+            why? -> why
+        })
+    pipeds = numbers.change((_, item) -> piped(item))
+    Print!("{ones:?} {chains:?} {agains:?}")
+    Print!("{somes:?} {partlys:?} {pipeds:?}")
+    a = told(() -> shape("a;bc")?)
+    b = told(() -> shape("abc")?)
     c = pair("x,y") or "nothing"
     d = pair("x") or "nothing"
-    map = ("a" -> Status -> 3, "b" -> Down)
-    e =
-        for [i] -> key in (0 -> "a", 1 -> "b", 2 -> "c")
-        then [i] -> value(map, key) or 0
-    terminal.print!("{a} {b} {c} {d} {e:?} {typed(4)}")
-    f =
-        for [i] -> r in (
-            0 -> Good -> (0 -> Red)
-            1 -> Good -> (0 -> Green, 1 -> Red)
-            2 -> Bad -> Status -> 404
-            3 -> Bad -> Down
-            4 -> Good -> ()
+    map = Problems(
+        "a" = Status(3)
+        "b" = Down
+    )
+    wanted = (
+        0 = "a"
+        1 = "b"
+        2 = "c"
+    )
+    e = wanted.change((_, key) -> value(map, key) or 0)
+    Print!("{a} {b} {c} {d} {e:?} {typed(4)}")
+    results = (
+        0 = Good(0 = Red)
+
+        1 = Good(
+            0 = Green
+            1 = Red
         )
-        then [i] -> deep(r)
-    colors = counted(([Red] -> 3, [Green] -> 4))
-    s = second((0 -> 5, 1 -> 6))
-    terminal.print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")
+
+        2 = Bad(Status(404))
+        3 = Bad(Down)
+        4 = Good()
+    )
+    f = results.change((_, item) -> deep(item))
+    colors = counted((
+        Red   = 3
+        Green = 4
+    ))
+    s = second((
+        0 = 5
+        1 = 6
+    ))
+    Print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")
+}

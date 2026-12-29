@@ -1,140 +1,203 @@
-// Noughts and crosses. The computer looks at every possible
-// game.
-import terminal
+# Noughts and crosses. The computer looks at every possible game.
+from terminal import Print!
 
-Cell <-
-    Free
-    Cross
-    Nought
+Cell: (
+    ...{
+        Free
+        Cross
+        Nought
+    }
 
-Cell.other =
-    Cross => Nought
-    ...   => Cross
+    .other = match this {
+        Cross -> Nought
+        ...   -> Cross
+    }
 
-Cell.sign =
-    Free   => "."
-    Cross  => "x"
-    Nought => "o"
+    .sign = match this {
+        Free   -> "."
+        Cross  -> "x"
+        Nought -> "o"
+    }
+)
 
-Outcome <-
-    Won -> Cell
+Outcome: {
+    Won(Cell)
     Draw
     Going
+}
 
-Board -> [Int] -> Cell
+Board: (
+    ...Int -> Cell ?
 
-Board.cell = (board, spot) =>
-    board[spot] or Free
+    .cell = spot -> this(spot) or Free
 
-Board.place = (board, spot, player) =>
-    Board -> ([spot] -> player, ...board)
+    .place = (spot, player) -> .put(spot, player)
 
-Board.free = board =>
-    for [spot] -> Free in board then [spot] -> spot
+    .free = this
+        .pick((_, mark) -> mark == Free?)
+        .change((spot, _) -> spot)
 
-Board.outcome = board =>
-    rows =
-        for [j] -> line in lines
-        then [j] ->
-            for [k] -> i in line
-            then [k] -> board.cell(i)
+    # the same mark three times, and not a free cell
+    .outcome = {
+        marks = lines.change((_, line) ->
+            line.change((_, i) -> .cell(i))
+        )
+        winners = marks
+            .pick((_, item) -> full(item)?)
+            .change((_, row) -> row(0) or Free)
+        match winners.first {
+            winner -> Won(winner)
 
-    winners =
-        for [i] -> row in rows
-            and [j] -> mark in (0 -> Cross, 1 -> Nought)
-        when row == (0 -> mark, 1 -> mark, 2 -> mark)
-        then [(i -> i, j -> j)] -> mark
-    when winners then
-        ([_] -> winner, ...) => Won -> winner
-        () =>
-            when board.free().len() == 0
-            then Draw
-            else Going
+            ? -> if .free.len == 0
+                then Draw
+                else Going
+        }
+    }
 
-Board.score = (board, player) => when board.outcome() then
-    Won -> winner => when winner == player then 1 else -1
-    Draw => 0
-    Going =>
-        reply = board.best(player)
-        reply.score
+    .score = player -> match .outcome {
+        Won(winner) -> if winner == player then 1 else -1
+        Draw        -> 0
 
-Board.best = (board, player) =>
-    tried =
-        for _ -> spot in board.free()
-        from found = (spot -> -1, score -> -2)
-        then best ->
-            when found.score == 1
-            then found
-            else board.better(player, spot, found)
-    tried.best
+        Going -> {
+            reply = .best(player)
+            reply.score
+        }
+    }
 
-Board.better = (board, player, spot, found) =>
-    mine = -board.place(spot, player).score(player.other())
-    when mine > found.score
-    then (spot -> spot, score -> mine)
-    else found
+    .best = player -> .best_of(
+        player
+        .free
+        (.spot = -1, .score = -2)
+    )
 
-Board.draw = board =>
-    signs =
-        for [spot] -> mark in board
-        when spot == 2 or spot == 5
-        then [spot] -> "{mark.sign()}/"
-        else [spot] -> mark.sign()
-    signs.join("")
+    # goes through the spots until it finds one that wins
+    .best_of = (player, spots, found) -> spots.fold(
+        found
+        (best, _, spot) -> if best.score == 1
+            then best
+            else .better(player, spot, best)
+    )
 
-// every way the other player can answer; counts how the
-// games ended for the computer
-Board.tally = (board, computer, turn) =>
-    when board.outcome() then
-        Won -> winner =>
-            won = when winner == computer then 1 else 0
-            (games -> 1, won -> won, lost -> 1 - won)
-        Draw => (games -> 1, won -> 0, lost -> 0)
-        Going =>
-            when turn == computer then
-                board.place(board.best(turn).spot, turn)
-                    .tally(computer, turn.other())
-            else
-                board.tally_next(computer, turn)
+    .better = (player, spot, found) -> {
+        mine = -this
+            .place(spot, player)
+            .score(player.other)
+        if mine > found.score
+            then (.spot = spot, .score = mine)
+            else found
+    }
 
-add = (a, b) => (
-    games -> a.games + b.games
-    won   -> a.won + b.won
-    lost  -> a.lost + b.lost
+    .draw = {
+        signs = .change((spot, mark) ->
+            "{mark.sign}{line_end(spot)}"
+        )
+        signs.join("")
+    }
+
+    # every way the other player can answer; counts how the games ended for the computer
+    .tally = (computer, turn) -> match .outcome {
+        Won(winner) -> {
+            won = if winner == computer then 1 else 0
+            (
+                .games = 1
+                .won   = won
+                .lost  = 1 - won
+            )
+        }
+
+        Draw -> (
+            .games = 1
+            .won   = 0
+            .lost  = 0
+        )
+
+        Going -> if turn == computer
+            then this
+                .place(
+                    .best(turn).spot
+                    turn
+                )
+                .tally(computer, turn.other)
+            else .tally_next(computer, turn)
+    }
+
+    .tally_next = (computer, turn) -> {
+        none = (
+            .games = 0
+            .won   = 0
+            .lost  = 0
+        )
+        this
+            .free
+            .fold(none, (sum, _, spot) -> {
+                next = .place(spot, turn)
+                add(
+                    sum
+                    next.tally(
+                        computer
+                        turn.other
+                    )
+                )
+            })
+    }
+
+    .play = turn -> match .outcome {
+        Going -> {
+            choice = .best(turn)
+            next = .place(choice.spot, turn)
+            Print!(next.draw)
+            next.play!(turn.other)
+        }
+
+        ... -> ()
+    }
 )
 
-Board.tally_next = (board, computer, turn) =>
-    games =
-        for _ -> spot in board.free()
-        from sum = (games -> 0, won -> 0, lost -> 0)
-        then all -> add(
-            sum
-            board.place(spot, turn)
-                .tally(computer, turn.other())
-        )
-    games.all
+full = row -> {
+    first = row(0)?
+    first != Free?
+    row == (
+        0 = first
+        1 = first
+        2 = first
+    )?
+}
 
-Board.play = (board, turn) => when board.outcome() then
-    Going =>
-        choice = board.best(turn)
-        next = board.place(choice.spot, turn)
-        terminal.print!(next.draw())
-        next.play!(turn.other())
-    ... => ()
+line_end = spot -> match spot {
+    2 | 5 -> "/"
+    ...   -> ""
+}
+
+add = (a, b) -> (
+    .games = a.games + b.games
+    .won   = a.won + b.won
+    .lost  = a.lost + b.lost
+)
 
 lines = (
-    0 -> (0 -> 0, 1 -> 1, 2 -> 2)
-    1 -> (0 -> 3, 1 -> 4, 2 -> 5)
-    2 -> (0 -> 6, 1 -> 7, 2 -> 8)
-    3 -> (0 -> 0, 1 -> 3, 2 -> 6)
-    4 -> (0 -> 1, 1 -> 4, 2 -> 7)
-    5 -> (0 -> 2, 1 -> 5, 2 -> 8)
-    6 -> (0 -> 0, 1 -> 4, 2 -> 8)
-    7 -> (0 -> 2, 1 -> 4, 2 -> 6)
+    0 = (0 = 0, 1 = 1, 2 = 2)
+    1 = (0 = 3, 1 = 4, 2 = 5)
+    2 = (0 = 6, 1 = 7, 2 = 8)
+    3 = (0 = 0, 1 = 3, 2 = 6)
+    4 = (0 = 1, 1 = 4, 2 = 7)
+    5 = (0 = 2, 1 = 5, 2 = 8)
+    6 = (0 = 0, 1 = 4, 2 = 8)
+    7 = (0 = 2, 1 = 4, 2 = 6)
 )
 
-export main = () =>
-    empty = Board -> for [j] -> i in 0..9 then [j] -> Free
+export main = () -> {
+    empty = Board((
+        0 = Free
+        1 = Free
+        2 = Free
+        3 = Free
+        4 = Free
+        5 = Free
+        6 = Free
+        7 = Free
+        8 = Free
+    ))
     empty.play!(Cross)
     all = empty.tally(Nought, Cross)
-    terminal.print!("{all.games} games, won {all.won}, lost {all.lost}")
+    Print!("{all.games} games, won {all.won}, lost {all.lost}")
+}

@@ -1,16 +1,19 @@
-import terminal
+from terminal import Print!
 
-count = words =>
-    for _ -> word in words
-    from count = 0
-    then [word] -> count + 1
+count = words -> words
+    .group((_, word) -> word)
+    .change((_, same) -> same.len)
 
-export main = () =>
+export main = () -> {
     text = "the cat and the dog and the bird"
     counts = count(text.split(" "))
-    words =
-        for [word] -> n in counts
-        then [word] -> (word -> word, n -> n)
-    ranked = words.sort((a, b) => a.n > b.n?)
-    for _ -> one in ranked.keep(2) then
-        terminal.print!("{one.word}: {one.n}")
+    words = counts.change((word, count) ->
+        (.word = word, .count = count)
+    )
+    ranked = words.sort((a, b) -> a.count > b.count?)
+    ranked
+        .keep(2)
+        .each!((_, one) ->
+            Print!("{one.word}: {one.count}")
+        )
+}

@@ -2,27 +2,23 @@
 
 open Syntax
 
-type body_is = Arms_body | Held_body  (** the parts of a value, after [->] *) | Other_body
+(** What stands after a [=] or a [->] that has a value on its right: up to but not including the token [stop]. *)
+type body = { opener : int; stop : int }
 
-(** What stands after a token such as [=>] or [then], up to but not including the token [stop]. *)
-type body = { opener : int; stop : int; kind : body_is }
-
-(** A [when] or a [for], as places in the list of tokens. *)
-type head = {
+(** An [if], as places in the list of tokens. *)
+type question = {
   start : int;
-  parts : int list;  (** the [from] and the [when] of a [for] *)
-  ands : int list;
-  words : int list;  (** its [then], [else] and [with], as they were written *)
+  words : int list;  (** its [then] and [else] *)
   stop : int;  (** the first token after it *)
 }
 
 type marks = {
   tight_before : bool array;  (** no space before this token, such as the [(] of a call *)
   tight_after : bool array;
-  mutable heads : head list;
+  spare : bool array;  (** brackets that say nothing, as in [(line) -> ..] *)
+  mutable questions : question list;
   mutable bodies : body list;
-  mutable maps : body list;  (** the same for the [(] of a map *)
-  mutable steps : int list;  (** the tokens that start a line in a body or in the file *)
+  mutable fills : int list;  (** where the rows start that a type fills in *)
 }
 
 type parsed = { items : item list; lexed : Lexer.t; layout : Layout.t; marks : marks }

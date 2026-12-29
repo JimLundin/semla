@@ -1,27 +1,22 @@
-// Finds the best move in any game for two players that has
-// an end.
+# Finds the best move in any game for two players that has an end.
+#
+# A game has `.moves`, the game after each move, empty when the game is over. It has `.result` too, for the player
+# whose turn it is when the game is over: 1 won, 0 draw, -1 lost.
 
-// the game after each move; empty when the game is over
-export moves: This => [Int] -> This
+export score = game -> match game.moves.take {
+    row -> row.rest.fold(
+        -score(row.value)
+        (top, _, next) -> higher(top, -score(next))
+    )
 
-// for the player whose turn it is when the game is over: 1
-// won, 0 draw, -1 lost
-export result: This => Int
+    ? -> game.result
+}
 
-export score = game => when game.moves() then
-    () => game.result()
-    ([_] -> first, ...rest) =>
-        scores =
-            for _ -> next in rest
-            from top = -score(first)
-            then best -> higher(top, -score(next))
-        scores.best
+higher = (a, b) -> if b > a then b else a
 
-higher = (a, b) => when b > a then b else a
-
-// the best move leaves the other player with the lowest
-// score
-export best = game =>
+# the best move leaves the other player with the lowest score
+export best = game -> {
     ranked =
-        game.moves().sort((a, b) => score(a) < score(b)?)
-    ranked.first()?
+        game.moves.sort((a, b) -> score(a) < score(b)?)
+    ranked.first?
+}

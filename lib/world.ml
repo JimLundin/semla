@@ -4,7 +4,7 @@ type t = {
   print : string -> unit;
   read_line : unit -> (string, string) result;
   read_file : string -> (string, string) result;
-  write_file : string -> string -> (unit, string) result;
+  write_file : string -> string -> (unit, string) result;  (** also for bytes *)
   get : string -> (string, string) result;
   next_request : int -> (request option, string) result;  (** [None] ends the program *)
   answer : request -> status:int -> string -> unit;
@@ -23,24 +23,33 @@ let small what value =
   else Q.to_int n
 
 let or_fail = function Ok value -> value | Error reason -> raise (Failed (Text reason))
+let place_of value = match plain value with Place place -> place | _ -> impossible "something that is no place"
 
 let reach world ~file ~name arguments =
   match (file, name, arguments) with
-  | "terminal", "print", [ value ] ->
+  | "terminal", "Print", [ value ] ->
       world.print (show value);
       nothing
-  | "input", "line", [] -> Text (or_fail (world.read_line ()))
-  | "file", "read", [ name ] -> Text (or_fail (world.read_file (text name)))
-  | "file", "write", [ name; content ] ->
+  | "input", "Line", [] -> Text (or_fail (world.read_line ()))
+  | "file", "Read", [ name ] -> Text (or_fail (world.read_file (text name)))
+  | "file", "Write", [ name; content ] ->
       or_fail (world.write_file (text name) (text content));
       nothing
-  | "net", "get", [ address ] -> Text (or_fail (world.get (text address)))
-  | "server", "next", [ port ] -> (
+  | "file", "Write_bytes", [ name; content ] ->
+      or_fail (world.write_file (text name) (bytes content));
+      nothing
+  | "memory", "New", [ start ] -> Place (ref start)
+  | "memory", "Load", [ place ] -> !(place_of place)
+  | "memory", "Save", [ place; value ] ->
+      place_of place := value;
+      nothing
+  | "net", "Get", [ address ] -> Text (or_fail (world.get (text address)))
+  | "server", "Next", [ port ] -> (
       match world.next_request (small "a port" port) with
       | Error reason -> wrong reason
       | Ok None -> raise Ended
       | Ok (Some { verb; path; body }) -> record [ ("verb", Text verb); ("path", Text path); ("body", Text body) ])
-  | "server", "answer", [ request; status; body ] -> (
+  | "server", "Answer", [ request; status; body ] -> (
       match plain request with
       | Map { fields; _ } ->
           let field name = text (Must.some (Names.find_opt name fields) ~why:"a request has these fields") in

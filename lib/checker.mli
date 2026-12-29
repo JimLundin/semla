@@ -16,8 +16,12 @@ val arms_of : Syntax.expr -> Syntax.arm list option
 val code : State.checker -> int -> State.code
 val file_of : State.checker -> int -> int
 
-(** The functions, the values and the methods in a file, with unknown types for what they take. *)
+(** The functions, the values and what types fill in, in a file, with unknown types for what they take. *)
 val own_keys : State.checker -> int -> (State.key * Syntax.item) list
+
+(** The function that a type fills in for a label, if this is the key of such a label: [drink -> ..] in
+    [.sell = drink -> ..]. *)
+val inner_function : State.checker -> State.key -> State.key option
 
 (** Works out the whole program, and gives the places where the work starts. *)
 val everything : Program.t -> State.checker * State.key list

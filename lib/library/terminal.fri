@@ -1,1 +1,1 @@
-export print!: Number | String => ()
+export Print!: { Number, String } -> ()

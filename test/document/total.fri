@@ -1,0 +1,32 @@
+from terminal import Print!
+
+Color: {
+    Red
+    Green
+    Blue
+}
+
+# always answers
+Stock: Color -> Int
+
+# only for some colors
+Sale: Color -> Int ?
+
+short = (
+    Red   = "r"
+    Green = "g"
+    Blue  = "b"
+)
+
+export main = () -> {
+    stock = Stock(
+        Red   = 5
+        Green = 2
+        Blue  = 0
+    )
+    sale = Sale(Red = 3)
+    a = stock(Blue)
+    b = sale(Blue) or 10
+    less = Stock(Red = 4, ...stock)
+    Print!("{a} {b} {less(Red)} {short.len}")
+}

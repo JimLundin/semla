@@ -1,0 +1,25 @@
+from terminal import Print!
+from memory import Place, New!, Load!, Save!
+
+# a place with a name
+Cell(Item): (
+    .name  -> String
+    .place -> Place(Item)
+
+    .read  = () -> Load!(.place)
+    .write = value -> Save!(.place, value)
+)
+
+count = () -> {
+    next = Cell(.name = "next", .place = New!(1))
+    next.write!(next.read!() + 1)
+    next.read!()
+}
+
+export main = () -> {
+    Print!("{count()}")
+    word = Cell(.name = "word", .place = New!("tea"))
+    word.write!("chai")
+    now = word.read!()
+    Print!("{word.name}: {now}")
+}

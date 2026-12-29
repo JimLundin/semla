@@ -19,7 +19,9 @@
    %{dep:../test/programs/calc.fri}
    %{dep:../test/programs/adventure.fri}
    %{dep:../test/programs/crosses.fri}
-   %{dep:../test/programs/solve.fri})))
+   %{dep:../test/programs/solve.fri}
+   %{dep:../test/document/mixed.fri}
+   %{dep:../test/document/kingdom.fri})))
 
 (executable
  (name web)

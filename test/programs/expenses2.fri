@@ -1,105 +1,123 @@
-// Reads expenses from a file, turns them into kronor and
-// writes a summary.
-import file
-import net
-import terminal
+# Reads expenses from a file, turns them into kronor and writes a summary.
+from file import Read!, Write!
+from net import Get!
+from terminal import Print!
 
-Expense ->
-    day -> String
-    kind -> String
-    amount -> Int
-    currency -> String
+Expense: (
+    .day      -> String
+    .kind     -> String
+    .amount   -> Int
+    .currency -> String
+)
 
-LineError <-
-    Fields -> Int
-    Amount -> Int
+LineError: {
+    Fields(Int)
+    Amount(Int)
+}
 
-RateError <-
+RateError: {
     Offline
-    Unknown -> String
+    Unknown(String)
+}
 
-SaveError <-
-    NoFile -> String
+SaveError: {
+    NoFile(String)
     Full
+}
 
-read_line = (line, number) =>
-    (0 -> day, 1 -> kind, 2 -> written, 3 -> currency) =
-        line.split(",") or Fields -> number?
-    amount = written.to_int() or Amount -> number?
-    Expense -> (
-        day      -> day
-        kind     -> kind
-        amount   -> amount
-        currency -> currency
+read_line = (line, number) -> {
+    (0 = day, 1 = kind, 2 = written, 3 = currency) =
+        line.split(",") or Fields(number)?
+    amount = written.to_int or Amount(number)?
+    Expense(
+        .day      = day
+        .kind     = kind
+        .amount   = amount
+        .currency = currency
+    )
+}
+
+read_expenses = content -> {
+    lines = content.split("\n")
+    written = lines.pick((_, line) -> line != ""?)
+    written.change((i, line) -> read_line(line, i + 1)?)?
+}
+
+fetch_rate = currency -> {
+    page = Get!("rates/{currency}") or Offline?
+    page.to_int or Unknown(currency)?
+}
+
+fetch_rates = expenses -> {
+    currencies = expenses
+        .group((_, expense) -> expense.currency)
+        .change((currency, _) -> currency)
+    currencies.change!((_, item) -> fetch_rate!(item)?)?
+}
+
+totals = (expenses, rates) -> {
+    known = expenses.pick((_, expense) ->
+        rates(expense.currency)?
+    )
+    known
+        .group((_, expense) -> expense.kind)
+        .change((_, same) -> in_kronor(same, rates).sum)
+}
+
+in_kronor = (expenses, rates) ->
+    expenses.change((_, expense) ->
+        expense.amount * (rates(expense.currency) or 0)
     )
 
-read_expenses = content =>
-    for [at] -> line in content.split("\n")
-    when line != ""
-    then [at] -> read_line(line, at + 1)?
-
-fetch_rate = currency =>
-    page = net.get!("rates/{currency}") or Offline?
-    page.to_int() or Unknown -> currency?
-
-fetch_rates = expenses =>
-    currencies =
-        for _ -> e in expenses
-        from _ = ()
-        then [e.currency] -> ()
-    for [currency] -> _ in currencies
-    then [currency] -> fetch_rate!(currency)?
-
-totals = (expenses, rates) =>
-    for _ -> expense in expenses
-    when rates[expense.currency]
-    from sum = 0
-    then rate =>
-        [expense.kind] -> sum + expense.amount * rate
-
-summary = found =>
-    kinds =
-        for [kind] -> amount in found
-        then [kind] -> (kind -> kind, amount -> amount)
-    ranked = kinds.sort((a, b) => a.amount > b.amount?)
-    lines =
-        for [i] -> one in ranked
-        then [i] -> "{one.kind}: {one.amount} kr"
-    total = found.sum()
+summary = found -> {
+    kinds = found.change((kind, sum) ->
+        (.kind = kind, .sum = sum)
+    )
+    ranked = kinds.sort((a, b) -> a.sum > b.sum?)
+    lines = ranked.change((_, one) ->
+        "{one.kind}: {one.sum} kr"
+    )
+    total = found.sum
     each = lines.join("\n")
     "{each}\ntotal: {total} kr"
+}
 
-make_report = (from, to) =>
-    content = file.read!(from) or NoFile -> from?
+make_report = (source, target) -> {
+    content = Read!(source) or NoFile(source)?
     expenses = read_expenses(content)?
     rates = fetch_rates!(expenses)?
     report = summary(totals(expenses, rates))
-    file.write!(to, report) or Full?
+    Write!(target, report) or Full?
     report
+}
 
-show = name =>
-    text =
-        when make_report!("{name}.txt", "{name}-report.txt")
-        else
-            Fields -> line => "line {line} needs four parts"
-            Amount -> line =>
-                "line {line} has no whole amount"
-            Offline => "can't reach the rates"
-            Unknown -> currency => "no rate for {currency}"
-            NoFile -> path => "can't find {path}"
-            Full => "can't save the report"
-    terminal.print!("== {name}\n{text}")
+show = name -> {
+    text = match make_report!(
+        "{name}.txt"
+        "{name}-report.txt"
+    ) {
+        Fields(line)? -> "line {line} needs four parts"
+        Amount(line)? -> "line {line} has no whole amount"
+        Offline? -> "can't reach the rates"
+        Unknown(currency)? -> "no rate for {currency}"
+        NoFile(path)? -> "can't find {path}"
+        Full? -> "can't save the report"
+    }
+    Print!("== {name}\n{text}")
+}
 
-export main = () =>
+export main = () -> {
     months = (
-        0 -> "january"
-        1 -> "february"
-        2 -> "march"
-        3 -> "april"
-        4 -> "may"
+        0 = "january"
+        1 = "february"
+        2 = "march"
+        3 = "april"
+        4 = "may"
     )
-    for _ -> name in months then show!(name)
+    months.each!((_, item) -> show!(item))
+}
 
-test_reads_a_line = () =>
+test_reads_a_line = () -> {
     expense = read_line("3 jan,food,12,EUR", 1)?
     assert(expense.amount == 12)
+}

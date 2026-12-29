@@ -1,0 +1,17 @@
+from terminal import Print!
+
+Prices: String -> Int ?
+
+export main = () -> {
+    written = ("pie" = 45, "tea" = 20)
+    tea = written("tea")
+    prices = Prices(written).put("cola", 15)
+    cola = prices("cola") or 0
+    Print!("{tea} {cola}")
+
+    cheap = prices
+        .pick((_, price) -> price < 30?)
+        .change((_, price) -> price * 2)
+    Print!("{cheap:?}")
+    Print!("{prices.len} things cost {prices.sum} kr")
+}

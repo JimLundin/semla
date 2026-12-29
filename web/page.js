@@ -6,8 +6,8 @@ const $ = (id) => document.getElementById(id);
 
 const examples = {
   kiosk: { title: "Kiosk", about: "What is on the shelf, what it costs, and what was ordered.", files: { "kiosk.fri": null } },
-  words: { title: "Counting words", about: "One loop with `from` counts each word.", files: { "words.fri": null } },
-  channels: { title: "Values, failures and effects", about: "One `when` with `then`, `else` and `with`: `how_many!` is an effect, and each caller answers it.", files: { "channels.fri": null } },
+  words: { title: "Counting words", about: "`group` puts equal words together, and `change` counts them.", files: { "words.fri": null } },
+  channels: { title: "Values, failures and effects", about: "One `match` with an arm for a value, a failure with `?` and an effect with `!`.", files: { "channels.fri": null } },
   cafe: {
     title: "Café",
     about: "Reads orders from the three text files. Change them, and run it again.",
@@ -20,10 +20,12 @@ const examples = {
     files: { "adventure.fri": null },
   },
   crosses: { title: "Noughts and crosses", about: "Finds the best move with a solver that works for any game.", files: { "crosses.fri": null, "solve.fri": null } },
+  mixed: { title: "Labels and open keys", about: "`Cafe` has a name, and next to it a count for each thing it sells.", files: { "mixed.fri": null } },
+  kingdom: { title: "Kingdom", about: "A turn of a game. Players have cities, and cities have stores and work.", files: { "kingdom.fri": null } },
   own: {
     title: "Your own",
     about: "An empty start. It stays in this browser.",
-    files: { "main.fri": 'import terminal\n\nexport main = () =>\n    terminal.print!("Hello!")\n' },
+    files: { "main.fri": 'from terminal import Print!\n\nexport main = () -> {\n    Print!("Hello!")\n}\n' },
   },
 };
 
@@ -358,7 +360,7 @@ function pressed(event) {
   } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     const line = code.value.slice(0, code.selectionStart).split("\n").pop();
     const margin = /^ */.exec(line)[0];
-    const goesIn = /(=>|->|<-|=|\b(then|else|with)|\()$/.test(line.trimEnd());
+    const goesIn = /(=|->|\b(then|else)|[({])$/.test(line.trimEnd());
     event.preventDefault();
     type("\n" + margin + (goesIn ? "    " : ""));
   } else if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !letsTabOut) {

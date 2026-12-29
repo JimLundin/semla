@@ -2,7 +2,31 @@
 
 The Rostfri language, in OCaml: a parser, a formatter, a type checker and an interpreter.
 
-The specification is the document [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo). The rules for types are in [Rostfri, how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Rules that are marked Open there are built as they are written.
+This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
+
+```text
+from terminal import Print!
+
+# What the café sells
+Size: { Small, Large }
+
+Drink: (
+    .name -> String
+    .size -> Size = Small
+
+    .price = match .size {
+        Small -> 20
+        Large -> 27.5
+    }
+)
+
+export main = () -> {
+    tea = Drink(.name = "tea")
+    Print!("{tea.name}: {tea.price} kr")
+}
+```
+
+More are in `examples/`. Start with `rostfri run cafe.fri` in that folder, since it reads the text files there.
 
 ```text
 rostfri run FILE                run a program
@@ -25,7 +49,7 @@ dune test
 dune exec rostfri -- run FILE
 ```
 
-`dune install` puts `rostfri` where opam keeps its programs. A program that uses `net.get!` also needs `curl`. A server that a program starts can only be reached from the same computer.
+`dune install` puts `rostfri` where opam keeps its programs. A program that uses `net.Get!` also needs `curl`. A server that a program starts can only be reached from the same computer.
 
 ## The page
 
@@ -56,7 +80,7 @@ A program goes through these files in `lib/`, from top to bottom:
 | File | What it does |
 | --- | --- |
 | `lexer.ml` | cuts the text into tokens and comments |
-| `layout.ml` | turns new lines and indentation into tokens |
+| `layout.ml` | finds the new lines that say the same as a comma, and brackets that aren't closed |
 | `parser.ml` | builds the tree, one function for each rule of the grammar |
 | `syntax.ml` | the tree. Every expression has a number, so later stages can keep what they find out in tables |
 | `program.ml` | reads the imported files, and finds what every name means |
@@ -78,7 +102,7 @@ A program goes through these files in `lib/`, from top to bottom:
 | `diagnostic.ml`, `color.ml` | errors as they are shown, and the colors in a terminal, the same as in VS Code |
 | `tree.ml` | the tree as text |
 
-A failure in a program is an exception in OCaml, and what it does outside is an OCaml effect. So a `when` with `then`, `else` and `with` is one `match` in `interpreter.ml`.
+A failure in a program is an exception in OCaml, and what it does outside is an OCaml effect. So a `match` with arms for values, failures and effects is one `match` in `interpreter.ml`.
 
 ## The tests
 
@@ -123,27 +147,26 @@ The compiler on GitHub is built from OCaml's newest code once a day. So a check 
 `rostfri types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
 
 ```text
-Item -> (price -> Number)
-cheap = items«: [K] -> A» => for [key«: K»] -> item«: A» in items when item.price«: Number» < 50
-«cheap: [K] -> A => [K] -> A»
-«  where A has price -> Number»
+Item: (.price -> Number)
+
+cheap = items«: K -> A ?» -> items.pick((_, item«: A») -> item.price«: Number» < 50?)«: K -> A ?»
+«cheap: (K -> A ?) -> K -> A ?»
+«  where A has .price -> Number»
 ```
 
-`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `String ? NetError ! net.get` is written the same everywhere: what comes, how it can fail, and what it does outside. `? ()` is a failure without a reason. `..` in a type stands for what the checker didn't follow, and `! ..` depends on the function that is sent in.
+`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `String ? NetError ! net.Get` is written the same everywhere: what comes, how it can fail, and what it does outside. A `?` with nothing after it is a failure without a reason. A map that is written out has only its own keys, `{ "pie", "tea" } -> Int`, so asking for one of them can't fail. `..` in a type stands for what the checker didn't follow, and `! ..` depends on the function that is sent in.
 
 ## What the formatter does
 
-It decides spaces, indentation, and the columns of short arms and of the parts of a value. A `when` or a `for` keeps the layout that it was written in: its words are either all on one line or each on a line of its own, and the same goes for its `and`s. Other line breaks, comments and single empty lines stay where they are.
+It decides spaces and indentation, four spaces for each step in. What stands in `{ }` is on one line or has a line for each part, and so do the `then` and `else` of an `if`, one step in. The `if` itself stays on the line of its `->` or `=`. In rows of one line next to each other in the same block, the same sign stands in a column. A row over several lines has an empty line around it. Brackets around one plain input go, `(line) -> ..`. Other line breaks, comments and single empty lines stay where they are.
 
-A line that is longer than 60 signs is broken, first at the outermost place: the words of a `when` or a `for`, after `=>` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer.
-
-After a value that has its parts on lines further in, it puts an empty line before the next statement. Leaving that out is no error.
+A line that is longer than 60 signs is broken, first at the outermost place: `then` and `else`, after `->` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer. Both numbers are one line each in `format.ml`, `widest` and `step`.
 
 ## When a mistake shows
 
 Before anything runs, `run`, `test` and `check` find all mistakes in names, types, arms, failures and effects. A program with such a mistake doesn't start.
 
-An error is shown in the function that is called, together with the call that led there. If that function works for other calls, or belongs to the library, the error is shown at the call instead. When the value was made in another place, that is shown too.
+An error is shown in the function that is called, together with the call that led there. If a function has no arm for what it gets, the error is at the call. If that function works for other calls, or belongs to the library, the error is shown at the call instead. When the value was made in another place, that is shown too.
 
 Only when the program runs: an `assert` that isn't so, the same key twice in a map, a text that is split at nothing, calls without end, and a port or a status that is no such number.
 
@@ -155,6 +178,7 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed | `different_open_calls` in `checker.ml` |
 | Calls that wait for each other end with an error when they fill 80 MB. A call on the last line takes no memory | `start` in `interpreter.ml` |
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |
-| A map has at most 10,000,000 numbers from `..` | `longest` in `interpreter.ml` |
 
-Not built, as the specification says: open types such as `Pair<T>`, `&` between types, and loops that wait until their result is used.
+Not built: more than one open row in a type, as in `(...String -> Int ?, ...Int -> Int ?)`, and a type after `...` in a pattern. Both are refused, and the error says so.
+
+On pause, and refused with a word about what to write instead: ranges, `1..4`; texts where `\` and `{` are plain, `r"C:\new"`; the first row in a pattern, `(_ = x, ...rest) ->`; and arms that may overlap others, `...x ->`. They worked, and one commit took them out, "Four forms on pause", so that they are easy to bring back.

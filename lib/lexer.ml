@@ -3,43 +3,38 @@ type kind =
   | Capital of string  (** a type or a choice *)
   | Number of string
   | Text  (** [".."] *)
-  | Raw_text of int  (** [r".."] or [r#".."#], with the number of [#] *)
   | Import
   | Export
   | Private
-  | When
+  | From
+  | This
+  | Match
+  | If
   | Then
   | Else
-  | With
-  | For
-  | In
-  | From
   | And
   | Or
   | Not
   | Open_round
   | Close_round
-  | Open_square
-  | Close_square
   | Open_curly
   | Close_curly
   | Comma
   | Colon
   | Is  (** [=] *)
-  | Gives  (** [=>] *)
-  | Holds  (** [->] *)
-  | One_of  (** [<-] *)
+  | Gives  (** [->] *)
+  | Old_arrow  (** [=>], which only an error needs *)
   | Ampersand
   | Bar
   | Question
   | Bang
   | Dot
-  | Up_to
   | Rest
   | Plus
   | Minus
   | Star
   | Slash
+  | Double_slash  (** [//] *)
   | Percent
   | Equal
   | Not_equal
@@ -58,41 +53,40 @@ type token = {
 type comment = { at : Source.place; own_line : bool; column : int; before : int  (** the number of tokens before it *) }
 type t = { tokens : token array; comments : comment list }
 
-let opens = function Open_round | Open_square | Open_curly -> true | _ -> false
-let closes = function Close_round | Close_square | Close_curly -> true | _ -> false
+let opens = function Open_round | Open_curly -> true | _ -> false
+let closes = function Close_round | Close_curly -> true | _ -> false
+
+(** What a comment starts with, to the end of its line. *)
+let comment_mark = "#"
 
 let words =
   [
     ("import", Import);
     ("export", Export);
     ("private", Private);
-    ("when", When);
+    ("from", From);
+    ("match", Match);
+    ("if", If);
     ("then", Then);
     ("else", Else);
-    ("with", With);
-    ("for", For);
-    ("in", In);
     ("and", And);
     ("or", Or);
     ("not", Not);
+    ("this", This);
   ]
 
-(** Longest first, so that [...] isn't read as [..] and [.]. *)
+(** Longest first, so that [...] isn't read as three [.], and [->] not as [-] and [>]. *)
 let marks =
   [
     ("...", Rest);
-    ("..", Up_to);
-    ("=>", Gives);
-    ("->", Holds);
-    ("<-", One_of);
+    ("->", Gives);
+    ("=>", Old_arrow);
     ("==", Equal);
     ("!=", Not_equal);
     ("<=", Less_or_equal);
     (">=", Greater_or_equal);
     ("(", Open_round);
     (")", Close_round);
-    ("[", Open_square);
-    ("]", Close_square);
     ("{", Open_curly);
     ("}", Close_curly);
     (",", Comma);
@@ -106,6 +100,7 @@ let marks =
     ("+", Plus);
     ("-", Minus);
     ("*", Star);
+    ("//", Double_slash);
     ("/", Slash);
     ("%", Percent);
     ("<", Less);
@@ -141,22 +136,6 @@ let text_end text at stop =
 
 let starts_with mark text at stop = at + String.length mark <= stop && String.sub text at (String.length mark) = mark
 
-(** [from] is only a word where a pattern comes after it, as in [from sum = 0]. Anywhere else it is a name. *)
-let mark_from tokens =
-  let is_word at =
-    at + 1 < Array.length tokens
-    &&
-    let next = tokens.(at + 1) in
-    match next.kind with
-    | _ when next.first -> false
-    | Name _ | Capital _ -> true
-    | Open_round -> next.place.start > tokens.(at).place.stop
-    | _ -> false
-  in
-  Array.mapi
-    (fun at token -> if token.kind = Name "from" && is_word at then { token with kind = From } else token)
-    tokens
-
 let read_part ~file text start stop =
   let tokens = ref [] and count = ref 0 and comments = ref [] in
   let line = ref start and first = ref true in
@@ -180,17 +159,6 @@ let read_part ~file text start stop =
     let at_ = place at (at + String.length written) in
     comments := { at = at_; own_line = !first; column = column at; before = !count } :: !comments;
     stop
-  in
-  let raw_text at =
-    let quote = skip (( = ) '#') text (at + 1) stop in
-    let hashes = quote - at - 1 in
-    let ending = "\"" ^ String.make hashes '#' in
-    let rec find place =
-      if place >= stop || text.[place] = '\n' then unclosed at ("`" ^ ending ^ "`")
-      else if starts_with ending text place stop then place + String.length ending
-      else find (place + 1)
-    in
-    push (Raw_text hashes) at (find (quote + 1))
   in
   let number at =
     let whole = skip is_digit text at stop in
@@ -216,21 +184,18 @@ let read_part ~file text start stop =
     push kind at ending
   in
   let mark at =
-    let ends_word at = at >= stop || List.mem text.[at] [ ' '; '\n'; '\r' ] in
-    let fits (mark, kind) =
-      (* `a <-1` is a comparison with -1 *)
-      starts_with mark text at stop && (kind <> One_of || ends_word (at + 2))
-    in
-    match List.find_opt fits marks with
+    match List.find_opt (fun (mark, _) -> starts_with mark text at stop) marks with
     | Some (mark, kind) -> push kind at (at + String.length mark)
     | None ->
-        let help = if text.[at] = ';' then Some "start a new line instead" else None in
+        let help =
+          match text.[at] with
+          | ';' -> Some "start a new line instead"
+          | '[' | ']' -> Some "a map is written with `( )`, and asked with `prices(\"tea\")`"
+          | _ -> None
+        in
         Diagnostic.error ?help (place at (at + 1)) (Printf.sprintf "`%c` means nothing in Rostfri" text.[at])
   in
-  let is_raw at =
-    let quote = skip (( = ) '#') text (at + 1) stop in
-    quote < stop && text.[quote] = '"'
-  in
+  let paused at size name ~help = Diagnostic.error (place at (at + size)) (name ^ " on pause") ~help in
   let rec go at =
     if at < stop then
       go
@@ -243,14 +208,17 @@ let read_part ~file text start stop =
         | '\r' when starts_with "\r\n" text at stop -> at + 1
         | '\t' ->
             Diagnostic.error (place at (at + 1)) "a tab can't be used here" ~help:"use four spaces for each step in"
-        | '/' when starts_with "//" text at stop -> comment at
+        | _ when starts_with comment_mark text at stop -> comment at
         | '"' -> ( match text_end text at stop with Some ending -> push Text at ending | None -> unclosed at "`\"`")
-        | 'r' when is_raw at -> raw_text at
+        | 'r' when starts_with "r\"" text at stop ->
+            paused at 2 "texts that start with `r` are" ~help:"write `\"` alone, with `\\\\` for `\\` and `{{` for `{`"
+        | '.' when starts_with ".." text at stop && not (starts_with "..." text at stop) ->
+            paused at 2 "ranges are" ~help:"write the numbers, `(0 = 1, 1 = 2)`, or a function that calls itself"
         | c when is_digit c -> number at
         | c when is_letter c || c = '_' -> word at
         | _ -> mark at)
   in
   go start;
-  { tokens = mark_from (Array.of_list (List.rev !tokens)); comments = List.rev !comments }
+  { tokens = Array.of_list (List.rev !tokens); comments = List.rev !comments }
 
 let read ~file text = read_part ~file text 0 (String.length text)

@@ -1,10 +1,25 @@
-import terminal
+from terminal import Print!
 
-gcd = (a, b) =>
-    when a.remainder(b) then rest => gcd(b, rest) else a
-export main = () =>
+gcd = (a, b) -> match a % b {
+    rest -> gcd(b, rest)
+    ?    -> a
+}
+
+Names: Int -> String ?
+
+export main = () -> {
     g = gcd(48, 18)
     h = gcd(7, 0)
-    second = (0 -> "a", 1 -> "b", 2 -> "c")[1] or "nothing"
-    ninth = (0 -> "a", 1 -> "b", 2 -> "c")[9] or "nothing"
-    terminal.print!("{g} {h} {second:?} {ninth:?}")
+    second = (
+        0 = "a"
+        1 = "b"
+        2 = "c"
+    )(1)
+    names = Names(
+        0 = "a"
+        1 = "b"
+        2 = "c"
+    )
+    ninth = names(g + 3) or "nothing"
+    Print!("{g} {h} {second:?} {ninth:?}")
+}

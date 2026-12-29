@@ -1,22 +1,30 @@
-import file
-import net
-import terminal
+from file import Write!
+from net import Get!
+from terminal import Print!
 
-// tries again until it works; the last error is passed on
-retry = (tries, step) =>
-    when step!() else problem =>
-        when tries > 1
+# tries again until it works; the last error is passed on
+retry = (tries, step) -> match step!() {
+    problem? -> if tries > 1
         then retry!(tries - 1, step)?
         else problem?
+}
 
-load = url =>
-    page = retry!(5, () => net.get!(url)?)?
-    file.write!("cache.txt", page)?
+load = url -> {
+    page = retry!(5, () -> Get!(url)?)?
+    Write!("cache.txt", page)?
     page
+}
 
-export main = () =>
-    for _ -> url in (0 -> "a.com", 1 -> "b.com") then
-        when load!(url)
-        then page => terminal.print!(page)
-        else problem => terminal.print!("{url}: {problem}")
-    terminal.print!("done")
+export main = () -> {
+    urls = (
+        0 = "a.com"
+        1 = "b.com"
+    )
+    urls.each!((_, item) -> show!(item))
+    Print!("done")
+}
+
+show = url -> match load!(url) {
+    page     -> Print!(page)
+    problem? -> Print!("{url}: {problem}")
+}

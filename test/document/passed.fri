@@ -1,21 +1,28 @@
-import terminal
+from terminal import Print!
 
-prices = ("tea" -> 20)
+# a map, and it can fail
+Prices: String -> Int ?
 
-find = name => prices[name] or "no {name}"?
-free = name => 0
+prices = Prices("tea" = 20)
 
-// no else, so f must not be able to fail
-always = f => when f("tea") then n => "{n} kr"
+# functions
+find = name -> prices(name) or "no {name}"?
 
-// an else, so f may fail, and doesn't have to
-maybe = f =>
-    when f("cake")
-    then n => "{n} kr"
-    else why => why
+free = name -> 0
 
-export main = () =>
+always = f -> match f("tea") {
+    n -> "{n} kr"
+}
+
+maybe = f -> match f("cake") {
+    n    -> "{n} kr"
+    why? -> "{why:?}"
+}
+
+export main = () -> {
     a = always(free)
     b = maybe(find)
     c = maybe(free)
-    terminal.print!("{a}, {b}, {c}")
+    d = maybe(prices)
+    Print!("{a}, {b}, {c}, {d}")
+}

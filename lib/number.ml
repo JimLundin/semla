@@ -11,8 +11,6 @@ let decimals n =
   let left, fives = take_out (Z.of_int 5) left 0 in
   if Z.equal left Z.one then Some (max twos fives) else None
 
-let has_end n = decimals n <> None
-
 let show n =
   let top = Q.num n and bottom = Q.den n in
   match decimals n with
@@ -39,9 +37,12 @@ let read text =
   in
   if is_minus then Option.map Q.neg number else number
 
-let remainder a b =
+(** How often [b] goes into [a], rounded down. *)
+let whole a b =
   let times = Q.div a b in
-  Q.sub a (Q.mul b (Q.of_bigint (Z.fdiv (Q.num times) (Q.den times))))
+  Q.of_bigint (Z.fdiv (Q.num times) (Q.den times))
+
+let remainder a b = Q.sub a (Q.mul b (whole a b))
 
 let round n =
   let half = Q.of_ints (if Q.sign n < 0 then -1 else 1) 2 in

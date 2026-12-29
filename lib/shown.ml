@@ -9,13 +9,13 @@ let asked c (l : Show.letters) =
     let asks = Show.asks_of c u in
     let is_called = List.length (List.filter (function Called_with _ -> true | _ -> false) asks) in
     let has = function
-      | Has name -> Some (Printf.sprintf "%s -> %s" name (Show.show c l (Unknown (Field (u, name)))))
-      | Can (name, takes) -> Some (Printf.sprintf "%s: %s" name (Show.call_of c l takes (Result (u, name, takes))))
+      | Has name ->
+          let fails = if Hashtbl.mem c.can_fail (Field (u, name)) then " ?" else "" in
+          Some (Printf.sprintf ".%s -> %s%s" name (Show.show c l (Unknown (Field (u, name)))) fails)
       | _ -> None
     in
     let can = function
       | Called_with takes when is_called > 1 -> Some ("is a function " ^ Show.call_of c l takes (Called (u, takes)))
-      | Keeps name -> Some ("keeps the trait " ^ name)
       | Ordered -> Some "has an order"
       | Printed -> Some "can stand in a text"
       | _ -> None
@@ -41,13 +41,23 @@ let asked c (l : Show.letters) =
   in
   go 0
 
-(** [cheap: [K] -> A => [K] -> A], and under it what [A] must have. It gets its letters before what is inside. *)
+(** [cheap: (K -> A ?) -> K -> A ?], and under it what [A] must have. It gets its letters before what is inside. *)
 let describe c l key =
   let outcome = Must.find c.table key ~why:"it was worked out" in
   let { value; title; _ } = Must.find c.codes key.code.id ~why:"it was worked out" in
   let name = String.sub title 1 (String.length title - 2) in
+  let is_label = Hashtbl.mem c.owners key.code.id in
   let is_function = Checker.arms_of value <> None in
-  let whole = if is_function then Show.function_ c l key.takes outcome else Show.show c l outcome.gives in
+  (* What a label is about stands in front of the dot already. *)
+  let whole =
+    if is_label then
+      let after mark text = if text = "" then "" else mark ^ text in
+      Show.show_simple c l outcome.gives
+      ^ after " " (Show.show_fails c l outcome.fails)
+      ^ after " ! " (Show.show_reaches c outcome.reaches)
+    else if is_function then Show.function_ c l key.takes outcome
+    else Show.show c l outcome.gives
+  in
   let asked = List.mapi (fun at line -> (if at = 0 then "  where " else "        ") ^ line) (asked c l) in
   String.concat "\n" ((name ^ ": " ^ whole) :: asked)
 
@@ -68,6 +78,7 @@ let hints_in c own =
     in
     Hashtbl.replace hints at all
   in
+  let home = (Checker.code c own.code.id).home in
   let rec go key =
     match Hashtbl.find_opt c.finished key with
     | Some work when not (Hashtbl.mem seen key) ->
@@ -75,7 +86,7 @@ let hints_in c own =
         let is_inside =
           key = own
           || key.code.id <> own.code.id
-             && match Hashtbl.find_opt c.codes key.code.id with Some code -> code.home = own.code.id | None -> false
+             && match Hashtbl.find_opt c.codes key.code.id with Some code -> code.home = home | None -> false
         in
         if is_inside then Hashtbl.iter add work.hints;
         List.iter (fun (called, _) -> go called) (List.rev work.calls)
@@ -85,13 +96,21 @@ let hints_in c own =
   hints
 
 let of_hint c l (hint : hint) =
-  let types = List.filter (( <> ) Never) (List.map (settled c) hint.types) in
+  (* The failures that other arms left are shown one by one. The value of a literal isn't. *)
+  let known t =
+    match exact c t with Some_of _ as t -> t | Joined all as t when List.exists is_some_of all -> t | _ -> settled c t
+  in
+  let types = List.filter (( <> ) Never) (List.map known hint.types) in
   (* A function that is written here says all that there is to say. *)
   let is_there = function
     | Function codes -> List.exists (function Signature _ -> false | _ -> true) codes
     | _ -> false
   in
-  let shown = Show.distinct (List.map (Show.show c l) (List.filter (fun t -> not (is_there t)) types)) in
+  let show =
+    let is_alone = Reasons.is_empty hint.fails && Reaches.is_empty hint.reaches in
+    if is_alone then Show.show c l else Show.show_simple c l
+  in
+  let shown = Show.distinct (List.map show (List.filter (fun t -> not (is_there t)) types)) in
   let shown =
     match shown with
     | _ :: _ :: _ ->
@@ -99,9 +118,14 @@ let of_hint c l (hint : hint) =
         List.filter (fun t -> t <> "()" && not (has_number && t = "Int")) shown
     | _ -> shown
   in
-  let type_ = if types = [] then "never" else String.concat " | " shown in
+  let type_ =
+    match shown with
+    | [] -> if types = [] then "never" else ""
+    | [ one ] -> one
+    | several -> "{ " ^ String.concat ", " several ^ " }"
+  in
   let after mark text = if text = "" then "" else mark ^ text in
-  let rest = after " ? " (Show.show_fails c l hint.fails) ^ after " ! " (Show.show_reaches c hint.reaches) in
+  let rest = after " " (Show.show_fails c l hint.fails) ^ after " ! " (Show.show_reaches c hint.reaches) in
   if rest = "" && (hint.known || type_ = "") then None
   else Some (": " ^ (if type_ = "" then "a function" else type_) ^ rest)
 
@@ -110,11 +134,12 @@ let inserts c file =
     if not (Hashtbl.mem c.table key) then []
     else
       let l = Show.letters () in
-      let { start = from; stop; _ } : place = item.place in
+      let { start = from; stop; _ } : Source.place = item.place in
       let text = describe c l key in
       let hints = List.sort (fun (a, _) (b, _) -> Int.compare a b) (List.of_seq (Hashtbl.to_seq (hints_in c key))) in
       let one (at, hint) = Option.map (fun text -> { at; text; from; own_line = false }) (of_hint c l hint) in
-      List.filter_map one hints @ [ { at = stop; text; from; own_line = true } ]
+      let whole = if Checker.inner_function c key = None then [ { at = stop; text; from; own_line = true } ] else [] in
+      List.filter_map one hints @ whole
   in
   let inserts = List.concat_map of_item (Checker.own_keys c file) in
   List.stable_sort (fun a b -> compare (a.at, a.own_line) (b.at, b.own_line)) inserts

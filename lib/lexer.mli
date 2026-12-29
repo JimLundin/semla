@@ -5,43 +5,38 @@ type kind =
   | Capital of string  (** a type or a choice *)
   | Number of string
   | Text  (** [".."] *)
-  | Raw_text of int  (** [r".."] or [r#".."#], with the number of [#] *)
   | Import
   | Export
   | Private
-  | When
+  | From
+  | This
+  | Match
+  | If
   | Then
   | Else
-  | With
-  | For
-  | In
-  | From
   | And
   | Or
   | Not
   | Open_round
   | Close_round
-  | Open_square
-  | Close_square
   | Open_curly
   | Close_curly
   | Comma
   | Colon
   | Is  (** [=] *)
-  | Gives  (** [=>] *)
-  | Holds  (** [->] *)
-  | One_of  (** [<-] *)
+  | Gives  (** [->] *)
+  | Old_arrow  (** [=>], which only an error needs *)
   | Ampersand
   | Bar
   | Question
   | Bang
   | Dot
-  | Up_to
   | Rest
   | Plus
   | Minus
   | Star
   | Slash
+  | Double_slash  (** [//] *)
   | Percent
   | Equal
   | Not_equal
@@ -67,3 +62,6 @@ val closes : kind -> bool
 val read_part : file:int -> string -> int -> int -> t
 
 val read : file:int -> string -> t
+
+(** What a comment starts with, to the end of its line. *)
+val comment_mark : string

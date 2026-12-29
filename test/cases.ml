@@ -26,9 +26,10 @@ let files lines =
   let starts_file = String.starts_with ~prefix:"=== " in
   let rec go name lines =
     let this, rest = split_at starts_file lines in
-    let prints = List.exists (fun line -> Built_in.find line "terminal." 0 <> None) this in
+    let has text = List.exists (fun line -> Built_in.find line text 0 <> None) this in
+    let prints = has "Print!(" && not (has "Print!:" || has "terminal") in
     (* At the end, so that the lines keep their numbers. *)
-    let text = String.concat "\n" (if prints then this @ [ "import terminal" ] else this) ^ "\n" in
+    let text = String.concat "\n" (if prints then this @ [ "from terminal import Print!" ] else this) ^ "\n" in
     (name, text) :: (match rest with next :: rest -> go (String.sub next 4 (String.length next - 4)) rest | [] -> [])
   in
   go "main.fri" lines

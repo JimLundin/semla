@@ -1,90 +1,127 @@
-import terminal
+from terminal import Print!
 
-Order ->
-    items -> [Int] -> Item
-Item ->
-    name -> String
-    count -> Int
-    price -> Int
-fetch = url =>
-    when url == "up"
-    then (text -> "hello from {url}")
+Order: (.items -> Int -> Item ?)
+
+Item: (
+    .name  -> String
+    .count -> Int
+    .price -> Int
+)
+
+fetch = url -> if url == "up"
+    then (.text = "hello from {url}")
     else "down"?
-fetch_retry = (tries, url) =>
-    when fetch(url) else problem =>
-        when tries > 1
+
+fetch_retry = (tries, url) -> match fetch(url) {
+    problem? -> if tries > 1
         then fetch_retry(tries - 1, url)?
         else problem?
-// a loop that can fail: the first error leaves the function
-read_all = words =>
-    for [i] -> word in words then [i] -> word.to_int()?
-// a word that can't be read counts as 0
-read_or_zero = words =>
-    for [i] -> word in words then
-        [i] -> word.to_int() or 0
-// all the errors, and none of the values
-problems = words =>
-    for [i] -> word in words
-    when problem = failed(word)
-    then [i] -> problem
-failed = word =>
-    when word.to_int()
-    then ()?
-    else problem => problem
-show = url =>
-    when fetch_retry(5, url)
-    then page => terminal.print!(page.text)
-    else problem => terminal.print!("{url}: {problem}")
-show_numbers = words =>
-    when read_all(words)
-    then numbers => terminal.print!("{numbers:?}")
-    else problem => terminal.print!(problem)
-gcd = (a, b) =>
-    when a.remainder(b) then rest => gcd(b, rest) else a
-squares_from = n =>
-    when n * n >= 50
+}
+# a loop that can fail: the first error leaves the function
+read_all = words ->
+    words.change((_, word) -> word.to_int?)?
+# a word that can't be read counts as 0
+read_or_zero = words ->
+    words.change((_, word) -> word.to_int or 0)
+# all the errors, and none of the values
+problems = words -> words
+    .pick((_, item) -> failed(item)?)
+    .change((_, word) -> failed(word) or "")
+
+failed = word -> match word.to_int {
+    ...      -> ?
+    problem? -> problem
+}
+
+show = url -> match fetch_retry(5, url) {
+    page     -> Print!(page.text)
+    problem? -> Print!("{url}: {problem}")
+}
+
+show_numbers = words -> match read_all(words) {
+    numbers  -> Print!("{numbers:?}")
+    problem? -> Print!(problem)
+}
+
+gcd = (a, b) -> match a % b {
+    rest -> gcd(b, rest)
+    ?    -> a
+}
+
+squares_from = n -> if n * n >= 50
     then ()
-    else ([n] -> n * n, ...squares_from(n + 1))
-export main = () =>
-    nut = Item -> (name -> "nut", count -> 3, price -> 2)
-    bolt = Item -> (name -> "bolt", count -> 10, price -> 1)
-    orders = (
-        0 -> Order -> (items -> (0 -> nut, 1 -> bolt))
-        1 -> Order -> (items -> (0 -> nut))
+    else squares_from(n + 1).put(n, n * n)
+
+export main = () -> {
+    nut = Item(
+        .name  = "nut"
+        .count = 3
+        .price = 2
     )
-    costs =
-        for [i] -> order in orders
-            and [j] -> item in order.items
-        when item.count < 5
-        then [(i -> i, j -> j)] -> item.count * item.price
-    total = costs.sum()
-    n = 4
-    pairs =
-        for [i] -> a in 1..n
-            and [j] -> b in a..n
-        when a + b > 4
-        then [(i -> i, j -> j)] -> (a -> a, b -> b)
+    bolt = Item(
+        .name  = "bolt"
+        .count = 10
+        .price = 1
+    )
+    orders = (
+        0 = Order(
+            .items = (
+                0 = nut
+                1 = bolt
+            )
+        )
+
+        1 = Order(.items = (0 = nut))
+    )
+    costs = orders
+        .build((i, order) ->
+            order.items.build((j, item) -> ().put(
+                (
+                    .order = i
+                    .item  = j
+                )
+                item
+            ))
+        )
+        .pick((_, item) -> item.count < 5?)
+        .change((_, item) -> item.count * item.price)
+    total = costs.sum
+    numbers = (0 = 1, 1 = 2, 2 = 3)
+    pairs = numbers
+        .build((_, a) ->
+            numbers.pick((_, b) -> b >= a?).build((_, b) ->
+                ().put((.a = a, .b = b), (
+                    .a = a
+                    .b = b
+                ))
+            )
+        )
+        .pick((_, pair) -> pair.a + pair.b > 4?)
     squares = squares_from(0)
     show!("up")
     show!("x")
-    show_numbers!((0 -> "1", 1 -> "2"))
     show_numbers!((
-        0 -> "1"
-        1 -> "two"
-        2 -> "3"
-        3 -> "four"
+        0 = "1"
+        1 = "2"
+    ))
+    show_numbers!((
+        0 = "1"
+        1 = "two"
+        2 = "3"
+        3 = "four"
     ))
     zeros = read_or_zero((
-        0 -> "1"
-        1 -> "two"
-        2 -> "3"
-        3 -> "four"
+        0 = "1"
+        1 = "two"
+        2 = "3"
+        3 = "four"
     ))
     wrong = problems((
-        0 -> "1"
-        1 -> "two"
-        2 -> "3"
-        3 -> "four"
+        0 = "1"
+        1 = "two"
+        2 = "3"
+        3 = "four"
     ))
     g = gcd(48, 18)
-    terminal.print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
+    Print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
+}

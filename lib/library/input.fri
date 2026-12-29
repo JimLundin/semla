@@ -1,1 +1,1 @@
-export line!: () => String ? String
+export Line!: () -> String ? String

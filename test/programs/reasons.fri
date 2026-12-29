@@ -1,90 +1,113 @@
-import terminal
+from terminal import Print!
 
-// Every way to take a reason, or to leave it alone.
-Outer <-
-    Wrapped -> Problem
-Problem <-
+# Every way to take a reason, or to leave it alone.
+Outer: { Wrapped(Problem) }
+
+Problem: {
     Down
-    Status -> Int
+    Status(Int)
+}
 
-load = n =>
+load = n -> {
     n != 0 or Down?
-    n != 2 or Status -> 500?
+    n != 2 or Status(500)?
     n
+}
 
-keyed = words =>
-    for _ -> word in words then [word] -> word.to_int() or 0
+keyed = words -> words.build((_, word) ->
+    ().put(word, word.to_int or 0)
+)
 
-keyed_why = words =>
-    for _ -> word in words then
-        when word.to_int()
-        then n => [word] -> "{n}"
-        else why => [word] -> why
+keyed_why = words ->
+    words.build((_, word) -> match word.to_int {
+        n    -> ().put(word, "{n}")
+        why? -> ().put(word, why)
+    })
 
-keyed_arms = ns =>
-    for _ -> n in ns then
-        when load(n)
-        then page => [n] -> page
-        else
-            Down        => [n] -> -1
-            Status -> c => [n] -> c
+keyed_arms = ns -> ns.build((_, n) -> match load(n) {
+    page       -> ().put(n, page)
+    Down?      -> ().put(n, -1)
+    Status(c)? -> ().put(n, c)
+})
 
-nested = rows =>
-    for [i] -> row in rows and [j] -> n in row
-    when n > 1
-    then [(i -> i, j -> j)] -> n
-    else [(i -> i, j -> j)] -> row.len()
+nested = table ->
+    table.build((i, row) -> row.build((j, n) -> ().put(
+        (.row = i, .n = j)
+        if n > 1 then n else row.len
+    )))
 
-line = n =>
-    when load(n) else why => Wrapped -> why?
+line = n -> {
+    match load(n) {
+        why? -> Wrapped(why)?
+    }
     n
+}
 
-skip = n =>
-    page =
-        when load(n)
-        else
-            Down     => 7
-            ...other => "{other:?}"
+skip = n -> {
+    page = match load(n) {
+        Down?         -> 7
+        Status(code)? -> "Status({code})"
+    }
     page
+}
 
-deep = n =>
-    x =
-        when load(n) or load(n + 2)
-        else
-            Down        => 1
-            Status -> c => c
+deep = n -> {
+    x = match load(n) or load(n + 2) {
+        Down?      -> 1
+        Status(c)? -> c
+    }
     x * 2
+}
 
-inside = n =>
+inside = n -> {
     page = load(n) or 5
-    when page > 4 then "yes" else "no"
+    if page > 4 then "yes" else "no"
+}
 
-passed = (n, f) =>
-    when f(n) then x => x else why => why
+passed = (n, f) -> match f(n) {
+    x    -> x
+    why? -> why
+}
 
-passed_or = (n, f) => f(n) or "none"
+passed_or = (n, f) -> f(n) or "none"
 
-apart = ns =>
-    when ns then
-        ([_] -> first, ...) =>
-            when load(first)
-            else why => "{why:?}"
-        () => "()"
+apart = ns -> match ns.first {
+    first -> match load(first) {
+        why? -> "{why:?}"
+    }
 
-passed_if = (n, f) => when f(n) then "a" else "b"
+    ? -> "()"
+}
 
-export main = () =>
-    a = keyed((0 -> "1", 1 -> "x"))
-    b = keyed_why((0 -> "1", 1 -> "x"))
-    c = keyed_arms((0 -> 0, 1 -> 1, 2 -> 2))
-    terminal.print!("{a:?} {b:?} {c:?}")
-    h =
-        when line(0) else why => "{why:?}"
-    terminal.print!(h)
-    d = nested((0 -> (0 -> 1, 1 -> 2), 1 -> (0 -> 3)))
-    terminal.print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
-    e = passed(0, n => load(n)?)
-    f = passed_or(0, n => load(n)?)
-    i = apart((0 -> 2))
-    g = passed_if(0, n => load(n)?)
-    terminal.print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")
+passed_if = (n, f) -> if f(n) then "a" else "b"
+
+export main = () -> {
+    a = keyed((
+        0 = "1"
+        1 = "x"
+    ))
+    b = keyed_why((
+        0 = "1"
+        1 = "x"
+    ))
+    c = keyed_arms((
+        0 = 0
+        1 = 1
+        2 = 2
+    ))
+    Print!("{a:?} {b:?} {c:?}")
+    h = match line(0) {
+        why? -> "{why:?}"
+    }
+    Print!(h)
+    d = nested((
+        0 = (0 = 1, 1 = 2)
+        1 = (0 = 3)
+    ))
+    Print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
+    e = passed(0, n -> load(n)?)
+    f = passed_or(0, n -> load(n)?)
+    i = apart((0 = 2))
+    g = passed_if(0, n -> load(n)?)
+    Print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")
+}

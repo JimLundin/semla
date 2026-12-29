@@ -6,9 +6,7 @@ let widest = 60
 (** Brackets with less in them than this aren't worth lines of their own. *)
 let least_in_brackets = 20
 
-(** The most spaces that lining up in columns may add to a line. *)
-let most_padding = 16
-
+(** The spaces for each step in. *)
 let step = 4
 
 type word = {
@@ -17,7 +15,7 @@ type word = {
   text : string;
 }
 
-type line = { empty_before : bool; indent : int; mutable words : word list }
+type line = { mutable empty_before : bool; indent : int; mutable words : word list }
 
 (** A body, or what stands between two brackets. *)
 type frame = {
@@ -31,29 +29,49 @@ type t = {
   source : string;
   parsed : Parser.parsed;
   tokens : token array;
-  heads : Parser.head list;  (** in the order in which they start *)
+  questions : Parser.question list;  (** in the order in which they start *)
+  chains : int list list;  (** for each value with calls after it, such as [text.split(" ").len()]: their dots *)
   breaks : bool array;  (** the tokens that start a line. This is what changes until all is right. *)
   items : bool array;  (** the tokens that start a step, an arm or a part. Changes together with [breaks]. *)
   within : int array;  (** the bracket that a token stands in, or -1 *)
   after_comment : bool array;  (** the tokens right after a comment, which always start a line *)
-  body_end : int option array;  (** for a token with a body after it, such as [=>]: the first token after the body *)
-  step_of : (int * int) option array;
-      (** for the [and], [from], [then] and so on of a [when] or a [for]: where that starts, and how much further in this is *)
-  after_value : int list array;  (** for a statement right after a value: the [->] before the parts of the value *)
+  body_end : int option array;  (** for a token with a body after it, such as [->]: the first token after the body *)
+  if_of : (int * int) option array;  (** for a [then] and an [else]: its [if], and where it ends *)
 }
+
+(** The dots of all calls that follow each other on one value, and of the labels after the first of them. *)
+let chains_in (parsed : Parser.parsed) =
+  let tokens = parsed.lexed.tokens and marks = parsed.marks and partner = parsed.layout.partner in
+  let count = Array.length tokens in
+  let is at kind = at < count && tokens.(at).kind = kind in
+  let is_name at = at < count && match tokens.(at).kind with Name _ -> true | _ -> false in
+  let goes_on at = is at Dot && marks.tight_before.(at) && is_name (at + 1) in
+  let seen = Array.make count false in
+  (* From a dot to the end of what it belongs to. *)
+  let rec follow at calls =
+    if not (goes_on at) then List.rev calls
+    else (
+      seen.(at) <- true;
+      let after = if is (at + 2) Bang then at + 3 else at + 2 in
+      let rec past at = if is at Open_round && marks.tight_before.(at) then past (partner.(at) + 1) else at in
+      let past = past after in
+      follow past (if past > after || calls <> [] then at :: calls else calls))
+  in
+  let chain at = if seen.(at) || not (goes_on at) then [] else follow at [] in
+  List.filter (( <> ) []) (List.init count chain)
 
 let prepare source (parsed : Parser.parsed) =
   let tokens = parsed.lexed.tokens and marks = parsed.marks in
   let count = Array.length tokens in
   let after_comment = Array.make count false in
   List.iter (fun comment -> if comment.before < count then after_comment.(comment.before) <- true) parsed.lexed.comments;
-  let body_end = Array.make count None and after_value = Array.make (count + 1) [] in
+  let body_end = Array.make count None and if_of = Array.make count None in
+  List.iter (fun ({ opener; stop } : Parser.body) -> body_end.(opener) <- Some stop) marks.bodies;
   List.iter
-    (fun ({ opener; stop; kind } : Parser.body) ->
-      body_end.(opener) <- Some stop;
-      (* The empty line is for what comes after a statement, not for the next part of the same value. *)
-      if kind = Parser.Held_body && List.mem stop marks.steps then after_value.(stop) <- opener :: after_value.(stop))
-    marks.bodies;
+    (fun ({ start; words; stop } : Parser.question) ->
+      let ends = List.drop 1 words @ [ stop ] in
+      List.iter2 (fun word stop -> if_of.(word) <- Some (start, stop)) words ends)
+    marks.questions;
   let within = Array.make count (-1) in
   let enter around token =
     let around = if closes tokens.(token).kind then within.(parsed.layout.partner.(token)) else around in
@@ -61,24 +79,18 @@ let prepare source (parsed : Parser.parsed) =
     if opens tokens.(token).kind then token else around
   in
   let (_ : int) = List.fold_left enter (-1) (List.init count Fun.id) in
-  let step_of = Array.make count None in
-  List.iter
-    (fun ({ start; parts; ands; words; _ } : Parser.head) ->
-      List.iter (fun token -> step_of.(token) <- Some (start, step)) ands;
-      List.iter (fun token -> step_of.(token) <- Some (start, 0)) (parts @ words))
-    marks.heads;
   {
     source;
     parsed;
     tokens;
-    heads = List.sort (fun (a : Parser.head) (b : Parser.head) -> compare a.start b.start) marks.heads;
+    questions = List.sort (fun (a : Parser.question) (b : Parser.question) -> compare a.start b.start) marks.questions;
+    chains = chains_in parsed;
     breaks = Array.map (fun (token : token) -> token.first) tokens;
     items = Array.copy parsed.layout.starts_item;
     within;
     after_comment;
     body_end;
-    step_of;
-    after_value;
+    if_of;
   }
 
 let kind f token = f.tokens.(token).kind
@@ -91,9 +103,9 @@ let has_space_between f left right =
   let marks = f.parsed.marks in
   not
     (marks.tight_after.(left) || marks.tight_before.(right)
-    || List.mem (kind f left) [ Open_round; Open_square; Dot; Up_to ]
+    || List.mem (kind f left) [ Open_round; Dot ]
     || (kind f left = Rest && kind f right <> Gives)
-    || List.mem (kind f right) [ Close_round; Close_square; Comma; Colon; Dot; Up_to ])
+    || List.mem (kind f right) [ Close_round; Comma; Colon ])
 
 (* --- lines *)
 
@@ -105,8 +117,11 @@ let indent_of f frames indents ~current token =
   frames := leave !frames token;
   if closes (kind f token) then indents.(f.parsed.layout.partner.(token))
   else
-    match f.step_of.(token) with
-    | Some (head, more) -> indents.(head) + more
+    match f.if_of.(token) with
+    | Some (start, stop) ->
+        let column = indents.(start) + step in
+        frames := { stop; column = Some column; written = f.tokens.(token).column; base = column } :: !frames;
+        column
     | None when token = 0 -> 0
     | None -> (
         let written = f.tokens.(token).column in
@@ -122,15 +137,7 @@ let indent_of f frames indents ~current token =
               frame.column <- Some (frame.base + step);
               frame.written <- written);
             let column = Option.value frame.column ~default:frame.base in
-            if is_first || f.items.(token) then column
-            else
-              (* What goes on with a step of a [when] or a [for] stands further in than the step. *)
-              let is_around (head : Parser.head) =
-                (head.start < token && token < head.stop)
-                && starts_line f head.start
-                && indents.(head.start) = column + step
-              in
-              if List.exists is_around f.heads then column + (2 * step) else column + step)
+            if is_first || f.items.(token) then column else column + step)
 
 (** Of all the places where a comment can stand, it takes the one furthest in that it was written at. Each is a column
     in the file, and the one that it becomes. *)
@@ -180,7 +187,6 @@ let lines f =
     in
     (* The first line of a body or a bracket has no empty line before it. *)
     let is_first = Option.fold !previous ~none:true ~some:(fun p -> opens (kind f p) || f.body_end.(p) <> None) in
-    let needs_empty = ref (List.exists (fun value -> starts_line f (value + 1)) f.after_value.(token)) in
     let commented = ref false in
     let write_comment (comment : comment) =
       let text = Source.slice f.source comment.at in
@@ -189,16 +195,9 @@ let lines f =
          add_word { token = None; gap = max 1 (comment.at.start - !written); text }
        else
          let own = comment_indent comment places in
-         (* A comment beside the next statement belongs to it. *)
-         let is_needed = !needs_empty && own = indent in
-         if is_needed then needs_empty := false;
          let was_empty = is_empty_until comment.at.start && (!commented || not is_first) in
          lines :=
-           {
-             empty_before = !lines <> [] && (is_needed || was_empty);
-             indent = own;
-             words = [ { token = None; gap = 0; text } ];
-           }
+           { empty_before = !lines <> [] && was_empty; indent = own; words = [ { token = None; gap = 0; text } ] }
            :: !lines;
          commented := true);
       written := comment.at.stop
@@ -219,7 +218,7 @@ let lines f =
         | _ ->
             let starts_item = !previous = None || f.items.(token) in
             let was_empty = is_empty_until place.start && starts_item in
-            lines := { empty_before = !lines <> [] && (!needs_empty || was_empty); indent; words = [ word ] } :: !lines);
+            lines := { empty_before = !lines <> [] && was_empty; indent; words = [ word ] } :: !lines);
         if opens kind then
           frames := { stop = f.parsed.layout.partner.(token) + 1; column = None; written = 0; base = indent } :: !frames;
         written := place.stop;
@@ -239,64 +238,127 @@ let column_of line word =
   let rec before = function first :: rest when first.token <> word.token -> first :: before rest | _ -> [] in
   line.indent + width (before line.words) + word.gap
 
-exception Not_in_columns
+let partner f token = f.parsed.layout.partner.(token)
 
-(** The marks to line up in a body: the first [=>] of each arm, or the first [->] of each part of a value. *)
-let marks_in f lines place ({ opener; stop; kind = body } : Parser.body) =
-  let mark = if body = Parser.Arms_body then Gives else Holds in
-  let line_of token = fst (Must.find place token ~why:"every token stands on a line") in
-  let first = opener + 1 in
-  if first >= stop || not (starts_line f first) then raise Not_in_columns;
-  for line = line_of first to line_of (stop - 1) do
-    if lines.(line).empty_before then raise Not_in_columns
-  done;
-  let rec go token ~member ~found marks =
-    if token >= stop then marks
-    else
-      let starts = token = first || (f.items.(token) && starts_line f token) in
-      let member = if starts then token else member and found = found && not starts in
-      let on_one_line token = if line_of token <> line_of member then raise Not_in_columns in
-      if not (is_spare_comma f token) then on_one_line token;
-      (* The [->] in a loop or after [...] isn't the one of a field or a key. *)
-      let is_mark =
-        (not found) && kind f token = mark && not (mark = Holds && List.mem (kind f member) [ For; Rest ])
-      in
-      let next =
-        if opens (kind f token) then (
-          let partner = f.parsed.layout.partner.(token) in
-          on_one_line partner;
-          partner + 1)
-        else token + 1
-      in
-      go next ~member ~found:(found || is_mark) (if is_mark then token :: marks else marks)
+(** The tokens after [first] up to and including [last]. *)
+let between first last = List.init (max 0 (last - first)) (fun at -> first + 1 + at)
+
+(** The first token of each part between two brackets. *)
+let parts_of f opener =
+  let stop = partner f opener in
+  let is_part token =
+    f.within.(token) = opener && (token = opener + 1 || f.items.(token) || kind f (token - 1) = Comma)
   in
-  go first ~member:first ~found:false []
+  if stop = opener + 1 then [] else List.filter is_part (between opener (stop - 1))
 
-let line_up f lines =
+(** A part of a type, a value, a pattern or a match with a sign after its label, its key or its pattern. *)
+type row = { from : int; until : int;  (** its last token *) sign : int }
+
+let rows_in f opener =
+  let is_block = kind f opener = Open_curly && opener > 0 && f.body_end.(opener - 1) <> None in
+  let can_start token =
+    kind f opener = Open_curly
+    ||
+    match kind f token with
+    | Dot | Private | Number _ | Text | Minus | Capital _ | Rest -> true
+    | Name "_" -> kind f (token + 1) = Is
+    | Name _ -> kind f (token + 1) = Dot && f.parsed.marks.tight_before.(token + 1)
+    | _ -> false
+  in
+  let row from next =
+    let until = if kind f (next - 1) = Comma then next - 2 else next - 1 in
+    let is_sign token = f.within.(token) = opener && (kind f token = Gives || kind f token = Is) in
+    match List.find_opt is_sign (between (from - 1) until) with
+    | Some sign when can_start from -> Some { from; until; sign }
+    | _ -> None
+  in
+  let rec go = function
+    | from :: (next :: _ as rest) -> (from, row from next) :: go rest
+    | [ from ] -> [ (from, row from (partner f opener)) ]
+    | [] -> []
+  in
+  if is_block then [] else List.filter_map snd (go (parts_of f opener))
+
+(** Rows of one line that stand right after each other have their signs in a column. A row over several lines stands
+    alone, with empty lines around it. *)
+let lay_out_rows f lines =
   let place = Hashtbl.create 256 in
-  let add number line =
-    List.iter (fun word -> Option.iter (fun t -> Hashtbl.replace place t (number, word)) word.token) line.words
+  let add at line =
+    List.iter (fun word -> Option.iter (fun t -> Hashtbl.replace place t (at, word)) word.token) line.words
   in
   Array.iteri add lines;
-  let of_body (body : Parser.body) =
-    match if body.kind = Parser.Other_body then [] else marks_in f lines place body with
-    | exception Not_in_columns -> ()
-    | [] | [ _ ] -> ()
-    | marks ->
-        let marks =
-          List.map
-            (fun token ->
-              let number, word = Must.find place token ~why:"every token stands on a line" in
-              (lines.(number), word))
-            marks
-        in
-        let columns = List.map (fun (line, word) -> (line, word, column_of line word)) marks in
-        let right = List.fold_left (fun right (_, _, column) -> max right column) 0 columns in
-        let fits (line, _, column) = right - column <= most_padding && line_width line + right - column <= widest in
-        if List.for_all fits columns then
-          List.iter (fun (_, word, column) -> word.gap <- word.gap + right - column) columns
+  let find token = Must.find place token ~why:"every token stands on a line" in
+  let line_of token = fst (find token) in
+  let first_token at = List.find_map (fun word -> word.token) lines.(at).words in
+  let starts_line token = first_token (line_of token) = Some token in
+  let rows =
+    List.map (rows_in f) (List.filter (fun t -> opens (kind f t)) (List.init (Array.length f.tokens) Fun.id))
   in
-  List.iter of_body (f.parsed.marks.bodies @ f.parsed.marks.maps)
+  let is_long row = line_of row.until > line_of row.from in
+  let empty_above token =
+    (* A comment right above it goes with it. *)
+    let rec top at =
+      if at > 0 && (not lines.(at).empty_before) && first_token (at - 1) = None then top (at - 1) else at
+    in
+    let top = top (line_of token) in
+    let above = if top > 0 then List.rev lines.(top - 1).words else [] in
+    let last = List.find_map (fun word -> word.token) above in
+    let after_opener = top = 0 || Option.fold last ~none:false ~some:(fun t -> opens (kind f t)) in
+    if not after_opener then lines.(top).empty_before <- true
+  in
+  let stand_alone row =
+    empty_above row.from;
+    let below = line_of row.until + 1 in
+    let ends =
+      below >= Array.length lines || Option.fold (first_token below) ~none:false ~some:(fun t -> closes (kind f t))
+    in
+    if not ends then lines.(below).empty_before <- true
+  in
+  List.iter (List.iter (fun row -> if is_long row && starts_line row.from then stand_alone row)) rows;
+  (* What the type fills in stands under what is given. *)
+  let is_fill token = List.mem token f.parsed.marks.fills in
+  let first_fill opener =
+    let rec go = function
+      | before :: (part :: _ as rest) ->
+          if is_fill part && starts_line part && not (is_fill before) then empty_above part;
+          go rest
+      | _ -> ()
+    in
+    go (parts_of f opener)
+  in
+  List.iter first_fill (List.sort_uniq compare (List.map (fun token -> f.within.(token)) f.parsed.marks.fills));
+  let line_up group =
+    let columns =
+      List.map
+        (fun row ->
+          let at, word = find row.sign in
+          (lines.(at), word, column_of lines.(at) word))
+        group
+    in
+    let right = List.fold_left (fun right (_, _, column) -> max right column) 0 columns in
+    let fits (line, _, column) = line_width line + right - column <= widest in
+    if List.for_all fits columns then List.iter (fun (_, word, column) -> word.gap <- word.gap + right - column) columns
+  in
+  let of_bracket rows =
+    let is_alone row =
+      let shares other = other.from <> row.from && line_of other.from = line_of row.from in
+      starts_line row.from && (not (is_long row)) && not (List.exists shares rows)
+    in
+    let follows (before : row) (row : row) =
+      let at = line_of row.from in
+      at = line_of before.from + 1 && (not lines.(at).empty_before) && kind f before.sign = kind f row.sign
+    in
+    let rec groups found = function
+      | [] -> found
+      | row :: rest when not (is_alone row) -> groups ([] :: found) rest
+      | row :: rest -> (
+          match found with
+          | (before :: _ as group) :: others when follows before row -> groups ((row :: group) :: others) rest
+          | _ -> groups ([ row ] :: found) rest)
+    in
+    List.iter line_up (groups [] rows)
+  in
+  List.iter of_bracket rows
 
 let write lines =
   let out = Buffer.create 4096 in
@@ -314,31 +376,7 @@ let write lines =
   Array.iter line lines;
   Buffer.contents out
 
-(* --- when and for *)
-
-let is_below f word = starts_line f (word + 1)
-
-(** The words that come after a body on lines further in, so that they start a line in any layout. *)
-let after_body f (head : Parser.head) =
-  let ends_below word =
-    match f.body_end.(word) with
-    | Some stop ->
-        (* Also [then x =>] with the steps of the arm on the next lines. *)
-        let is_last token = f.body_end.(token) = Some stop && token + 1 < stop && is_below f token in
-        List.exists is_last (List.init (stop - word) (( + ) word))
-    | None -> false
-  in
-  let rec go = function a :: (b :: _ as rest) -> (if ends_below a then [ b ] else []) @ go rest | _ -> [] in
-  go head.words
-
-(** Whether a line can end before this token, where nothing ended before. *)
-let can_break f token =
-  starts_line f token || List.mem (kind f (token - 1)) [ Gives; Holds; Then; Else; With; Is; Open_round ]
-
-let break_before f token =
-  if not (starts_line f token) then (
-    f.breaks.(token) <- true;
-    if kind f (token - 1) = Open_round then f.breaks.(f.parsed.layout.partner.(token - 1)) <- true)
+(* --- where lines end *)
 
 (** Tells whether something had to change. *)
 let change f value tokens =
@@ -346,43 +384,76 @@ let change f value tokens =
   List.iter (fun token -> f.breaks.(token) <- value) wrong;
   wrong <> []
 
-(** Puts one [when] or [for] right, one thing at a time. Tells whether something had to change.
-
-    Each of its words has a line of its own or none has, and the same goes for each [and]. Which of them it is stays
-    as it was written, unless [shorten] changes it. *)
-let improve f (head : Parser.head) =
-  let after_body = after_body f head in
-  let is_free token = not (List.mem token after_body || f.after_comment.(token)) in
-  let words = List.sort compare (head.parts @ head.words) in
-  let are_broken tokens = List.exists (fun t -> f.after_comment.(t) || (is_free t && f.breaks.(t))) tokens in
-  let ands = are_broken head.ands in
-  let all = ands || are_broken words in
-  can_break f head.start
-  &&
-  if (all || after_body <> []) && not (starts_line f head.start) then (
-    break_before f head.start;
-    true)
-  else
-    change f ands head.ands
-    || if all then change f true words else change f true after_body || change f false (List.filter is_free words)
-
-(* --- lines that are too long *)
-
 (** Gives each part between two brackets a line of its own. *)
 let spread f opener =
-  let stop = f.parsed.layout.partner.(opener) in
-  let is_next token = kind f (token - 1) = Comma && f.within.(token - 1) = opener in
-  let next = List.filter is_next (List.init (stop - opener - 1) (( + ) (opener + 1))) in
-  List.iter (fun token -> f.items.(token) <- true) next;
-  change f true ((opener + 1) :: stop :: next)
+  let parts = parts_of f opener in
+  List.iter (fun token -> f.items.(token) <- true) (List.drop 1 parts);
+  change f true (partner f opener :: parts)
 
-(** Whether [then] or [else] is followed by a key or a name and [->], as in a loop that gives a map. *)
-let gives_row f word =
-  let is_held key = key + 1 < Array.length f.tokens && kind f (key + 1) = Holds in
-  match kind f (word + 1) with
-  | Open_square -> is_held f.parsed.layout.partner.(word + 1)
-  | Name _ -> is_held (word + 1)
-  | _ -> false
+(** The [->] of a function that is the last thing between two brackets. Then only its body gets lines of its own. *)
+let last_function f opener =
+  let stop = partner f opener in
+  match List.rev (parts_of f opener) with
+  | [] -> None
+  | part :: _ ->
+      let is_row = match kind f part with Dot | Number _ | Text | Minus | Capital _ -> true | _ -> false in
+      let is_arrow token = f.within.(token) = opener && kind f token = Gives && f.body_end.(token) = Some stop in
+      if is_row then None else List.find_opt is_arrow (between part (stop - 1))
+
+(** Whether this comes right after the [->] of a function or an arm, or after the [=] of a name. *)
+let is_after_sign f token = token > 0 && List.mem (kind f (token - 1)) [ Gives; Is ]
+
+(** A brace stands on the line of what it belongs to, and so does an [if]. *)
+let never_first f =
+  let is_wrong token =
+    token > 0 && f.breaks.(token)
+    &&
+    match kind f token with
+    | Open_curly -> not (f.items.(token) || List.mem (kind f (token - 1)) [ Comma; Open_round; Open_curly ])
+    | If -> is_after_sign f token && not f.after_comment.(token)
+    | _ -> false
+  in
+  change f false (List.filter is_wrong (List.init (Array.length f.tokens) Fun.id))
+
+(** What stands in braces is on one line, or has a line for each part. In [( )] some parts may share a line. *)
+let improve_bracket f opener =
+  let stop = partner f opener in
+  let parts = parts_of f opener in
+  let is_broken = List.exists (starts_line f) in
+  if parts = [] then change f false (List.filter (fun token -> not f.after_comment.(token)) [ stop ])
+  else if kind f opener = Open_curly then is_broken (between opener stop) && spread f opener
+  else if is_broken parts then (
+    let new_lines = List.filter (starts_line f) (List.drop 1 parts) in
+    let are_known = List.for_all (fun token -> f.items.(token)) new_lines in
+    List.iter (fun token -> f.items.(token) <- true) new_lines;
+    change f true [ opener + 1; stop ] || not are_known)
+  else
+    let is_below =
+      match last_function f opener with
+      | Some arrow when kind f (arrow + 1) = If -> List.exists (starts_line f) (between arrow (stop - 1))
+      | Some arrow -> starts_line f (arrow + 1)
+      | None -> false
+    in
+    if is_below then change f true [ stop ] else (not f.after_comment.(stop)) && change f false [ stop ]
+
+(** An [if] on several lines has its [then] and its [else] below it, one step in. *)
+let improve_question f ({ start; words; stop } : Parser.question) =
+  let can_start = start = 0 || starts_line f start || kind f (start - 1) = Open_round in
+  List.exists (starts_line f) (between start (stop - 1)) && change f true (if can_start then start :: words else words)
+
+(** Either every call has a line of its own or none has. If one goes on over several lines, the next can't follow it. *)
+let improve_chain f dots =
+  let ends_lower (dot, next) = List.exists (starts_line f) (between dot (next - 1)) in
+  let rec pairs = function a :: (b :: _ as rest) -> (a, b) :: pairs rest | _ -> [] in
+  (List.exists (starts_line f) dots || List.exists ends_lower (pairs dots)) && change f true dots
+
+let improve f =
+  let brackets = List.filter (fun token -> opens (kind f token)) (List.init (Array.length f.tokens) Fun.id) in
+  let any one all = List.fold_left (fun changed it -> one f it || changed) false all in
+  List.exists Fun.id
+    [ never_first f; any improve_bracket brackets; any improve_question f.questions; any improve_chain f.chains ]
+
+(* --- lines that are too long *)
 
 (** Breaks a line that is too long at one kind of place, the outermost that there is. What fits on a line of its own
     is moved there whole before anything in it is broken. Tells whether there was such a place. *)
@@ -391,7 +462,7 @@ let shorten f line =
   let why = "a line that is too long has a word" in
   let first = fst (Must.first words ~why) and last = fst (Must.last words ~why) in
   let word_of token = Must.some (List.assoc_opt token words) ~why:"the token stands on this line" in
-  let layout = f.parsed.layout and marks = f.parsed.marks in
+  let marks = f.parsed.marks in
   let end_of_line = line_width line in
   let depths = Hashtbl.create 32 in
   let enter depth (token, _) =
@@ -402,48 +473,39 @@ let shorten f line =
   let (_ : int) = List.fold_left enter 0 words in
   let deepest = Hashtbl.fold (fun _ -> max) depths 0 in
   let at ~is_last_resort depth =
-    let here = List.filter (fun (token, _) -> Hashtbl.find_opt depths token = Some depth) words in
-    let tokens = List.map fst here in
+    let tokens = List.filter (fun token -> Hashtbl.find_opt depths token = Some depth) (List.map fst words) in
     let is_here token = List.mem token tokens in
-    let inner = List.filter (fun token -> token > first) tokens in
-    let of_kind kinds = List.filter (fun token -> List.mem (kind f token) kinds) inner in
+    let of_kind kinds = List.filter (fun token -> token > first && List.mem (kind f token) kinds) tokens in
     (* Where the line would end if what comes after this token stood on the next one. *)
     let end_below token = line.indent + step + end_of_line - column_of line (word_of (token + 1)) in
     let break_after fits token =
-      let is_inside = token < last && not (starts_line f (token + 1)) in
+      let is_inside =
+        token < last && not (starts_line f (token + 1) || List.mem (kind f (token + 1)) [ Open_curly; If ])
+      in
       is_inside && fits (end_below token) && change f true [ token + 1 ]
     in
     let fits width = width <= widest and is_shorter width = width + step <= end_of_line in
     let parts () =
-      let is_broken token =
-        let around = f.within.(token) in
-        kind f token = Comma && around < first && kind f around = Open_round
-      in
+      let is_broken token = kind f token = Comma && f.within.(token) >= 0 && f.within.(token) < first in
       depth = 0 && List.exists (fun token -> is_broken token && spread f f.within.(token)) tokens
     in
-    let steps_of (head : Parser.head) =
-      let words = head.parts @ head.words in
-      (* A lone [then] can stay where it is, with what it gives below, unless that is a row of a map. *)
-      let rows = List.filter (gives_row f) head.words in
-      let is_alone = match head.words with [ word ] -> List.length words = 1 && kind f word <> Else | _ -> false in
-      let is_whole = rows <> [] || not is_alone in
-      let is_broken = is_whole && can_break f head.start && List.exists is_here words && change f true words in
-      (if is_broken then
-         let (_ : bool) = change f false (List.map succ rows) in
-         ());
-      is_broken || (List.exists is_here head.ands && change f true head.ands)
+    let questions () =
+      let of_question ({ start; words; _ } : Parser.question) =
+        List.exists is_here (start :: words) && change f true words
+      in
+      List.exists of_question f.questions
+    in
+    let braces () =
+      let is_whole token = kind f token = Open_curly && token < last && not (starts_line f (token + 1)) in
+      List.exists (spread f) (List.filter is_whole tokens)
     in
     let bodies fits =
-      let is_opener token =
-        match (kind f token, f.body_end.(token)) with
-        | Gives, Some _ -> true
-        (* [then x =>] stays where it is. *)
-        | (Then | Else | With), Some _ -> not (gives_row f token || Layout.arm_ahead f.tokens (token + 1))
-        | _ -> false
+      let is_row_sign token =
+        let around = f.within.(token) in
+        kind f token = Is && around >= 0 && kind f around = Open_round && f.within.(first) = around
       in
-      (* In the middle of a line, what comes after a word always gets lines of its own. *)
-      let break token = break_after (if kind f token = Gives || token = first then fits else is_shorter) token in
-      List.exists break (List.filter is_opener tokens)
+      let is_it token = f.body_end.(token) <> None && (kind f token = Gives || is_row_sign token) in
+      List.exists (break_after fits) (List.filter is_it tokens)
     in
     (* Not where the part before the first one is too long already: that has to be broken first. *)
     let break_all tokens =
@@ -455,70 +517,94 @@ let shorten f line =
       let is_joining token = has_space_between f (token - 1) token && has_space_between f token (token + 1) in
       break_all (List.filter is_joining (of_kind kinds))
     in
+    let hug opener =
+      match last_function f opener with
+      | Some arrow
+        when match List.assoc_opt arrow words with Some word -> fits (column_of line word + 2) | None -> false ->
+          let starts_here ({ start; _ } : Parser.question) = start = arrow + 1 in
+          let below =
+            match List.find_opt starts_here f.questions with
+            | Some { words; _ } when kind f (arrow + 1) = If -> words
+            | _ -> [ arrow + 1 ]
+          in
+          if kind f (arrow + 1) = Open_curly then spread f (arrow + 1) else change f true (partner f opener :: below)
+      | _ -> false
+    in
     let brackets ?(of_pattern = false) ~of_call () =
       let is_worth opener =
-        let stop = layout.partner.(opener) in
+        let stop = partner f opener in
         let is_pattern =
-          stop < last
-          && (List.mem (kind f (stop + 1)) [ Is; In ] || (kind f (stop + 1) = Gives && f.body_end.(stop + 1) <> None))
+          stop < last && (kind f (stop + 1) = Is || (kind f (stop + 1) = Gives && f.body_end.(stop + 1) <> None))
         in
-        let is_between token = kind f token = Comma && f.within.(token) = opener in
-        let has_parts = List.exists is_between (List.init (stop - opener) (( + ) opener)) in
         (* In a bracket around one part that ends with a bracket, that one is broken instead. *)
         let has_one = stop > opener + 2 && kind f (stop - 1) <> Close_round in
         let start = column_of line (word_of opener) in
         let stop = match List.assoc_opt stop words with Some word -> column_of line word | None -> end_of_line in
         is_pattern = of_pattern
         && marks.tight_before.(opener) = of_call
-        && (has_parts || has_one)
+        && (List.length (parts_of f opener) > 1 || has_one)
         && stop - start > least_in_brackets
         && not (starts_line f (opener + 1))
       in
       let all = List.filter (fun token -> kind f token = Open_round && is_worth token) tokens in
-      List.exists (spread f) (List.rev all)
+      List.exists (fun opener -> hug opener || spread f opener) (List.rev all)
     in
-    let values =
-      let is_value token = kind f token = Is && token < last && not (Layout.arm_ahead f.tokens (token + 1)) in
-      List.filter is_value tokens
-    in
+    let values = List.filter (fun token -> kind f token = Is && token < last) tokens in
     let calls () =
-      let is_next token = kind f (token - 1) = Close_round && kind f token = Dot in
-      break_all (List.filter is_next (of_kind [ Dot ]))
+      let is_long dots = List.length dots > 1 && List.exists is_here dots in
+      List.exists
+        (fun dots -> is_long dots && break_all (List.filter (fun dot -> dot > first && is_here dot) dots))
+        f.chains
+    in
+    let names () =
+      let is_next token = kind f token = Comma && f.within.(token) < 0 && token < last in
+      let out = List.filter (fun t -> column_of line (word_of t) > widest - step) (List.filter is_next tokens) in
+      match out with next :: _ -> change f true [ next + 1 ] | [] -> false
     in
     let last_resort () =
-      let holding = List.filter (fun token -> kind f token = Holds && f.body_end.(token) <> None) tokens in
       bodies is_shorter
       || brackets ~of_pattern:true ~of_call:false ()
-      || List.exists (break_after is_shorter) (values @ holding)
-      || List.exists joined [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash ] ]
+      || List.exists (break_after is_shorter) values
+      || List.exists joined
+           [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Bar ]; [ Ampersand ] ]
+      || names ()
     in
     if is_last_resort then last_resort ()
     else
-      parts () || List.exists steps_of f.heads || bodies fits || joined [ And ] || joined [ Or ]
+      parts () || questions () || braces () || bodies fits || joined [ And ] || joined [ Or ]
       || brackets ~of_call:false ()
       || List.exists (break_after fits) values
       || calls () || brackets ~of_call:true ()
-      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash ] ]
+      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Bar ] ]
   in
   let all = List.init (deepest + 1) Fun.id in
   List.exists (at ~is_last_resort:false) all || List.exists (at ~is_last_resort:true) all
 
-(** Goes on until everything is right. A [when] inside another one is looked at when the outer one is. *)
+(** Goes on until everything is right. *)
 let rec settle f rounds =
-  let lines = lines f in
-  let outermost (changed, at) (head : Parser.head) =
-    if head.start >= at && improve f head then (true, head.stop) else (changed, at)
-  in
-  let changed, _ = List.fold_left outermost (false, 0) f.heads in
-  let is_long line = List.exists (fun word -> word.token <> None) line.words && line_width line > widest in
-  let shortened () = List.filter (fun line -> is_long line && shorten f line) (Array.to_list lines) <> [] in
-  if rounds > 0 && (changed || shortened ()) then settle f (rounds - 1) else lines
+  if rounds > 0 && improve f then settle f (rounds - 1)
+  else
+    let lines = lines f in
+    let is_long line = List.exists (fun word -> word.token <> None) line.words && line_width line > widest in
+    let shortened = List.filter (fun line -> is_long line && shorten f line) (Array.to_list lines) in
+    if rounds > 0 && shortened <> [] then settle f (rounds - 1) else lines
 
-let format source =
+(** Without the brackets that say nothing, as in [(line) -> ..]. *)
+let without_spare source (parsed : Parser.parsed) =
+  let is_spare at (token : token) = if parsed.marks.spare.(at) then Some token.place else None in
+  let spare = List.filter_map Fun.id (List.mapi is_spare (Array.to_list parsed.lexed.tokens)) in
+  let copy (out, from) (place : Source.place) = (out ^ String.sub source from (place.start - from), place.stop) in
+  let out, from = List.fold_left copy ("", 0) spare in
+  if spare = [] then None else Some (out ^ String.sub source from (String.length source - from))
+
+let rec format source =
   match Parser.read ~file:0 ~ids:(ref 0) source with
   | Error errors -> Error errors
-  | Ok parsed ->
-      let f = prepare source parsed in
-      let lines = settle f (100 + (8 * List.length f.heads)) in
-      line_up f lines;
-      Ok (write lines)
+  | Ok parsed -> (
+      match without_spare source parsed with
+      | Some source -> format source
+      | None ->
+          let f = prepare source parsed in
+          let lines = settle f (100 + Array.length f.tokens) in
+          lay_out_rows f lines;
+          Ok (write lines))

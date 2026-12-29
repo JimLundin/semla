@@ -1,30 +1,26 @@
-import terminal
+from terminal import Print!
 
-Item ->
-    name -> String
-    price -> Int
+Item: (
+    .name  -> String
+    .price -> Int
+)
 
-Order ->
-    items -> [String] -> Item
+prices = stock -> stock.change((_, item) -> item.price)
 
-prices = stock =>
-    for [name] -> item in stock
-    when item.price > 0
-    then [name] -> item.price
+names = stock -> stock
+    .pick((_, item) -> item.price < 5?)
+    .change((_, item) -> item.name)
+    .join(", ")
 
-cheap = orders =>
-    for [who] -> order in orders
-        and [part] -> item in order.items
-    when item.price < 5
-        and item.name != "nut"
-    then [(who -> who, part -> part)] -> item.name
+list = stock -> {
+    rows = stock.change((key, item) -> "{key}: {item.name}")
+    rows.join("\n")
+}
 
-export main = () =>
-    nut = Item -> (name -> "nut", price -> 3)
-    bolt = Item -> (name -> "bolt", price -> 4)
-    d = prices(("a" -> nut))
-    c = cheap(("ann" -> Order -> (items -> (
-        "a" -> nut
-        "b" -> bolt
-    ))))
-    terminal.print!("{d:?} {c:?}")
+export main = () -> {
+    nut = Item(.name = "nut", .price = 3)
+    bolt = Item(.name = "bolt", .price = 4)
+    s = ("a" = nut, "b" = bolt)
+    Print!("{prices(s):?} {names(s)}")
+    Print!(list(s))
+}

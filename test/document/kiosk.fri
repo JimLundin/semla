@@ -1,66 +1,93 @@
-import terminal
+from terminal import Print!
 
-// A small kiosk: what is on the shelf, what it costs, and
-// what was ordered.
-Item ->
-    count -> Int
-    price -> Int
+# A small kiosk: what is on the shelf,
+# what it costs, and what was ordered.
+Item: (
+    .count -> Int
+    .price -> Int
 
-Shelf -> [String] -> Item
+    # takes an order off the shelf
+    .less = n -> Item(
+        .count = .count - n
+        ...this
+    )
+)
 
-// takes an order off the shelf
-Shelf.sell = (shelf, order) => Shelf ->
-    for [name] -> item in shelf then
-        [name] -> Item -> (
-            count -> item.count - order[name] or 0
-            ...item
+Shelf: (
+    ...String -> Item ?
+
+    .sell = order -> {
+        left = .change((name, item) ->
+            item.less(order(name) or 0)
+        )
+        Shelf(left)
+    }
+
+    # what is about to run out
+    .low = .pick((_, item) -> item.count < 3?)
+
+    # what an order costs
+    .cost = order -> {
+        costs = order.change((name, count) ->
+            .price(name) * count
+        )
+        costs.sum
+    }
+
+    .price = name -> match this(name) {
+        item -> item.price
+        ?    -> 0
+    }
+)
+
+# reads "tea 2, coffee 1"
+read_order = line -> {
+    parts = line.split(", ")
+    parts.build((_, part) -> read_part(part) or ())
+}
+
+read_part = part -> {
+    pair = part.cut(" ")?
+    count = pair.after.to_int?
+    ().put(pair.before, count)
+}
+
+export main = () -> {
+    shelf = Shelf(
+        "tea" = Item(
+            .count = 5
+            .price = 20
         )
 
-// what is about to run out
-Shelf.low = shelf =>
-    for _ -> item in shelf when item.count < 3
+        "coffee" = Item(
+            .count = 2
+            .price = 25
+        )
 
-// reads an order, such as "tea 2, coffee 1"
-read_order = line =>
-    for _ -> part in line.split(", ")
-    when pair = part.cut(" ")
-        and count = pair.after.to_int()
-    then [pair.before] -> count
-
-// what an order costs
-Shelf.cost = (shelf, order) =>
-    costs =
-        for [name] -> count in order
-        when item = shelf[name]
-        then [name] -> count * item.price
-    costs.sum()
-
-export main = () =>
-    shelf = Shelf ->
-        "tea"    -> Item -> (count -> 5, price -> 20)
-        "coffee" -> Item -> (count -> 2, price -> 25)
-        "cake"   -> Item -> (count -> 4, price -> 30)
+        "cake" = Item(
+            .count = 4
+            .price = 30
+        )
+    )
 
     lines = (
-        "Ann" -> "tea 2, cake 1"
-        "Bo"  -> "coffee 1, tea 1, cake lots"
+        "Ann" = "tea 2, cake 1"
+        "Bo"  = "coffee 1, tea 1, cake lots"
     )
-    orders =
-        for [i] -> line in lines
-        then [i] -> read_order(line)
-    terminal.print!("orders: {orders:?}")
+    orders = lines.change((_, item) -> read_order(item))
+    Print!("orders: {orders:?}")
 
-    bills =
-        for [i] -> order in orders
-        then [i] -> shelf.cost(order)
-    for [person] -> bill in bills then
-        terminal.print!("{person} pays {bill} kr")
+    bills = orders.change((_, order) -> shelf.cost(order))
+    bills.each!((who, sum) -> Print!("{who} pays {sum} kr"))
 
     after = orders.fold(
         shelf
-        (left, order) => left.sell(order)
+        (left, _, order) -> left.sell(order)
     )
-    for [name] -> item in after then
-        terminal.print!("{name}: {item:?}")
-    for [name] -> item in after.low() then
-        terminal.print!("only {item.count} {name} left")
+    after.each!((name, item) -> Print!("{name}: {item:?}"))
+    after
+        .low
+        .each!((name, item) ->
+            Print!("only {item.count} {name} left")
+        )
+}

@@ -1,7 +1,7 @@
 (** Runs a program that the checker has found no mistakes in.
 
-    A failure is an exception in OCaml too, and what a program does outside is an effect there, so [when] with its
-    [else] and [with] becomes a [match] here. *)
+    A failure is an exception in OCaml too, and what a program does outside is an effect there, so a [match] with its
+    three kinds of arms becomes a [match] here. *)
 
 (** Does a call that something else waits for. A web page has little room for those, so it makes some here. *)
 type wait = (unit -> Value.t) -> Value.t

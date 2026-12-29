@@ -48,10 +48,10 @@ xxo/oox/xox
 --- programs/cafe.fri
 tea: 40.00 kr
 coffee: 27.50 kr
-total: 67.50 kr
-still on the shelf: coffee, tea
+to pay: 62.50 kr
+left: coffee, tea
 only 2 coffee left
-can't read this line: two tea
+can't read this: two tea
 there is no dan.txt
 
 --- programs/calc.fri
@@ -62,14 +62,14 @@ there is no dan.txt
 2 3: did not expect number
 
 --- programs/crosses.fri
-(0 -> Cross, 1 -> Cross, 2 -> Cross, 3 -> Nought, 4 -> Nought, 5 -> Free, 6 -> Free, 7 -> Free, 8 -> Free)
+(0 = Cross, 1 = Cross, 2 = Cross, 3 = Nought, 4 = Nought, 5 = Free, 6 = Free, 7 = Free, 8 = Free)
 
 --- programs/div.fri
 6 7 "b" "nothing"
 
 --- programs/drawing.fri
-sky: 12.56636 Circle -> (center -> Point -> (x -> 5, y -> 5), radius -> 2, style -> Style -> (border -> (color -> Color -> (blue -> 0, green -> 0, red -> 0), width -> 3), fill -> Color -> (blue -> 0, green -> 0, red -> 0)))
-ground: 12 Group -> (0 -> Box -> (corner -> Point -> (x -> 0, y -> 0), height -> 3, style -> Style -> (border -> (color -> Color -> (blue -> 0, green -> 0, red -> 0), width -> 1), fill -> Color -> (blue -> 0, green -> 0, red -> 255)), width -> 4), 1 -> Label -> (at -> Point -> (x -> 1, y -> 1), color -> Color -> (blue -> 0, green -> 0, red -> 255), says -> "home"))
+sky: 12.56636 Circle(.center = Point(.x = 5, .y = 5), .radius = 2, .style = Style(.border = (.color = Color(.blue = 0, .green = 0, .red = 0), .width = 3), .fill = Color(.blue = 0, .green = 0, .red = 0)))
+ground: 12 Group(0 = Box(.corner = Point(.x = 0, .y = 0), .height = 3, .style = Style(.border = (.color = Color(.blue = 0, .green = 0, .red = 0), .width = 1), .fill = Color(.blue = 0, .green = 0, .red = 255)), .width = 4), 1 = Label(.at = Point(.x = 1, .y = 1), .color = Color(.blue = 0, .green = 0, .red = 255), .says = "home"))
 
 --- programs/edge.fri
 <a.txt: hi>
@@ -120,17 +120,17 @@ problem: expected true
 problem: there is something after the end
 
 --- programs/kingdom.fri
-World -> (turn -> 2, "Ann" -> Player -> (gold -> 10, "Lund" -> City -> (people -> 40, work -> Building -> (crew -> 3, left -> 2, what -> "wall"), "grain" -> 12), "Ystad" -> City -> (people -> 12, work -> Idle)), "Bo" -> Player -> (gold -> 3))
+World(.players = ("Ann" = Player(.cities = ("Lund" = City(.people = 40, .stores = ("grain" = 12), .work = Building(.crew = 3, .left = 2, .what = "wall")), "Ystad" = City(.people = 12, .stores = (), .work = Idle)), .gold = 10), "Bo" = Player(.cities = (), .gold = 3)), .turn = 2)
 Ann has no city Malmo
 there is no player Cia
 
 --- programs/kiosk.fri
-orders: ("Ann" -> ("cake" -> 1, "tea" -> 2), "Bo" -> ("coffee" -> 1, "tea" -> 1))
+orders: ("Ann" = ("cake" = 1, "tea" = 2), "Bo" = ("coffee" = 1, "tea" = 1))
 Ann pays 70 kr
 Bo pays 45 kr
-cake: Item -> (count -> 3, price -> 30)
-coffee: Item -> (count -> 1, price -> 25)
-tea: Item -> (count -> 2, price -> 20)
+cake: Item(.count = 3, .price = 30)
+coffee: Item(.count = 1, .price = 25)
+tea: Item(.count = 2, .price = 20)
 only 1 coffee left
 only 2 tea left
 
@@ -161,9 +161,9 @@ yes
 --- programs/loops.fri
 hello from up
 x: down
-(0 -> 1, 1 -> 2)
+(0 = 1, 1 = 2)
 "two" is not a whole number
-12 ([(i -> 1, j -> 1)] -> (a -> 2, b -> 3), [(i -> 2, j -> 0)] -> (a -> 3, b -> 3)) (0 -> 0, 1 -> 1, 2 -> 4, 3 -> 9, 4 -> 16, 5 -> 25, 6 -> 36, 7 -> 49) 6 (0 -> 1, 1 -> 0, 2 -> 3, 3 -> 0) (1 -> "\"two\" is not a whole number", 3 -> "\"four\" is not a whole number")
+12 ((.a = 2, .b = 3) = (.a = 2, .b = 3), (.a = 3, .b = 3) = (.a = 3, .b = 3)) (0 = 0, 1 = 1, 2 = 4, 3 = 9, 4 = 16, 5 = 25, 6 = 36, 7 = 49) 6 (0 = 1, 1 = 0, 2 = 3, 3 = 0) (1 = "\"two\" is not a whole number", 3 = "\"four\" is not a whole number")
 
 --- programs/main.fri
 stock is now worth 15
@@ -215,10 +215,10 @@ weekday
 true false
 
 --- programs/patterns.fri
-(0 -> 0, 1 -> 1, 2 -> 9, 3 -> 9) (0 -> 1, 1 -> 1, 2 -> 500, 3 -> "Text -> \"bad\"") (0 -> 5, 1 -> 1, 2 -> 7, 3 -> 7)
-(0 -> -1, 1 -> 1, 2 -> 1, 3 -> -1) (0 -> Status -> 1, 1 -> 1) (0 -> 2, 1 -> 2, 2 -> 4, 3 -> 4)
-a2 [abc has no two parts] y nothing (0 -> 3, 1 -> 0, 2 -> 0) 5
-(0 -> "starts red", 1 -> "ends green", 2 -> "not found", 3 -> "down", 4 -> "else") ([Red] -> 3) (1 -> 6) 0 10
+(0 = 0, 1 = 1, 2 = 9, 3 = 9) (0 = 1, 1 = 1, 2 = 500, 3 = "Text(\"bad\")") (0 = 5, 1 = 1, 2 = 7, 3 = 7)
+(0 = -1, 1 = 1, 2 = 1, 3 = -1) (0 = Status(1), 1 = 1) (0 = 2, 1 = 2, 2 = 4, 3 = 4)
+a2 [abc has no two parts] y nothing (0 = 3, 1 = 0, 2 = 0) 5
+(0 = "starts red", 1 = "ends green", 2 = "not found", 3 = "down", 4 = "else") (Red = 3) (1 = 6) 0 10
 
 --- programs/points.fri
 3 6 15
@@ -226,10 +226,10 @@ a2 [abc has no two parts] y nothing (0 -> 3, 1 -> 0, 2 -> 0) 5
 --- programs/priced.fri
 
 --- programs/reasons.fri
-("1" -> 1, "x" -> 0) ("1" -> "1", "x" -> "\"x\" is not a whole number") (0 -> -1, 1 -> 1, 2 -> 500)
-Wrapped -> Down
-([(i -> 0, j -> 0)] -> 2, [(i -> 0, j -> 1)] -> 2, [(i -> 1, j -> 0)] -> 3) 7 1 Status -> 500
-1000 2 yes no Down none b Status -> 500
+("1" = 1, "x" = 0) ("1" = "1", "x" = "\"x\" is not a whole number") (0 = -1, 1 = 1, 2 = 500)
+Wrapped(Down)
+((.n = 0, .row = 0) = 2, (.n = 0, .row = 1) = 3, (.n = 1, .row = 0) = 2) 7 1 Status(500)
+1000 2 yes no Down none b Status(500)
 
 --- programs/several.fri
 <a.txt: page a>
@@ -309,75 +309,314 @@ and: 2
 --- document/andor.fri
 odd 3, odd 3, 12
 
---- document/cafe.fri
-tea: 40.00 kr
-coffee: 27.50 kr
-total: 67.50 kr
-still on the shelf: coffee, tea
-only 2 coffee left
-can't read this line: two tea
-there is no dan.txt
+--- document/any_fields.fri
+2.5
+Wood(.oak = Leaf)
+Wood(.oak = Node(.item = 3, .left = Leaf, .right = Leaf))
+
+--- document/any_loud.fri
+tea! THEN chai!
+tea! THEN chai! THEN tea! THEN chai!
+
+--- document/any_nested.fri
+9
+3
+
+--- document/any_pick.fri
+soup for 95
+? nobody could choose
+
+--- document/any_sent2.fri
+1 tea
+5 pie
+
+--- document/any_shelf.fri
+30
+green
+? "no milk"
+
+--- document/boxes.fri
+3 boxes and 2 left
+no boxes
+22.5 0
+dear, not dear
+22.5 -3 2
+
+--- document/bytes.fri
+11 bytes, the first is 116
+tea, 20 €
+no: these bytes are no text
+no: a byte is a whole number from 0 to 255
+<out.bin: size\232\003\000\000>
+8
+same
+
+--- document/c_change.fri
+Change(.after = 30, .before = 35)
+Change(.after = "tea", .before = "chai")
+
+--- document/c_effect.fri
+120
+108
+
+--- document/c_fail.fri
+4 left
+sold out
+no cola here
+0
+
+--- document/c_map.fri
+20 15
+("cola" = 30, "tea" = 40)
+3 things cost 80 kr
+
+--- document/c_order.fri
+1: card 42
+2: cash
+Card(42)
+
+--- document/c_type.fri
+20 27.5 24.75
+Drink(.name = "tea", .size = Large)
+
+--- document/cell.fri
+2
+word: chai
+
+--- document/change.fri
+35
+no: 30 is not above 35
+no: chai is not above tea
+35 kr
 
 --- document/channels.fri
-40 kr, TooMany -> 9, no cake here
+40 kr, TooMany(9)
+
+--- document/close.fri
+open shop
+  ask one
+close shop
+= row from shop
+open shop
+  ask one
+close shop
+? the work failed
+open shop
+  ask bad
+close shop
+? the query failed
+
+--- document/codes.fri
+1010
+khb crh!
+hey zoe!
+-3 2, -3 -2
+3 1.5
+no: an empty text has no first sign
+229
+å
+no: no sign has the number 55296
 
 --- document/data.fri
-Item -> (count -> 3, name -> "nut") Item -> (count -> 10, name -> "bolt") Item -> (count -> 2, name -> "nut") Status -> 200 Prices -> ("coffee" -> 25, "tea" -> 20) World -> (turn -> 1, "ann" -> Player -> (name -> "Ann")) Object -> ("a" -> Whole -> 5, "b" -> Text -> "x", "c" -> Null) Invoice -> (days -> 30, number -> 7) nut 20
+Item(.count = 3, .name = "nut") Item(.count = 2, .name = "nut") Status(200)
+Prices("coffee" = 25, "tea" = 20) World(.players = ("ann" = Player(.name = "Ann")), .turn = 1) Object("a" = Whole(5), "b" = Text("x"), "c" = Null)
+Invoice(.days = 30, .number = 7) nut 20 0
+
+--- document/disk.fri
+<next.txt: 2>
+<next.txt: 3>
+Ann has number 1, Bo has number 2
+<next.txt: 4>
+<next.txt: 5>
+Ann has number 3, Bo has number 4
+No numbers today: no such file
+No numbers today: "tea" is not a whole number
+
+--- document/div.fri
+15 -1
+1.5 0
+2.5 0
+7 dear cheap
+not dear 3 -1
+3.5 3
 
 --- document/drinks.fri
 {"ann": "small", "bo": "large"}
 {"tea": 20}
+"small"
 
---- document/errs.fri
-small
+--- document/early.fri
+looking at bun
+looking at pie
+pie
+looking at tea
+none
 
 --- document/fail.fri
-the server said 2
-nothing sorry: Status -> 1 Bad -> (name -> "bb", why -> Status -> 2) the server said 2 a costs b Shape -> "a" ("ann" -> "Lund") not sent yet
+got 2
+nothing sorry: Status(1) Bad(.name = "bb", .why = Status(2)) the server said 2 a costs b Shape("a") ("ann" = "Lund") not sent yet
 
---- document/from.fri
-115 0 ("Ann" -> 70, "Bo" -> 45) (cheap -> 1, dear -> 2) (cheap -> 0, dear -> 0) () no latte for Ann
+--- document/fold.fri
+115 0 ("Ann" = 70, "Bo" = 45) (.cheap = 1, .dear = 2) () no latte
 
 --- document/func.fri
-not found, status 5, due in 30 days, &lt;, 3 tea left, longer
-ann is first, with coffee, nobody, 2 of tea, due of in 30 days
+not found, status 5, due in 30 days, &lt;, 3 tea left
+longer, 2 of tea, 2
 
 --- document/json.fri
 
+--- document/kingdom.fri
+World(.turn = 2, "Ann" = Player(.gold = 10, "Lund" = City(.people = 40, .work = Building(.crew = 3, .left = 2, .what = "wall"), "grain" = 12), "Ystad" = City(.people = 12, .work = Idle)), "Bo" = Player(.gold = 3))
+Ann has no city Malmo
+there is no player Cia
+2 players, turn 1
+
 --- document/kiosk.fri
-orders: ("Ann" -> ("cake" -> 1, "tea" -> 2), "Bo" -> ("coffee" -> 1, "tea" -> 1))
+orders: ("Ann" = ("cake" = 1, "tea" = 2), "Bo" = ("coffee" = 1, "tea" = 1))
 Ann pays 70 kr
 Bo pays 45 kr
-cake: Item -> (count -> 3, price -> 30)
-coffee: Item -> (count -> 1, price -> 25)
-tea: Item -> (count -> 2, price -> 20)
+cake: Item(.count = 3, .price = 30)
+coffee: Item(.count = 1, .price = 25)
+tea: Item(.count = 2, .price = 20)
 only 1 coffee left
 only 2 tea left
 
 --- document/lay.fri
-("a" -> 3) ([(part -> "b", who -> "ann")] -> "bolt")
+("a" = 3, "b" = 4) nut, bolt
+a: nut
+b: bolt
 
---- document/loops.fri
-("tea" -> 20)
-("coffee" -> 60, "tea" -> 40)
-("tea" -> 40)
-("milk" -> "not sold here", "tea" -> "40 kr")
-([(column -> "x", row -> "a")] -> 2, [(column -> "y", row -> "a")] -> 3, [(column -> "y", row -> "b")] -> 6)
-("mon" -> Task -> (name -> "wash", state -> Done))
-Shelf -> ("nut" -> 2, "tea" -> 3)
-("tea" -> 20)
+--- document/left.fri
 
---- document/map.fri
-(0 -> 1, 1 -> 4, 2 -> 9) (0 -> "a", 1 -> "b") a ("b" -> 1) (0 -> 1, 1 -> 3) (0 -> "a", 1 -> "b", 2 -> "c") (0 -> "a", 1 -> "b") (0 -> 1, 1 -> 5)
+--- document/load.fri
+tea, 30
+the file is locked
+there is no tea.txt
+no answer in 30 seconds
+
+--- document/loud.fri
+hi! hi!
+2 cups! 2 cups!
+
+--- document/maps.fri
+("tea" = 20)
+("coffee" = 60, "tea" = 40)
+("tea" = 40)
+("milk" = "not sold here", "tea" = "40 kr")
+((.column = "x", .row = "a") = 2, (.column = "y", .row = "a") = 3)
+("mon" = Task(.name = "wash", .state = Done))
+coffee
 
 --- document/meth.fri
-Point -> (x -> 3, y -> 6) 15 x
+Point(.x = 3, .y = 6) 15 x
+
+--- document/mix.fri
+("a" = 2, "b" = 8)
+
+--- document/mixed.fri
+Rost 6 2
+Cafe(.name = "Rost", "cola" = 2, "pie" = 3, "tea" = 5)
+Cafe(.name = "Rost", "pie" = 6, "tea" = 10)
+Cafe(.name = "Rost", "pie" = 3)
+
+--- document/order.fri
+1: card 42
+3: card 42
+Order(...Card(42), .number = 1, .total = 60)
+1.5 2
+Card(42)
+same
+other
+Receipt(.paid = Cash)
+2: swish 070
+2 is free, a fee
 
 --- document/passed.fri
-0 kr, no cake, 0 kr
+0 kr, "no cake", 0 kr, ()
+
+--- document/people.fri
+Bo, cook, 36
+Team(.boss = Person(.born = 1990, .name = "Bo"))
+Person(.born = 1990, .name = "Cia")
+Cia, cook, 36
 
 --- document/priced.fri
 
+--- document/product.fri
+20 55
+
+--- document/queue.fri
+Ann has number 7, Bo has number 7
+Ann has number 1, Bo has number 2
+Ann has number 1, Bo has number 2
+
+--- document/ranked.fri
+more
+older
+
+--- document/remember.fri
+1 0 3
+
+--- document/replaced.fri
+30 kr, today 27 kr
+90 kr, today 90 kr
+
+--- document/same.fri
+failed: second 1 | failed: second 1
+30 | 30
+2 | 2
+failed: first 1 | failed: first 1
+failed: second 1 | failed: second 1
+30 | 30
+went well | went well
+failed | failed
+no yes | no yes
+
 --- document/sell.fri
 no sale, 1 left, only 3 left, no such thing
+
+--- document/shape.fri
+mine is a circle, 6 wide
+yours is a dot
+the text hi
+
+--- document/small.fri
+20 0 1/3
+
+--- document/sold.fri
+27.5 kr, today 24.75 kr
+90 kr, today 90 kr
+117.5
+Drink(.size = Large) Book(.price = 90, .title = "Emma")
+
+--- document/tests.fri
+45 1 20 gone here
+
+--- document/three.fri
+Ann has number 7, Bo has number 7
+<next.txt: 2>
+<next.txt: 3>
+Ann has number 1, Bo has number 2
+<next.txt: 4>
+<next.txt: 5>
+Ann has number 3, Bo has number 4
+Ann has number 1, Bo has number 2
+Ann has number 1, Bo has number 2
+
+--- document/total.fri
+0 10 4 3
+
+--- document/tree.fri
+3
+milk
+3 is there twice
+the tree is empty
+
+--- document/ways.fri
+told 1
+20 201 1 1
+
+--- document/why.fri
+first second 3
+failed went well
 
