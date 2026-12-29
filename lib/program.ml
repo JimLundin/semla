@@ -28,7 +28,7 @@ type 'a named = { called : string; at : place; exported : bool; is : 'a }
 type fill = { label : string; at : place; is_private : bool; value : value }
 and value = Own of expr | Built_in of built_in | From of int * ty list
 
-type promise = { label : string; says : ty; by : string }
+type promise = { label : string; says : ty }
 
 type type_ = {
   id : int;
@@ -331,14 +331,11 @@ let import_name program ~(from : name) file { name; is_effect } =
       | None -> error_ program name.at "`%s` exports no `%s`" from.name name.name)
 
 (** Puts numbers in the place of the names that stand for any type. *)
-let number_inputs names =
-  let number (t : ty) =
-    match t.is with
-    | Named ({ from = None; name }, []) ->
-        Option.map (fun at -> { t with is = Input at }) (List.find_index (( = ) name.name) names)
-    | _ -> None
-  in
-  number
+let number_inputs names (t : ty) =
+  match t.is with
+  | Named ({ from = None; name }, []) ->
+      Option.map (fun at -> { t with is = Input at }) (List.find_index (( = ) name.name) names)
+  | _ -> None
 
 let add_item program (item : item) =
   let named (name : name) is = { called = name.name; at = name.at; exported = item.exported; is } in
@@ -655,7 +652,7 @@ and fill_in program (type_ : type_ named) rows (fills : Syntax.fill list) =
   let fills = List.map fst all in
   let is_filled ((label : label), _) = List.exists (fun (fill : fill) -> fill.label = label.name.name) fills in
   let filled, left = List.partition is_filled rows.labels in
-  let promise ((label : label), from) = Option.map (fun by -> { label = label.name.name; says = label.ty; by }) from in
+  let promise ((label : label), from) = Option.map (fun _ -> { label = label.name.name; says = label.ty }) from in
   let is_function ((label : label), _) =
     match label.ty.is with Function signature -> not (is_map program signature) | _ -> false
   in
@@ -670,22 +667,21 @@ let check_ending program (name : name) (type_ : type_) =
   let seen = Hashtbl.create 16 in
   let rec visit id (all : ty list) =
     let key = (id, List.map (shape program) all) in
-    if id = type_.id && snd key <> itself then false
-    else if Hashtbl.mem seen key then true
-    else if Hashtbl.length seen > 200 then false
-    else (
-      Hashtbl.replace seen key ();
-      let fine = ref true in
-      let look (t : ty) =
-        (match t.is with
-        | Numbered (id, all) -> fine := !fine && visit id all
-        | Named (path, all) -> (
-            match find program path with Some (Type found) -> fine := !fine && visit found.is.id all | _ -> ())
-        | _ -> ());
-        None
-      in
-      let (_ : ty) = replace look (with_inputs all (Dynarray.get program.types id).is.definition) in
-      !fine)
+    let is_other = id = type_.id && snd key <> itself in
+    (not is_other) && (Hashtbl.mem seen key || (Hashtbl.length seen <= 200 && holds id all key))
+  and holds id all key =
+    Hashtbl.replace seen key ();
+    let fine = ref true in
+    let look (t : ty) =
+      (match t.is with
+      | Numbered (id, all) -> fine := !fine && visit id all
+      | Named (path, all) -> (
+          match find program path with Some (Type found) -> fine := !fine && visit found.is.id all | _ -> ())
+      | _ -> ());
+      None
+    in
+    let (_ : ty) = replace look (with_inputs all (Dynarray.get program.types id).is.definition) in
+    !fine
   in
   let start = List.mapi (fun at _ : ty -> { place = name.at; is = Input at }) type_.inputs in
   if type_.inputs <> [] && not (visit type_.id start) then

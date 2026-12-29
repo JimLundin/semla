@@ -42,7 +42,7 @@ and value =
   | From of int * ty list  (** as this type does, which is taken in with [...] *)
 
 (** What a type that is taken in says about a label, which is filled in now. *)
-type promise = { label : string; says : ty; by : string  (** the name of that type *) }
+type promise = { label : string; says : ty }
 
 type type_ = {
   id : int;
@@ -114,12 +114,6 @@ val may_be_one_of : expr -> expr list -> bool
 
 (** What an owner fills in under this label. *)
 val fill : t -> owner -> string -> fill option
-
-(** Whether a value can hold what has an arrow: a function with an answer for every key, or with a [?], is a map. *)
-val is_map : t -> signature -> bool
-
-(** The same type for these inputs. *)
-val with_inputs : ty list -> ty -> ty
 
 (** Whether this is [Place(Item)], which the library declares but the language makes. *)
 val is_place : t -> type_ named -> bool

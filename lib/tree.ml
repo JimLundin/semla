@@ -52,7 +52,8 @@ and pattern p =
   | Choice_is (name, Some inside) -> group (path name) [ pattern inside ]
   | Map_is { slots; others } ->
       let key = function
-        | At_field { name; _ } -> if name = core then "..." else name
+        | At_field { name; _ } when name = core -> "..."
+        | At_field { name; _ } -> name
         | At_number n -> number n
         | At_text text -> quoted text
         | First -> "_"
