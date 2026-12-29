@@ -33,7 +33,7 @@ fail = why -> why?
 
 problems = (all, found) -> {
     lines = found.change((_, why) -> {
-        name = all.order(why.span.file) or "?"
+        name = all.numbers(why.span.file) or "?"
         "{name}.fri {why.span.start}: {why.says}"
     })
     lines.join("\n")

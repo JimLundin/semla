@@ -1,0 +1,1804 @@
+# What a call comes to: of a function in the program, of what the
+# language does itself, and of the world outside.
+import cover
+import fit
+from fit import Fill, any_of, is_any, is_made, is_never, some_is
+import known
+from known import Here, fault, needless, work_out
+import patterns
+import program
+import shown
+from source import Answer, Maybe, No, None, Some, Yes
+from syntax import Expr, Name, Signature
+import syntax
+import types
+from types import Callee, Effect, Items, Outcome, Pair, Reasons
+from types import Rows, Type, Types, Union, gives
+
+# How many maps and products can be inside each other in what a
+# function gives.
+export deepest_result = 10
+
+# --- what is wanted
+
+export want = (here, e, type, wanted, what) ->
+    match fit.settles!(here, type, wanted) {
+        _ -> ()
+
+        ? -> {
+            asked = shown.quoted!(here, wanted)
+            own = shown.quoted!(here, type)
+            fault!(
+                here
+                e.span
+                "{what} has to be {asked}, but this is {own}"
+                ""
+            )
+        }
+    }
+
+# Nothing takes care of these failures any more.
+export answered = (here, span, reasons) -> {
+    left = Reasons(reasons.pick((_, one) -> match one {
+        types.Open -> ?
+        ...        -> ()
+    }))
+    if left.len == 0
+        then ()
+        else fault!(
+            here
+            span
+            "nothing takes care of `{shown.show_fails!(here, left)}`"
+            "pass it on with a `?` after it, give another value with `or`, or take care of it in a `match`"
+        )
+}
+
+# The type of what the arms for a failure get.
+export reason_type = (here, reasons) -> fit.join!(
+    here
+    reasons.change((_, one) -> match one {
+        types.Because(type) -> type
+        types.Open          -> types.any
+        ...                 -> types.nothing
+    })
+)
+
+is_rigid = type -> match type.is {
+    types.Rigid(_) -> ()
+    ...            -> ?
+}
+
+export has_rigid = (here, type) ->
+    fit.exists!(here, type, is_rigid)?
+
+export has_place = (here, type) ->
+    fit.exists!(here, type, one -> match one.is {
+        types.Cell(_) -> ()
+        ...           -> ?
+    })?
+
+# Data that is compared or shown can't have a place in it, or
+# something that can be anything.
+export is_seen = (here, e, type, what) ->
+    match has_rigid!(here, type) {
+        _ -> {
+            text = shown.show!(here, type)
+            fault!(
+                here
+                e.span
+                "`{text}` stands for any type here, so it can't be {what}"
+                ""
+            )
+        }
+
+        ? -> (
+            if has_place!(here, type)
+                then fault!(
+                    here
+                    e.span
+                    "a place can't be {what}"
+                    "read what is in it first, with `Load!(place)`"
+                )
+                else ()
+        )
+    }
+
+export has_function = (here, type) -> {
+    plain = fit.settled!(here, type)
+    some_is(types.each_of(plain), is_function)?
+}
+
+is_function = type -> match type.is {
+    types.Functions(_) -> ()
+    ...                -> ?
+}
+
+export is_data =
+    (here, e, type) -> if has_function!(here, type)
+        then fault!(
+            here
+            e.span
+            "a function can't be stored"
+            ""
+        )
+        else ()
+
+export printed = (here, e, type) -> {
+    all = fit.parts!(here, type)
+    all.each!((_, part) -> {
+        base = fit.base!(here, part)
+        match base.is {
+            types.Words -> ()
+            types.Whole -> ()
+            types.Exact -> ()
+            types.Any   -> ()
+            types.Never -> ()
+
+            types.Rigid(_) ->
+                is_seen!(here, e, part, "shown")
+
+            types.Cell(_) ->
+                is_seen!(here, e, part, "shown")
+
+            ... -> not_printed!(here, e, part)
+        }
+    })
+}
+
+not_printed = (here, e, part) -> {
+    text = shown.quoted!(here, part)
+    fault!(
+        here
+        e.span
+        "only text and numbers can stand in a text, and this is {text}"
+        "`{quote}{{x:?}}{quote}` writes any data as text"
+    )
+}
+
+quote = "\""
+
+# `Int` if all of these are, and otherwise `Number`.
+export number_of = (here, all) -> {
+    bases = all.change!((_, one) -> fit.base!(here, one))
+    exact =
+        bases.pick((_, one) -> one.key == types.exact.key?)
+    others = bases.pick((_, one) ->
+        (one.key != types.whole.key and not is_never(one))?
+    )
+    if exact.len > 0
+        then types.exact
+        else (
+            if others.len > 0
+                then types.any
+                else types.whole
+        )
+}
+
+# --- calls
+
+export values = count -> if count == 1
+    then "1 value"
+    else "{count} values"
+
+right_count = (here, wanted, given) ->
+    match wanted == given {
+        _ -> ()
+
+        ? -> {
+            call = known.call_now!(here)
+            fault!(
+                here
+                call.at.span
+                "this function takes {values(wanted)}, but gets {values(given)}"
+                ""
+            )
+            ?
+        }
+    }
+
+# The expression that was sent as the value with this number.
+sent_as = (here, at) -> {
+    call = known.call_now!(here)
+    call.sent(at) or call.at
+}
+
+sure = type -> gives(type)
+
+or_text = type ->
+    types.may_fail(type, types.Because(types.words))
+
+# What a written type of a function says about a call.
+promised = (here, inputs, signature) -> Outcome(
+    .gives = fit.held!(here, inputs, signature.gives)
+
+    .fails = match signature.fails {
+        None -> types.no_reasons
+
+        Some(why) -> {
+            type = fit.written!(here, inputs, why)
+            types.one_reason(
+                if type.key == types.nothing.key
+                    then types.Plain
+                    else types.Because(type)
+            )
+        }
+    }
+
+    .reaches = types.no_reaches
+)
+
+one_effect = (effect, on) -> types.with_reach(
+    types.no_reaches
+    types.Reach(.effect = effect, .on = on)
+)
+
+effects_of = (here, signature) ->
+    signature.reaches.fold(
+        types.no_reaches
+        (all, _, path) ->
+            match fit.effect_at(here, path) {
+                effect -> types.with_reach(
+                    all
+                    types.Reach(
+                        .effect = effect
+                        .on     = None
+                    )
+                )
+
+                ? -> all
+            }
+    )
+
+# How many values a function takes, without the one before the
+# dot.
+takes_more = name -> match name {
+    "map.put"       -> 2
+    "map.remove"    -> 1
+    "text.split"    -> 1
+    "text.contains" -> 1
+    "bytes.add"     -> 1
+    ...             -> 0
+}
+
+# `args` starts with what stands before the dot.
+built_in = (here, name, args) -> {
+    takes = takes_more(name)
+    match right_count!(here, takes, args.len - 1) {
+        ? -> types.broken
+
+        _ -> match name {
+            "map.take"   -> first_row!(here, args)
+            "map.put"    -> put!(here, args)
+            "map.remove" -> remove!(here, args)
+            "map.len"    -> sure(types.whole)
+            "text.len"   -> sure(types.whole)
+
+            "text.split" -> {
+                takes_type!(here, args, types.words)
+                sure(types.mapping(
+                    types.whole
+                    types.words
+                ))
+            }
+
+            "text.chars" ->
+                sure(types.mapping(
+                    types.whole
+                    types.words
+                ))
+
+            "text.contains" -> {
+                takes_type!(here, args, types.words)
+                types.may_fail(types.nothing, types.Plain)
+            }
+
+            "text.to_int"    -> or_text(types.whole)
+            "text.to_number" -> or_text(types.exact)
+            "text.code"      -> or_text(types.whole)
+            "text.bytes"     -> sure(types.octets)
+            "number.round"   -> sure(types.whole)
+            "number.abs"     -> sure(number_of!(here, args))
+            "number.char"    -> or_text(types.words)
+            "number.byte"    -> or_text(types.octets)
+            "bytes.len"      -> sure(types.whole)
+
+            "bytes.add" -> {
+                takes_type!(here, args, types.octets)
+                sure(types.octets)
+            }
+
+            "bytes.to_text" -> or_text(types.words)
+            ...             -> types.broken
+        }
+    }
+}
+
+takes_type = (here, args, wanted) -> want!(
+    here
+    sent_as!(here, 1)
+    args(1) or types.any
+    wanted
+    "what this function takes"
+)
+
+first_row = (here, args) -> {
+    pair = patterns.items!(here, args(0) or types.any)
+    row = types.of_rows(Rows(
+        .labels = Union((
+            "key"   = pair.key
+            "rest"  = types.mapping(pair.key, pair.item)
+            "value" = pair.item
+        ))
+
+        ...types.no_rows
+    ))
+    types.may_fail(row, types.Plain)
+}
+
+mixed_rows = (here, whole) -> {
+    base = fit.base!(here, whole)
+    match base.is {
+        types.Product(rows) -> rows
+        ...                 -> ?
+    }
+}
+
+literal_type = type -> match type.is {
+    types.Only(one) -> one
+    ...             -> ?
+}
+
+put = (here, args) -> {
+    whole = args(0) or types.any
+    new_key = args(1) or types.any
+    new_item = args(2) or types.any
+    is_data!(here, sent_as!(here, 1), new_key)
+    is_data!(here, sent_as!(here, 2), new_item)
+    pair = patterns.items!(here, whole)
+    match mixed_rows!(here, whole) {
+        rows ->
+            sure(put_in_rows!(
+                here
+                rows
+                pair
+                new_key
+                new_item
+            ))
+
+        ? -> {
+            key = fit.join_general!(
+                here
+                (0 = pair.key, 1 = new_key)
+            )
+            item = fit.join_general!(
+                here
+                (0 = pair.item, 1 = new_item)
+            )
+            base = fit.base!(here, whole)
+            sure(match base.is {
+                types.Total(_) -> types.total(key, item)
+                ...            -> types.mapping(key, item)
+            })
+        }
+    }
+}
+
+put_in_rows = (here, rows, pair, new_key, new_item) ->
+    match known_key(rows, new_key) {
+        key -> types.of_rows(Rows(
+            .keys = Items(rows.keys.change!(
+                (at, one) -> if at == key
+                    then types.item(one.key, fit.join!(
+                        here
+                        (0 = one.type, 1 = new_item)
+                    ))
+                    else one
+            ))
+
+            ...rows
+        ))
+
+        ? -> types.of_rows(Rows(
+            .keys = Items(())
+
+            .others = Some(Pair(
+                .key = fit.join_general!(
+                    here
+                    (0 = pair.key, 1 = new_key)
+                )
+
+                .item = fit.join_general!(
+                    here
+                    (0 = pair.item, 1 = new_item)
+                )
+            ))
+
+            ...rows
+        ))
+    }
+
+# The key that this is, if it is always there.
+known_key = (rows, type) -> {
+    key = types.literal_key(literal_type(type)?)
+    if program.has(rows.keys, key) then key else ?
+}
+
+remove = (here, args) -> {
+    whole = args(0) or types.any
+    gone = args(1) or types.any
+    match mixed_rows!(here, whole) {
+        ? -> {
+            pair = patterns.items!(here, whole)
+            sure(types.mapping(pair.key, pair.item))
+        }
+
+        rows ->
+            sure(types.of_rows(without!(here, rows, gone)))
+    }
+}
+
+without = (here, rows, gone) -> {
+    going = rows.keys.pick((key, _) ->
+        match literal_type(gone) {
+            one -> types.literal_key(one) == key?
+            ?   -> ()
+        }
+    )
+    match going.len == 0 {
+        _ -> rows
+
+        ? -> {
+            keys = going.fold(Union(()), (all, _, one) ->
+                types.with_type(all, fit.general(one.key))
+            )
+            held = going.fold(Union(()), (all, _, one) ->
+                types.with_type(all, one.type)
+            )
+            with_others = match rows.others {
+                None -> (.keys = keys, .held = held)
+
+                Some(pair) -> (
+                    .keys = types.with_type(keys, pair.key)
+                    .held = types.with_type(held, pair.item)
+                )
+            }
+            Rows(
+                .keys = Items(rows.keys.pick((key, _) ->
+                    not program.has(going, key)?
+                ))
+
+                .others = Some(Pair(
+                    .key =
+                        fit.join_general!(
+                            here
+                            with_others.keys
+                        )
+
+                    .item =
+                        fit.join_general!(
+                            here
+                            with_others.held
+                        )
+                ))
+
+                ...rows
+            )
+        }
+    }
+}
+
+# --- functions of the program
+
+export count_of = value -> match value.it {
+    syntax.Function(f) -> f.takes.len
+    ...                -> 0
+}
+
+export is_function_value = value -> match value.it {
+    syntax.Function(_) -> ()
+    ...                -> ?
+}
+
+# What stands at the top of a file with this name.
+export top_value = (here, file, name) -> {
+    found = here.all.program.files(file)?
+    Callee(
+        .file   = file
+        .home   = name
+        .value  = found.values(name)?
+        .title  = "`{name}`"
+        .around = ()
+    )
+}
+
+# Calls something with these types.
+export apply = (here, f, args) -> {
+    plain = fit.settled!(here, f)
+    match plain.is {
+        types.Functions(codes) -> {
+            call = known.call_now!(here)
+            all = codes.change!((_, code) -> {
+                known.calling!(here, call.at, call.sent)
+                found = apply_code!(here, code, args)
+                known.calling!(here, call.at, call.sent)
+                found
+            })
+            together!(here, all)
+        }
+
+        types.Any   -> types.may_fail(types.any, types.Open)
+        types.Never -> types.broken
+
+        ... ->
+            match args.len == 1 and is_asked!(here, plain) {
+                _ -> {
+                    call = known.call_now!(here)
+                    asked!(
+                        here
+                        call.at
+                        plain
+                        sent_as!(here, 0)
+                        args(0) or types.any
+                    )
+                }
+
+                ? -> not_called!(here, plain, args.len)
+            }
+    }
+}
+
+together = (here, all) -> Outcome(
+    .gives =
+        fit.join!(here, all.change((_, one) -> one.gives))
+
+    .fails = all.fold(types.no_reasons, (so_far, _, one) ->
+        types.both(so_far, one.fails)
+    )
+
+    .reaches =
+        all.fold(types.no_reaches, (so_far, _, one) ->
+            types.Reaches((...so_far, ...one.reaches))
+        )
+)
+
+not_called = (here, plain, count) -> {
+    call = known.call_now!(here)
+    text = shown.quoted!(here, plain)
+    match label_called(call.at, count) {
+        name -> fault!(
+            here
+            call.at.span
+            "`{name}` takes no input, so it is asked without `()`"
+            ""
+        )
+
+        ? -> fault!(
+            here
+            call.at.span
+            "only a function can be called, and this is {text}"
+            ""
+        )
+    }
+    types.broken
+}
+
+label_called = (e, count) -> match e.it {
+    syntax.Call(of) -> match of.f.it {
+        syntax.Access(label) -> if count == 0
+            then label.name.name
+            else ?
+
+        ... -> ?
+    }
+
+    ... -> ?
+}
+
+apply_code = (here, code, args) -> match code {
+    types.By_language(f) -> {
+        call = known.call_now!(here)
+        sent = call.sent.fold(
+            (0 = call.at)
+            (all, _, one) -> all.put(all.len, one)
+        )
+        known.calling!(here, call.at, sent)
+        for_type!(here, f.name, f.about, args)
+    }
+
+    types.By_program(f) ->
+        on_total!(here, f, call_written!(here, f, args))
+
+    types.Outside(effect) ->
+        call_effect!(here, effect, args)
+
+    types.By_type(of) -> match right_count!(
+        here
+        of.signature.takes.len
+        args.len
+    ) {
+        ? -> types.broken
+
+        _ -> {
+            args.each!((at, type) -> want!(
+                here
+                call_at!(here)
+                type
+                match of.signature.takes(at) {
+                    wanted -> fit.written!(
+                        here
+                        of.inputs
+                        wanted
+                    )
+
+                    ? -> types.any
+                }
+                "what this function takes"
+            ))
+            Outcome(
+                .reaches = effects_of(here, of.signature)
+                ...promised!(here, of.inputs, of.signature)
+            )
+        }
+    }
+}
+
+call_at = here -> {
+    call = known.call_now!(here)
+    call.at
+}
+
+call_written = (here, f, args) ->
+    match is_function_value(f.value) {
+        _ -> match right_count!(
+            here
+            count_of(f.value)
+            args.len
+        ) {
+            _ -> work_out_kept!(here, f, args)
+            ? -> types.broken
+        }
+
+        # A value that is a function, such as `add = adder(1)`.
+
+        ? -> {
+            made = work_out!(here, f, Types(()))
+            apply!(here, made.gives, args)
+        }
+    }
+
+work_out_kept = (here, f, args) -> work_out!(here, f, Types(
+    args.change!((_, one) -> fit.keep!(here, one))
+))
+
+# `change` gives a new value for every key, so a map with all of
+# them still has them.
+on_total = (here, f, found) ->
+    match total_changed!(here, f, found) {
+        type -> Outcome(.gives = type, ...found)
+        ?    -> found
+    }
+
+total_changed = (here, f, found) -> {
+    if f.home == "Map.change" and f.file == "library/map"
+        then ()
+        else ?
+    this_one = f.around("this")?
+    base = fit.base!(here, this_one.type)
+    match base.is {
+        types.Total(of) -> match found.gives.is {
+            types.Mapping(made) ->
+                types.total(of.key, made.item)
+
+            ... -> ?
+        }
+
+        ... -> ?
+    }
+}
+
+# --- asking maps
+
+# Whether it gives something for a key, as a map does.
+export is_asked = (here, type) ->
+    match fit.map_of!(here, type) {
+        _ -> ()
+
+        ? -> {
+            base = fit.base!(here, type)
+            base.key == types.octets.key?
+        }
+    }
+
+export asked = (here, map, type, key, key_type) ->
+    match type.is {
+        types.Written(rows) ->
+            sure(asked_written!(
+                here
+                map
+                rows
+                key
+                key_type
+            ))
+
+        ... -> {
+            all = fit.parts!(here, type)
+            found = all.change!((_, part) ->
+                asked_part!(here, map, part, key, key_type)
+            )
+            open = all.pick!((_, part) ->
+                not is_total!(here, part, key_type)?
+            )
+            gives_one = fit.join!(here, found)
+            if all.len > 0 and open.len == 0
+                then sure(gives_one)
+                else types.may_fail(gives_one, types.Plain)
+        }
+    }
+
+is_total = (here, part, key_type) -> {
+    base = fit.base!(here, part)
+    match base.is {
+        types.Total(_)      -> ()
+        types.Product(rows) -> is_sure(rows, key_type)?
+        ...                 -> ?
+    }
+}
+
+# Whether every key that this can be is always there.
+is_sure = (rows, key_type) -> match rows.others {
+    None -> ()
+
+    Some(_) -> {
+        all = fit.literals(key_type)
+        missing = all.pick((key, _) ->
+            not program.has(rows.keys, key)?
+        )
+        if all.len > 0 then missing.len == 0? else ?
+    }
+}
+
+asked_part = (here, map, part, key, key_type) -> {
+    base = fit.base!(here, part)
+    match base.is {
+        types.Octets -> {
+            wanted = fit.join_general!(here, (0 = key_type))
+            want!(
+                here
+                key
+                wanted
+                types.whole
+                "the place of a byte"
+            )
+            types.whole
+        }
+
+        types.Any -> part
+
+        types.Never -> part
+
+        types.Product(rows) -> if types.only_labels(rows)
+            then no_map!(here, map, part)
+            else asked_rows!(here, map, rows, key, key_type)
+
+        types.Mapping(pair) ->
+            asked_pair!(here, pair, key, key_type)
+
+        types.Total(pair) ->
+            asked_pair!(here, pair, key, key_type)
+
+        ... -> no_map!(here, map, part)
+    }
+}
+
+asked_pair = (here, pair, key, key_type) -> {
+    own = fit.settled!(here, pair.key)
+    if is_any(own) or is_never(own)
+        then ()
+        else want!(
+            here
+            key
+            fit.join_general!(here, (0 = key_type))
+            pair.key
+            "the key"
+        )
+    pair.item
+}
+
+no_map = (here, map, part) -> {
+    text = shown.quoted!(here, part)
+    fault!(
+        here
+        map.span
+        "a map is needed here, but this is {text}"
+        ""
+    )
+    types.never
+}
+
+# Asks what has labels too, or keys that are always there.
+asked_rows = (here, map, rows, key, key_type) ->
+    match rows.others {
+        None ->
+            asked_written!(
+                here
+                map
+                rows.keys
+                key
+                key_type
+            )
+
+        Some(pair) -> {
+            one = fit.literals(key_type)
+            all = if one.len == 0
+                then types.each_of(key_type)
+                else one.change((_, item) -> item.type)
+            open = all.pick((_, type) ->
+                match known_key(rows, type) {
+                    _ -> ?
+                    ? -> ()
+                }
+            )
+            own = fit.settled!(here, pair.key)
+            if open.len == 0 or is_any(own) or is_never(own)
+                then ()
+                else want!(
+                    here
+                    key
+                    fit.join_general!(here, open)
+                    fit.join_general!(here, rows.keys.fold(
+                        types.each_of(pair.key)
+                        (so_far, _, item) ->
+                            types.with_type(
+                                so_far
+                                fit.general(item.key)
+                            )
+                    ))
+                    "the key"
+                )
+            fit.join!(here, all.change((_, type) ->
+                match known_key(rows, type) {
+                    at -> match rows.keys(at) {
+                        item -> item.type
+                        ?    -> pair.item
+                    }
+
+                    ? -> pair.item
+                }
+            ))
+        }
+    }
+
+# A map that is written out has a known sum of keys, so asking it
+# for one of them can't fail.
+asked_written = (here, map, rows, key, key_type) -> {
+    wanted = fit.join_general!(here, rows.change((_, one) ->
+        fit.general(one.key)
+    ))
+    whole =
+        fit.join!(here, rows.change((_, one) -> one.type))
+    if is_any(key_type) or is_never(key_type)
+        then whole
+        else match fit.fits!(here, key_type, wanted) {
+            ? -> {
+                want!(
+                    here
+                    key
+                    key_type
+                    wanted
+                    "the key"
+                )
+                whole
+            }
+
+            _ -> if fit.has_every_key(here, rows)
+                then item_of!(here, rows, key_type, whole)
+                else asked_literals!(
+                    here
+                    map
+                    rows
+                    key
+                    key_type
+                    whole
+                )
+        }
+}
+
+item_of = (here, rows, key_type, whole) -> {
+    all = fit.literals(key_type)
+    if all.len == 0
+        then whole
+        else fit.join!(
+            here
+            all.fold(Union(()), (so_far, at, _) ->
+                match rows(at) {
+                    one -> types.with_type(so_far, one.type)
+                    ?   -> so_far
+                }
+            )
+        )
+}
+
+asked_literals =
+    (here, map, rows, key, key_type, whole) -> {
+        all = fit.literals(key_type)
+        called = match map.it {
+            syntax.Variable(name) -> "`{name}`"
+            ...                   -> "this map"
+        }
+        missing =
+            all.pick((at, _) -> not program.has(rows, at)?)
+        match all.len == 0 {
+            _ -> {
+                text = shown.quoted!(here, key_type)
+                fault!(
+                    here
+                    key.span
+                    "{called} only has {some_keys(rows)}, but this can be any {text}"
+                    "give the map a type that says that asking may fail, as in `Prices: String -> Int ?`"
+                )
+                whole
+            }
+
+            ? -> match missing.first {
+                one -> {
+                    fault!(
+                        here
+                        key.span
+                        "{called} has no `{shown.literal(one.key)}`"
+                        "it has {some_keys(rows)}"
+                    )
+                    types.never
+                }
+
+                ? -> item_of!(here, rows, key_type, whole)
+            }
+        }
+    }
+
+some_keys = rows -> {
+    all = rows.fold((), (so_far, _, one) -> so_far.put(
+        so_far.len
+        "`{shown.literal(one.key)}`"
+    ))
+    if all.len > 3
+        then "{all.len} keys, such as {commas(all.keep(3))}"
+        else all_of(all)
+}
+
+commas = texts -> texts.join(", ")
+all_of = texts -> texts.join(" and ")
+
+# --- maps with a name
+
+# What is built in works on the map of a `Shelf`, and `put` gives
+# a `Shelf` again.
+for_type = (here, name, whole, args) -> {
+    first = fit.base!(here, whole)
+    is_named = match whole.is {
+        types.Named(_) -> Yes
+        ...            -> No
+    }
+    all = args.fold(Types((0 = first)), (so_far, _, one) ->
+        so_far.put(so_far.len, one)
+    )
+    if is_named == Yes and name == "map.put"
+        then put_in!(here, whole, first, args)
+        else (
+            if is_named == Yes and name == "map.remove"
+                then remove_in!(here, whole, first, args)
+                else built_in!(here, name, all)
+        )
+}
+
+type_name = type -> match type.is {
+    types.Named(of) -> of.whose.name
+    ...             -> "this map"
+}
+
+put_in = (here, whole, first, args) -> {
+    match right_count!(here, 2, args.len) {
+        ? -> ()
+
+        _ -> {
+            new_key = args(0) or types.any
+            pair = place_in!(here, whole, first, new_key)
+            want!(
+                here
+                sent_as!(here, 1)
+                new_key
+                pair.key
+                "the key in `{type_name(whole)}`"
+            )
+            want!(
+                here
+                sent_as!(here, 2)
+                args(1) or types.any
+                pair.item
+                "what `{type_name(whole)}` holds"
+            )
+        }
+    }
+    sure(whole)
+}
+
+# What a key and a value have to be there.
+place_in = (here, whole, first, new_key) -> match first.is {
+    types.Product(rows) -> match known_key(rows, new_key) {
+        key -> match rows.keys(key) {
+            one -> Pair(
+                .key  = fit.general(one.key)
+                .item = one.type
+            )
+
+            ? -> Pair(.key = types.any, .item = types.any)
+        }
+
+        ? -> match rows.others {
+            Some(pair) -> pair
+
+            None -> {
+                at = sent_as!(here, 1)
+                fault!(
+                    here
+                    at.span
+                    "`{type_name(whole)}` only has the keys that its type names"
+                    ""
+                )
+                Pair(.key = types.any, .item = types.any)
+            }
+        }
+    }
+
+    ... -> patterns.items!(here, first)
+}
+
+# `remove` too, unless that can take a key that the type says is
+# always there.
+remove_in = (here, whole, first, args) ->
+    match right_count!(here, 1, args.len) {
+        ? -> types.broken
+
+        _ -> {
+            gone = args(0) or types.any
+            pair = patterns.items!(here, first)
+            own = fit.settled!(here, pair.key)
+            if is_any(own) or is_never(own)
+                then ()
+                else want!(
+                    here
+                    sent_as!(here, 1)
+                    fit.join_general!(here, (0 = gone))
+                    pair.key
+                    "the key"
+                )
+            keys = match fit.rows_of!(here, first) {
+                rows -> rows.keys
+                ?    -> Items(())
+            }
+            match may_go(keys, gone) {
+                _ -> remove!(
+                    here
+                    Types((0 = first, 1 = gone))
+                )
+
+                ? -> sure(whole)
+            }
+        }
+    }
+
+# Whether this takes a key that is always there.
+may_go = (keys, gone) -> match literal_type(gone) {
+    one -> program.has(keys, types.literal_key(one))?
+    ?   -> keys.len > 0?
+}
+
+# --- effects
+
+export is_print = effect ->
+    effect.file == "library/terminal"?
+
+call_effect = (here, effect, args) -> {
+    all = here.all.program.files(effect.file)
+        or program.no_file
+    match all.effects(effect.name) {
+        ? -> types.broken
+
+        declared -> {
+            signature = declared.signature
+            match right_count!(
+                here
+                signature.takes.len
+                args.len
+            ) {
+                ? -> Outcome(
+                    .reaches = one_effect(effect, None)
+                    ...types.broken
+                )
+
+                _ -> if effect.file == "library/memory"
+                    then on_place!(here, effect, args)
+                    else asks_outside!(
+                        here
+                        effect
+                        declared
+                        args
+                    )
+            }
+        }
+    }
+}
+
+asks_outside = (here, effect, declared, args) -> {
+    # Whoever answers can keep these places.
+    found = fit.sites!(here, args)
+    found.each!((_, site) -> known.loosen!(here, site))
+    signature = declared.signature
+    inputs = infer!(
+        here
+        declared.inputs
+        args.change((at, type) ->
+            (
+                .type =
+                    signature.takes(at) or signature.gives
+
+                .of = type
+            )
+        )
+    )
+    args.each!((at, type) -> {
+        e = sent_as!(here, at)
+        if is_print(effect)
+            then printed!(here, e, type)
+            else want!(
+                here
+                e
+                type
+                match signature.takes(at) {
+                    wanted ->
+                        fit.written!(here, inputs, wanted)
+
+                    ? -> types.any
+                }
+                "what this takes"
+            )
+    })
+    says = promised!(here, inputs, signature)
+    Outcome(
+        .gives = if is_made(says.gives)
+            then fit.settled!(here, says.gives)
+            else says.gives
+
+        .reaches = one_effect(effect, None)
+        ...says
+    )
+}
+
+on_place = (here, effect, args) -> {
+    first = args(0) or types.any
+    e = sent_as!(here, 0)
+    match effect.name {
+        "New" -> {
+            is_data!(here, e, first)
+            at = call_at!(here)
+            site = types.Site(
+                .at = "{here.of.file} {at.id}"
+
+                .start =
+                    fit.join_general!(here, (0 = first))
+            )
+            never_ends!(here, site)
+            Outcome(
+                .gives   = types.cell(types.made_at(site))
+                .fails   = types.no_reasons
+                .reaches = one_effect(effect, Some(site))
+            )
+        }
+
+        "Load" -> {
+            held = held_in!(here, e, first)
+            Outcome(
+                .gives   = fit.settled!(here, held)
+                .fails   = types.no_reasons
+                .reaches = effects_on(effect, held)
+            )
+        }
+
+        ... -> {
+            held = held_in!(here, e, first)
+            type = args(1) or types.any
+            value = sent_as!(here, 1)
+            is_data!(here, value, type)
+            fit.write_to!(here, held, type)
+            types
+                .each_of(held)
+                .each!((_, one) -> match one.is {
+                    types.Made_at(site) ->
+                        never_ends!(here, site)
+
+                    ... -> ()
+                })
+            want!(
+                here
+                value
+                type
+                fit.settled!(here, held)
+                "what is written to this place"
+            )
+            Outcome(
+                .gives   = types.nothing
+                .fails   = types.no_reasons
+                .reaches = effects_on(effect, held)
+            )
+        }
+    }
+}
+
+# The effect is about where the place was made, if that is known.
+effects_on = (effect, held) -> {
+    all = types.each_of(held)
+    all.fold(types.no_reaches, (so_far, _, one) ->
+        types.with_reach(so_far, types.Reach(
+            .effect = effect
+
+            .on = match one.is {
+                types.Made_at(site) -> Some(site)
+                ...                 -> None
+            }
+        ))
+    )
+}
+
+held_in = (here, e, type) -> {
+    all = fit.parts!(here, type)
+    found = all.fold!(Union(()), (so_far, _, part) ->
+        match part.is {
+            types.Cell(held) ->
+                types.with_type(so_far, held)
+
+            types.Any -> types.with_type(so_far, types.any)
+
+            ... -> {
+                text = shown.quoted!(here, part)
+                fault!(
+                    here
+                    e.span
+                    "a place is needed here, but this is {text}"
+                    "`New!(1)` makes one"
+                )
+                so_far
+            }
+        }
+    )
+    fit.join_input!(here, found)
+}
+
+# A place that keeps what was in it before, inside something new,
+# has no type.
+never_ends = (here, site) -> {
+    held = known.content!(here, site)
+    inside = fit.sites!(here, (0 = held))
+    match (types.depth(held) > deepest_result
+        or types.depth(site.start) > deepest_result
+        or program.has(inside, types.site_key(site))) {
+            _ -> {
+                at = call_at!(here)
+                fault!(
+                    here
+                    at.span
+                    "the type of what this place holds never ends"
+                    ""
+                )
+                known.replace!(here, site, types.any)
+            }
+
+            ? -> ()
+        }
+}
+
+# --- what stands for the inputs of a type or an effect
+
+Founds: (String -> Union ?)
+
+# From what is given where they are written.
+export infer = (here, names, given) -> {
+    start = names.fold(Founds(()), (all, _, name) ->
+        Founds(all.put(name.name, Union(())))
+    )
+    found = given.fold!(start, (all, _, one) ->
+        look_into!(here, all, one.type, one.of)
+    )
+    found.change!((_, all) -> fit.join_input!(here, all))
+}
+
+look_into = (here, all, declared, type) ->
+    match declared.is {
+        syntax.Named(of) -> match input_name(all, of) {
+            name -> Founds(all.put(name, types.with_type(
+                all(name) or Union(())
+                type
+            )))
+
+            ? -> look_in_named!(here, all, of, type)
+        }
+
+        syntax.Product(labels) ->
+            look_in_labels!(here, all, labels, type)
+
+        syntax.Rows(rows) ->
+            look_in_rows!(here, all, rows, type)
+
+        syntax.Either(some) -> {
+            open =
+                some.pick((_, one) -> has_input(all, one)?)
+            closed =
+                some.pick((_, one) ->
+                    not has_input(all, one)?
+                )
+            parts = fit.parts!(here, type)
+            left = types.joined(parts.pick!((_, part) -> {
+                taken = closed.pick!((_, one) -> fit.fits!(
+                    here
+                    part
+                    fit.written!(here, (), one)
+                )?)
+                taken.len == 0?
+            }))
+            open.fold!(all, (so_far, _, one) ->
+                look_into!(here, so_far, one, left)
+            )
+        }
+
+        syntax.Mapping(signature) ->
+            match fit.map_of!(here, type) {
+                ? -> all
+
+                pair -> {
+                    with_key = match signature.takes(0) {
+                        key -> look_into!(
+                            here
+                            all
+                            key
+                            pair.key
+                        )
+
+                        ? -> all
+                    }
+                    look_into!(
+                        here
+                        with_key
+                        signature.gives
+                        pair.item
+                    )
+                }
+            }
+
+        ... -> all
+    }
+
+input_name = (all, of) -> match of.path.file {
+    Some(_) -> ?
+
+    None -> if program.has(all, of.path.name.name)
+        then of.path.name.name
+        else ?
+}
+
+has_input = (all, type) -> match type.is {
+    syntax.Named(of) -> match input_name(all, of) {
+        _ -> ()
+
+        ? ->
+            some_is(of.inputs, one -> has_input(all, one)?)?
+    }
+
+    syntax.Product(labels) ->
+        some_is(labels, one -> has_input(all, one.type)?)?
+
+    syntax.Mapping(signature) -> some_is(
+        signature.takes.put(-1, signature.gives)
+        one -> has_input(all, one)?
+    )?
+
+    ... -> ?
+}
+
+look_in_labels = (here, all, labels, type) -> {
+    parts = fit.parts!(here, type)
+    parts.fold!(all, (so_far, _, part) ->
+        match fit.labels_of!(here, part) {
+            ? -> so_far
+
+            own -> labels.fold!(so_far, (found, _, label) ->
+                match own(label.name.name) {
+                    held -> look_into!(
+                        here
+                        found
+                        label.type
+                        held
+                    )
+
+                    ? -> found
+                }
+            )
+        }
+    )
+}
+
+look_in_rows = (here, all, rows, type) -> {
+    with_labels =
+        look_in_labels!(here, all, rows.labels, type)
+    with_keys = match fit.rows_of!(here, type) {
+        ? -> with_labels
+
+        own -> {
+            keys = rows.written.fold!(
+                with_labels
+                (found, _, row) -> {
+                    key = types.literal_key(fit.written_key(row.key))
+                    match own.keys(key) {
+                        one -> look_into!(
+                            here
+                            found
+                            row.type
+                            one.type
+                        )
+
+                        ? -> found
+                    }
+                }
+            )
+            match rows.open {
+                None -> keys
+
+                Some(open) -> look_into!(
+                    here
+                    keys
+                    open
+                    types.of_rows(Rows(
+                        .keys =
+                            Items(own.keys.pick((key, _) ->
+                                not some_is(
+                                    rows.written
+                                    row -> types.literal_key(fit.written_key(row.key))
+                                        == key?
+                                )?
+                            ))
+
+                        .others = own.others
+                        ...types.no_rows
+                    ))
+                )
+            }
+        }
+    }
+    rows.puts_in.fold!(with_keys, (found, _, one) ->
+        look_in_taken!(here, found, one, type)
+    )
+}
+
+# A type that is taken in has inputs with names of its own.
+look_in_taken = (here, all, taken, type) -> match taken.is {
+    syntax.Choices(_) -> all
+
+    syntax.Named(of) -> match input_name(all, of) {
+        _ -> all
+
+        ? -> match named_type(here, of.path) {
+            ? -> all
+
+            whose -> {
+                own = inputs_from!(here, whose, type)
+                of.inputs.fold!(all, (found, at, one) ->
+                    look_into!(
+                        here
+                        found
+                        one
+                        own(at) or types.never
+                    )
+                )
+            }
+        }
+    }
+
+    ... -> all
+}
+
+named_type = (here, path) ->
+    match fit.meaning_at(here, path)? {
+        program.A_type(of) -> fit.outer(of)
+        ...                -> ?
+    }
+
+# What stands for the inputs of a type that is made from this.
+export inputs_from = (here, whose, type) -> {
+    declared = fit.declared_at(here, whose)
+        or program.no_type
+    found = infer!(
+        here
+        declared.inputs
+        (0 = (.type = declared.holds, .of = type))
+    )
+    Types(declared.inputs.change((_, name) ->
+        found(name.name) or types.never
+    ))
+}
+
+look_in_named = (here, all, of, type) ->
+    match named_type(here, of.path) {
+        ? -> all
+
+        whose -> {
+            is_place = if whose.file == "library/memory"
+                then Yes
+                else No
+            parts = fit.parts!(here, type)
+            parts.fold!(
+                all
+                (so_far, _, part) -> if is_place == Yes
+                    then in_place!(here, so_far, of, part)
+                    else match own_inputs!(here, whose, part) {
+                        ? -> so_far
+
+                        own -> of.inputs.fold!(
+                            so_far
+                            (found, at, one) ->
+                                look_into!(
+                                    here
+                                    found
+                                    one
+                                    own(at) or types.never
+                                )
+                        )
+                    }
+            )
+        }
+    }
+
+in_place = (here, all, of, part) -> match part.is {
+    types.Cell(held) -> match of.inputs(0) {
+        one -> look_into!(here, all, one, held)
+        ?   -> all
+    }
+
+    ... -> all
+}
+
+own_inputs = (here, whose, part) -> match part.is {
+    types.Named(own) -> if types.whose_key(own.whose)
+        == types.whose_key(whose)
+        then own.inputs
+        else own_base!(here, whose, part)?
+
+    ... -> own_base!(here, whose, part)?
+}
+
+own_base = (here, whose, part) -> {
+    base = fit.base!(here, part)
+    match base.is {
+        types.Named(own) -> if types.whose_key(own.whose)
+            == types.whose_key(whose)
+            then own.inputs
+            else ?
+
+        ... -> ?
+    }
+}
+
+# --- labels
+
+# What a value has under a label: what is kept there, or what the
+# type fills in. That is worked out each time.
+export label = (here, e, value, type, name) -> {
+    call = known.call_now!(here)
+    whole = fit.settled!(here, type)
+    all = match has_it!(here, whole, name.name) {
+        _ -> types.each_of(whole)
+        ? -> fit.parts!(here, type)
+    }
+    found = all.change!((_, part) -> {
+        known.calling!(here, e, (0 = value))
+        label_of_part!(here, value, part, name)
+    })
+    known.calling!(here, call.at, call.sent)
+    made = together!(here, found)
+    no_arms!(here, e.span, "`{name.name}`", made.fails, "")
+    Outcome(.fails = without_arms(made.fails), ...made)
+}
+
+# A function that has no arm for a value is a mistake where it is
+# called.
+export no_arms = (here, span, title, reasons, help) ->
+    reasons.each!((_, one) -> match one {
+        types.No_arm(what) ->
+            fault!(
+                here
+                span
+                "{title} has no arm for {what}"
+                help
+            )
+
+        ... -> ()
+    })
+
+export without_arms = reasons ->
+    Reasons(reasons.pick((_, one) ->
+        match one {
+            types.No_arm(_) -> ?
+            ...             -> ()
+        }
+    ))
+
+has_it = (here, whole, name) -> match whole.is {
+    types.Named(_) -> {
+        labels = fit.labels_of!(here, whole) or Union(())
+        match program.has(labels, name) {
+            _ -> ()
+
+            ? -> {
+                fit.fill_of!(here, whole, name)?
+                ()
+            }
+        }
+    }
+
+    ... -> ?
+}
+
+label_of_part = (here, value, part, name) ->
+    match is_any(part) {
+        _ -> types.may_fail(types.any, types.Open)
+
+        ? -> {
+            labels = fit.labels_of!(here, part) or Union(())
+            match labels(name.name) {
+                type -> {
+                    tell_private!(here, part, name)
+                    sure(type)
+                }
+
+                ? -> match fit.fill_of!(
+                    here
+                    part
+                    name.name
+                ) {
+                    fill -> {
+                        tell_private!(here, part, name)
+                        filled!(here, fill, part)
+                    }
+
+                    ? -> {
+                        text = shown.quoted!(here, part)
+                        fault!(
+                            here
+                            name.span
+                            "{text} has no label `{name.name}`"
+                            help_for!(here, part, name.name)
+                        )
+                        types.broken
+                    }
+                }
+            }
+        }
+    }
+
+# Why something with keys has none of what a map has.
+help_for = (here, part, name) -> {
+    base = fit.base!(here, part)
+    if fit.is_mixed(base) and is_of_maps(here, name)
+        then match fit.labels_of!(here, part) {
+            labels -> {
+                all = labels.change((label, _) ->
+                    ".{label} = {label}"
+                )
+                "it has labels too, so take the map out first, `({commas(all)}, ...rest) = ..`"
+            }
+
+            ? -> "it has keys of several types, and this only works on a map with one"
+        }
+        else ""
+}
+
+is_of_maps = (here, name) -> {
+    made = here.all.made("library/map Map")?
+    if name == "take" or name == "len"
+        then ()
+        else program.has(made.fills, name)?
+}
+
+export tell_private = (here, part, name) ->
+    match is_private(here, part, name.name) {
+        _ -> {
+            text = shown.quoted!(here, part)
+            fault!(
+                here
+                name.span
+                "`{name.name}` is private in {text}"
+                ""
+            )
+        }
+
+        ? -> ()
+    }
+
+is_private = (here, part, name) -> match part.is {
+    types.Named(of) -> {
+        made = fit.made_at(here, of.whose)?
+        match made.labels(name) {
+            kept -> (
+                kept.home != here.of.file
+                    and kept.label.is_private == Yes
+            )?
+
+            ? -> {
+                owner = made.fills(name)?
+                row = fit.row_at(here, owner, name)?
+                (
+                    owner.file != here.of.file
+                        and row.is_private == Yes
+                )?
+            }
+        }
+    }
+
+    ... -> ?
+}
+
+# Works out what fills in a label for a value of this type.
+export filled = (here, fill, part) -> {
+    found = match fill.how {
+        fit.By_row(of) -> {
+            name = "{of.type}.{of.row.name.name}"
+            f = Callee(
+                .file   = of.file
+                .home   = name
+                .value  = of.row.value
+                .title  = "`{name}`"
+                .around = ()
+            )
+            apply!(
+                here
+                types.function(types.By_program(f))
+                Types((0 = fill.about))
+            )
+        }
+
+        fit.Built_in(name) -> if takes_more(name) == 0
+            then built_in!(here, name, Types((0 = part)))
+            else sure(types.function(types.By_language(
+                .name  = name
+                .about = part
+            )))
+    }
+    known.reaching!(here, found.reaches)
+    found
+}
+
+# How a function can go somewhere else together with the value it
+# is about.
+export handed_on = (here, value, name, type) -> {
+    plain = fit.settled!(here, type)
+    takes = match plain.is {
+        types.Functions(codes) -> match codes.first {
+            code -> match code {
+                types.By_program(f)  -> count_of(f.value)
+                types.By_language(f) -> takes_more(f.name)
+                ...                  -> 1
+            }
+
+            ? -> 1
+        }
+
+        ... -> 1
+    }
+    sent = match takes {
+        1   -> "x"
+        2   -> "x, y"
+        ... -> "x, y, z"
+    }
+    front = if takes == 1 then sent else "({sent})"
+    of = match value.it {
+        syntax.Variable(one) -> one
+        ...                  -> "value"
+    }
+    "to hand it on, write `{front} -> {of}.{name}({sent})`"
+}

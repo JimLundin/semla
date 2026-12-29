@@ -1,0 +1,288 @@
+# Goes through a program from `main`. What each function comes to
+# is kept by the function and the types that it gets.
+import calls
+import checker
+import known
+from known import Called, Fault, Note, Work, work_key
+from memory import Load!, New!, Place, Save!
+import syntax
+from source import Answer, No, Span, Yes
+import types
+from types import Outcome, Types
+
+# What is kept of one function with its types.
+export Entry: (
+    .work    -> Work
+    .outcome -> Outcome
+    .faults  -> Int -> Fault ?
+    .notes   -> Int -> Note ?
+    .calls   -> Int -> Called ?
+    # whether its type never ends
+    .is_endless -> Answer
+    # How far down it asked for something that wasn't ready.
+    .lowest -> Int
+)
+
+export Entries: (String -> Entry ?)
+
+# What is being worked out, and at which place in the row.
+Waiting: (.at -> Int, .file -> String, .id -> Int)
+Row: (String -> Waiting ?)
+Keys: (String -> () ?)
+Some_keys: (Int -> String ?)
+Lows: (Int -> Int ?)
+
+export Whole: (
+    .all -> known.All
+    # with those from the round before
+    .entries -> Place(Entries)
+    # those that are right for this round
+    .ready -> Place(Keys)
+    .row   -> Place(Row)
+    # Ready as long as what they asked for doesn't change, with
+    # the newest one last.
+    .open -> Place(Some_keys)
+    # for each place in the row, how far down it asked
+    .lows -> Place(Lows)
+)
+
+most_rounds = 30
+most_calls = 10
+
+# lower than no place in the row
+nobody = 1000000
+
+not_yet = types.gives(types.never)
+
+# Works out `main` and all that it leads to.
+export check = (all, main) -> {
+    whole = Whole(
+        .all     = all
+        .entries = New!(Entries(()))
+        .ready   = New!(Keys(()))
+        .row     = New!(Row(()))
+        .open    = New!(Some_keys(()))
+        .lows    = New!(Lows(()))
+    )
+    work = Work(.of = main, .takes = Types(()))
+    in_rounds!(whole, work, 1)
+    Load!(whole.entries)
+}
+
+# What a place holds can come up after somebody has read it.
+in_rounds = (whole, work, round) -> {
+    before = Load!(whole.all.changes)
+    Save!(whole.ready, Keys(()))
+    Save!(whole.open, Some_keys(()))
+    done = asked!(whole, work, 0) or not_yet
+    done.fails.each((_, _) -> ())
+    if Load!(whole.all.changes) > before
+        and round < most_rounds
+        then in_rounds!(whole, work, round + 1)
+        else ()
+}
+
+# What a function comes to, for one that stands at `under` in the
+# row.
+asked = (whole, work, under) -> {
+    key = work_key(work)
+    entries = Load!(whole.entries)
+    ready = Load!(whole.ready)
+    match ready(key) {
+        _ -> match entries(key) {
+            entry -> {
+                reached!(whole, under, entry.lowest)
+                entry.outcome
+            }
+
+            ? -> not_yet
+        }
+
+        ? -> {
+            row = Load!(whole.row)
+            match row(key) {
+                waiting -> {
+                    reached!(whole, under, waiting.at)
+                    match entries(key) {
+                        entry -> entry.outcome
+                        ?     -> not_yet
+                    }
+                }
+
+                ? -> {
+                    value = work.of.value
+                    same = row.pick((_, one) ->
+                        (
+                            one.id == value.id
+                                and one.file == work.of.file
+                        )?
+                    )
+                    if same.len >= most_calls
+                        then "{work.of.title} calls itself with a new type every time"?
+                        else begin!(
+                            whole
+                            work
+                            key
+                            under
+                            row
+                        )
+                }
+            }
+        }
+    }
+}
+
+# Whoever stands at `under` depends on the one at `low`.
+reached = (whole, under, low) -> {
+    lows = Load!(whole.lows)
+    if low < (lows(under) or low + 1)
+        then Save!(whole.lows, Lows(lows.put(under, low)))
+        else ()
+}
+
+begin = (whole, work, key, under, row) -> {
+    at = under + 1
+    value = work.of.value
+    Save!(whole.row, Row(row.put(key, Waiting(
+        .at   = at
+        .file = work.of.file
+        .id   = value.id
+    ))))
+    open = Load!(whole.open)
+    entry = until_same!(whole, work, key, at, open.len, 1)
+    Save!(whole.row, row)
+    ready = Load!(whole.ready)
+    Save!(whole.ready, Keys(ready.put(key, ())))
+    match entry.lowest < at {
+        _ -> {
+            reached!(whole, under, entry.lowest)
+            now = Load!(whole.open)
+            Save!(
+                whole.open
+                Some_keys(now.put(now.len, key))
+            )
+        }
+
+        ? -> {
+            settle!(whole, key)
+            let_go!(whole, open.len, one ->
+                settle!(whole, one)
+            )
+        }
+    }
+    entry.outcome
+}
+
+# It waits for nobody any more.
+settle = (whole, key) -> {
+    entries = Load!(whole.entries)
+    match entries(key) {
+        entry -> Save!(whole.entries, Entries(entries.put(
+            key
+            Entry(.lowest = nobody, ...entry)
+        )))
+
+        ? -> ()
+    }
+}
+
+# Those that have become open since there were this many.
+let_go = (whole, count, go) -> {
+    open = Load!(whole.open)
+    since = open.pick((at, _) -> count <= at?)
+    since.each!((_, one) -> go!(one))
+    Save!(
+        whole.open
+        Some_keys(open.pick((at, _) -> at < count?))
+    )
+}
+
+# The one that others wait for starts again until it stays the
+# same.
+until_same = (whole, work, key, at, open, round) -> {
+    entries = Load!(whole.entries)
+    before = entries(key) or Entry(
+        .work       = work
+        .outcome    = not_yet
+        .faults     = ()
+        .notes      = ()
+        .calls      = ()
+        .is_endless = No
+        .lowest     = nobody
+    )
+    Save!(
+        whole.lows
+        Lows(Load!(whole.lows).put(at, nobody))
+    )
+    here = known.here!(whole.all, work.of)
+    defined = match checker.define!(
+        here
+        Types(work.takes)
+        before.is_endless
+    ) {
+        known.Worked!(more) -> asked!(whole, more, at)?
+    }
+    lows = Load!(whole.lows)
+    entry = Entry(
+        .work       = work
+        .outcome    = defined.outcome
+        .faults     = Load!(here.faults)
+        .notes      = Load!(here.notes)
+        .calls      = Load!(here.calls)
+        .is_endless = defined.is_endless
+        .lowest     = lows(at) or nobody
+    )
+    now = Load!(whole.entries)
+    Save!(whole.entries, Entries(now.put(key, entry)))
+    old_key = outcome_key(before.outcome)
+    new_key = outcome_key(entry.outcome)
+    match entry.lowest == at
+        and round < most_rounds
+        and old_key != new_key {
+            _ -> {
+                let_go!(whole, open, one ->
+                    forget!(whole, one)
+                )
+                until_same!(
+                    whole
+                    work
+                    key
+                    at
+                    open
+                    round + 1
+                )
+            }
+
+            ? -> entry
+        }
+}
+
+forget = (whole, key) -> {
+    ready = Load!(whole.ready)
+    Save!(whole.ready, Keys(ready.remove(key)))
+}
+
+outcome_key = outcome -> {
+    fails = outcome.fails.change((key, _) -> key)
+    reaches = outcome.reaches.change((key, _) -> key)
+    "{outcome.gives.key} ? {listed(fails)} ! {listed(reaches)}"
+}
+
+listed = texts -> texts.join(";")
+
+export key_of = main ->
+    work_key(Work(.of = main, .takes = Types(())))
+
+# Nothing is being worked out yet.
+export no_function = types.Callee(
+    .file   = ""
+    .home   = ""
+    .title  = ""
+    .around = ()
+
+    .value = syntax.Expr(
+        .id   = 0
+        .span = Span(.file = 0, .start = 0, .stop = 0)
+        .it   = syntax.Amount("1")
+    )
+)

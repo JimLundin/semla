@@ -1,0 +1,292 @@
+# Says who is to blame for what is wrong. A function that works
+# for another call is fine, and then the mistake is in this call.
+import fit
+import known
+from known import All, Called, Fault, Here
+import program
+from program import has
+import shown
+from source import Maybe, None, Problem, Some, Span
+import types
+import whole
+from whole import Entries, Entry
+
+# The shortest way from `main`, innermost first.
+
+Ways: (String -> Maybe(From) ?)
+From: (.key -> String, .at -> Span)
+Waiting: (Int -> String ?)
+Broken: (String -> () ?)
+
+export Problems: (Int -> Problem ?)
+
+# Everything that is wrong, in the order of the files.
+export report = (all, main, entries) ->
+    match reported!(all, main, entries) {
+        # Everything is worked out by now.
+        known.Applied!(_, _, _) -> types.broken
+    }
+
+reported = (all, main, entries) -> {
+    here = known.here!(all, whole.no_function)
+    root = whole.key_of(main)
+    ways = ways_from(entries, root)
+    reached = Entries(entries.pick((key, _) ->
+        has(ways.found, key)?
+    ))
+    broken = all_broken(reached, Broken(()))
+    book = Book(
+        .reached = reached
+        .broken  = broken
+        .ways    = ways.found
+    )
+    found = ways.order.fold!(Found(()), (so_far, _, key) ->
+        of_entry!(here, book, so_far, key)
+    )
+    more = match entries(root) {
+        entry -> at_start!(here, main, entry, found)
+        ?     -> found
+    }
+    in_order(more)
+}
+
+Book: (
+    .reached -> Entries
+    .broken  -> Broken
+    .ways    -> Ways
+)
+
+Seen: (.found -> Ways, .order -> Waiting)
+
+ways_from = (entries, root) -> next(
+    entries
+    Seen(
+        .found = Ways(()).put(root, None)
+        .order = Waiting((0 = root))
+    )
+    0
+)
+
+next = (entries, seen, at) -> match seen.order(at) {
+    ? -> seen
+
+    key -> {
+        more = match entries(key) {
+            ? -> seen
+
+            entry -> entry.calls.fold(
+                seen
+                (so_far, _, one) -> if has(
+                    so_far.found
+                    one.key
+                )
+                    then so_far
+                    else Seen(
+                        .found = Ways(so_far.found.put(
+                            one.key
+                            Some(From(
+                                .key = key
+                                .at  = one.span
+                            ))
+                        ))
+
+                        .order = Waiting(so_far.order.put(
+                            so_far.order.len
+                            one.key
+                        ))
+                    )
+            )
+        }
+        next(entries, more, at + 1)
+    }
+}
+
+# Everything that has a mistake in it, or calls something that
+# has one.
+all_broken = (entries, before) -> {
+    now = entries.fold(before, (all, key, entry) -> {
+        calls =
+            entry.calls.pick((_, one) -> has(all, one.key)?)
+        if entry.faults.len + calls.len > 0
+            then Broken(all.put(key, ()))
+            else all
+    })
+    if now.len > before.len
+        then all_broken(entries, now)
+        else now
+}
+
+# With the number of its file and its place in front, and how
+# many there are at that place.
+Found: (String -> One ?)
+One: (
+    .span    -> Span
+    .problem -> Problem
+    .is_said -> String
+)
+
+of_entry = (here, book, found, key) ->
+    match book.reached(key) {
+        ? -> found
+
+        entry ->
+            entry.faults.fold!(found, (so_far, _, fault) ->
+                one_fault!(
+                    here
+                    book
+                    so_far
+                    entry
+                    key
+                    fault
+                )
+            )
+    }
+
+one_fault = (here, book, found, entry, key, fault) -> {
+    said = "{at_place(fault.span)} {fault.says}"
+    same = found.pick((_, one) -> one.is_said == said?)
+    if same.len > 0
+        then found
+        else blamed!(here, book, found, key, fault, said)
+}
+
+blamed = (here, book, found, key, fault, said) -> {
+    to_blame = blame(here, book, key, None)
+    problem = match to_blame {
+        None -> Problem(
+            .span = fault.span
+            .says = fault.says
+            .help = fault.help
+        )
+
+        Some(call) -> Problem(
+            .span = call.at
+
+            .says =
+                "{call_text!(here, book, call.key)}: {fault.says}"
+        )
+    }
+    place = at_place(problem.span)
+    same =
+        found.pick((_, one) -> at_place(one.span) == place?)
+    is_first = match book.ways(key) or None {
+        None    -> "yes"
+        Some(_) -> "no"
+    }
+    # Two ways to the same mistake of the caller are one mistake.
+    if is_first == "no" and same.len > 0
+        then found
+        else with_one(found, problem, said)
+}
+
+with_one = (found, problem, said) -> Found(found.put(
+    "{at_place(problem.span)} {number(found.len)}"
+    One(
+        .span    = problem.span
+        .problem = problem
+        .is_said = said
+    )
+))
+
+number = n -> "{n + 1000000}"
+
+at_place = span ->
+    "{number(span.file)} {number(span.start)} {number(span.stop)}"
+
+call_text = (here, book, key) -> match book.reached(key) {
+    ? -> ""
+
+    entry -> {
+        work = entry.work
+        shown_types = work.takes.change!((_, type) ->
+            shown.quoted!(here, type)
+        )
+        with_types = if work.takes.len == 0
+            then ""
+            else " with {listed(shown_types)}"
+        "{work.of.title} doesn't work{with_types}"
+    }
+}
+
+# Goes outwards from the mistake, to the last call of something
+# that works for others.
+blame = (here, book, key, so_far) ->
+    match book.ways(key) or None {
+        None -> so_far
+
+        Some(caller) -> if works(book, key)
+            or is_in_library(book, key)
+            then blame(here, book, caller.key, Some(From(
+                .key = key
+                .at  = caller.at
+            )))
+            else so_far
+    }
+
+is_in_library = (book, key) -> {
+    entry = book.reached(key)?
+    is_library(entry.work.of.file)?
+}
+
+is_library = file -> file.contains("library/")?
+
+works = (book, key) -> {
+    entry = book.reached(key)?
+    of = entry.work.of
+    value = of.value
+    others = book.reached.pick((other_key, other) -> {
+        one = other.work.of
+        other_value = one.value
+        if other_value.id == value.id
+            and one.file == of.file
+            then ()
+            else ?
+        (other_key != key
+            and not has(book.broken, other_key))?
+    })
+    others.len > 0?
+}
+
+# `main` has nobody to pass a failure on to, and nothing answers
+# its own effects.
+at_start = (here, main, entry, found) -> {
+    outcome = entry.outcome
+    value = main.value
+    file = all_files(here, main.file)
+    place = file.places(main.home) or value.span
+    unanswered =
+        outcome.reaches.fold(found, (so_far, _, reach) -> {
+            effect = reach.effect
+            if is_library(effect.file)
+                then so_far
+                else with_one(so_far, Problem(
+                    .span = place
+
+                    .says =
+                        "nothing answers `{effect.name}!`"
+
+                    .help =
+                        "answer it with an arm in a `match`"
+                ), "")
+        })
+    text = shown.show_fails!(here, outcome.fails)
+    if text == ""
+        then unanswered
+        else with_one(unanswered, Problem(
+            .span = place
+            .says = "`main` can't have `{text}`"
+
+            .help =
+                "nobody calls `main`, so it has to take care of every failure"
+        ), "")
+}
+
+in_order = found ->
+    found.fold(Problems(()), (all, _, one) ->
+        Problems(all.put(all.len, one.problem))
+    )
+
+listed = texts -> texts.join(", ")
+
+all_files = (here, name) ->
+    here.all.program.files(name) or program.no_file

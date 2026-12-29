@@ -1,0 +1,203 @@
+# What the checker keeps while it works.
+from memory import Load!, New!, Place, Save!
+import program
+from program import Made, Program
+from source import Answer, Maybe, No, None, Some, Span, Yes
+from syntax import Expr
+import types
+from types import Callee, Effect, Literal, Outcome, Reach
+from types import Reaches, Reason, Reasons, Site, Type, Types
+from types import Union, Whose
+
+# For the whole program.
+export All: (
+    .program -> Program
+    # what each type is made of, by its file and its name
+    .made -> String -> Made ?
+    # The same with its inputs, once somebody has asked.
+    .shapes -> Place(Union)
+    # what the places hold that a `New!` makes
+    .contents -> Place(Union)
+    # the places that something may reach that no type shows
+    .loose -> Place(Loose)
+    # goes up when one of those two changes
+    .changes -> Place(Int)
+)
+
+export Loose: (String -> Site ?)
+
+export start = program -> {
+    empty = Table(())
+    made = program.files.fold(empty, (all, file, one) ->
+        one.types.fold(all, (so_far, name, _) -> {
+            of = (.file = file, .name = name)
+            match made_of(program, of) {
+                made -> so_far.put("{file} {name}", made)
+                ?    -> so_far
+            }
+        })
+    )
+    All(
+        .program  = program
+        .made     = made
+        .shapes   = New!(Union(()))
+        .contents = New!(Union(()))
+        .loose    = New!(Loose(()))
+        .changes  = New!(0)
+    )
+}
+
+Table: (String -> Made ?)
+
+made_of = (all, of) -> program.made_of(all, of)?
+
+# While one function is worked out for the types that it gets.
+export Here: (
+    .all -> All
+    .of  -> Callee
+    # the failures that leave it, and the effects that it has
+    .leaves  -> Place(Reasons)
+    .reaches -> Place(Reaches)
+    .faults  -> Place(Faults)
+    .notes   -> Place(Notes)
+    # what it calls, and where
+    .calls -> Place(Calls)
+    # the call that is being worked out
+    .call -> Place(Call)
+    # how deep the comparison of two types is
+    .deep -> Int
+    # Whether places hold what is wanted from now on.
+    .is_settling -> Answer
+)
+
+export Call: (.at -> Expr, .sent -> Int -> Expr ?)
+
+export Fault: (
+    .span -> Span
+    .says -> String
+    .help -> String
+)
+
+export Faults: (Int -> Fault ?)
+
+# Something that isn't needed. That is only a mistake if no call
+# ever needs it.
+export Note: (
+    .span  -> Span
+    .says  -> String
+    .help  -> String
+    .is_so -> Answer
+)
+
+export Notes: (Int -> Note ?)
+
+# `.key` is the one of the work that was asked for.
+export Called: (.key -> String, .span -> Span)
+
+export Calls: (Int -> Called ?)
+
+export here = (all, of) -> Here(
+    .all         = all
+    .of          = of
+    .leaves      = New!(types.no_reasons)
+    .reaches     = New!(types.no_reaches)
+    .faults      = New!(Faults(()))
+    .notes       = New!(Notes(()))
+    .calls       = New!(Calls(()))
+    .call        = New!(Call(.at = of.value, .sent = ()))
+    .deep        = 0
+    .is_settling = No
+)
+
+# One function with the types that it gets. All that somebody has
+# to know about it is what this comes to.
+export Work: (.of -> Callee, .takes -> Int -> Type ?)
+
+export work_key = work -> {
+    takes = work.takes.change((_, one) -> one.key)
+    listed = takes.join(",")
+    of = types.callee_key(work.of)
+    "{of}({listed})"
+}
+
+# Asks what a function comes to. Only whoever goes through the
+# program answers, so the work on one function never sees another.
+# It can say that this would never end.
+export Worked!: Work -> Outcome ? String
+
+# Asks what a call of this comes to, for the comparison of types.
+export Applied!: (Here, Type, Types) -> Outcome
+
+export call_now = here -> Load!(here.call)
+
+export calling = (here, at, sent) ->
+    Save!(here.call, Call(.at = at, .sent = sent))
+
+export fault = (here, span, says, help) -> {
+    before = Load!(here.faults)
+    one = Fault(.span = span, .says = says, .help = help)
+    Save!(here.faults, Faults(before.put(before.len, one)))
+}
+
+export needless = (here, span, is_so, says, help) -> {
+    before = Load!(here.notes)
+    one = Note(
+        .span  = span
+        .says  = says
+        .help  = help
+        .is_so = is_so
+    )
+    Save!(here.notes, Notes(before.put(before.len, one)))
+}
+
+export work_out = (here, of, takes) -> {
+    call = call_now!(here)
+    work = Work(.of = of, .takes = takes)
+    before = Load!(here.calls)
+    one =
+        Called(.key = work_key(work), .span = call.at.span)
+    Save!(here.calls, Calls(before.put(before.len, one)))
+    match Worked!(work) {
+        found -> found
+
+        why? -> {
+            fault!(here, call.at.span, why, "")
+            types.broken
+        }
+    }
+}
+
+export leaving = (here, reasons) -> {
+    before = Load!(here.leaves)
+    Save!(here.leaves, types.both(before, reasons))
+}
+
+export reaching = (here, reaches) -> {
+    before = Load!(here.reaches)
+    Save!(here.reaches, Reaches((...before, ...reaches)))
+}
+
+export content = (here, site) -> {
+    all = Load!(here.all.contents)
+    all(types.site_key(site)) or site.start
+}
+
+export replace = (here, site, type) -> {
+    all = Load!(here.all.contents)
+    key = types.site_key(site)
+    Save!(here.all.contents, Union(all.put(key, type)))
+}
+
+export changed = here ->
+    Save!(here.all.changes, Load!(here.all.changes) + 1)
+
+export loosen = (here, site) -> {
+    all = Load!(here.all.loose)
+    key = types.site_key(site)
+    if not all(key) then loosened!(here, all.put(key, site))
+}
+
+loosened = (here, sites) -> {
+    Save!(here.all.loose, Loose(sites))
+    changed!(here)
+}

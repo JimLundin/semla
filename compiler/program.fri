@@ -1,7 +1,8 @@
 # The files of a program, and what each name in them stands for.
 from file import Read!
 import parser
-from source import Answer, Maybe, No, Yes, None, Some, from_text
+from source import Answer, Maybe, No, None, Some, Span, Yes
+from source import from_text
 from syntax import Expr, Fill, Name, Signature, Type
 import syntax
 
@@ -21,7 +22,16 @@ export Meaning: {
     A_file(String)
 }
 
-export Declared: (.holds -> Type, .fills -> Int -> Fill ?)
+export Declared: (
+    .inputs -> Int -> Name ?
+    .holds  -> Type
+    .fills  -> Int -> Fill ?
+)
+
+export Declared_effect: (
+    .inputs    -> Int -> Name ?
+    .signature -> Signature
+)
 
 export File: (
     .name    -> String
@@ -30,13 +40,18 @@ export File: (
     .names   -> String -> Meaning ?
     .values  -> String -> Expr ?
     .types   -> String -> Declared ?
-    .effects -> String -> Signature ?
+    .effects -> String -> Declared_effect ?
+    # where the names of the values are written, and of the rows
+    # that types fill in, as in `Drink.price`
+    .places -> String -> Span ?
 )
 
 export Program: (
     .files -> String -> File ?
     # each file after those that it imports
     .order -> Int -> String ?
+    # the names of the files by their numbers, as in a `Span`
+    .numbers -> Int -> String ?
 )
 
 # The library writes its effects down, and the world outside does
@@ -64,7 +79,7 @@ always = (
 
 # The program that starts in this file, or what is wrong in it.
 export load = (folder, name) -> {
-    start = Program(.files = (), .order = ())
+    start = Program(.files = (), .order = (), .numbers = ())
     known = always.fold!(start, (so_far, _, one) ->
         file!("", so_far, "library/{one}")?
     )?
@@ -81,12 +96,16 @@ new_file = (folder, known, name) -> {
         then "{name}.fri"
         else "{folder}{name}.fri"
     text = Read!(path)?
-    number = known.order.len
+    number = known.numbers.len
     read = parser.read!(from_text(number, text))
     if read.errors.len > 0
         then fail(all_wrong(path, read.errors))?
     imports = imported(read.items)
-    with_all = imports.fold!(known, (so_far, _, one) ->
+    with_this = Program(
+        .numbers = known.numbers.put(number, name)
+        ...known
+    )
+    with_all = imports.fold!(with_this, (so_far, _, one) ->
         file!(folder, so_far, one)?
     )?
     empty = File(
@@ -97,6 +116,7 @@ new_file = (folder, known, name) -> {
         .values  = ()
         .types   = ()
         .effects = ()
+        .places  = ()
     )
     whole = read.items.fold(empty, (so_far, _, item) ->
         with_item(with_all, so_far, item.is)
@@ -106,6 +126,8 @@ new_file = (folder, known, name) -> {
 
         .order =
             with_all.order.put(with_all.order.len, name)
+
+        .numbers = with_all.numbers
     )
 }
 
@@ -113,7 +135,7 @@ fail = why -> why?
 
 all_wrong = (path, errors) -> {
     all = errors.change((_, why) ->
-        "{path} {why.span.start}: {why.says} {why.help}"
+        "{path} {why.span.start}: {why.says} | {why.help}"
     )
     all.join("\n")
 }
@@ -150,11 +172,22 @@ with_item = (known, file, item) -> match item {
     syntax.New_type(type) -> {
         name = type.name.name
         declared = Declared(
-            .holds = type.holds
-            .fills = type.fills
+            .inputs = type.inputs
+            .holds  = type.holds
+            .fills  = type.fills
         )
         with_type = File(
             .types = file.types.put(name, declared)
+
+            .places = type.fills.fold(
+                file.places
+                (all, _, row) ->
+                    all.put(
+                        "{name}.{row.name.name}"
+                        row.name.span
+                    )
+            )
+
             ...named(
                 file
                 name
@@ -179,7 +212,10 @@ with_item = (known, file, item) -> match item {
         name = effect.name.name
         File(
             .effects =
-                file.effects.put(name, effect.signature)
+                file.effects.put(name, Declared_effect(
+                    .inputs    = effect.inputs
+                    .signature = effect.signature
+                ))
 
             ...named(
                 file
@@ -198,6 +234,7 @@ with_item = (known, file, item) -> match item {
         )
         File(
             .values = file.values.put(name, value.value)
+            .places = file.places.put(name, value.name.span)
             ...named(file, name, meaning)
         )
     }
@@ -261,6 +298,36 @@ export Made: (
     .has_rows -> Answer
     # whether it is new choices, which know their type themselves
     .is_choice -> Answer
+)
+
+export no_file = File(
+    .name    = ""
+    .number  = -1
+    .text    = ""
+    .names   = ()
+    .values  = ()
+    .types   = ()
+    .effects = ()
+    .places  = ()
+)
+
+export no_type = Declared(
+    .inputs = ()
+
+    .holds = Type(
+        .span = Span(.file = -1, .start = 0, .stop = 0)
+        .is   = syntax.Product(())
+    )
+
+    .fills = ()
+)
+
+export nothing_made = Made(
+    .labels    = Labels(())
+    .fills     = ()
+    .has_core  = No
+    .has_rows  = No
+    .is_choice = No
 )
 
 export in_order = (labels, home) ->
