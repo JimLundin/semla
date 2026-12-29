@@ -4,6 +4,9 @@
 --- wasm/bytes.fri
 3895 bytes, garbage collection, tail calls, exceptions, texts
 
+--- wasm/compared.fri
+3344 bytes, garbage collection, tail calls, exceptions, texts
+
 --- wasm/count.fri
 498 bytes, tail calls, texts
 

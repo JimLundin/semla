@@ -2223,5 +2223,10 @@ let everything ?(only_main = false) (program : Program.t) =
     if c.changed && round < rounds then go (round + 1)
   in
   go 1;
+  (* What the rest of the program needs isn't known then. *)
+  if only_main then Hashtbl.iter (fun _ (work : work) -> work.notes <- []) c.finished;
   let with_inner key = settled_key c key :: Option.to_list (inner_function c (settled_key c key)) in
-  (c, List.concat_map with_inner first @ (if only_main then [] else List.map promises_key files) @ List.map (settled_key c) last)
+  ( c,
+    List.concat_map with_inner first
+    @ (if only_main then [] else List.map promises_key files)
+    @ List.map (settled_key c) last )
