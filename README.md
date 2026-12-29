@@ -35,6 +35,7 @@ rostfri check FILES             say what is wrong, without running anything
 rostfri types FILES             show a file with all types that were worked out
 rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
 rostfri tree FILES              show how a file is read
+rostfri wasm FILE               make a wasm file of a program, and say what is in it
 ```
 
 ## Building it
@@ -73,6 +74,45 @@ There are two builds. `native` uses stack switching in wasm, which Chrome only h
 
 A page has no network, no server and only the files that it shows. A call that others wait for gets a new stack every 200 calls, and at 30,000 (`native`) or 200,000 (`cps`) of them the program is stopped.
 
+## Programs as wasm
+
+`rostfri wasm FILE` turns a program into a wasm file that holds nothing but the program. It leaves as much as it can to wasm:
+
+| In Rostfri | In wasm |
+| --- | --- |
+| a failure that leaves a function | an exception. Inside a function it is only a jump |
+| `match` with arms for effects | the call runs on a stack of its own, and waits there for each answer |
+| an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
+| a call on the last line | a tail call, so it takes no room |
+| choices and products | structs, which the garbage collector of the engine takes care of |
+| maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Rostfri, in `lib/in_wasm/map.fri`, and a program gets those that it uses |
+| texts | the engine's own texts, `stringref`, with its instructions for them |
+| what a type fills in | a function that gets the value first. One that several types take in is made once for each of them |
+| a place from `New!` | a struct with one field that can change |
+| `Bytes` | an array of bytes. A program that gives them to an effect also exports `bytes.len` and `bytes.at`, to read them |
+| `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
+
+Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. A `?` can only stand inside the call that a `match` answers effects for if the `match` has no arms for failures.
+
+What a program needs is said when it is made. Two parts are still experiments:
+
+- Texts need `stringref`, a proposal that only V8 has, behind `--wasm-stringref`. That is the engine of Chrome and Node.
+- Stack switching is only needed for a `match` that answers effects, and is behind `--wasm-wasmfx`.
+
+Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, and so do the first versions of Node 27 with both settings. Node 26 calls the first one `--experimental-wasm-stringref`, but stops with an error of its own when a program switches stacks.
+
+`host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `rostfri run` prints.
+
+### The compiler in Rostfri
+
+`compiler/` is the same compiler again, written in Rostfri: it reads a program and writes its wasm file. It compiles itself, and what comes out compiles itself to the same bytes. The one in OCaml is only needed to start with.
+
+- It takes one definition at a time, and only that definition and the types and effects it names decide what comes out: `emit.fri` needs no worked out types and no numbers from the rest of the program. `link.fri` finds what `main` needs and gives out the numbers at the end. So what comes out for a definition could be kept until one of those changes.
+- Every value has the same form in wasm, whatever its type, so a whole number is a struct of its own.
+- It doesn't check types. Check a program with `rostfri check` first.
+
+`host/itself.sh` lets it compile itself and compares the bytes. `host/programs.sh` compiles the test programs with it and compares what they print with what `rostfri run` prints. Both need Node 27.
+
 ## How it is built
 
 A program goes through these files in `lib/`, from top to bottom:
@@ -86,6 +126,10 @@ A program goes through these files in `lib/`, from top to bottom:
 | `program.ml` | reads the imported files, and finds what every name means |
 | `checker.ml` | works out all types, with the rule for each expression |
 | `interpreter.ml` | runs the program |
+| `to_wasm.ml` | turns a program into a wasm module instead |
+| `wasm_text.ml` | everything about texts in wasm, the only file to change for an engine with other texts |
+| `wasm_parts.ml`, `in_wasm/map.fri` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
+| `wasm.ml` | writes such a module as bytes |
 
 | Beside them | |
 | --- | --- |
@@ -112,6 +156,7 @@ Most tests are small programs in a text file, with what comes out under each of 
 | --- | --- |
 | `mistakes.txt` | the errors in small programs |
 | `small.txt` | what small programs print |
+| `wasm.txt` | how large some programs are as wasm, and what can't be made yet |
 | `trees.txt`, `layout.txt`, `colors.txt` | how a program is read, formatted and colored |
 | `types.txt` | whole programs with their types |
 | `output.txt` | what the programs in `programs/` and the examples from the specification, `document/`, print in a made-up world |

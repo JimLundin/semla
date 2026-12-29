@@ -1,0 +1,19 @@
+# Functions as values.
+from terminal import Print!
+
+twice = (f, x) -> f(f(x))
+
+times = (n, f, x) -> if n == 0
+    then x
+    else times(n - 1, f, f(x))
+
+join = (f, g) -> x -> g(f(x))
+
+export main = () -> {
+    by = 7
+    Print!(twice(x -> x + by, 1))
+    Print!(times(10, x -> x * 2, 1))
+    both = join(x -> x + 1, x -> "<{x}>")
+    Print!(both(4))
+    Print!(twice(x -> "{x}!", "hey"))
+}

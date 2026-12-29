@@ -11,6 +11,7 @@ type built_in =
   | Take
   | Put
   | Remove
+  | Map_len
   | Len
   | Split
   | Chars

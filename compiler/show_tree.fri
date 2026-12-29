@@ -1,0 +1,358 @@
+# The tree of a program as text.
+import syntax
+from source import Answer, Maybe, No, None, Some, Yes
+
+# A word and what belongs to it, in brackets. Each part starts
+# with a space.
+group = (word, parts) -> "({word}{parts})"
+
+parts = (all, shown) ->
+    all.fold("", (so_far, _, one) ->
+        "{so_far} {shown(one)}"
+    )
+
+maybe = (one, shown) -> match one {
+    Some(value) -> " {shown(value)}"
+    None        -> ""
+}
+
+word_if = (answer, word) -> match answer {
+    Yes -> " {word}"
+    No  -> ""
+}
+
+quoted = text -> {
+    inside = escaped(text.bytes, 0, "")
+    "\"{inside}\""
+}
+
+# The later bytes of a sign are written as numbers.
+escaped = (bytes, at, so_far) -> match bytes(at) {
+    byte -> escaped(bytes, at + 1, "{so_far}{escape(byte)}")
+    ?    -> so_far
+}
+
+escape = byte -> match byte {
+    10 -> "\\n"
+    9  -> "\\t"
+    13 -> "\\r"
+    8  -> "\\b"
+    34 -> "\\\""
+    92 -> "\\\\"
+
+    ... -> if byte < 32 or byte > 126
+        then numbered(byte)
+        else byte.char or ""
+}
+
+numbered = byte -> {
+    hundreds = byte // 100
+    tens = byte // 10 % 10
+    "\\{hundreds}{tens}{byte % 10}"
+}
+
+name_of = name -> name.name
+
+path = one -> match one.file {
+    Some(file) -> "{file.name}.{one.name.name}"
+    None       -> one.name.name
+}
+
+type = one -> match one.is {
+    syntax.Whole  -> "Int"
+    syntax.Exact  -> "Number"
+    syntax.Words  -> "String"
+    syntax.Octets -> "Bytes"
+
+    syntax.Named(named) -> if named.inputs.len == 0
+        then path(named.path)
+        else group(
+            path(named.path)
+            parts(named.inputs, type)
+        )
+
+    syntax.Product(labels) ->
+        group("all", parts(labels, label))
+
+    syntax.Rows(rows) -> {
+        taken = parts(rows.puts_in, rest)
+        labels = parts(rows.labels, label)
+        written = parts(rows.written, row)
+        open = maybe(rows.open, rest)
+        group("all", "{taken}{labels}{written}{open}")
+    }
+
+    syntax.Choices(all) -> {
+        taken = parts(all.puts_in, rest)
+        group("one", "{taken}{parts(all.own, choice)}")
+    }
+
+    syntax.Either(types) ->
+        group("either", parts(types, type))
+
+    syntax.Mapping(signature) -> signature_(signature)
+}
+
+rest = one -> group("...", " {type(one)}")
+row = one -> group(expr(one.key), " {type(one.type)}")
+
+choice = one -> match one.holds {
+    Some(holds) -> group(one.name.name, " {type(holds)}")
+    None        -> one.name.name
+}
+
+label = one -> {
+    private_ = word_if(one.is_private, "private")
+    default = maybe(one.default, expr)
+    group(
+        one.name.name
+        "{private_} {type(one.type)}{default}"
+    )
+}
+
+signature_ = one -> {
+    takes = parts(one.takes, type)
+    fails = maybe(one.fails, why -> "? {type(why)}")
+    reaches = parts(one.reaches, name -> "!{path(name)}")
+    group(
+        "takes"
+        "{takes} gives {type(one.gives)}{fails}{reaches}"
+    )
+}
+
+pattern = one -> match one.takes {
+    syntax.Any            -> "_"
+    syntax.Named_as(name) -> name.name
+    syntax.Is_amount(n)   -> n
+    syntax.Is_text(text)  -> quoted(text)
+
+    syntax.Choice_is(found) -> match found.holds {
+        Some(inside) ->
+            group(path(found.path), " {pattern(inside)}")
+
+        None -> path(found.path)
+    }
+
+    syntax.Map_is(map) -> {
+        slots = parts(map.slots, slot)
+        others = match map.others {
+            syntax.None_left  -> ""
+            syntax.Ignored    -> " ..."
+            syntax.Kept(name) -> " ...{name.name}"
+        }
+        group("map", "{slots}{others}")
+    }
+}
+
+slot = one -> {
+    key = match one.key {
+        syntax.At_field(name) -> name.name
+        syntax.At_core        -> "..."
+        syntax.At_amount(n)   -> n
+        syntax.At_text(text)  -> quoted(text)
+    }
+    group(key, " {pattern(one.takes)}")
+}
+
+operator = sign -> match sign {
+    syntax.Add       -> "+"
+    syntax.Subtract  -> "-"
+    syntax.Multiply  -> "*"
+    syntax.Divide    -> "/"
+    syntax.Rounded   -> "//"
+    syntax.Remainder -> "%"
+}
+
+comparison = sign -> match sign {
+    syntax.Same      -> "=="
+    syntax.Different -> "!="
+    syntax.Below     -> "<"
+    syntax.Above     -> ">"
+    syntax.At_most   -> "<="
+    syntax.At_least  -> ">="
+}
+
+expr = one -> match one.it {
+    syntax.Amount(n)         -> n
+    syntax.Text(pieces)      -> text(pieces)
+    syntax.Variable(name)    -> name
+    syntax.Effect_name(name) -> "{path(name)}!"
+
+    syntax.Make(made) -> match made.holds {
+        Some(value) ->
+            group(path(made.path), " {expr(value)}")
+
+        None -> path(made.path)
+    }
+
+    syntax.Record(all) -> group("map", parts(all, part))
+    syntax.Access(of)  -> "{expr(of.value)}.{of.name.name}"
+
+    syntax.Call(call) -> {
+        word = match call.reaches {
+            Yes -> "call!"
+            No  -> "call"
+        }
+        group(
+            word
+            " {expr(call.f)}{parts(call.args, expr)}"
+        )
+    }
+
+    syntax.Negate(value) -> group("-", " {expr(value)}")
+    syntax.Calculate(of) -> two(operator(of.sign), of)
+    syntax.Compare(of)   -> two(comparison(of.sign), of)
+    syntax.Not(value)    -> group("not", " {expr(value)}")
+    syntax.And(of)       -> two("and", of)
+    syntax.Or(of)        -> two("or", of)
+    syntax.Fail(value)   -> group("fail", " {expr(value)}")
+    syntax.Pass(value)   -> group("pass", " {expr(value)}")
+
+    syntax.Fits(of) -> group(
+        "fits"
+        " {pattern(of.pattern)} {expr(of.value)}"
+    )
+
+    syntax.If(question) -> {
+        yes = group("then", " {expr(question.yes)}")
+        no = maybe(question.no, value ->
+            group("else", " {expr(value)}")
+        )
+        group("if", " {expr(question.test)} {yes}{no}")
+    }
+
+    syntax.Match(found) -> {
+        answers = some("answers", found.answers, arm)
+        failures = some("failures", found.failures, arm)
+        effects = some("effects", found.effects, effect_arm)
+        group(
+            "match"
+            " {expr(found.ask)}{answers}{failures}{effects}"
+        )
+    }
+
+    syntax.Function(f) -> {
+        takes = parts(f.takes, pattern)
+        group("function", "{takes} -> {expr(f.body)}")
+    }
+
+    syntax.Block(steps) ->
+        group("block", parts(steps, step))
+}
+
+two = (sign, of) ->
+    group(sign, " {expr(of.left)} {expr(of.right)}")
+
+some = (word, all, shown) -> if all.len == 0
+    then ""
+    else " {group(word, parts(all, shown))}"
+
+text = pieces -> match pieces.len {
+    0 -> "\"\""
+
+    1 -> match pieces(0) {
+        syntax.Plain(plain) -> quoted(plain)
+
+        syntax.Hole(_) ->
+            group("text", parts(pieces, piece))
+
+        ? -> ""
+    }
+
+    ... -> group("text", parts(pieces, piece))
+}
+
+piece = one -> match one {
+    syntax.Plain(plain) -> quoted(plain)
+
+    syntax.Hole(hole) -> match hole.as_data {
+        Yes -> group("data", " {expr(hole.value)}")
+        No  -> expr(hole.value)
+    }
+}
+
+step = one -> match one {
+    syntax.Let(let) ->
+        group(
+            "let"
+            " {pattern(let.pattern)} {expr(let.value)}"
+        )
+
+    syntax.Do(value) -> expr(value)
+}
+
+part = one -> match one {
+    syntax.Field_is(field) -> {
+        names = field.names.change((_, name) -> name.name)
+        group(names.join("."), " {expr(field.value)}")
+    }
+
+    syntax.Key_is(row) ->
+        group("key", " {expr(row.key)} {expr(row.value)}")
+
+    syntax.Spread(value) -> "...{expr(value)}"
+}
+
+effect_arm = one ->
+    group("{path(one.path)}!", " {arm(one.arm)}")
+
+arm = one -> {
+    choices = if one.choices.len == 0
+        then " ..."
+        else parts(one.choices, alternative)
+    group("arm", "{choices} -> {expr(one.body)}")
+}
+
+alternative = patterns -> if patterns.len == 1
+    then patterns.fold("", (_, _, one) -> pattern(one))
+    else group("", parts(patterns, pattern))
+
+fill = one -> {
+    private_ = word_if(one.is_private, "private")
+    group(
+        "fill"
+        "{private_} {one.name.name} {expr(one.value)}"
+    )
+}
+
+named = (name, inputs) -> if inputs.len == 0
+    then name
+    else group(name, parts(inputs, name_of))
+
+export show = item -> {
+    exported = word_if(item.exported, "export")
+    match item.is {
+        syntax.Import(name) ->
+            group("import", " {name.name}")
+
+        syntax.Import_from(of) -> {
+            names = parts(of.names, imported)
+            group("from", " {of.file.name}{names}")
+        }
+
+        syntax.New_type(new) -> {
+            name = named(new.name.name, new.inputs)
+            fills = parts(new.fills, fill)
+            group(
+                "type"
+                "{exported} {name} {type(new.holds)}{fills}"
+            )
+        }
+
+        syntax.New_effect(new) -> {
+            name = named("{new.name.name}!", new.inputs)
+            signature = signature_(new.signature)
+            group("effect", "{exported} {name} {signature}")
+        }
+
+        syntax.Value(value) -> group(
+            "value"
+            "{exported} {value.name.name} {expr(value.value)}"
+        )
+    }
+}
+
+imported = one -> match one.is_effect {
+    Yes -> "{one.name.name}!"
+    No  -> one.name.name
+}

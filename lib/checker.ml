@@ -207,10 +207,12 @@ let of_map c (f : Program.built_in) whole rest =
 let takes_more : Program.built_in -> int = function
   | Put -> 2
   | Remove | Split | Contains | Bytes_add -> 1
-  | Take | Len | Chars | To_int | To_number | Code | To_bytes | Round | Abs | Char | Byte | Bytes_len | To_text -> 0
+  | Take | Map_len | Len | Chars | To_int | To_number | Code | To_bytes | Round | Abs | Char | Byte | Bytes_len
+  | To_text ->
+      0
 
 (** [args] starts with what stands before the dot. *)
-let built_in c (f : Program.built_in) args =
+let rec built_in c (f : Program.built_in) args =
   let takes = takes_more f in
   let is wanted =
     let one at t =
@@ -245,6 +247,9 @@ let built_in c (f : Program.built_in) args =
     | Char -> or_ (Because Text) [] Text
     | Byte -> or_ (Because Text) [] Bytes
     | Bytes_len -> sure [] Int
+    | Map_len ->
+        let (_ : outcome) = built_in c Take args in
+        sure [] Int
     | Bytes_add -> sure [ Bytes ] Bytes
     | To_text -> or_ (Because Text) [] Text
     | Put | Remove | Take -> ( match args with whole :: rest -> of_map c f whole rest | [] -> broken)
@@ -288,7 +293,15 @@ let own_arguments c id =
 let settled_key c key = { key with takes = List.map (exact c) key.takes }
 
 let new_work () =
-  { faults = []; notes = []; calls = []; made = []; hints = Hashtbl.create 16; seen = Hashtbl.create 64 }
+  {
+    faults = [];
+    notes = [];
+    calls = [];
+    made = [];
+    hints = Hashtbl.create 16;
+    seen = Hashtbl.create 64;
+    reasons = Hashtbl.create 4;
+  }
 
 (** Works out a function for these types, or a value. *)
 let rec work_out c code_ takes =
@@ -1495,6 +1508,7 @@ and call c env (e : expr) (f : expr) marked args =
         | None, Access (value, name) ->
             let t, fails = label c f value (sure c env value) name in
             answered c f.place fails;
+            Hashtbl.replace (frame c).work.seen f.id t;
             t
         | _ -> sure c env f
       in
@@ -1666,6 +1680,7 @@ and match_ c env (ask : expr) (answers : arm list) failures effects =
         in
         arms c ask.place answers env [ t ] ~is_input
   in
+  if failures <> [] then Hashtbl.replace (frame c).work.reasons ask.id (reason_type c fails);
   let other, more = otherwise c env ask.place fails failures in
   (join c [ good_; other ], Reasons.union left more)
 
@@ -2045,6 +2060,10 @@ let work_out_promises c file =
 let collect c =
   let program = c.program in
   let field name = Hashtbl.replace c.fields name () in
+  (* What [take] gives. *)
+  List.iter field [ "key"; "rest"; "value" ];
+  (* Maps, texts and [Bytes] all have it. *)
+  field "len";
   let loose name =
     field name;
     Hashtbl.replace c.loose_fields name ()
@@ -2174,14 +2193,14 @@ let new_checker program =
     widen;
   }
 
-let everything (program : Program.t) =
+let everything ?(only_main = false) (program : Program.t) =
   let c = new_checker program in
   collect c;
   let files = List.filter (fun file -> not program.files.(file).is_library) program.order in
   let keys = List.concat_map (own_keys c) files in
   let is_start (_, (item : item)) = match item.item with Value (name, _) -> Program.is_start name.name | _ -> false in
   let last, first = List.partition is_start keys in
-  let first = List.map fst first and last = List.map fst last in
+  let first = if only_main then [] else List.map fst first and last = List.map fst last in
   let rec go round =
     c.changed <- false;
     Hashtbl.reset c.finished;
@@ -2198,11 +2217,16 @@ let everything (program : Program.t) =
           Option.iter inner (inner_function c key))
     in
     work first;
-    List.iter (work_out_promises c) files;
+    if not only_main then List.iter (work_out_promises c) files;
     work last;
-    unused_functions c;
+    if not only_main then unused_functions c;
     if c.changed && round < rounds then go (round + 1)
   in
   go 1;
+  (* What the rest of the program needs isn't known then. *)
+  if only_main then Hashtbl.iter (fun _ (work : work) -> work.notes <- []) c.finished;
   let with_inner key = settled_key c key :: Option.to_list (inner_function c (settled_key c key)) in
-  (c, List.concat_map with_inner first @ List.map promises_key files @ List.map (settled_key c) last)
+  ( c,
+    List.concat_map with_inner first
+    @ (if only_main then [] else List.map promises_key files)
+    @ List.map (settled_key c) last )

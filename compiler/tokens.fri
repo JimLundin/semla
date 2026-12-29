@@ -1,0 +1,31 @@
+# Prints the tokens and comments of a file, to compare them with
+# those of the compiler in OCaml.
+from file import Read!
+from lexer import read
+from source import from_text, No, Yes
+from terminal import Print!
+
+export main = () -> {
+    source = from_text(0, Read!("source.txt") or "")
+    match read(source) {
+        lexed -> {
+            lexed.tokens.each!((_, token) ->
+                Print!("{shown(source, token.span)} {token.column} {answer(token.first)}")
+            )
+            lexed.comments.each!((_, found) ->
+                Print!("# {shown(source, found.span)} {found.column} {answer(found.own_line)} {found.before}")
+            )
+        }
+
+        why? ->
+            Print!("{why.span.start} {why.span.stop} {why.says} {why.help}")
+    }
+}
+
+shown = (source, span) ->
+    "{span.start} {span.stop} {source.slice(span.start, span.stop)}"
+
+answer = yes -> match yes {
+    Yes -> "first"
+    No  -> "-"
+}

@@ -1,0 +1,419 @@
+# The files of a program, and what each name in them stands for.
+from file import Read!
+import parser
+from source import Answer, Maybe, No, Yes, None, Some, from_text
+from syntax import Expr, Fill, Name, Signature, Type
+import syntax
+
+# What a name at the top of a file stands for. It says where that
+# is written, and nothing of what stands there.
+export Meaning: {
+    # `.takes` is with how many values it is called, or -1 for
+    # what is no function
+    A_value(.file -> String, .name -> String, .takes -> Int)
+    A_type(.file -> String, .name -> String)
+    A_choice(
+        .file -> String
+        .type -> String
+        .name -> String
+    )
+    An_effect(.file -> String, .name -> String)
+    A_file(String)
+}
+
+export Declared: (.holds -> Type, .fills -> Int -> Fill ?)
+
+export File: (
+    .name    -> String
+    .number  -> Int
+    .text    -> String
+    .names   -> String -> Meaning ?
+    .values  -> String -> Expr ?
+    .types   -> String -> Declared ?
+    .effects -> String -> Signature ?
+)
+
+export Program: (
+    .files -> String -> File ?
+    # each file after those that it imports
+    .order -> Int -> String ?
+)
+
+# The library writes its effects down, and the world outside does
+# them.
+is_library = name -> match name {
+    "file"
+        | "input"
+        | "memory"
+        | "net"
+        | "server"
+        | "terminal" ->
+            ()
+
+    ... -> ?
+}
+
+# What every program has. `runtime` is what the compiler itself
+# calls.
+always = (
+    0 = "runtime"
+    1 = "map"
+    2 = "text"
+    3 = "number"
+)
+
+# The program that starts in this file, or what is wrong in it.
+export load = (folder, name) -> {
+    start = Program(.files = (), .order = ())
+    known = always.fold!(start, (so_far, _, one) ->
+        file!("", so_far, "library/{one}")?
+    )?
+    file!(folder, known, name)?
+}
+
+file = (folder, known, name) -> match known.files(name) {
+    _ -> known
+    ? -> new_file!(folder, known, name)?
+}
+
+new_file = (folder, known, name) -> {
+    path = if name.contains("library/")
+        then "{name}.fri"
+        else "{folder}{name}.fri"
+    text = Read!(path)?
+    number = known.order.len
+    read = parser.read!(from_text(number, text))
+    if read.errors.len > 0
+        then fail(all_wrong(path, read.errors))?
+    imports = imported(read.items)
+    with_all = imports.fold!(known, (so_far, _, one) ->
+        file!(folder, so_far, one)?
+    )?
+    empty = File(
+        .name    = name
+        .number  = number
+        .text    = text
+        .names   = ()
+        .values  = ()
+        .types   = ()
+        .effects = ()
+    )
+    whole = read.items.fold(empty, (so_far, _, item) ->
+        with_item(with_all, so_far, item.is)
+    )
+    Program(
+        .files = with_all.files.put(name, whole)
+
+        .order =
+            with_all.order.put(with_all.order.len, name)
+    )
+}
+
+fail = why -> why?
+
+all_wrong = (path, errors) -> {
+    all = errors.change((_, why) ->
+        "{path} {why.span.start}: {why.says} {why.help}"
+    )
+    all.join("\n")
+}
+
+full_name = name -> if is_library(name)
+    then "library/{name}"
+    else name
+
+imported = items ->
+    items.fold((), (all, _, item) -> match item.is {
+        syntax.Import(name) ->
+            all.put(all.len, full_name(name.name))
+
+        syntax.Import_from(some) ->
+            all.put(all.len, full_name(some.file.name))
+
+        ... -> all
+    })
+
+with_item = (known, file, item) -> match item {
+    syntax.Import(name) ->
+        named(file, name.name, A_file(full_name(name.name)))
+
+    syntax.Import_from(some) ->
+        match known.files(full_name(some.file.name)) {
+            other ->
+                some.names.fold(file, (so_far, _, one) ->
+                    taken_over(so_far, other, one.name.name)
+                )
+
+            ? -> file
+        }
+
+    syntax.New_type(type) -> {
+        name = type.name.name
+        declared = Declared(
+            .holds = type.holds
+            .fills = type.fills
+        )
+        with_type = File(
+            .types = file.types.put(name, declared)
+            ...named(
+                file
+                name
+                A_type(.file = file.name, .name = name)
+            )
+        )
+        choices_of(type.holds).fold(
+            with_type
+            (so_far, _, choice) -> named(
+                so_far
+                choice.name.name
+                A_choice(
+                    .file = file.name
+                    .type = name
+                    .name = choice.name.name
+                )
+            )
+        )
+    }
+
+    syntax.New_effect(effect) -> {
+        name = effect.name.name
+        File(
+            .effects =
+                file.effects.put(name, effect.signature)
+
+            ...named(
+                file
+                name
+                An_effect(.file = file.name, .name = name)
+            )
+        )
+    }
+
+    syntax.Value(value) -> {
+        name = value.name.name
+        meaning = A_value(
+            .file  = file.name
+            .name  = name
+            .takes = takes(value.value)
+        )
+        File(
+            .values = file.values.put(name, value.value)
+            ...named(file, name, meaning)
+        )
+    }
+}
+
+taken_over = (file, other, name) ->
+    match other.names(name) {
+        meaning -> named(file, name, meaning)
+        ?       -> file
+    }
+
+named = (file, name, meaning) ->
+    File(.names = file.names.put(name, meaning), ...file)
+
+takes = value -> match value.it {
+    syntax.Function(f) -> f.takes.len
+    ...                -> 0 - 1
+}
+
+export choices_of = type -> match type.is {
+    syntax.Choices(all) -> all.own
+
+    syntax.Rows(rows) ->
+        rows.puts_in.fold(no_choices, new_choices)
+
+    ... -> no_choices
+}
+
+Choices: (Int -> syntax.Choice ?)
+
+# `(...{ Red, Green }, .name = ..)` has choices of its own too.
+new_choices = (all, _, type) -> match type.is {
+    syntax.Choices(more) ->
+        more.own.fold(all, (so_far, _, one) ->
+            Choices(so_far.put(so_far.len, one))
+        )
+
+    ... -> all
+}
+
+no_choices = Choices(())
+
+# --- what a type is made of
+
+# A label that a value keeps, and the file where it is written.
+export Kept: (.label -> syntax.Label, .home -> String)
+
+export Labels: (String -> Kept ?)
+
+# The type that a label is filled in by.
+export Owner: (.file -> String, .type -> String)
+
+# A type with all that it takes in after `...`.
+export Made: (
+    .labels -> Labels
+    .fills  -> String -> Owner ?
+    # Whether it is something else too: a map, a text, a number or
+    # a choice of another type.
+    .has_core -> Answer
+    # whether that is a map
+    .has_rows -> Answer
+    # whether it is new choices, which know their type themselves
+    .is_choice -> Answer
+)
+
+export in_order = (labels, home) ->
+    labels.fold(Labels(()), (all, _, one) ->
+        all.put(
+            one.name.name
+            Kept(.label = one, .home = home)
+        )
+    )
+
+export made_of = (program, of) -> {
+    file = program.files(of.file)?
+    declared = file.types(of.name)?
+    fills = declared.fills.fold((), (all, _, one) ->
+        all.put(
+            one.name.name
+            Owner(.file = of.file, .type = of.name)
+        )
+    )
+    start = Made(
+        .labels    = Labels(())
+        .fills     = fills
+        .has_core  = No
+        .has_rows  = No
+        .is_choice = No
+    )
+    whole = match declared.holds.is {
+        syntax.Product(labels) ->
+            Made(
+                .labels = in_order(labels, of.file)
+                ...start
+            )
+
+        syntax.Rows(rows) -> {
+            with_labels = Made(
+                .labels = in_order(rows.labels, of.file)
+                ...start
+            )
+            all = rows.puts_in.fold(
+                with_labels
+                (so_far, _, one) ->
+                    taking_in(program, file, so_far, one)
+            )
+            if rows.written.len > 0 or is_open(rows.open)
+                then with_rows(all)
+                else all
+        }
+
+        ... ->
+            taking_in(program, file, start, declared.holds)
+    }
+    # what is filled in is no part of a value
+    kept = without_filled(whole)
+    if whole.is_choice == Yes
+        and kept.len == 0
+        and whole.has_core == No
+        then Made(.labels = kept, ...whole)
+        else Made(
+            .labels = kept
+
+            .has_core = if whole.is_choice == Yes
+                then Yes
+                else whole.has_core
+
+            .is_choice = No
+            ...whole
+        )
+}
+
+without_filled = made ->
+    Labels(made.labels.pick((name, _) ->
+        not has(made.fills, name)?
+    ))
+
+export has = (map, key) -> {
+    _ = map(key)?
+    ()
+}
+
+is_open = type -> match type {
+    Some(_) -> ()
+    None    -> ?
+}
+
+with_core = made -> Made(.has_core = Yes, ...made)
+with_rows = made ->
+    Made(.has_core = Yes, .has_rows = Yes, ...made)
+
+# What it has already wins.
+taking_in = (program, file, made, type) -> match type.is {
+    syntax.Choices(all) -> if all.puts_in.len == 0
+        then Made(.is_choice = Yes, ...made)
+        else with_core(made)
+
+    syntax.Mapping(_) -> with_rows(made)
+
+    syntax.Named(named) ->
+        match type_at(program, file, named.path) {
+            other -> Made(
+                .labels = Labels((
+                    ...other.labels
+                    ...made.labels
+                ))
+
+                .fills = (...other.fills, ...made.fills)
+
+                .has_core = if other.has_core == Yes
+                    or other.is_choice == Yes
+                    then Yes
+                    else made.has_core
+
+                .has_rows = if other.has_rows == Yes
+                    then Yes
+                    else made.has_rows
+
+                ...made
+            )
+
+            ? -> made
+        }
+
+    ... -> with_core(made)
+}
+
+type_at = (program, file, path) ->
+    match meaning_of(program, file, path)? {
+        A_type(of) -> made_of(program, of)?
+        ...        -> ?
+    }
+
+# What a path stands for in this file.
+export meaning_of = (program, file, path) ->
+    match path.file {
+        None -> file.names(path.name.name)?
+
+        Some(other) -> match file.names(other.name)? {
+            A_file(name) -> {
+                found = program.files(name)?
+                found.names(path.name.name)?
+            }
+
+            ... -> ?
+        }
+    }
+
+# What a choice holds.
+export held_by = (program, choice) -> {
+    file = program.files(choice.file)?
+    type = file.types(choice.type)?
+    found = choices_of(type.holds).pick((_, one) ->
+        one.name.name == choice.name?
+    )
+    match found.first? {
+        one -> one.holds
+    }
+}

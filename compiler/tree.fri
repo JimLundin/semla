@@ -1,0 +1,19 @@
+# Prints the tree of a file, to compare it with that of the
+# compiler in OCaml.
+from file import Read!
+from parser import read
+from source import from_text
+from terminal import Print!
+from show_tree import show
+
+export main = () -> {
+    source = from_text(0, Read!("source.txt") or "")
+    file = read!(source)
+    if file.errors.len > 0
+        then file.errors.each!((_, why) ->
+            Print!("{why.span.start} {why.span.stop} {why.says} {why.help}")
+        )
+        else file.items.each!((_, item) ->
+            Print!(show(item))
+        )
+}

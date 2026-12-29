@@ -6,6 +6,7 @@ type built_in =
   | Take
   | Put
   | Remove
+  | Map_len
   | Len
   | Split
   | Chars
@@ -83,6 +84,7 @@ let built_in =
       (Maps, "take", Take);
       (Maps, "put", Put);
       (Maps, "remove", Remove);
+      (Maps, "len", Map_len);
       (Texts, "len", Len);
       (Texts, "split", Split);
       (Texts, "chars", Chars);

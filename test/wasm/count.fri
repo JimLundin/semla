@@ -1,0 +1,24 @@
+# A call on the last line takes no room, so this can go on for long.
+from terminal import Print!
+
+sum = (n, so_far) -> if n == 0
+    then so_far
+    else sum(n - 1, so_far + n)
+
+collatz = (n, steps) -> match n {
+    1 -> steps
+
+    ... -> if n % 2 == 0
+        then collatz(half(n, 0), steps + 1)
+        else collatz(3 * n + 1, steps + 1)
+}
+
+half = (n, so_far) -> if n < 2
+    then so_far
+    else half(n - 2, so_far + 1)
+
+export main = () -> {
+    Print!(sum(1000000, 0))
+    Print!("27 takes {collatz(27, 0)} steps")
+    Print!("{-5} {(-7) % 3} {-9223372036854775807 - 1}")
+}

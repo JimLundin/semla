@@ -7,7 +7,8 @@
 (rule
  (targets library.ml)
  (deps
-  (glob_files library/*.fri))
+  (glob_files library/*.fri)
+  in_wasm/map.fri)
  (action
   (with-stdout-to
    library.ml
@@ -48,4 +49,8 @@
     (progn
      (echo "(\"server\", {fri|")
      (cat library/server.fri)
-     (echo "|fri}) ]\n"))))))
+     (echo "|fri}) ]\n"))
+    (progn
+     (echo "let map_in_wasm = {fri|")
+     (cat in_wasm/map.fri)
+     (echo "|fri}\n"))))))

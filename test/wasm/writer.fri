@@ -1,0 +1,157 @@
+# Writes the wasm of `Print!("hello")`, as two signs for every
+# byte, since the language has no bytes.
+from terminal import Print!
+
+Shape: (.takes -> String, .gives -> String)
+
+Imported: { Function(Int), Constant }
+
+Import: (
+    .file -> String
+    .name -> String
+    .is   -> Imported
+)
+
+Instruction: {
+    Whole(Int)
+    Get(Int)
+    Constant_at(Int)
+    Call(Int)
+}
+
+Body: (Int -> Instruction ?)
+
+# n without its last digit, when digits go up to `by`
+without_last = (n, by) -> step_down(n, by, 0)
+
+# The language has no whole division, only exact fractions.
+step_down = (n, by, count) -> if n < by
+    then count
+    else step_down(n - by, by, count + 1)
+
+digits = "0123456789abcdef".chars
+
+byte = n -> {
+    low = n % 16
+    high = without_last(n, 16)
+    first = digits(high) or ""
+    second = digits(low) or ""
+    "{first}{second}"
+}
+
+# a number without a sign, in groups of 7 bits
+count = n -> if n < 128
+    then byte(n)
+    else long_count(n)
+
+long_count = n -> {
+    low = n % 128
+    first = byte(low + 128)
+    rest = count(without_last(n, 128))
+    "{first}{rest}"
+}
+
+signed = n -> {
+    low = n % 128
+    if n >= 0 - 64 and n < 64
+        then byte(low)
+        else long_signed(n, low)
+}
+
+long_signed = (n, low) -> {
+    first = byte(low + 128)
+    moved = n - low
+    rest = signed(
+        if moved < 0
+            then 0 - without_last(0 - moved, 128)
+            else without_last(moved, 128)
+    )
+    "{first}{rest}"
+}
+
+# A sign can't tell its number, so all of them are listed.
+signs =
+    " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{{|}}~"
+        .chars
+        .fold((), (all, at, sign) -> all.put(sign, at + 32))
+
+size = bytes -> count(without_last(bytes.len, 2))
+
+name = text -> {
+    bytes = text
+        .chars
+        .change((_, sign) -> byte(signs(sign) or 63))
+        .join("")
+    "{size(bytes)}{bytes}"
+}
+
+many = parts -> {
+    all = parts.join("")
+    "{count(parts.len)}{all}"
+}
+
+section = (id, parts) -> {
+    bytes = many(parts)
+    "{byte(id)}{size(bytes)}{bytes}"
+}
+
+shape = one -> {
+    takes = size(one.takes)
+    gives = size(one.gives)
+    "60{takes}{one.takes}{gives}{one.gives}"
+}
+
+import_ = one -> {
+    is = match one.is {
+        Function(type) -> "00{count(type)}"
+        Constant       -> "036f00"
+    }
+    "{name(one.file)}{name(one.name)}{is}"
+}
+
+instruction = one -> match one {
+    Whole(n)       -> "42{signed(n)}"
+    Get(at)        -> "20{count(at)}"
+    Constant_at(n) -> "23{count(n)}"
+    Call(n)        -> "10{count(n)}"
+}
+
+body = all -> {
+    code = all.change((_, one) -> instruction(one)).join("")
+    bytes = "00{code}0b"
+    "{size(bytes)}{bytes}"
+}
+
+exported = (called, at) -> "{name(called)}00{count(at)}"
+
+export main = () -> {
+    types = (
+        0 = shape(Shape(.takes = "6f", .gives = ""))
+        1 = shape(Shape(.takes = "", .gives = ""))
+    )
+    imports = (
+        0 = import_(Import(
+            .file = "terminal"
+            .name = "Print"
+            .is   = Function(0)
+        ))
+
+        1 = import_(Import(
+            .file = "'"
+            .name = "hello"
+            .is   = Constant
+        ))
+    )
+    main_body = body((0 = Constant_at(0), 1 = Call(0)))
+    parts = (
+        0 = "0061736d01000000"
+        1 = section(1, types)
+        2 = section(2, imports)
+        3 = section(3, (0 = count(1)))
+        4 = section(7, (0 = exported("main", 1)))
+        5 = section(10, (0 = main_body))
+    )
+    Print!(parts.join(""))
+    Print!(signed(0 - 1000000))
+    Print!(count(624485))
+}

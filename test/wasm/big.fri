@@ -1,0 +1,159 @@
+# Whole numbers without a limit, in Rostfri: groups of nine
+# digits, the lowest first.
+from terminal import Print!
+
+Digits: {
+    End
+    Group(.low -> Int, .rest -> Digits)
+}
+
+Big: (
+    .below  -> Int
+    .digits -> Digits
+
+    .minus = Big(...this, .below = 1 - .below)
+
+    .add = b -> {
+        higher = order(.digits, b.digits)
+        match .below - b.below {
+            0 -> Big(
+                ...this
+                .digits = plus(.digits, b.digits, 0)
+            )
+
+            ... -> if higher >= 0
+                then Big(
+                    ...this
+                    .digits = minus(.digits, b.digits, 0)
+                )
+                else Big(
+                    ...b
+                    .digits = minus(b.digits, .digits, 0)
+                )
+        }
+    }
+
+    .times = b -> Big(
+        .below  = if .below == b.below then 0 else 1
+        .digits = times(.digits, b.digits)
+    )
+
+    .show = {
+        shown = shown_digits(.digits)
+        if .below == 1 then "-{shown}" else shown
+    }
+)
+
+base = 1000000000
+
+zero = Big(.below = 0, .digits = End)
+
+group = (low, rest) -> match rest {
+    End -> if low == 0
+        then End
+        else Group(.low = low, .rest = End)
+
+    ... -> Group(.low = low, .rest = rest)
+}
+
+low_of = digits -> match digits {
+    End      -> 0
+    Group(g) -> g.low
+}
+
+rest_of = digits -> match digits {
+    End      -> End
+    Group(g) -> g.rest
+}
+
+order = (a, b) -> match (.a = a, .b = b) {
+    (.a = End, .b = End) -> 0
+
+    ... -> {
+        higher = order(rest_of(a), rest_of(b))
+        if higher == 0
+            then low_of(a) - low_of(b)
+            else higher
+    }
+}
+
+plus = (a, b, carry) -> match (.a = a, .b = b) {
+    (.a = End, .b = End) -> group(carry, End)
+
+    ... -> {
+        sum = low_of(a) + low_of(b) + carry
+        up = if sum >= base then 1 else 0
+        rest = plus(rest_of(a), rest_of(b), up)
+        group(sum - up * base, rest)
+    }
+}
+
+# only if a is not less than b
+minus = (a, b, borrow) -> match a {
+    End -> End
+
+    Group(g) -> {
+        left = g.low - low_of(b) - borrow
+        down = if left < 0 then 1 else 0
+        rest = minus(g.rest, rest_of(b), down)
+        group(left + down * base, rest)
+    }
+}
+
+# one group times all others
+times_one = (a, n, carry) -> match a {
+    End -> group(carry, End)
+
+    Group(g) -> {
+        all = g.low * n + carry
+        low = all % 1000000000
+        up = all // 1000000000
+        group(low, times_one(g.rest, n, up))
+    }
+}
+
+times = (a, b) -> match b {
+    End -> End
+
+    Group(g) -> plus(
+        times_one(a, g.low, 0)
+        group(0, times(a, g.rest))
+        0
+    )
+}
+
+shown_digits = digits -> match digits {
+    End -> "0"
+
+    Group(g) -> match g.rest {
+        End -> "{g.low}"
+
+        ... -> {
+            higher = shown_digits(g.rest)
+            text = "{g.low}"
+            zeros = "000000000"
+                .chars
+                .skip(text.len)
+                .join("")
+            "{higher}{zeros}{text}"
+        }
+    }
+}
+
+big = n -> if n < 0
+    then Big(.below = 1, .digits = group(0 - n, End))
+    else Big(.below = 0, .digits = group(n, End))
+
+product = (n, all) -> if n == 0
+    then all
+    else product(n - 1, all.times(big(n)))
+
+export main = () -> {
+    many = product(100, big(1))
+    Print!(many.show)
+    less = many.minus.add(big(1))
+    Print!(less.show)
+    Print!(less.add(many).show)
+    Print!(less.times(big(0 - 7)).show)
+    Print!(many.add(many.minus).show)
+}

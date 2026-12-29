@@ -1,0 +1,3 @@
+from terminal import Print!
+
+export main = () -> Print!("hello")

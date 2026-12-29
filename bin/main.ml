@@ -7,7 +7,8 @@ let usage =
     rostfri check FILES             say what is wrong, without running anything
     rostfri types FILES             show a file with all types that were worked out
     rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
-    rostfri tree FILES              show how a file is read|}
+    rostfri tree FILES              show how a file is read
+    rostfri wasm FILE               make a wasm file of a program, next to it, and say what is in it|}
 
 (** What is wrong, in these files. *)
 exception Mistakes of Source.t array * Diagnostic.t list
@@ -25,11 +26,11 @@ let read path =
   | _ -> Error "this is not a text"
   | exception Sys_error why -> Error (Outside.reason_of path why)
 
-let checked path =
+let checked ?only_main path =
   match Program.read ~read path with
   | files, Error errors -> mistakes files errors
   | files, Ok program ->
-      let checker, roots = Checker.everything program in
+      let checker, roots = Checker.everything ?only_main program in
       (files, program, checker, Report.all checker roots)
 
 let without_mistakes path =
@@ -98,6 +99,32 @@ let tree path =
       true
   | Error errors -> mistakes [| { name = path; text } |] errors
 
+let feature : Wasm.feature -> string = function
+  | Garbage_collection -> "garbage collection"
+  | Tail_calls -> "tail calls"
+  | Exceptions -> "exceptions"
+  | Stack_switching -> "stack switching (experimental)"
+  | Texts -> "stringref"
+
+let wasm path =
+  let files, _, checker, errors = checked ~only_main:true path in
+  if errors <> [] then mistakes files errors;
+  match To_wasm.program checker with
+  | Error error -> mistakes files [ error ]
+  | Ok made -> (
+      let bytes, parts = Wasm.bytes made in
+      let goal = Filename.remove_extension path ^ ".wasm" in
+      match Outside.write_file goal bytes with
+      | Ok () ->
+          Printf.printf "%s: %d bytes\n" goal (String.length bytes);
+          List.iter (fun (part, size) -> Printf.printf "  %4d  %s\n" size part) parts;
+          let features = List.map feature (Wasm.features made) in
+          if features <> [] then Printf.printf "It needs %s.\n" (String.concat ", " features);
+          true
+      | Error why ->
+          prerr_endline (Printf.sprintf "error: can't write %s: %s" goal why);
+          false)
+
 (* The only place where the program ends by itself. *)
 let[@alert "-banned"] () =
   let command =
@@ -109,6 +136,7 @@ let[@alert "-banned"] () =
     | "format" :: "--check" :: files -> Some (format ~only_check:true, files)
     | "format" :: files -> Some (format ~only_check:false, files)
     | "tree" :: files -> Some (tree, files)
+    | [ "wasm"; file ] -> Some (wasm, [ file ])
     | _ -> None
   in
   match command with

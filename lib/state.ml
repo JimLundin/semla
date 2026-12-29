@@ -35,6 +35,7 @@ type work = {
   mutable made : callee list;  (** the functions that are written inside it *)
   hints : (int, hint) Hashtbl.t;
   seen : (int, Types.t) Hashtbl.t;  (** the type of every expression *)
+  reasons : (int, Types.t) Hashtbl.t;  (** why something in a [match] fails, by the number of that expression *)
 }
 
 (** Something that is being worked out. *)

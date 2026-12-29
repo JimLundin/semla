@@ -1,0 +1,410 @@
+# The pieces that a program is made of in wasm, before they have
+# their numbers. A piece only says by name what it needs, so it
+# depends on one definition and on nothing else in the program.
+from source import Problem
+
+# A type in wasm.
+export Shape: {
+    # a whole number where anything can stand
+    Boxed
+    # A choice that holds something: its number, and what it
+    # holds. One that holds nothing is only a small number.
+    Holding
+    # What all products start with: the number of their layout.
+    Base
+    # a product with so many labels
+    Fields(Int)
+    # a place that can change
+    Cell
+    Octets
+    # A function, by what it takes and gives. Each value is one
+    # letter: `a` is anything, `i` a small number, `l` a whole one,
+    # `t` a text, `o` a ref to `Octets` and `w` one to `Waits`.
+    Takes(.takes -> String, .gives -> String)
+    # a function value that takes so many values
+    Closure(Int)
+    # a function that waits to go on, and one that stands where
+    # anything can
+    Waits
+    Paused
+    # the same with what it uses from around it
+    Captures(.arity -> Int, .count -> Int)
+}
+
+# A function in the program, or one that it needs besides.
+export Symbol: {
+    # at the top of a file: a function, or what gives a value
+    Top(.file -> String, .name -> String)
+    # the same as a function value
+    Wrapped(.file -> String, .name -> String)
+    # a function inside another one
+    Lambda(.file -> String, .id -> Int)
+    # the arms of a `match` for one effect
+    Answer(.file -> String, .id -> Int, .effect -> String)
+    # Asks an effect of the world outside that is answered in the
+    # program, and runs `main` to answer the rest.
+    Performs(.file -> String, .name -> String)
+    Runs(String)
+    # what a type fills in under a label, from the whole value
+    Fill_of(
+        .file  -> String
+        .type  -> String
+        .label -> String
+    )
+    # the same with the values that it is called with
+    Method_of(
+        .file  -> String
+        .type  -> String
+        .label -> String
+    )
+    # Finds a label in whichever type a value has. The second
+    # one also calls what is there, with so many values.
+    Label_of(String)
+    Method(.label -> String, .count -> Int)
+    # calls a function value or a map
+    Apply(Int)
+    # written in wasm
+    Helper(String)
+    # what the world outside does
+    Outside(.file -> String, .name -> String)
+}
+
+# How a product is laid out: as this type, or with these labels.
+export Layout: {
+    Of_type(.file -> String, .name -> String)
+    With(String)
+}
+
+export Code: {
+    Raw(Bytes)
+    All(Int -> Code ?)
+    # puts a value in a local
+    Keep(Int)
+    # Numbers that are only known in the end. Those of choices
+    # and layouts are put on the stack.
+    Function_at(Symbol)
+    Shape_at(Shape)
+    # The same where a negative number would be a type that wasm
+    # has itself.
+    Signed_shape(Shape)
+    Text_at(String)
+    Global_at(Symbol)
+    # a function that is used as a value
+    Value_at(Symbol)
+    Choice_at(
+        .file -> String
+        .type -> String
+        .name -> String
+    )
+    Layout_at(.is -> Layout, .labels -> Int -> String ?)
+    # A function of the world outside. `Function_at` is the one
+    # that asks the program first.
+    World_at(Symbol)
+    # the number of an effect, which takes so many values
+    Tag_at(.file -> String, .name -> String, .count -> Int)
+    # a function value that stands right here
+    Inner(Func)
+    # what can't become wasm yet
+    Refused(Problem)
+}
+
+export Func: (
+    .name -> Symbol
+    # in the letters of `Takes`
+    .takes  -> String
+    .gives  -> String
+    .locals -> String
+    .code   -> Code
+)
+
+# --- bytes
+
+export no_bytes = "".bytes
+
+export octet = n -> n.byte or no_bytes
+
+export octets = all -> all.fold(
+    no_bytes
+    (made, _, n) -> made.add(octet(n))
+)
+
+# a number without a sign
+export count = n -> if n < 128
+    then octet(n)
+    else octet(n % 128 + 128).add(count(n // 128))
+
+# a number that can be negative
+export signed = n -> {
+    low = n % 128
+    rest = n // 128
+    if signed_ends(low, rest)
+        then octet(low)
+        else octet(low + 128).add(signed(rest))
+}
+
+signed_ends = (low, rest) -> if low < 64
+    then rest == 0?
+    else rest == 0 - 1?
+
+# By halves, since `add` copies what it gets.
+export together = parts ->
+    between(Parts(parts), 0, parts.len)
+
+Parts: (Int -> Bytes ?)
+
+between = (parts, start, stop) -> match stop - start {
+    0 -> no_bytes
+    1 -> parts(start) or no_bytes
+
+    ... -> {
+        middle = (start + stop) // 2
+        first = between(parts, start, middle)
+        first.add(between(parts, middle, stop))
+    }
+}
+
+# --- lists
+
+export add = (all, one) -> all.put(all.len, one)
+
+export times = (n, one) -> if n > 0
+    then add(times(n - 1, one), one)
+    else ()
+
+export anythings = n -> letters(n, "a")
+
+export letters = (n, letter) -> if n > 0
+    then "{letter}{letters(n - 1, letter)}"
+    else ""
+
+# --- code
+
+export empty = All(())
+
+export two = (a, b) -> All((0 = a, 1 = b))
+export three = (a, b, c) -> All((0 = a, 1 = b, 2 = c))
+export four = (a, b, c, d) ->
+    All((0 = a, 1 = b, 2 = c, 3 = d))
+
+export op = n -> Raw(octet(n))
+export get = at -> Raw(octet(32).add(count(at)))
+export small = n -> Raw(octet(65).add(signed(n)))
+export large = n -> Raw(octet(66).add(signed(n)))
+export call = symbol -> two(op(16), Function_at(symbol))
+export call_last = symbol ->
+    two(op(18), Function_at(symbol))
+
+# The instructions for what the garbage collector takes care of.
+gc = n -> Raw(octet(251).add(octet(n)))
+
+export new = shape -> two(gc(0), Shape_at(shape))
+
+export field = (shape, at) -> three(
+    gc(2)
+    Shape_at(shape)
+    Raw(count(at))
+)
+
+export set_field = shape -> three(
+    gc(5)
+    Shape_at(shape)
+    Raw(count(0))
+)
+
+export fits = shape -> two(gc(20), Signed_shape(shape))
+export cast = shape -> two(gc(22), Signed_shape(shape))
+export number = n -> two(large(n), new(Boxed))
+export text = words -> two(Raw(text_start), Text_at(words))
+
+text_start = octets((0 = 251, 1 = 130, 2 = 1))
+
+export make_small = gc(28)
+
+# `()`, which is also the map without rows: the choice 0
+export nothing = two(small(0), make_small)
+
+export drop = op(26)
+export stop = op(0)
+export end = op(11)
+export throw = Raw(octets((0 = 8, 1 = 0)))
+
+# where a failure would be
+export no_failure = Raw(octets((0 = 208, 1 = 113)))
+
+export any_block = Raw(octets((0 = 2, 1 = 110)))
+export plain_block = Raw(octets((0 = 2, 1 = 64)))
+
+# the highest local that something is kept in, or -1
+export highest = code -> match code {
+    All(parts) -> parts.fold(0 - 1, (most, _, part) ->
+        larger(most, highest(part))
+    )
+
+    Keep(at) -> at
+    ...      -> 0 - 1
+}
+
+larger = (a, b) -> if a > b then a else b
+
+# A function in the program, which takes and gives anything.
+export func = (name, takes, code) -> Func(
+    .name   = name
+    .takes  = anythings(takes)
+    .gives  = anythings(1)
+    .locals = anythings(highest(code) + 1 - takes)
+    .code   = code
+)
+
+# --- wasm as text
+
+# Instructions with a space between them, for the few functions
+# that are written by hand:
+#
+#     get 0 get 1 i64.add
+#
+# A name after `call` is a helper, and after `run` a function in
+# `library/runtime.fri`.
+export wasm = words -> read(words.split(" "), 0, ())
+
+read = (words, at, made) -> match words(at) {
+    word -> if word == ""
+        then read(words, at + 1, made)
+        else read_one(words, at, made, word)
+
+    ? -> All(made)
+}
+
+read_one = (words, at, made, word) -> {
+    next = words(at + 1) or ""
+    last = words(at + 2) or ""
+    match by_itself(word) {
+        code -> read(words, at + 1, add(made, code))
+
+        ? -> match with_one(word, next) {
+            code -> read(words, at + 2, add(made, code))
+
+            ? -> {
+                code = with_two(word, next, last)
+                read(words, at + 3, add(made, code))
+            }
+        }
+    }
+}
+
+whole = text -> text.to_int or 0
+
+with_one = (word, next) -> match word {
+    "get"  -> get(whole(next))
+    "set"  -> Raw(octet(33).add(count(whole(next))))
+    "tee"  -> Raw(octet(34).add(count(whole(next))))
+    "i32"  -> small(whole(next))
+    "i64"  -> large(whole(next))
+    "br"   -> Raw(octet(12).add(count(whole(next))))
+    "brif" -> Raw(octet(13).add(count(whole(next))))
+    "call" -> call(Helper(next))
+    "run"  -> call(runtime(next))
+    "new"  -> new(shape(next))
+    "is"   -> fits(shape(next))
+    "as"   -> cast(shape(next))
+    "text" -> text(next)
+    ...    -> ?
+}
+
+export runtime = name -> Top(
+    .file = "library/runtime"
+    .name = name
+)
+
+with_two = (word, next, last) -> match word {
+    "field" -> field(shape(next), whole(last))
+    ...     -> stop
+}
+
+shape = name -> match name {
+    "boxed"   -> Boxed
+    "holding" -> Holding
+    "base"    -> Base
+    "octets"  -> Octets
+    ...       -> Cell
+}
+
+by_itself = word -> match word {
+    "save"        -> set_field(Cell)
+    "octets.new"  -> on_octets(7)
+    "octets.one"  -> two(on_octets(8), Raw(count(1)))
+    "octets.at"   -> on_octets(13)
+    "octets.copy" -> two(on_octets(17), Shape_at(Octets))
+    ...           -> Raw(codes(word)?)
+}
+
+on_octets = n -> two(gc(n), Shape_at(Octets))
+
+one = n -> octet(n)
+gc_two = n -> octets((0 = 251, 1 = n))
+on_text = n -> octets((0 = 251, 1 = n, 2 = 1))
+
+Codes: (String -> Bytes ?)
+
+codes = Codes((
+    "stop"     = one(0)
+    "loop"     = octets((0 = 3, 1 = 64))
+    "if"       = octets((0 = 4, 1 = 64))
+    "if_i32"   = octets((0 = 4, 1 = 127))
+    "if_i64"   = octets((0 = 4, 1 = 126))
+    "if_any"   = octets((0 = 4, 1 = 110))
+    "if_words" = octets((0 = 4, 1 = 103))
+    "else"     = one(5)
+    "end"      = one(11)
+    "return"   = one(15)
+    "drop"     = one(26)
+    "i32.eqz"  = one(69)
+    "i32.eq"   = one(70)
+    "i32.ne"   = one(71)
+    "i32.lt"   = one(72)
+    "i32.lt_u" = one(73)
+    "i32.add"  = one(106)
+    "i32.sub"  = one(107)
+    "i32.and"  = one(113)
+    "i32.or"   = one(114)
+    "i64.eqz"  = one(80)
+    "i64.ne"   = one(82)
+    "i64.lt"   = one(83)
+    "i64.gt"   = one(85)
+    "i64.add"  = one(124)
+    "i64.sub"  = one(125)
+    "i64.mul"  = one(126)
+    "i64.div"  = one(127)
+    "i64.rem"  = one(129)
+    "i64.and"  = one(131)
+    "i64.xor"  = one(133)
+    "to_i32"   = one(167)
+    "to_i64"   = one(172)
+    "null"     = one(209)
+    "small"    = gc_two(28)
+    "is_small" = octets((0 = 251, 1 = 20, 2 = 108))
+
+    "as_small" = octets((
+        0 = 251
+        1 = 22
+        2 = 108
+        3 = 251
+        4 = 29
+    ))
+
+    "as_words"      = octets((0 = 251, 1 = 23, 2 = 103))
+    "fail"          = octets((0 = 8, 1 = 0))
+    "octets.len"    = gc_two(15)
+    "text.join"     = on_text(136)
+    "text.order"    = on_text(168)
+    "text.of_sign"  = on_text(169)
+    "text.len"      = on_text(133)
+    "text.units"    = on_text(152)
+    "text.unit"     = on_text(154)
+    "text.part"     = on_text(156)
+    "text.signs"    = on_text(160)
+    "text.move"     = on_text(162)
+    "text.next"     = on_text(161)
+    "text.utf8"     = on_text(131)
+    "text.into"     = on_text(178)
+    "text.of_bytes" = on_text(184)
+))
