@@ -3,8 +3,7 @@ from terminal import Print!
 
 twice = (f, x) -> f(f(x))
 
-times = (n, f, x) ->
-    if n == 0
+times = (n, f, x) -> if n == 0
     then x
     else times(n - 1, f, f(x))
 

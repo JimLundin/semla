@@ -21,8 +21,7 @@ Big: (
                 .digits = plus(.digits, b.digits, 0)
             )
 
-            ... ->
-                if higher >= 0
+            ... -> if higher >= 0
                 then Big(
                     ...this
                     .digits = minus(.digits, b.digits, 0)
@@ -50,8 +49,7 @@ base = 1000000000
 zero = Big(.below = 0, .digits = End)
 
 group = (low, rest) -> match rest {
-    End ->
-        if low == 0
+    End -> if low == 0
         then End
         else Group(.low = low, .rest = End)
 
@@ -74,8 +72,8 @@ order = (a, b) -> match (.a = a, .b = b) {
     ... -> {
         higher = order(rest_of(a), rest_of(b))
         if higher == 0
-        then low_of(a) - low_of(b)
-        else higher
+            then low_of(a) - low_of(b)
+            else higher
     }
 }
 
@@ -142,13 +140,11 @@ shown_digits = digits -> match digits {
     }
 }
 
-big = n ->
-    if n < 0
+big = n -> if n < 0
     then Big(.below = 1, .digits = group(0 - n, End))
     else Big(.below = 0, .digits = group(n, End))
 
-product = (n, all) ->
-    if n == 0
+product = (n, all) -> if n == 0
     then all
     else product(n - 1, all.times(big(n)))
 

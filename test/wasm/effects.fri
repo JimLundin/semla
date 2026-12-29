@@ -19,8 +19,7 @@ run = (n, more) -> match work!(n) {
     Tell!(text) -> Print!(text)
 }
 
-deep = n ->
-    if n == 0
+deep = n -> if n == 0
     then Ask!(1) or 0
     else deep!(n - 1) + 1
 

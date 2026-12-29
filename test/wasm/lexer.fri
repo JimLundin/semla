@@ -92,12 +92,12 @@ quoted = (signs, text, start) -> {
         "\\" -> {
             after = row.rest.take or Unclosed(start)?
             if after.value == "\n"
-            then Unclosed(start)?
-            else quoted(
-                after.rest
-                "{text}\\{after.value}"
-                start
-            )?
+                then Unclosed(start)?
+                else quoted(
+                    after.rest
+                    "{text}\\{after.value}"
+                    start
+                )?
         }
 
         ... -> quoted(row.rest, "{text}{row.value}", start)?
@@ -122,8 +122,7 @@ word_kind = (word, c) -> {
     match is_keyword(word) {
         _ -> Keyword
 
-        ? ->
-            if c >= "A" and c <= "Z"
+        ? -> if c >= "A" and c <= "Z"
             then Capital
             else Name
     }
@@ -190,8 +189,7 @@ until = (signs, text, ending, start) -> {
     match row.value {
         "\n" -> Unclosed(start)?
 
-        ... ->
-            if signs.keep(ending.len).join("") == ending
+        ... -> if signs.keep(ending.len).join("") == ending
             then (
                 .text = text
                 .rest = signs.skip(ending.len)
@@ -214,8 +212,8 @@ read_word = (state, signs, at, c) -> {
 read_whole = (state, signs, at) -> {
     whole = while_fits(signs, "", is_digit)
     decimals = match whole.rest.take {
-        dot ->
-            if dot.value == "." and is_digit(next(dot.rest))
+        dot -> if dot.value == "."
+            and is_digit(next(dot.rest))
             then while_fits(
                 dot.rest
                 "{whole.text}."
@@ -226,11 +224,11 @@ read_whole = (state, signs, at) -> {
         ? -> whole
     }
     if in_word(next(decimals.rest))
-    then RunsIntoWord(at)?
-    else read_all(
-        add(state, Whole, decimals.text, at)
-        decimals.rest
-    )?
+        then RunsIntoWord(at)?
+        else read_all(
+            add(state, Whole, decimals.text, at)
+            decimals.rest
+        )?
 }
 
 read_mark = (state, row) -> {
@@ -247,8 +245,8 @@ read_mark = (state, row) -> {
             )?
         }
 
-        ... ->
-            if next(row.rest.skip(1)) == "." and two == ".."
+        ... -> if next(row.rest.skip(1)) == "."
+            and two == ".."
             then read_all(
                 add(state, Mark, "...", at)
                 row.rest.skip(2)

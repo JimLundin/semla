@@ -56,8 +56,7 @@ from_right = (left, key, item, right) -> match right {
     Empty -> node(left, key, item, right)
 
     Node(r) -> match r.left {
-        Node(m) ->
-            if m.size < size(r.right) * 2
+        Node(m) -> if m.size < size(r.right) * 2
             then node(
                 node(left, key, item, r.left)
                 r.key
@@ -84,8 +83,7 @@ from_left = (left, key, item, right) -> match left {
     Empty -> node(left, key, item, right)
 
     Node(l) -> match l.right {
-        Node(m) ->
-            if m.size < size(l.left) * 2
+        Node(m) -> if m.size < size(l.left) * 2
             then node(
                 l.left
                 l.key
@@ -116,8 +114,7 @@ put = (tree, key, item) -> match tree {
         match order {
             0 -> node(n.left, key, item, n.right)
 
-            ... ->
-                if order < 0
+            ... -> if order < 0
                 then balanced(
                     put!(n.left, key, item)
                     n.key
@@ -143,8 +140,7 @@ find = (tree, key) -> match tree {
         match order {
             0 -> tree
 
-            ... ->
-                if order < 0
+            ... -> if order < 0
                 then find!(n.left, key)
                 else find!(n.right, key)
         }
@@ -159,8 +155,7 @@ remove = (tree, key) -> match tree {
         match order {
             0 -> together(n.left, n.right)
 
-            ... ->
-                if order < 0
+            ... -> if order < 0
                 then balanced(
                     remove!(n.left, key)
                     n.key

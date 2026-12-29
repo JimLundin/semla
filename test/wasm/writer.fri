@@ -25,8 +25,7 @@ Body: (Int -> Instruction ?)
 without_last = (n, by) -> step_down(n, by, 0)
 
 # The language has no whole division, only exact fractions.
-step_down = (n, by, count) ->
-    if n < by
+step_down = (n, by, count) -> if n < by
     then count
     else step_down(n - by, by, count + 1)
 
@@ -41,8 +40,7 @@ byte = n -> {
 }
 
 # a number without a sign, in groups of 7 bits
-count = n ->
-    if n < 128
+count = n -> if n < 128
     then byte(n)
     else long_count(n)
 
@@ -56,8 +54,8 @@ long_count = n -> {
 signed = n -> {
     low = n % 128
     if n >= 0 - 64 and n < 64
-    then byte(low)
-    else long_signed(n, low)
+        then byte(low)
+        else long_signed(n, low)
 }
 
 long_signed = (n, low) -> {
@@ -65,8 +63,8 @@ long_signed = (n, low) -> {
     moved = n - low
     rest = signed(
         if moved < 0
-        then 0 - without_last(0 - moved, 128)
-        else without_last(moved, 128)
+            then 0 - without_last(0 - moved, 128)
+            else without_last(moved, 128)
     )
     "{first}{rest}"
 }

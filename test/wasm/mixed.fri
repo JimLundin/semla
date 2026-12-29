@@ -18,8 +18,8 @@ Problem: { Low(Int), Named(.who -> String, .at -> Point) }
 check = n -> {
     if n < 0 then Low(n)? else ()
     if n > limit
-    then Named(.who = "max", .at = Point(.x = n))?
-    else ()
+        then Named(.who = "max", .at = Point(.x = n))?
+        else ()
     n
 }
 
@@ -46,8 +46,7 @@ word = text -> match text {
 }
 
 # an effect in a loop, and a failure through the answers
-draw = (left, sum) ->
-    if left == 0
+draw = (left, sum) -> if left == 0
     then sum
     else draw!(left - 1, sum + Pick!())
 

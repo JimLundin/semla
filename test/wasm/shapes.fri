@@ -38,8 +38,7 @@ add = (tree, value) -> match tree {
     Leaf ->
         Node(.left = Leaf, .value = value, .right = Leaf)
 
-    Node(node) ->
-        if value < node.value
+    Node(node) -> if value < node.value
         then Node(...node, .left = add(node.left, value))
         else Node(...node, .right = add(node.right, value))
 }
