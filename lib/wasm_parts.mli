@@ -40,7 +40,7 @@ val balanced :
   instruction list
 
 (** Values that can be put in order: keys, and what is compared. *)
-type kind = Numbers | Choices | All_bytes | Texts
+type kind = Numbers | Choices | All_bytes | Products of int  (** with so many labels *) | Texts
 
 (** A function that gives less than 0, 0 or more than 0. It only knows these kinds. The engine's texts come from
     elsewhere: how anything becomes one, and how two are put in order. *)

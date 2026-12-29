@@ -149,10 +149,18 @@ let put_in_order m place t =
     let of_choices id inputs =
       let all = Program.choices_of (Dynarray.get m.program.types id).is.definition in
       let holds (one : Syntax.choice) =
-        Option.iter (fun t -> go (id :: seen) (Fit.held m.checker ~inputs t)) one.holds
+        Option.iter (fun t -> go ((id, inputs) :: seen) (Fit.held m.checker ~inputs t)) one.holds
       in
-      if not (List.mem id seen) then List.iter holds all;
-      if all = [] then refuse place "putting data with several parts in order" else Choices
+      if not (List.mem (id, inputs) seen) then List.iter holds all;
+      Choices
+    in
+    (* A product can only have itself inside through a choice. *)
+    let of_labels t =
+      match Fit.rows_of m.checker t with
+      | Some { labels = _ :: _ as labels; keys = []; others = None } ->
+          List.iter (fun (_, t) -> go seen t) labels;
+          Products (List.length labels)
+      | _ -> refuse place "putting maps in order"
     in
     let kind t =
       match Fit.base m.checker t with
@@ -161,8 +169,9 @@ let put_in_order m place t =
       | Text -> Some Texts
       | Bytes -> Some All_bytes
       | Map (Never, Never) -> Some Choices
-      | Named (id, inputs) -> Some (of_choices id inputs)
-      | _ -> refuse place "putting data with several parts in order"
+      | Named (id, inputs) when Program.choices_of (Dynarray.get m.program.types id).is.definition <> [] ->
+          Some (of_choices id inputs)
+      | t -> Some (of_labels t)
     in
     match List.sort_uniq compare (List.filter_map kind (Fit.parts m.checker t)) with
     | [] -> ()

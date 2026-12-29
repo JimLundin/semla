@@ -1,5 +1,14 @@
 (executables
- (names cases formatting running types changes requests interfaces compiling)
+ (names
+  cases
+  formatting
+  running
+  types
+  changes
+  requests
+  interfaces
+  compiling
+  itself)
  (libraries rostfri strict unix))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.

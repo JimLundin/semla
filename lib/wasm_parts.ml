@@ -169,7 +169,7 @@ let helpers : func list =
   ]
 
 (** Values that can be put in order: keys, and what is compared. *)
-type kind = Numbers | Choices | All_bytes | Texts
+type kind = Numbers | Choices | All_bytes | Products of int  (** with so many labels *) | Texts
 
 let order_of ~as_text ~order_of_texts kinds =
   let both code = (Get 0 :: code) @ (Get 1 :: code) in
@@ -179,6 +179,11 @@ let order_of ~as_text ~order_of_texts kinds =
         numbers @ (Operate Greater_i64 :: numbers) @ [ Operate Less_i64; Operate Subtract_i32 ]
     | Texts -> both [ as_text ] @ [ order_of_texts ]
     | All_bytes -> both [] @ [ Call "order bytes" ]
+    | Products count ->
+        (* One label after the other, until one differs. *)
+        let labels = Struct (List.init count (fun _ -> Any)) in
+        let one at = both [ As labels; Take (labels, at) ] @ [ Call "order"; Tee 2; If ([], [ Get 2; Return ], []) ] in
+        List.concat (List.init count one) @ [ Number_i32 0 ]
     | Choices ->
         both [ Call "which" ]
         @ [ Operate Subtract_i32; Tee 2; Operate Zero_i32; Get 0; Is choice; Operate And_i32 ]
@@ -188,11 +193,15 @@ let order_of ~as_text ~order_of_texts kinds =
     | Numbers -> [ Get 0; Is boxed ]
     | Choices -> [ Get 0; Call "which"; Number_i32 0; Operate Greater_or_equal_i32 ]
     | All_bytes -> [ Get 0; Is Octets ]
+    | Products count -> [ Get 0; Is (Struct (List.init count (fun _ -> Any))) ]
     | Texts -> [ Number_i32 1 ]
   in
+  (* There is no test for a text, so it comes last. *)
+  let texts, others = List.partition (( = ) Texts) kinds in
+  let kinds = List.sort compare others @ texts in
   let rec go = function
     | [] -> [ Unreachable ]
     | [ last ] -> of_kind last
     | kind :: rest -> is_it kind @ [ If ([ I32 ], of_kind kind, go rest) ]
   in
-  { name = "order"; takes = [ Any; Any ]; gives = [ I32 ]; locals = [ I32 ]; body = go (List.sort compare kinds) }
+  { name = "order"; takes = [ Any; Any ]; gives = [ I32 ]; locals = [ I32 ]; body = go kinds }
