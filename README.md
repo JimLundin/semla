@@ -213,6 +213,7 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed | `different_open_calls` in `checker.ml` |
 | Calls that wait for each other end with an error when they fill 80 MB. A call on the last line takes no memory | `start` in `interpreter.ml` |
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |
-| A map has at most 10,000,000 numbers from `..` | `longest` in `interpreter.ml` |
 
 Not built: more than one open row in a type, as in `(...String -> Int ?, ...Int -> Int ?)`, and a type after `...` in a pattern. Both are refused, and the error says so.
+
+On pause, and refused with a word about what to write instead: ranges, `1..4`; texts where `\` and `{` are plain, `r"C:\new"`; the first row in a pattern, `(_ = x, ...rest) ->`; and arms that may overlap others, `...x ->`. They worked, and one commit took them out, "Four forms on pause", so that they are easy to bring back.

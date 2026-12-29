@@ -57,18 +57,20 @@ single = tokens -> {
     match row.value {
         Num(n) -> (.value = n, .rest = row.rest)
 
-        Sign("(") -> {
-            inside = sums(row.rest)?
-            if next_name(inside.rest) == ")"
-                then (
-                    .value = inside.value
-                    .rest  = inside.rest.skip(1)
-                )
-                else "a ) is missing"?
-        }
-
-        ...Sign(s) -> "did not expect {s}"?
+        Sign(s) -> read_inside(s, row.rest)?
     }
+}
+
+# what stands between a ( and its )
+read_inside = (sign, tokens) -> {
+    sign == "(" or "did not expect {sign}"?
+    inside = sums(tokens)?
+    if next_name(inside.rest) == ")"
+        then (
+            .value = inside.value
+            .rest  = inside.rest.skip(1)
+        )
+        else "a ) is missing"?
 }
 
 more_products = left -> match next_name(left.rest) {

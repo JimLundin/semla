@@ -31,7 +31,7 @@ q = (.a = 1, "b" = 2, ...c)
 f = n -> match n {
   0 -> "none"
   1 | 2 -> "few"
-  ...n -> "many"
+  ... -> "many"
 }
 g = n -> match n {
   0 -> "none"
@@ -48,7 +48,7 @@ h = n -> match n {
 f = n -> match n {
     0     -> "none"
     1 | 2 -> "few"
-    ...n  -> "many"
+    ...   -> "many"
 }
 g = n -> match n {
     0 -> "none"
@@ -69,7 +69,7 @@ h = n -> match n {
 f = n -> match n {
   0      -> "none"
   1 | 2  -> "few"
-  ...n   -> "many"
+  ...    -> "many"
 }
 a = Item(
   .name    = "nut"
@@ -79,7 +79,7 @@ a = Item(
 f = n -> match n {
     0     -> "none"
     1 | 2 -> "few"
-    ...n  -> "many"
+    ...   -> "many"
 }
 a = Item(
     .name  = "nut"

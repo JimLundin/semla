@@ -84,31 +84,17 @@ let look_at c (patterns : pattern list) t look =
 let literals c t =
   match exact c t with Literal _ as one -> [ one ] | Joined all when List.for_all is_literal all -> all | _ -> []
 
-let has_literals c t = literals c t <> []
-
 (** [about] is the type with a name that a pattern is for, as in [Drink(.size = size, ...)]. *)
-let rec bind c ?(sent = false) ?others ?about (env : env) (p : pattern) t : env * bool =
+let rec bind c ?(sent = false) ?about (env : env) (p : pattern) t : env * bool =
   let with_core part = match Cover.on_core c part p with { takes = Map_is _; _ } as p -> Some p | _ -> None in
   let is_map = match p.takes with Map_is _ -> true | _ -> false in
   let on_core = if takes_all p || is_map then None else List.find_map with_core (parts c t) in
   match Option.fold on_core ~none:p.takes ~some:(fun (p : pattern) -> p.takes) with
   | Any -> (env, true)
   | Named_as name ->
-      let ty, fits =
-        match others with
-        | Some others when has_literals c t ->
-            (* Each value that is written out is known, so what the others leave is too. *)
-            let left = List.filter (fun part -> Cover.missing c others [ part ] <> None) (literals c t) in
-            (joined left, left <> [])
-        | Some others ->
-            let left = Cover.left c others t in
-            ( (if left = Never || (settled c left = settled c t && not (is_some_of (exact c left))) then settled c t
-               else left),
-              true )
-        | None -> (exact c t, true)
-      in
-      if fits && name.name <> "this" then hint c name.at ty;
-      (Names.add name.name { ty; sent } env, fits)
+      let ty = exact c t in
+      if name.name <> "this" then hint c name.at ty;
+      (Names.add name.name { ty; sent } env, true)
   | Is_number _ -> (env, meets c t Number)
   | Is_text _ -> (env, meets c t Text)
   | Choice_is (path, inside) -> (
@@ -137,7 +123,6 @@ let rec bind c ?(sent = false) ?others ?about (env : env) (p : pattern) t : env 
         let slot env (at, inside) =
           let env =
             match at with
-            | First -> env
             | At_number _ | At_text _ ->
                 let wanted = match at with At_number _ -> Number | _ -> Text in
                 if fits && key <> Never && not (meets c key wanted) then
@@ -197,7 +182,7 @@ and bind_fields c ?about env p t slots others =
         let held = join c (List.filter_map one (parts c t)) in
         let (_ : Types.t list) = look_at c [ inside ] held `Some in
         fst (bind c env inside held)
-    | At_number _ | At_text _ | First ->
+    | At_number _ | At_text _ ->
         let one part =
           match (part, rows_of c part) with
           | Unknown u, _ ->
@@ -206,12 +191,10 @@ and bind_fields c ?about env p t slots others =
           | Any, _ -> Some Any
           | _, None -> None
           | _, Some { labels; keys; others } -> (
-              let wanted = match at with At_number _ -> Some Number | At_text _ -> Some Text | _ -> None in
-              match (List.find_opt (fun (key, _) -> Cover.is_key key (at, inside)) keys, others, wanted) with
-              | Some (_, item), _, _ -> Some item
-              | None, Some (key, item), Some wanted when is_open (settled c key) || meets c key wanted -> Some item
-              | None, _, None when keys <> [] || others <> None ->
-                  Some (join c (List.map snd keys @ List.map snd (Option.to_list others)))
+              let wanted = match at with At_number _ -> Number | _ -> Text in
+              match (List.find_opt (fun (key, _) -> Cover.is_key key (at, inside)) keys, others) with
+              | Some (_, item), _ -> Some item
+              | None, Some (key, item) when is_open (settled c key) || meets c key wanted -> Some item
               | _ ->
                   if labels <> [] || keys <> [] then
                     fault c p.from (fun show -> Printf.sprintf "%s has no such key" (show (Is part)));
@@ -236,14 +219,7 @@ and bind_fields c ?about env p t slots others =
     | Some { labels; keys; others } ->
         let labels = List.filter (fun (name, _) -> not (List.mem name named)) labels in
         let is_named key = List.exists (Cover.is_key key) slots in
-        let takes_first = List.exists (function First, _ -> true | _ -> false) slots in
-        let left = List.filter (fun (key, _) -> not (is_named key)) keys in
-        (* The first key may be any of these. *)
-        let keys, more = if takes_first then ([], left) else (left, []) in
-        let more = List.map (fun (key, t) -> (general key, t)) more @ Option.to_list others in
-        let others =
-          if more = [] then None else Some (join_general c (List.map fst more), join_general c (List.map snd more))
-        in
+        let keys = List.filter (fun (key, _) -> not (is_named key)) keys in
         if labels = [] && others = None && keys <> [] then Some (Written_map keys)
         else Some (of_rows { labels; keys; others })
     | None -> if is_open part then Some Any else None

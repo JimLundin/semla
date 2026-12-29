@@ -103,9 +103,9 @@ let has_space_between f left right =
   let marks = f.parsed.marks in
   not
     (marks.tight_after.(left) || marks.tight_before.(right)
-    || List.mem (kind f left) [ Open_round; Dot; Up_to ]
+    || List.mem (kind f left) [ Open_round; Dot ]
     || (kind f left = Rest && kind f right <> Gives)
-    || List.mem (kind f right) [ Close_round; Comma; Colon; Up_to ])
+    || List.mem (kind f right) [ Close_round; Comma; Colon ])
 
 (* --- lines *)
 
@@ -260,7 +260,7 @@ let rows_in f opener =
     kind f opener = Open_curly
     ||
     match kind f token with
-    | Dot | Private | Number _ | Text | Raw_text _ | Minus | Capital _ | Rest -> true
+    | Dot | Private | Number _ | Text | Minus | Capital _ | Rest -> true
     | Name "_" -> kind f (token + 1) = Is
     | Name _ -> kind f (token + 1) = Dot && f.parsed.marks.tight_before.(token + 1)
     | _ -> false
@@ -397,7 +397,7 @@ let last_function f opener =
   | [] -> None
   | part :: _ ->
       let is_row =
-        match kind f part with Dot | Number _ | Text | Raw_text _ | Minus | Capital _ -> true | _ -> false
+        match kind f part with Dot | Number _ | Text | Minus | Capital _ -> true | _ -> false
       in
       let is_arrow token = f.within.(token) = opener && kind f token = Gives && f.body_end.(token) = Some stop in
       if is_row then None else List.find_opt is_arrow (between part (stop - 1))

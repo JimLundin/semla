@@ -36,7 +36,11 @@ one = n -> match load(n) {
 chain = n -> match load(n) {
     Down?      -> 1
     Status(c)? -> c
-    ...why?    -> "{why:?}"
+
+    Text(text)? -> {
+        why = Text(text)
+        "{why:?}"
+    }
 }
 
 again = n -> match load(n) {
@@ -45,11 +49,14 @@ again = n -> match load(n) {
 }
 
 some = n -> match load(n) {
-    Status(404)? -> 0
+    why? -> weight(why)
+}
 
-    ...why? -> if why == Down or why == Text("bad")
-        then -1
-        else 1
+weight = why -> match why {
+    Status(404) -> 0
+    Down        -> -1
+    Text("bad") -> -1
+    ...         -> 1
 }
 
 partly = n -> match load(n) {
@@ -87,7 +94,7 @@ typed = v -> {
 }
 
 deep = r -> match r {
-    Good(_ = Red, ...)     -> "starts red"
+    Good(0 = Red, ...)     -> "starts red"
     Good(0 = Green, 1 = _) -> "ends green"
     Bad(Status(404))       -> "not found"
     Bad(Down)              -> "down"
@@ -112,14 +119,16 @@ told = f -> match f() {
 }
 
 export main = () -> {
-    ones = (0..4).change((_, item) -> all(item))
-    chains = (0..4).change((_, item) -> chain(item))
-    agains = (0..4).change((_, item) -> again(item))
-    somes = (0..4).change((_, item) -> some(item))
-    partlys = (0..2).change((_, n) -> match partly(n) {
-        why? -> why
-    })
-    pipeds = (0..4).change((_, item) -> piped(item))
+    numbers = (0 = 0, 1 = 1, 2 = 2, 3 = 3)
+    ones = numbers.change((_, item) -> all(item))
+    chains = numbers.change((_, item) -> chain(item))
+    agains = numbers.change((_, item) -> again(item))
+    somes = numbers.change((_, item) -> some(item))
+    partlys =
+        (0 = 0, 1 = 1).change((_, n) -> match partly(n) {
+            why? -> why
+        })
+    pipeds = numbers.change((_, item) -> piped(item))
     Print!("{ones:?} {chains:?} {agains:?}")
     Print!("{somes:?} {partlys:?} {pipeds:?}")
     a = told(() -> shape("a;bc")?)

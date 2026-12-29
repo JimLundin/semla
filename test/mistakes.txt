@@ -261,7 +261,7 @@ a = n -> match load(n) { x -> x }
 b = n -> match load(n) { x -> x, Down? -> 0 }
 c = n -> match load(n) { x -> x, Down? -> 0, Status(_)? -> 1, ? -> 2 }
 d = n -> match load(n) { x -> x, why? -> 1, ? -> 2 }
-e = n -> match load(n) { x -> x, Status(404)? -> 0, ...Status(_)? -> 1, ? -> 2 }
+e = n -> match load(n) { x -> x, Status(404)? -> 0, Status(_)? -> 1, ? -> 2 }
 main = () -> {
     x = "{a(1)} {b(1)} {c(1)} {d(1)} {e(1)}"
     Print!(x)
@@ -460,7 +460,7 @@ j = () -> match Try!("a") { n -> n, ? -> 0, Try!(_) -> "no"? }
 k = () -> match Try!("a") { n -> n, ? -> 0, Try!(_) -> 3? }
 l = () -> match f!() { n -> n, Tell!(_) -> () }
 m = () -> match Ask!("b") + Ask!("c") { n -> n, Ask!("b") -> 1, Ask!("c") -> 2 }
-n = () -> match f!() { n -> n, Ask!(3) -> 1, ...Ask!(_) -> 2 }
+n = () -> match f!() { n -> n, Ask!(3) -> 1, Ask!(_) -> 2 }
 p = () -> match f!() { n -> n, Ask!(_) -> Ask!("again") }
 main = () -> {
     Print!("{g()}")
@@ -473,7 +473,6 @@ main = () -> {
 11: nothing here has `! Tell`, so this arm is never used
 12: no arm takes any other `String`
 13: no pattern here is for `String`
-13: the other arms leave nothing for `...`
 15: nothing answers `Ask!`
 17: this call has `! Ask`, so it needs a `!`
 
@@ -788,7 +787,7 @@ T: (.turn -> Int, String -> Int ?)
 Word: { Written(Word), Blank }
 f = word -> match word {
     Written(Blank) -> 1
-    ...Written(w) -> 2
+    Written(Written(_)) -> 2
     Blank -> 3
 }
 main = () -> Print!("{f(Written(Written(Blank)))}")
@@ -1301,7 +1300,7 @@ f = n -> match g(n) { why? -> why? }
 1: this arm only passes the failure on
 
 --- an arm that only passes on the other failures
-f = n -> match g(n) { No? -> 0, ...why? -> why? }
+f = n -> match g(n) { No? -> 0, why? -> why? }
 >>>
 1: this arm only passes the failure on
 
@@ -1773,3 +1772,56 @@ Star: (...Cook, ...Singer, .hello = Singer(this).hello)
 main = () -> ()
 >>>
 5: `Cook` and `Singer` both fill in `.hello`
+
+--- a range is on pause
+main = () -> (1..4).len
+>>>
+1: ranges are on pause
+
+--- a text that starts with r is on pause
+main = () -> Print!(r"C:\new")
+>>>
+1: texts that start with `r` are on pause
+
+--- the first row in a pattern is on pause
+f = m -> match m {
+    (_ = x, ...rest) -> x
+    ... -> 0
+}
+main = () -> f(())
+>>>
+2: patterns for the first row of a map are on pause
+
+--- an arm that may overlap others is on pause
+f = n -> match n {
+    1 -> 0
+    ...x -> x
+}
+main = () -> f(1)
+>>>
+3: arms that start with `...` and a pattern are on pause
+
+--- an arm for a failure that may overlap others is on pause
+f = n -> match g(n) {
+    Low? -> 0
+    ...why? -> 1
+}
+main = () -> f(1)
+>>>
+3: arms that start with `...` and a pattern are on pause
+
+--- what is left, beside other patterns in one arm
+f = n -> match n { 1 | ... -> 0 }
+main = () -> f(1)
+>>>
+1: a `...` that takes what is left stands alone in its arm
+
+--- two arms for what is left
+f = n -> match n {
+    1 -> 0
+    ... -> 1
+    ... -> 2
+}
+main = () -> f(1)
+>>>
+4: this arm takes a value that another arm takes too

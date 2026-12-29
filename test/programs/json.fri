@@ -13,10 +13,11 @@ Json: {
 
 peek = text -> text.first or "the end"
 
-trim = text -> match text {
-    (_ = " ", ...rest)  -> trim(rest)
-    (_ = "\n", ...rest) -> trim(rest)
-    ...                 -> text
+trim = text -> match text.take {
+    (.value = " ", .rest = rest, ...)  -> trim(rest)
+    (.value = "\n", .rest = rest, ...) -> trim(rest)
+    ...                                -> text
+    ?                                  -> text
 }
 
 unescape = c -> match c {
@@ -25,25 +26,24 @@ unescape = c -> match c {
     ... -> c
 }
 
-read_text = signs -> match signs {
-    ()                  -> "a text is never closed"?
-    (_ = "\"", ...rest) -> (.value = "", .rest = rest)
+read_text = signs -> {
+    sign = signs.take or "a text is never closed"?
+    rest = sign.rest
+    match sign.value {
+        "\"" -> (.value = "", .rest = rest)
 
-    (_ = "\\", _ = c, ...rest) -> {
-        more = read_text(rest)?
-        (
-            .value = "{unescape(c)}{more.value}"
-            .rest  = more.rest
-        )
-    }
+        "\\" -> {
+            next = rest.take or "a text is never closed"?
+            go_on(unescape(next.value), next.rest)?
+        }
 
-    ...(_ = c, ...rest) -> {
-        more = read_text(rest)?
-        (
-            .value = "{c}{more.value}"
-            .rest  = more.rest
-        )
+        ... -> go_on(sign.value, rest)?
     }
+}
+
+go_on = (start, rest) -> {
+    more = read_text(rest)?
+    (.value = "{start}{more.value}", .rest = more.rest)
 }
 
 digits = text -> match text.take {
@@ -80,15 +80,11 @@ read_word = (text, word, meaning) -> {
 read_items = (found, text) -> {
     item = read_value(text)?
     all = found.put(found.len, item.value)
-    match trim(item.rest) {
-        (_ = ",", ...rest) -> read_items(all, rest)?
-
-        (_ = "]", ...rest) -> (
-            .value = List(all)
-            .rest  = rest
-        )
-
-        ...rest -> "expected , or ] but found {peek(rest)}"?
+    rest = trim(item.rest)
+    match peek(rest) {
+        "," -> read_items(all, rest.skip(1))?
+        "]" -> (.value = List(all), .rest = rest.skip(1))
+        ... -> "expected , or ] but found {peek(rest)}"?
     }
 }
 
@@ -106,41 +102,34 @@ read_fields = (found, text) -> {
     after = expect(name.rest, ":")?
     item = read_value(after)?
     all = found.put(name.value, item.value)
-    match trim(item.rest) {
-        (_ = ",", ...rest) -> read_fields(all, rest)?
+    rest = trim(item.rest)
+    match peek(rest) {
+        "," -> read_fields(all, rest.skip(1))?
 
-        (_ = r"}", ...rest) -> (
+        "}}" -> (
             .value = Object(...all)
-            .rest  = rest
+            .rest  = rest.skip(1)
         )
 
-        ...rest ->
+        ... ->
             "expected a comma or closing brace but found {peek(rest)}"?
     }
 }
 
 read_value = text -> {
     start = trim(text)
-    match start {
-        (_ = r"{", ...rest) -> match trim(rest) {
-            (_ = r"}", ...after) -> (
-                .value = Object()
-                .rest  = after
-            )
+    rest = start.skip(1)
+    inside = trim(rest)
+    match peek(start) {
+        "{{" -> if peek(inside) == "}}"
+            then (.value = Object(), .rest = inside.skip(1))
+            else read_fields((), inside)?
 
-            ...inside -> read_fields((), inside)?
-        }
+        "[" -> if peek(inside) == "]"
+            then (.value = List(), .rest = inside.skip(1))
+            else read_items((), inside)?
 
-        (_ = "[", ...rest) -> match trim(rest) {
-            (_ = "]", ...after) -> (
-                .value = List()
-                .rest  = after
-            )
-
-            ...inside -> read_items((), inside)?
-        }
-
-        (_ = "\"", ...rest) -> {
+        "\"" -> {
             found = read_text(rest)?
             (
                 .value = Text(found.value)
@@ -148,10 +137,10 @@ read_value = text -> {
             )
         }
 
-        (_ = "t", ...) -> read_word(start, "true", True)?
-        (_ = "f", ...) -> read_word(start, "false", False)?
-        (_ = "n", ...) -> read_word(start, "null", Null)?
-        ...            -> read_number(start)?
+        "t" -> read_word(start, "true", True)?
+        "f" -> read_word(start, "false", False)?
+        "n" -> read_word(start, "null", Null)?
+        ... -> read_number(start)?
     }
 }
 
@@ -206,16 +195,16 @@ show = text -> match read_json(text) {
 }
 
 export main = () -> {
-    show!(r#"{ "name": "bolt", "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}, "note": null }"#)
-    show!(r#"["a \"quoted\" word", [], {}]"#)
+    show!("{{ \"name\": \"bolt\", \"sizes\": [1, 2, -30], \"stock\": {{\"left\": 4, \"ok\": true}}, \"note\": null }}")
+    show!("[\"a \\\"quoted\\\" word\", [], {{}}]")
     show!("[1, 2")
-    show!(r#"{"a" 1}"#)
+    show!("{{\"a\" 1}}")
     show!("[tru]")
     show!("1 2")
 }
 
 test_order_does_not_matter = () -> {
-    a = read_json(r#"{"a": 1, "b": 2}"#)?
-    b = read_json(r#"{"b": 2, "a": 1}"#)?
+    a = read_json("{{\"a\": 1, \"b\": 2}}")?
+    b = read_json("{{\"b\": 2, \"a\": 1}}")?
     assert(a == b)
 }

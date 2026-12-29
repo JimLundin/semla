@@ -5,7 +5,6 @@ type kind =
   | Capital of string  (** a type or a choice *)
   | Number of string
   | Text  (** [".."] *)
-  | Raw_text of int  (** [r".."] or [r#".."#], with the number of [#] *)
   | Import
   | Export
   | Private
@@ -32,7 +31,6 @@ type kind =
   | Question
   | Bang
   | Dot
-  | Up_to
   | Rest
   | Plus
   | Minus

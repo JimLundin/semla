@@ -1,9 +1,9 @@
 Which color every word gets.
 
 --- values inside a text are code
-x = "a {n.len} {{b}} {c:?}\"" + r"{n}"
+x = "a {n.len} {{b}} {c:?}\""
 >>>
-x = <txt "a >{n.len}<txt  {{b}} >{c:?}<txt \""> + <txt r"{n}">
+x = <txt "a >{n.len}<txt  {{b}} >{c:?}<txt \"">
 
 --- a name that looks like a type is a name
 Row: (.number -> Int, .name -> String = "")
@@ -32,7 +32,7 @@ f = file.<fun Read><key !>(n)
 --- the words of a match and a test
 f = n -> match g!(n) {
     0 | 1 -> "few"
-    ...text -> text
+    ... -> n
     Down? -> "none"
     ? -> 5
     file.Read!(_) -> "2 tea"
@@ -41,7 +41,7 @@ g = n -> if n > 0 and not n > 5 or 1 == n? then n else 0
 >>>
 <fun f> = n -> <key match> <fun g><key !>(n) {
     <num 0> | <num 1> -> <txt "few">
-    ...text -> text
+    ... -> n
     <typ Down><key ?> -> <txt "none">
     <key ?> -> <num 5>
     file.<fun Read><key !>(_) -> <txt "2 tea">

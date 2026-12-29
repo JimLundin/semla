@@ -57,7 +57,6 @@ and expr_is =
   | Negate of expr
   | Calculate of operator * expr * expr
   | Compare of comparison * expr * expr
-  | Up_to of expr * expr  (** [0..10] *)
   | Not of expr
   | And of expr * expr
   | Or of expr * expr
@@ -87,7 +86,6 @@ and effect_arm = { effect_ : path; arm : arm }
 
 and arm = {
   at : place;
-  rest : bool;  (** starts with [...], so it takes what the other arms leave *)
   choices : pattern list list;
       (** what it takes, one pattern for each value. [1 | 2] has two, and [...] alone has none. *)
   body : expr;
@@ -110,7 +108,6 @@ and key_pattern =
   | At_field of name  (** or [...Card(n)], the choice of what has labels too. Its name is {!core} *)
   | At_number of Q.t
   | At_text of string
-  | First  (** [_], the first of the keys that are left *)
 
 (** What a pattern for a map says about the keys that it doesn't name. *)
 and others = None_left | Ignored  (** [...] *) | Kept of name  (** [...rest] *)
@@ -177,7 +174,7 @@ and replace_in f { takes; gives; fails; reaches } =
 let takes_all (pattern : pattern) = match pattern.takes with Any | Named_as _ -> true | _ -> false
 
 (** A function has one arm, which takes what it takes. *)
-let only_arm (e : expr) takes body = { at = e.place; rest = false; choices = [ takes ]; body }
+let only_arm (e : expr) takes body = { at = e.place; choices = [ takes ]; body }
 
 (** The expressions directly inside this one. *)
 let inside (e : expr) =
@@ -188,7 +185,7 @@ let inside (e : expr) =
   | Make (_, Some e) | Access (e, _) | Negate e | Not e | Fits (_, e) | Fail e | Pass e -> [ e ]
   | Record all -> List.concat_map (function Field_is (_, e) | Spread e -> [ e ] | Key_is (a, b) -> [ a; b ]) all
   | Call { f; args; _ } -> f :: args
-  | Calculate (_, a, b) | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) -> [ a; b ]
+  | Calculate (_, a, b) | Compare (_, a, b) | And (a, b) | Or (a, b) -> [ a; b ]
   | If { test; then_; else_ } -> test :: then_ :: Option.to_list else_
   | Match { ask; answers; failures; effects } ->
       (ask :: bodies (answers @ failures)) @ List.map (fun e -> e.arm.body) effects

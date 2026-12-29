@@ -237,23 +237,20 @@ let rec inside c (pattern : pattern option) kind : line option =
               else None
           | Mixture { labels; keys; count = more; several; _ } ->
               let fields, rows = List.partition (function At_field _, _ -> true | _ -> false) slots in
-              let written, firsts = List.partition is_written rows in
               let find is_it = Option.map snd (List.find_opt is_it slots) in
               let field name = find (function At_field other, _ -> other.name = name | _ -> false) in
-              let left = List.length keys - List.length written + more - List.length firsts in
+              let left = List.length keys - List.length rows + more in
               let is_there = function
                 | At_field name, _ -> List.mem name.name labels
-                | First, p -> keys = [] || takes_all p
                 (* If any other key that is written out is there, is never sure. *)
                 | slot -> List.exists (fun key -> is_key key slot) keys
               in
               let is_whole = left = 0 && (List.length fields = List.length labels || not several) in
               if List.for_all is_there slots && left >= 0 && (others <> None_left || is_whole) then
-                let first at = if keys = [] then Option.map snd (List.nth_opt firsts at) else None in
                 Some
                   (List.map field labels
                   @ List.map (fun key -> find (is_key key)) keys
-                  @ List.concat (List.init more (fun at -> [ None; first at ])))
+                  @ List.init (2 * more) (fun _ -> None))
               else None
           | Rows keys ->
               let is_there slot = List.exists (fun key -> is_key key slot) keys in
@@ -262,12 +259,7 @@ let rec inside c (pattern : pattern option) kind : line option =
               else None
           | Length { count = length; _ } when length = count || (length > count && others <> None_left) ->
               (* If a key that is written out is there, is never sure. *)
-              let slot = function First, item -> Some [ None; Some item ] | _ -> None in
-              let all = List.map slot slots in
-              if List.mem None all then None
-              else
-                let rest = List.init (2 * (length - count)) (fun _ -> None) in
-                Some (List.concat (List.filter_map Fun.id all) @ rest)
+              if slots <> [] then None else Some (List.init (2 * length) (fun _ -> None))
           | _ -> None))
 
 let rec split count = function
@@ -412,11 +404,10 @@ and maps_overlap c (xs, x_others) (ys, y_others) key item =
   && List.for_all (fun (p, q) -> both_take c [ Some p ] [ Some q ] [ item ]) shared
   && has_room xs x_others ys && has_room ys y_others xs
 
-(** The patterns for the keys and the values from the first key on, if the pattern says which keys those are. *)
+(** The patterns for all keys and values in the order of the keys, if the pattern leaves out none. *)
 and from_first slots others =
   let pattern takes = { from = { file = 0; start = 0; stop = 0 }; takes } in
   let slot = function
-    | First, p -> (pattern Any, p)
     | At_number n, p -> (pattern (Is_number n), p)
     | At_text text, p -> (pattern (Is_text text), p)
     | At_field name, p -> (pattern (Is_text name.name), p)
@@ -428,9 +419,7 @@ and from_first slots others =
     | At_number _, _ -> -1
     | _ -> 1
   in
-  if List.for_all (function First, _ -> true | _ -> false) slots then Some (List.map slot slots)
-  else if others = None_left && List.for_all is_written slots then Some (List.map slot (List.sort in_order slots))
-  else None
+  if others = None_left && List.for_all is_written slots then Some (List.map slot (List.sort in_order slots)) else None
 
 let left c lines t =
   let is_left t = missing c lines [ t ] <> None in

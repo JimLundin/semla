@@ -56,7 +56,6 @@ and pattern p =
         | At_field { name; _ } -> name
         | At_number n -> number n
         | At_text text -> quoted text
-        | First -> "_"
       in
       let others = match others with None_left -> [] | Ignored -> [ "..." ] | Kept name -> [ "..." ^ name.name ] in
       group "map" (List.map (fun (k, p) -> group (key k) [ pattern p ]) slots @ others)
@@ -91,7 +90,6 @@ and expr e =
   | Negate value -> group "-" [ expr value ]
   | Calculate (op, a, b) -> group (Program.sign op) [ expr a; expr b ]
   | Compare (sign, a, b) -> group (comparison sign) [ expr a; expr b ]
-  | Up_to (a, b) -> group ".." [ expr a; expr b ]
   | Not value -> group "not" [ expr value ]
   | And (a, b) -> group "and" [ expr a; expr b ]
   | Or (a, b) -> group "or" [ expr a; expr b ]
@@ -116,9 +114,9 @@ and part = function
   | Key_is (key, value) -> group "key" [ expr key; expr value ]
   | Spread value -> "..." ^ expr value
 
-and arm { rest; choices; body; _ } =
+and arm { choices; body; _ } =
   let choice = function [ one ] -> pattern one | several -> group "" (List.map pattern several) in
-  let rest = if rest then [ "..." ] else [] in
+  let rest = if choices = [] then [ "..." ] else [] in
   group "arm" (rest @ List.map choice choices @ [ "->"; expr body ])
 
 let fill ({ name; value; is_private } : fill) =

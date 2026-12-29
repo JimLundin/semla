@@ -86,14 +86,16 @@ export main = () -> {
         .pick((_, item) -> item.count < 5?)
         .change((_, item) -> item.count * item.price)
     total = costs.sum
-    n = 4
-    pairs = (1..n)
-        .build((_, a) -> (a..n).build((_, b) ->
-            ().put((.a = a, .b = b), (
-                .a = a
-                .b = b
-            ))
-        ))
+    numbers = (0 = 1, 1 = 2, 2 = 3)
+    pairs = numbers
+        .build((_, a) ->
+            numbers.pick((_, b) -> b >= a?).build((_, b) ->
+                ().put((.a = a, .b = b), (
+                    .a = a
+                    .b = b
+                ))
+            )
+        )
         .pick((_, pair) -> pair.a + pair.b > 4?)
     squares = squares_from(0)
     show!("up")

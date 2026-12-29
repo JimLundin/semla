@@ -871,7 +871,7 @@ and expr r scope (e : expr) =
       let is_zero = match right.it with Number n | Negate { it = Number n; _ } -> Q.sign n = 0 | _ -> false in
       if is_zero && List.mem operator [ Divide; Whole; Remainder ] then
         error r.program right.place "nothing can be divided by 0"
-  | Compare (_, a, b) | Up_to (a, b) | And (a, b) | Or (a, b) ->
+  | Compare (_, a, b) | And (a, b) | Or (a, b) ->
       expr scope a;
       expr scope b
   | Negate value | Not value | Fail value | Pass value | Fits (_, value) -> expr scope value

@@ -4,7 +4,6 @@ Lines of code, and the tree that each one is read as. After a change on purpose,
 a + b * -c - d
 (a + b) * c
 not a == b and c or d
-0..n + 1
 a // b * c % d
 a / b or 0
 a / b.len or 0
@@ -48,8 +47,8 @@ if a and b or c then d
 match a { b -> c }
 match a { b? -> c, ? -> d, ... -> e }
 match a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
-match a { 1 | 2 -> c, ...n -> d }
-match a { Card(5) -> c, Drink(.size = Small, ...) -> d, ...(.a = x, ...rest) -> e }
+match a { 1 | 2 -> c, ... -> d }
+match a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
 match a {}
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
 (.a = 5, .b.c = 6, ...d)
@@ -75,8 +74,6 @@ word.len < 9 or Long(word.len)?
 1/3
 a.b.c!(d)(e).f
 "{a.b(c)}"
-r"{a}"
-r#"a "quoted" word"#
 ...a
 { a }
 x -> { y = 1, y }
@@ -87,8 +84,6 @@ a + b * -c - d
     (* (+ a b) c)
 not a == b and c or d
     (and (not (== a b)) (or c d))
-0..n + 1
-    (.. 0 (+ n 1))
 a // b * c % d
     (% (* (// a b) c) d)
 a / b or 0
@@ -175,10 +170,10 @@ match a { b? -> c, ? -> d, ... -> e }
     (match a (answers (arm ... -> e)) (failures (arm b -> c) (arm ... -> d)))
 match a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
     (match (call! a) (effects (Ask! (arm ( 1 _) -> c)) (file.Read! (arm x -> d))))
-match a { 1 | 2 -> c, ...n -> d }
-    (match a (answers (arm 1 2 -> c) (arm ... n -> d)))
-match a { Card(5) -> c, Drink(.size = Small, ...) -> d, ...(.a = x, ...rest) -> e }
-    (match a (answers (arm (Card 5) -> c) (arm (Drink (map (size Small) ...)) -> d) (arm ... (map (a x) ...rest) -> e)))
+match a { 1 | 2 -> c, ... -> d }
+    (match a (answers (arm 1 2 -> c) (arm ... -> d)))
+match a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
+    (match a (answers (arm (Card 5) -> c) (arm (Drink (map (size Small) ...)) -> d) (arm (map (a x) ...rest) -> e)))
 match a {}
     1: this `match` has no arms
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
@@ -229,10 +224,6 @@ a.b.c!(d)(e).f
     (call (call! a.b.c d) e).f
 "{a.b(c)}"
     (text (call a.b c))
-r"{a}"
-    "{a}"
-r#"a "quoted" word"#
-    "a \"quoted\" word"
 ...a
     1: expected a value, but there is `...`
 { a }
