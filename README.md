@@ -92,7 +92,7 @@ A page has no network, no server and only the files that it shows. A call that o
 | `Bytes` | an array of bytes. A program that gives them to an effect also exports `bytes.len` and `bytes.at`, to read them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
 
-Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing products or maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. A `?` can only stand inside the call that a `match` answers effects for if the `match` has no arms for failures.
+Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. A `?` can only stand inside the call that a `match` answers effects for if the `match` has no arms for failures.
 
 What a program needs is said when it is made. Two parts are still experiments:
 
@@ -102,6 +102,16 @@ What a program needs is said when it is made. Two parts are still experiments:
 Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, and so do the first versions of Node 27 with both settings. Node 26 calls the first one `--experimental-wasm-stringref`, but stops with an error of its own when a program switches stacks.
 
 `host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `rostfri run` prints.
+
+### The compiler in Rostfri
+
+`compiler/` is the same compiler again, written in Rostfri: it reads a program and writes its wasm file. It compiles itself, and what comes out compiles itself to the same bytes. The one in OCaml is only needed to start with.
+
+- It takes one definition at a time, and only that definition and the types and effects it names decide what comes out: `emit.fri` needs no worked out types and no numbers from the rest of the program. `link.fri` finds what `main` needs and gives out the numbers at the end. So what comes out for a definition could be kept until one of those changes.
+- Every value has the same form in wasm, whatever its type, so a whole number is a struct of its own.
+- It doesn't check types. Check a program with `rostfri check` first.
+
+`host/itself.sh` lets it compile itself and compares the bytes. `host/programs.sh` compiles the test programs with it and compares what they print with what `rostfri run` prints. Both need Node 27.
 
 ## How it is built
 

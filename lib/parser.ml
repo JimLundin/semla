@@ -1135,6 +1135,30 @@ and match_ p =
   let value = make p start (Match { ask; answers; failures; effects }) in
   if is p Question then question p value else value
 
+(** The start of an arm that takes what is left, after its [...]. *)
+and rest_arm p first =
+  if is p Gives || is p Bar then `Answer []
+  else
+    Diagnostic.error first "arms that start with `...` and a pattern are on pause"
+      ~help:"`... -> ..` takes what is left; give the value a name before the `match` to use it there"
+
+(** The start of an arm that answers an effect. *)
+and asked_arm p =
+  let path = path p "an effect" in
+  bang p "the effect";
+  if not (is p Open_round) then unexpected p "`(` after `!`";
+  tight_before p (piece p);
+  `Asked (path, bracketed p Close_round (fun () -> pattern p))
+
+(** The start of an arm for an answer or, with [?], for a failure. *)
+and pattern_arm p first =
+  let pattern = pattern p in
+  if is p Question then (
+    question_mark p;
+    (match pattern.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p first | _ -> ());
+    `Failure [ [ pattern ] ])
+  else `Answer [ [ pattern ] ]
+
 (** One arm: what it takes, with [|] between several patterns, and what it gives. *)
 and match_arm p =
   let start = here p in
@@ -1147,23 +1171,10 @@ and match_arm p =
       skip p;
       if rest then all_failures p first;
       `Failure [])
-    else if rest && (is p Gives || is p Bar) then `Answer []
-    else if rest then
-      Diagnostic.error first "arms that start with `...` and a pattern are on pause"
-        ~help:"`... -> ..` takes what is left; give the value a name before the `match` to use it there"
-    else if (library && is_capital p 2 && ahead p 3 = Token Bang) || (is_capital p 0 && ahead p 1 = Token Bang) then (
-      let path = path p "an effect" in
-      bang p "the effect";
-      if not (is p Open_round) then unexpected p "`(` after `!`";
-      tight_before p (piece p);
-      `Asked (path, bracketed p Close_round (fun () -> pattern p)))
-    else
-      let pattern = pattern p in
-      if is p Question then (
-        question_mark p;
-        (match pattern.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p first | _ -> ());
-        `Failure [ [ pattern ] ])
-      else `Answer [ [ pattern ] ]
+    else if rest then rest_arm p first
+    else if (library && is_capital p 2 && ahead p 3 = Token Bang) || (is_capital p 0 && ahead p 1 = Token Bang) then
+      asked_arm p
+    else pattern_arm p first
   in
   let rec more found = if eat p (Token Bar) then more (head () :: found) else List.rev found in
   let heads = more [ head () ] in

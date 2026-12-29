@@ -69,7 +69,7 @@ export helper = name -> match name {
 
     # The number of the choice or the layout, or less than 0 for
     # texts, numbers and bytes.
-    "which" -> make(
+    "layout" -> make(
         name
         "a"
         "i"
@@ -83,6 +83,18 @@ export helper = name -> match name {
         "a"
         ""
         "get 0 as holding field holding 1"
+    )
+
+    # The same for what a value is besides its labels.
+    "which" -> make(name, "a", "i", "", "get 0 call layout")
+
+    # the rows of a value, or none
+    "rows" -> make(
+        name
+        "a"
+        "a"
+        ""
+        "get 0 call core call layout i32 2 i32.lt_u if_any get 0 call core else i32 0 small end"
     )
 
     # what `{x}` puts into a text

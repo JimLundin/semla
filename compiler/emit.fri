@@ -4,9 +4,10 @@
 from pieces import Captures, Choice_at, Closure, Code, Func
 from pieces import Function_at, Global_at, Inner, Keep, Lambda
 from pieces import Layout_at, Of_type, Raw, Refused, Shape_at
-from pieces import Signed_shape, Value_at, With
+from pieces import Signed_shape, Symbol, Tag_at, Value_at
+from pieces import With
 import pieces
-from program import File, Program, choices_of, held_by
+from program import File, Program, held_by
 from program import meaning_of
 import program
 from source import Maybe, No, None, Problem, Some, Yes
@@ -57,11 +58,15 @@ export function = (all, file, name, takes, body) -> {
 
 Bound: (.code -> Code, .env -> Env)
 
-with_inputs = (env, takes, first) -> takes.fold(
+with_inputs = (env, takes, first) ->
+    bind_all(env, takes, first, Out)
+
+# Values in locals next to each other, each with its pattern.
+bind_all = (env, takes, first, miss) -> takes.fold(
     Bound(.code = pieces.empty, .env = env)
     (so_far, at, pattern) -> and_then(
         so_far.code
-        bind(so_far.env, pattern, first + at, Out)
+        bind(so_far.env, pattern, first + at, miss)
     )
 )
 
@@ -606,7 +611,7 @@ asked = (env, e, path, args, miss) -> {
     match meaning_of(env.program, env.file, path) {
         program.An_effect(of) -> if of.file == "library/memory"
             then pieces.two(all, on_place(of.name))
-            else outside(env, e, of, args, miss)
+            else own_or_outside(env, e, of, args, all, miss)
 
         ... -> refused(e.span, "this effect")
 
@@ -614,6 +619,29 @@ asked = (env, e, path, args, miss) -> {
         ? -> pieces.two(all, helper(path.name.name))
     }
 }
+
+own_or_outside = (
+    env
+    e
+    of
+    args
+    all
+    miss
+) -> if of.file.contains("library/")
+    then outside(env, e, of, args, miss)
+    else pieces.two(all, guarded(
+        env
+        miss
+        pieces.anythings(args.len)
+        "a"
+        asks_for(of, args.len)
+    ))
+
+# Whoever answers this effect goes on, and gives an answer back.
+export asks_for = (of, count) -> pieces.two(
+    pieces.op(226)
+    Tag_at(.file = of.file, .name = of.name, .count = count)
+)
 
 on_place = name -> match name {
     "New" -> pieces.new(pieces.Cell)
@@ -684,23 +712,79 @@ export outside_takes = signature ->
 export outside_gives = signature ->
     given_outside(signature.gives)
 
+# The world outside, as one that answers an effect.
+export by_world = (symbol, of, signature) -> Asked(
+    .file  = of.file
+    .name  = of.name
+    .count = signature.takes.len
+
+    .by = By_world(.symbol = symbol, .signature = signature)
+)
+
+export runs = (all, symbol, main, asked_for) ->
+    match all.files(main) {
+        file -> pieces.func(symbol, 0, on_stack(
+            inner(outer(all, file, 0))
+            top_value((
+                .file  = main
+                .name  = "main"
+                .takes = 0
+            ))
+            asked_for
+        ))
+
+        ? -> pieces.func(symbol, 0, pieces.stop)
+    }
+
+# Takes and gives what the world outside would.
+export performs = (symbol, of, signature) -> pieces.Func(
+    .name   = symbol
+    .takes  = all_outside(signature.takes)
+    .gives  = given_outside(signature.gives)
+    .locals = ""
+
+    .code = pieces.three(
+        locals(0, signature.takes.len)
+        asks_for(of, signature.takes.len)
+        match given_outside(signature.gives) {
+            ""  -> pieces.drop
+            "t" -> pieces.wasm("as_words")
+            ... -> pieces.empty
+        }
+    )
+)
+
 # --- functions inside others
 
-lambda = (env, e, of) -> {
-    used = names_in(e, Names(()))
-    around = env.names.pick((name, _) -> has(used, name)?)
-    count = of.takes.len
-    names = around.fold((), (all, name, _) ->
-        pieces.add(all, name)
+lambda = (env, e, of) -> function_value(
+    env
+    e
+    Lambda(.file = env.file.name, .id = e.id)
+    of.takes.len
+    names_in(e, Names(()))
+    inside_of -> {
+        bound = with_inputs(inside_of, of.takes, 1)
+        pieces.two(
+            bound.code
+            value(bound.env, of.body, Out)
+        )
+    }
+)
+
+# A function with what it uses from around it. The function gets
+# itself first, with what it holds.
+function_value = (env, e, name, count, used, body) -> {
+    around = env.names.pick((one, _) -> has(used, one)?)
+    names = around.fold(Listed(()), (all, one, _) ->
+        pieces.add(all, one)
     )
-    shape = if around.len == 0
+    shape = if names.len == 0
         then Closure(count)
-        else Captures(.arity = count, .count = around.len)
-    # the function gets itself first, with what it holds
+        else Captures(.arity = count, .count = names.len)
     start = outer(env.program, env.file, count + 1)
-    inside = Env(
-        .names = names.fold((), (all, at, name) ->
-            all.put(name, count + 1 + at)
+    inside_of = Env(
+        .names = names.fold((), (all, at, one) ->
+            all.put(one, count + 1 + at)
         )
 
         .next = count + 1 + names.len
@@ -712,10 +796,7 @@ lambda = (env, e, of) -> {
         pieces.field(shape, at + 1)
         Keep(count + 1 + at)
     ))
-    bound = with_inputs(inside, of.takes, 1)
-    body = value(bound.env, of.body, Out)
-    name = Lambda(.file = env.file.name, .id = e.id)
-    code = pieces.three(pieces.All(taken), bound.code, body)
+    code = pieces.two(pieces.All(taken), body(inside_of))
     pieces.three(
         Inner(pieces.func(name, count + 1, code))
         pieces.All(names.change((_, one) ->
@@ -869,14 +950,17 @@ made = (env, e, of, miss) -> match meaning_of(
 
 held = (env, choice, one, miss) -> match one.it {
     syntax.Record(parts) -> match labels_held(env, choice) {
-        labels -> filled(
-            env
-            choice.file
-            sorted(labels)
-            With(names_of(sorted(labels)))
-            parts
-            miss
-        )
+        labels -> {
+            all = program.in_order(labels, choice.file)
+            filled(
+                env
+                no_core
+                all
+                With(names_of(all))
+                parts
+                miss
+            )
+        }
 
         ? -> value(env, one, miss)
     }
@@ -898,51 +982,65 @@ labels_of = type -> match type.is {
     ... -> ?
 }
 
-Labels: (String -> syntax.Label ?)
-
-sorted = labels ->
-    labels.fold(Labels(()), (all, _, label) ->
-        all.put(label.name.name, label)
-    )
+# a product that is nothing else
+no_core = program.Made(
+    .labels    = program.Labels(())
+    .fills     = ()
+    .has_core  = No
+    .has_rows  = No
+    .is_choice = No
+)
 
 names_of = map ->
     map.fold("", (so_far, name, _) -> "{so_far} {name}")
 
-of_type = (env, e, type, one, miss) -> {
-    match declared_as(env, type) {
-        found -> as_declared(env, e, type, found, one, miss)
+of_type = (env, e, type, one, miss) ->
+    match program.made_of(env.program, type) {
+        found -> as_made(env, type, found, one, miss)
         ?     -> refused(e.span, "this type")
     }
+
+as_made = (env, type, made, one, miss) -> {
+    layout = Of_type(.file = type.file, .name = type.name)
+    if made.labels.len > 0
+        then with_labels(env, made, layout, one, miss)
+        else match made.is_choice {
+            Yes -> pieces.two(
+                value(env, one, miss)
+                helper("core")
+            )
+
+            No -> if made.has_core == Yes
+                and made.fills.len == 0
+                then value(env, one, miss)
+                else wrapped(env, made, layout, one, miss)
+        }
 }
 
-as_declared = (env, e, type, declared, one, miss) -> {
-    layout = Of_type(.file = type.file, .name = type.name)
-    match labels_of(declared.holds) {
-        labels -> match one.it {
-            syntax.Record(parts) ->
-                filled(
-                    env
-                    type.file
-                    sorted(labels)
-                    layout
-                    parts
-                    miss
-                )
+# Something that isn't a product, with what its type fills in.
+wrapped = (env, made, layout, one, miss) -> laid_out(
+    layout
+    made
+    match made.has_core {
+        Yes -> Codes((0 = value(env, one, miss)))
+        No  -> Codes(())
+    }
+)
 
-            ... -> converted(
+with_labels = (env, made, layout, one, miss) ->
+    match one.it {
+        syntax.Record(parts) ->
+            filled(
                 env
-                sorted(labels)
+                made
+                made.labels
                 layout
-                one
+                parts
                 miss
             )
-        }
 
-        ? -> if declared.fills.len == 0
-            then value(env, one, miss)
-            else refused(e.span, "a type like this one")
+        ... -> converted(env, made, layout, one, miss)
     }
-}
 
 Listed: (Int -> String ?)
 
@@ -950,16 +1048,36 @@ keys = map -> map.fold(Listed(()), (all, name, _) ->
     pieces.add(all, name)
 )
 
-laid_out = (layout, labels, fields) -> pieces.three(
-    Layout_at(.is = layout, .labels = keys(labels))
-    pieces.All(fields)
-    pieces.new(pieces.Fields(labels.len))
-)
+# What a value is besides its labels stands in front of them. It
+# has a name that no label can have.
+all_keys = made -> match made.has_core {
+    Yes ->
+        made.labels.fold(Listed((0 = "")), (all, name, _) ->
+            pieces.add(all, name)
+        )
+
+    No -> keys(made.labels)
+}
+
+laid_out = (layout, made, fields) -> {
+    labels = all_keys(made)
+    pieces.three(
+        Layout_at(.is = layout, .labels = labels)
+        pieces.All(fields)
+        pieces.new(pieces.Fields(labels.len))
+    )
+}
 
 # A value of a type from one that has at least as much.
-converted = (env, labels, layout, one, miss) -> {
+converted = (env, made, layout, one, miss) -> {
     whole = pieces.get(env.next)
-    fields = labels.fold((), (all, name, _) ->
+    core = match made.has_core {
+        Yes ->
+            Codes((0 = pieces.two(whole, helper("core"))))
+
+        No -> Codes(())
+    }
+    fields = made.labels.fold(core, (all, name, _) ->
         pieces.add(all, pieces.two(
             whole
             pieces.call(pieces.Label_of(name))
@@ -968,7 +1086,7 @@ converted = (env, labels, layout, one, miss) -> {
     pieces.three(
         value(env, one, miss)
         Keep(env.next)
-        laid_out(layout, labels, fields)
+        laid_out(layout, made, fields)
     )
 }
 
@@ -982,6 +1100,8 @@ Written: (
     .code   -> Codes
     .fields -> Fields
     .others -> Codes
+    # what puts each row in a map
+    .rows -> Codes
 )
 
 start_of = env -> Written(
@@ -989,6 +1109,7 @@ start_of = env -> Written(
     .code   = Codes(())
     .fields = Fields(())
     .others = Codes(())
+    .rows   = Codes(())
 )
 
 written = (env, parts, miss) -> parts.fold(
@@ -1007,12 +1128,32 @@ written = (env, parts, miss) -> parts.fold(
                 "a label inside a label"
             )
 
-        syntax.Key_is(of) ->
-            not_written(
-                so_far
-                of.key
-                "keys together with labels"
+        syntax.Key_is(of) -> {
+            slot = so_far.env.next
+            Written(
+                .env = Env(.next = slot + 2, ...so_far.env)
+
+                .code = pieces.add(so_far.code, pieces.four(
+                    value(so_far.env, of.key, miss)
+                    Keep(slot)
+                    value(
+                        one_further(so_far.env)
+                        of.value
+                        miss
+                    )
+                    Keep(slot + 1)
+                ))
+
+                .rows =
+                    pieces.add(so_far.rows, pieces.three(
+                        pieces.get(slot)
+                        pieces.get(slot + 1)
+                        pieces.call(pieces.runtime("put"))
+                    ))
+
+                ...so_far
             )
+        }
 
         syntax.Spread(e) -> {
             slot = so_far.env.next
@@ -1086,21 +1227,53 @@ is_simple = e -> match e.it {
 
 # A product with these labels. What isn't written comes from what
 # is after `...`, or from the type.
-filled = (env, home, labels, layout, parts, miss) -> {
+filled = (env, made, labels, layout, parts, miss) -> {
     all = written(env, parts, miss)
-    fields = labels.fold(Codes(()), (so_far, name, label) ->
+    core = match made.has_core {
+        Yes -> Codes((0 = core_from(all, made)))
+        No  -> Codes(())
+    }
+    fields = labels.fold(core, (so_far, name, label) ->
         pieces.add(
             so_far
             match all.fields(name) {
                 code -> code
-                ?    -> not_there(all, home, name, label)
+
+                ? -> not_there(
+                    all
+                    label.home
+                    name
+                    label.label
+                )
             }
         )
     )
+    whole = program.Made(.labels = labels, ...made)
     pieces.two(
         pieces.All(all.code)
-        laid_out(layout, labels, fields)
+        laid_out(layout, whole, fields)
     )
+}
+
+core_from = (all, made) -> match made.has_rows {
+    Yes -> {
+        others = all.others.fold(
+            pieces.nothing
+            (so_far, _, one) ->
+                pieces.four(
+                    so_far
+                    one
+                    helper("rows")
+                    pieces.call(pieces.runtime("join"))
+                )
+        )
+        pieces.two(others, pieces.All(all.rows))
+    }
+
+    No -> match all.others(all.others.len - 1) {
+        one -> pieces.two(one, helper("core"))
+        ?   -> pieces.stop
+    }
 }
 
 not_there = (all, home, name, label) ->
@@ -1139,10 +1312,13 @@ record = (env, e, parts, miss) -> match parts(0) {
         syntax.Field_is(_) -> {
             all = written(env, parts, miss)
             code = if all.others.len == 0
-                then laid_out(
-                    With(names_of(all.fields))
-                    all.fields
-                    listed(all.fields)
+                then pieces.three(
+                    Layout_at(
+                        .is     = With(names_of(all.fields))
+                        .labels = keys(all.fields)
+                    )
+                    pieces.All(listed(all.fields))
+                    pieces.new(pieces.Fields(all.fields.len))
                 )
                 else refused(e.span, "`...` without a type")
             pieces.two(pieces.All(all.code), code)
@@ -1163,7 +1339,10 @@ rows = (env, parts, miss) -> {
             syntax.Spread(e) -> pieces.three(
                 so_far
                 value(env, e, miss)
-                pieces.call(pieces.runtime("join"))
+                pieces.two(
+                    helper("rows")
+                    pieces.call(pieces.runtime("join"))
+                )
             )
 
             ... -> so_far
@@ -1188,17 +1367,20 @@ rows = (env, parts, miss) -> {
 
 # --- match
 
-matched = (env, e, of, miss) -> if of.effects.len > 0
-    then refused(e.span, "answering an effect")
-    else if_failing(env, of, miss)
+matched = (env, e, of, miss) -> if of.failures.len == 0
+    then pieces.two(
+        asking(inner(env), e, of, miss)
+        for_answer(env, of, miss)
+    )
+    else with_failures(env, e, of, miss)
 
-if_failing = (env, of, miss) -> if of.failures.len == 0
-    then pieces.three(
-        value(inner(env), of.ask, miss)
+# Without an arm for it, the answer goes on as it is.
+for_answer = (env, of, miss) -> if of.answers.len == 0
+    then pieces.empty
+    else pieces.two(
         Keep(env.next)
         answered(env, of, miss)
     )
-    else with_failures(env, of, miss)
 
 one_further = env -> Env(.next = env.next + 1, ...env)
 
@@ -1207,14 +1389,14 @@ answered = (env, of, miss) ->
         pieces.stop
     )
 
-with_failures = (env, of, miss) -> {
+with_failures = (env, e, of, miss) -> {
     out = under(env)
     in_ = under(out)
     # nobody asks for the reason if there is only `? -> ..`
     is_quiet = takes_every_failure(of.failures)
     asking = match is_quiet {
-        Yes -> value(inner(in_), of.ask, Quiet(out.level))
-        No -> value(inner(in_), of.ask, Reasoned(out.level))
+        Yes -> asking(inner(in_), e, of, Quiet(out.level))
+        No -> asking(inner(in_), e, of, Reasoned(out.level))
     }
     pieces.All((
         0 = pieces.any_block
@@ -1226,12 +1408,7 @@ with_failures = (env, of, miss) -> {
 
         2 = asking
 
-        3 = if of.answers.len == 0
-            then pieces.empty
-            else pieces.two(
-                Keep(env.next)
-                answered(in_, of, miss)
-            )
+        3 = for_answer(in_, of, miss)
 
         4 = leave(in_, env.level)
         5 = pieces.end
@@ -1264,6 +1441,305 @@ takes_every_failure = all -> match all(0) {
     ? -> No
 }
 
+# What a `match` asks for, with the effects that it answers.
+asking = (env, e, of, miss) -> if of.effects.len == 0
+    then value(env, of.ask, miss)
+    else if_asked(env, e, of, miss)
+
+if_asked = (env, e, of, miss) -> {
+    grouped = of.effects.fold(Groups(()), (all, _, one) ->
+        match meaning_of(env.program, env.file, one.path) {
+            program.An_effect(effect) -> {
+                key = "{effect.file} {effect.name}"
+                before = all(key) or Group(
+                    .file = effect.file
+                    .name = effect.name
+                    .arms = ()
+                )
+                all.put(key, Group(
+                    .arms = before.arms.put(
+                        before.arms.len
+                        one.arm
+                    )
+
+                    ...before
+                ))
+            }
+
+            ... -> all
+            ?   -> all
+        }
+    )
+    asked_for = grouped.fold((), (all, _, one) ->
+        pieces.add(all, by_arms(env, e, one))
+    )
+    work = function_value(
+        env
+        e
+        Lambda(.file = env.file.name, .id = e.id)
+        0
+        names_in(of.ask, Names(()))
+        inside_of -> value(inside_of, of.ask, Out)
+    )
+    answering(env, work, asked_for, miss)
+}
+
+Group: (
+    .file -> String
+    .name -> String
+    .arms -> Int -> syntax.Arm ?
+)
+
+Groups: (String -> Group ?)
+
+# The arms are a function of their own, since a `?` in them goes to
+# whoever asked.
+by_arms = (env, e, group) -> {
+    of = (.file = group.file, .name = group.name)
+    count = match signature_in(env.program, of) {
+        signature -> signature.takes.len
+        ?         -> 0
+    }
+    used = group.arms.fold(Names(()), (all, _, arm) ->
+        names_in(arm.body, all)
+    )
+    asked_by = pieces.Answer(
+        .file   = env.file.name
+        .id     = e.id
+        .effect = "{group.file} {group.name}"
+    )
+    Asked(
+        .file  = group.file
+        .name  = group.name
+        .count = count
+
+        .by = By_arms(function_value(
+            env
+            e
+            asked_by
+            count
+            used
+            inside_of -> arms(
+                inside_of
+                group.arms
+                1
+                Out
+                _ -> pieces.stop
+            )
+        ))
+    )
+}
+
+# Answers with the values in the locals from the first one on.
+answer = (env, one, first, miss) -> match one.by {
+    By_arms(function) -> pieces.three(
+        function
+        locals(first, one.count)
+        guarded(
+            env
+            miss
+            pieces.anythings(one.count + 1)
+            "a"
+            pieces.call(pieces.Apply(one.count))
+        )
+    )
+
+    By_world(by) -> {
+        takes = by.signature.takes
+        gives = given_outside(by.signature.gives)
+        pieces.three(
+            pieces.All(takes.change((place, _) ->
+                pieces.two(
+                    pieces.get(first + place)
+                    as_outside(takes, place)
+                )
+            ))
+            guarded(
+                env
+                miss
+                all_outside(takes)
+                gives
+                pieces.two(
+                    pieces.op(16)
+                    pieces.World_at(by.symbol)
+                )
+            )
+            if gives == ""
+                then pieces.nothing
+                else pieces.empty
+        )
+    }
+}
+
+locals = (first, count) -> pieces.All(
+    pieces
+        .times(count, 0)
+        .change((at, _) -> pieces.get(first + at))
+)
+
+# Runs a function value on a stack of its own, and answers what it
+# asks. It waits in a local while an answer is worked out. Another
+# local has what it gets next, and the last one why that failed.
+export answering = (env, work, all, miss) -> match miss {
+    Out -> on_stack(env, work, all)
+
+    ... -> guarded(
+        env
+        miss
+        ""
+        "a"
+        on_stack(under(env), work, all)
+    )
+}
+
+on_stack = (env, work, all) -> {
+    gets_next = env.next
+    waits = env.next + 1
+    why = env.next + 2
+    again = under(env)
+    # one block for each effect, the first one inside
+    asks = under(again).level
+    deepest = Env(
+        .level = asks + all.len
+        .next  = env.next + 3
+        ...env
+    )
+    clauses =
+        pieces.All(all.change((at, one) -> pieces.three(
+            pieces.op(0)
+            Tag_at(
+                .file  = one.file
+                .name  = one.name
+                .count = one.count
+            )
+            jump(under(deepest), deepest.level - 1 - at)
+        )))
+    waiting = pieces.three(
+        pieces.get(waits)
+        pieces.cast(pieces.Paused)
+        pieces.field(pieces.Paused, 0)
+    )
+    first = pieces.All((
+        0  = work
+        1  = Keep(gets_next)
+        2  = pieces.get(gets_next)
+        3  = pieces.cast(Closure(0))
+        4  = pieces.field(Closure(0), 0)
+        5  = pieces.op(224)
+        6  = Shape_at(pieces.Waits)
+        7  = pieces.new(pieces.Paused)
+        8  = Keep(waits)
+        9  = pieces.no_failure
+        10 = Keep(why)
+    ))
+    # goes on with an answer, or with a failure
+    goes_on = pieces.All((
+        0  = pieces.get(why)
+        1  = pieces.wasm("null if_any")
+        2  = pieces.get(gets_next)
+        3  = waiting
+        4  = pieces.op(227)
+        5  = Shape_at(pieces.Waits)
+        6  = pieces.Raw(pieces.count(all.len))
+        7  = clauses
+        8  = pieces.wasm("else")
+        9  = pieces.get(why)
+        10 = waiting
+        11 = pieces.op(228)
+        12 = Shape_at(pieces.Waits)
+        13 = pieces.op(0)
+        14 = pieces.Raw(pieces.count(all.len))
+        15 = clauses
+        16 = pieces.end
+        17 = leave(deepest, env.level)
+    ))
+    starts = all.fold(pieces.empty, (so_far, _, one) ->
+        pieces.three(
+            pieces.three(
+                pieces.op(2)
+                Signed_shape(pieces.Takes(
+                    .takes = ""
+
+                    .gives =
+                        "{pieces.anythings(one.count)}w"
+                ))
+                pieces.empty
+            )
+            so_far
+            pieces.empty
+        )
+    )
+    answers = all.fold(pieces.empty, (so_far, at, one) -> {
+        here =
+            Env(.level = deepest.level - 1 - at, ...deepest)
+        pieces.three(
+            so_far
+            pieces.end
+            one_answer(
+                here
+                one
+                gets_next
+                waits
+                why
+                again.level
+            )
+        )
+    })
+    pieces.All((
+        0 = first
+        1 = pieces.any_block
+        2 = pieces.wasm("loop")
+        3 = starts
+        4 = goes_on
+        5 = answers
+        6 = pieces.end
+        7 = pieces.stop
+        8 = pieces.end
+    ))
+}
+
+# The values of the effect are on the stack, and what waits above
+# them.
+one_answer = (env, one, gets_next, waits, why, again) -> {
+    first = env.next
+    count = one.count
+    later = under(Env(.next = first + count, ...env))
+    kept_values = pieces.times(count, 0).change((at, _) ->
+        Keep(first + count - 1 - at)
+    )
+    pieces.All((
+        0  = pieces.new(pieces.Paused)
+        1  = Keep(waits)
+        2  = pieces.All(kept_values)
+        3  = pieces.any_block
+        4  = answer(later, one, first, Reasoned(env.level))
+        5  = Keep(gets_next)
+        6  = pieces.no_failure
+        7  = Keep(why)
+        8  = leave(later, again)
+        9  = pieces.end
+        10 = Keep(why)
+        11 = leave(env, again)
+    ))
+}
+
+# Who answers: a function value in the program, or the world
+# outside.
+By: {
+    By_arms(Code)
+    By_world(
+        .symbol    -> Symbol
+        .signature -> syntax.Signature
+    )
+}
+
+export Asked: (
+    .file  -> String
+    .name  -> String
+    .count -> Int
+    .by    -> By
+)
+
 # The arm that takes what is in this local. An arm for all that is
 # left comes last, wherever it is written.
 arms = (env, all, slot, miss, otherwise) -> {
@@ -1284,25 +1760,18 @@ arms = (env, all, slot, miss, otherwise) -> {
 }
 
 takes_rest = arm -> match arm.choices(0) {
-    ? -> ()
-
-    first -> match pattern_in(first).takes {
-        syntax.Any         -> ()
-        syntax.Named_as(_) -> ()
-        ...                -> ?
-    }
+    first -> all_fit(first)?
+    ?     -> ()
 }
 
-# A `match` asks for one value, so an arm has one pattern for it.
-pattern_in = patterns -> match patterns(0) {
-    pattern -> pattern
-    ?       -> any
+all_fit = patterns -> {
+    some = patterns.pick((_, one) -> match one.takes {
+        syntax.Any         -> ?
+        syntax.Named_as(_) -> ?
+        ...                -> ()
+    })
+    some.len == 0?
 }
-
-any = syntax.Pattern(
-    .span  = source.Span(.file = 0, .start = 0, .stop = 0)
-    .takes = syntax.Any
-)
 
 last_arm = (env, last, slot, miss, otherwise) ->
     match last.take {
@@ -1310,7 +1779,7 @@ last_arm = (env, last, slot, miss, otherwise) ->
             arm = row.value
             bound = match arm.choices(0) {
                 first ->
-                    bind(env, pattern_in(first), slot, Out)
+                    bind_all(env, first, slot, Out)
 
                 ? -> Bound(.code = pieces.empty, .env = env)
             }
@@ -1326,7 +1795,7 @@ last_arm = (env, last, slot, miss, otherwise) ->
 one_arm = (env, arm, slot, miss) -> {
     in_ = under(env)
     bound = if arm.choices.len == 1
-        then bind(
+        then bind_all(
             in_
             first_choice(arm.choices)
             slot
@@ -1342,15 +1811,17 @@ one_arm = (env, arm, slot, miss) -> {
     ))
 }
 
+Patterns: (Int -> syntax.Pattern ?)
+
 first_choice = choices -> match choices(0) {
-    patterns -> pattern_in(patterns)
-    ?        -> any
+    patterns -> Patterns(patterns)
+    ?        -> Patterns(())
 }
 
 # `Card(n) | Cash(n) -> ..`: whichever fits puts its names in the
 # same locals.
 any_of = (env, choices, slot, failing) -> {
-    sample = bind(
+    sample = bind_all(
         env
         first_choice(choices)
         slot
@@ -1364,10 +1835,15 @@ any_of = (env, choices, slot, failing) -> {
     tried = choices.fold(
         pieces.empty
         (so_far, at, patterns) -> {
-            one = pattern_in(patterns)
+            one = Patterns(patterns)
             pieces.two(so_far, if at + 1 == choices.len
                 then copied(
-                    bind(body, one, slot, Quiet(failing))
+                    bind_all(
+                        body
+                        one
+                        slot
+                        Quiet(failing)
+                    )
                     new_names
                     env.next
                 )
@@ -1398,12 +1874,12 @@ any_of = (env, choices, slot, failing) -> {
     )
 }
 
-tried_one = (env, pattern, slot, names, first) -> {
+tried_one = (env, patterns, slot, names, first) -> {
     in_ = under(env)
     pieces.four(
         pieces.plain_block
         copied(
-            bind(in_, pattern, slot, Quiet(env.level))
+            bind_all(in_, patterns, slot, Quiet(env.level))
             names
             first
         )
@@ -1512,49 +1988,70 @@ bind_choice = (env, pattern, of, slot, miss) ->
             }
         }
 
-        program.A_type(type) -> match of.holds {
-            Some(inner_one) -> and_then(
-                is_type(env, type, slot, miss)
-                bind(env, inner_one, slot, miss)
-            )
+        program.A_type(type) ->
+            match program.made_of(env.program, type) {
+                made ->
+                    bind_type(
+                        env
+                        type
+                        made
+                        of
+                        slot
+                        miss
+                    )
 
-            None -> Bound(
-                .code = is_type(env, type, slot, miss)
-                .env  = env
-            )
-        }
+                ? -> not_bound(env, pattern, "this type")
+            }
 
         ... -> not_bound(env, pattern, "this name")
         ?   -> not_bound(env, pattern, "this name")
     }
 
-is_type = (env, type, slot, miss) ->
-    match labels_in(env, type) {
-        labels -> is_number(
-            env
-            Layout_at(
-                .is = Of_type(
-                    .file = type.file
-                    .name = type.name
-                )
+# A type that only has another name for something can't be told
+# from it.
+bind_type = (env, type, made, of, slot, miss) -> {
+    is_bare = if made.labels.len == 0 then Yes else No
+    has_layout = if made.is_choice == Yes
+        or is_bare == Yes
+        and made.has_core == Yes
+        and made.fills.len == 0
+        then No
+        else Yes
+    layout = Layout_at(
+        .is = Of_type(.file = type.file, .name = type.name)
+        .labels = all_keys(made)
+    )
+    test_of = match has_layout {
+        No -> pieces.empty
 
-                .labels = keys(sorted(labels))
-            )
-            slot
-            miss
-        )
-
-        ? -> pieces.empty
+        Yes -> tested(env, miss, pieces.four(
+            pieces.get(slot)
+            helper("layout")
+            layout
+            pieces.wasm("i32.ne")
+        ))
     }
+    match of.holds {
+        None -> Bound(.code = test_of, .env = env)
 
-declared_as = (env, type) -> {
-    file = env.program.files(type.file)?
-    file.types(type.name)?
-}
-
-labels_in = (env, type) -> {
-    declared = declared_as(env, type)?
-    labels_of(declared.holds)?
+        Some(inside_one) -> and_then(
+            test_of
+            if is_bare == Yes
+                and has_layout == Yes
+                and made.has_core == Yes
+                then bind_part(
+                    env
+                    pieces.three(
+                        pieces.get(slot)
+                        pieces.cast(pieces.Fields(1))
+                        pieces.field(pieces.Fields(1), 1)
+                    )
+                    inside_one
+                    miss
+                )
+                else bind(env, inside_one, slot, miss)
+        )
+    }
 }
 
 # What the code gives gets a local of its own, if the pattern asks
@@ -1616,7 +2113,8 @@ found_at = (env, key, slot, miss) -> match key {
     syntax.At_text(words) ->
         row_at(env, pieces.text(words), slot, miss)
 
-    syntax.At_core -> pieces.stop
+    syntax.At_core ->
+        pieces.two(pieces.get(slot), helper("core"))
 }
 
 row_at = (env, key, slot, miss) -> pieces.three(
@@ -1634,7 +2132,7 @@ row_at = (env, key, slot, miss) -> pieces.three(
 has_only = (bound, count, slot, miss) ->
     and_then(bound.code, Bound(
         .code = tested(bound.env, miss, pieces.All((
-            0 = pieces.get(slot)
+            0 = pieces.two(pieces.get(slot), helper("rows"))
             1 = pieces.call(pieces.runtime("size"))
             2 = helper("unbox")
             3 = pieces.large(count)
@@ -1646,8 +2144,10 @@ has_only = (bound, count, slot, miss) ->
 
 # the rows that the other patterns don't name
 without = (bound, rows, name, slot) -> {
-    code = rows.fold(pieces.get(slot), (so_far, _, one) ->
-        pieces.three(
+    start = pieces.two(pieces.get(slot), helper("rows"))
+    code = rows.fold(
+        start
+        (so_far, _, one) -> pieces.three(
             so_far
             match one.key {
                 syntax.At_amount(digits) ->

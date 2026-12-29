@@ -376,11 +376,16 @@ numbers_byte = n -> if n >= 0 and n < 256
     else "a byte is a whole number from 0 to 255"?
 
 # a number as a text
-show = n -> if n < 0 then "-{digits(0 - n)}" else digits(n)
+show = n -> if n < 0 then "-{digits(n)}" else digits(0 - n)
 
-digits = n -> if n < 10
-    then Sign_of!(48 + n)
-    else "{digits(n // 10)}{digits(n % 10)}"
+# The digits of a number below 0, since there is one more of those.
+digits = n -> if n > 0 - 10
+    then Sign_of!(48 - n)
+    else long(n, n % 10)
+
+long = (n, last) -> if last == 0
+    then "{digits(n // 10)}0"
+    else "{digits(n // 10 + 1)}{digits(last - 10)}"
 
 # --- bytes
 

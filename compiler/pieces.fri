@@ -19,10 +19,14 @@ export Shape: {
     Octets
     # A function, by what it takes and gives. Each value is one
     # letter: `a` is anything, `i` a small number, `l` a whole one,
-    # `t` a text and `o` a ref to `Octets`.
+    # `t` a text, `o` a ref to `Octets` and `w` one to `Waits`.
     Takes(.takes -> String, .gives -> String)
     # a function value that takes so many values
     Closure(Int)
+    # a function that waits to go on, and one that stands where
+    # anything can
+    Waits
+    Paused
     # the same with what it uses from around it
     Captures(.arity -> Int, .count -> Int)
 }
@@ -35,6 +39,12 @@ export Symbol: {
     Wrapped(.file -> String, .name -> String)
     # a function inside another one
     Lambda(.file -> String, .id -> Int)
+    # the arms of a `match` for one effect
+    Answer(.file -> String, .id -> Int, .effect -> String)
+    # Asks an effect of the world outside that is answered in the
+    # program, and runs `main` to answer the rest.
+    Performs(.file -> String, .name -> String)
+    Runs(String)
     # what a type fills in under a label, from the whole value
     Fill_of(
         .file  -> String
@@ -87,6 +97,11 @@ export Code: {
         .name -> String
     )
     Layout_at(.is -> Layout, .labels -> Int -> String ?)
+    # A function of the world outside. `Function_at` is the one
+    # that asks the program first.
+    World_at(Symbol)
+    # the number of an effect, which takes so many values
+    Tag_at(.file -> String, .name -> String, .count -> Int)
     # a function value that stands right here
     Inner(Func)
     # what can't become wasm yet
@@ -213,6 +228,9 @@ export stop = op(0)
 export end = op(11)
 export throw = Raw(octets((0 = 8, 1 = 0)))
 
+# where a failure would be
+export no_failure = Raw(octets((0 = 208, 1 = 113)))
+
 export any_block = Raw(octets((0 = 2, 1 = 110)))
 export plain_block = Raw(octets((0 = 2, 1 = 64)))
 
@@ -329,6 +347,7 @@ Codes: (String -> Bytes ?)
 
 codes = Codes((
     "stop"     = one(0)
+    "loop"     = octets((0 = 3, 1 = 64))
     "if"       = octets((0 = 4, 1 = 64))
     "if_i32"   = octets((0 = 4, 1 = 127))
     "if_i64"   = octets((0 = 4, 1 = 126))

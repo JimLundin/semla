@@ -1,7 +1,7 @@
 # The files of a program, and what each name in them stands for.
 from file import Read!
 import parser
-from source import Maybe, None, Some, from_text
+from source import Answer, Maybe, No, Yes, None, Some, from_text
 from syntax import Expr, Fill, Name, Signature, Type
 import syntax
 
@@ -219,8 +219,177 @@ takes = value -> match value.it {
 
 export choices_of = type -> match type.is {
     syntax.Choices(all) -> all.own
-    ...                 -> ()
+
+    syntax.Rows(rows) ->
+        rows.puts_in.fold(no_choices, new_choices)
+
+    ... -> no_choices
 }
+
+Choices: (Int -> syntax.Choice ?)
+
+# `(...{ Red, Green }, .name = ..)` has choices of its own too.
+new_choices = (all, _, type) -> match type.is {
+    syntax.Choices(more) ->
+        more.own.fold(all, (so_far, _, one) ->
+            Choices(so_far.put(so_far.len, one))
+        )
+
+    ... -> all
+}
+
+no_choices = Choices(())
+
+# --- what a type is made of
+
+# A label that a value keeps, and the file where it is written.
+export Kept: (.label -> syntax.Label, .home -> String)
+
+export Labels: (String -> Kept ?)
+
+# The type that a label is filled in by.
+export Owner: (.file -> String, .type -> String)
+
+# A type with all that it takes in after `...`.
+export Made: (
+    .labels -> Labels
+    .fills  -> String -> Owner ?
+    # Whether it is something else too: a map, a text, a number or
+    # a choice of another type.
+    .has_core -> Answer
+    # whether that is a map
+    .has_rows -> Answer
+    # whether it is new choices, which know their type themselves
+    .is_choice -> Answer
+)
+
+export in_order = (labels, home) ->
+    labels.fold(Labels(()), (all, _, one) ->
+        all.put(
+            one.name.name
+            Kept(.label = one, .home = home)
+        )
+    )
+
+export made_of = (program, of) -> {
+    file = program.files(of.file)?
+    declared = file.types(of.name)?
+    fills = declared.fills.fold((), (all, _, one) ->
+        all.put(
+            one.name.name
+            Owner(.file = of.file, .type = of.name)
+        )
+    )
+    start = Made(
+        .labels    = Labels(())
+        .fills     = fills
+        .has_core  = No
+        .has_rows  = No
+        .is_choice = No
+    )
+    whole = match declared.holds.is {
+        syntax.Product(labels) ->
+            Made(
+                .labels = in_order(labels, of.file)
+                ...start
+            )
+
+        syntax.Rows(rows) -> {
+            with_labels = Made(
+                .labels = in_order(rows.labels, of.file)
+                ...start
+            )
+            all = rows.puts_in.fold(
+                with_labels
+                (so_far, _, one) ->
+                    taking_in(program, file, so_far, one)
+            )
+            if rows.written.len > 0 or is_open(rows.open)
+                then with_rows(all)
+                else all
+        }
+
+        ... ->
+            taking_in(program, file, start, declared.holds)
+    }
+    # what is filled in is no part of a value
+    kept = without_filled(whole)
+    if whole.is_choice == Yes
+        and kept.len == 0
+        and whole.has_core == No
+        then Made(.labels = kept, ...whole)
+        else Made(
+            .labels = kept
+
+            .has_core = if whole.is_choice == Yes
+                then Yes
+                else whole.has_core
+
+            .is_choice = No
+            ...whole
+        )
+}
+
+without_filled = made ->
+    Labels(made.labels.pick((name, _) ->
+        not has(made.fills, name)?
+    ))
+
+export has = (map, key) -> {
+    _ = map(key)?
+    ()
+}
+
+is_open = type -> match type {
+    Some(_) -> ()
+    None    -> ?
+}
+
+with_core = made -> Made(.has_core = Yes, ...made)
+with_rows = made ->
+    Made(.has_core = Yes, .has_rows = Yes, ...made)
+
+# What it has already wins.
+taking_in = (program, file, made, type) -> match type.is {
+    syntax.Choices(all) -> if all.puts_in.len == 0
+        then Made(.is_choice = Yes, ...made)
+        else with_core(made)
+
+    syntax.Mapping(_) -> with_rows(made)
+
+    syntax.Named(named) ->
+        match type_at(program, file, named.path) {
+            other -> Made(
+                .labels = Labels((
+                    ...other.labels
+                    ...made.labels
+                ))
+
+                .fills = (...other.fills, ...made.fills)
+
+                .has_core = if other.has_core == Yes
+                    or other.is_choice == Yes
+                    then Yes
+                    else made.has_core
+
+                .has_rows = if other.has_rows == Yes
+                    then Yes
+                    else made.has_rows
+
+                ...made
+            )
+
+            ? -> made
+        }
+
+    ... -> with_core(made)
+}
+
+type_at = (program, file, path) ->
+    match meaning_of(program, file, path)? {
+        A_type(of) -> made_of(program, of)?
+        ...        -> ?
+    }
 
 # What a path stands for in this file.
 export meaning_of = (program, file, path) ->

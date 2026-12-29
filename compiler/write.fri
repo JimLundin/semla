@@ -1,6 +1,8 @@
 # The bytes of a wasm file, from pieces that all have a number.
 import emit
-from link import State, choice_key, fail_shape, signature
+from link import State, choice_key, effect_shape, fail_shape
+from link import signature, tag_key
+from program import has
 import pieces
 from pieces import count, no_bytes, octet, octets, together
 
@@ -21,9 +23,24 @@ in_order = map ->
 shape_at = (state, shape) -> state.shapes(shape) or 0
 
 function_at = (state, symbol) -> match symbol {
-    pieces.Outside(_) -> state.outside(symbol) or 0
-    ... -> (state.numbers(symbol) or 0) + state.outside.len
+    pieces.Outside(of) -> if has(
+        state.tags
+        tag_key(of.file, of.name)
+    )
+        then own_at(
+            state
+            pieces.Performs(
+                .file = of.file
+                .name = of.name
+            )
+        )
+        else state.outside(symbol) or 0
+
+    ... -> own_at(state, symbol)
 }
+
+own_at = (state, symbol) ->
+    (state.numbers(symbol) or 0) + state.outside.len
 
 # --- types
 
@@ -34,6 +51,8 @@ held = (state, letters) -> {
         "i" -> octet(127)
         "l" -> octet(126)
         "t" -> octet(103)
+
+        "w" -> octet(99).add(pieces.signed(shape_at(state, pieces.Waits)))
 
         "o" -> octet(99).add(pieces.signed(shape_at(
             state
@@ -87,6 +106,13 @@ written = (state, shape) -> match shape {
         octet(96).add(takes).add(gives)
     }
 
+    pieces.Waits -> octet(93)
+        .add(pieces.signed(shape_at(state, function_of(0))))
+
+    pieces.Paused -> octet(95).add(many((0 = octet(99)
+        .add(pieces.signed(shape_at(state, pieces.Waits)))
+        .add(octet(0)))))
+
     pieces.Closure(arity) ->
         open.add(many((0 = function_field(state, arity))))
 
@@ -136,6 +162,15 @@ code = (state, piece) -> match piece {
             layout -> layout.number
             ?      -> 0
         })
+
+    pieces.World_at(symbol) ->
+        count(state.outside(symbol) or 0)
+
+    pieces.Tag_at(of) ->
+        match state.tags(tag_key(of.file, of.name)) {
+            tag -> count(tag.number)
+            ?   -> count(0)
+        }
 
     pieces.Refused(_) -> octet(0)
 }
@@ -195,7 +230,6 @@ export file = (state, main) -> {
     values = in_list(state.values).change((_, symbol) ->
         count(function_at(state, symbol))
     )
-    tag = octet(0).add(count(shape_at(state, fail_shape)))
     together((
         0 = octets((
             0 = 0
@@ -211,7 +245,7 @@ export file = (state, main) -> {
         1 = section(1, no_bytes, types)
         2 = section(2, no_bytes, imports)
         3 = section(3, no_bytes, signatures)
-        4 = section(13, no_bytes, (0 = tag))
+        4 = section(13, no_bytes, tags(state))
         5 = section(14, octet(0), texts)
         6 = section(6, no_bytes, globals)
         7 = section(7, no_bytes, exports(state, main))
@@ -225,11 +259,22 @@ export file = (state, main) -> {
     ))
 }
 
+tags = state -> {
+    first = octet(0).add(count(shape_at(state, fail_shape)))
+    state.tags.fold((0 = first), (all, _, one) -> all.put(
+        one.number
+        octet(0).add(count(shape_at(
+            state
+            effect_shape(one.count)
+        )))
+    ))
+}
+
 exports = (state, main) -> (
     0 = exported(
         state
         "main"
-        pieces.Top(.file = main, .name = "main")
+        start_of(state, main)
     )
 
     1 = exported(
@@ -246,6 +291,14 @@ exports = (state, main) -> (
 
     3 = name("fail").add(octets((0 = 4, 1 = 0)))
 )
+
+start_of = (state, main) -> {
+    symbol = pieces.Runs(main)
+    match state.numbers(symbol) {
+        _ -> symbol
+        ? -> pieces.Top(.file = main, .name = "main")
+    }
+}
 
 exported = (state, outside, symbol) -> name(outside)
     .add(octet(0))
