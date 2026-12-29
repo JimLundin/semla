@@ -1,0 +1,40 @@
+from terminal import Print!
+
+Change(Item): (.before -> Item, .after -> Item)
+
+Tree(Item): {
+    Leaf
+    Node(
+        .left  -> Tree(Item)
+        .item  -> Item
+        .right -> Tree(Item)
+    )
+}
+
+all = (tree, start, join) -> match tree {
+    Leaf -> start
+
+    Node(.left = left, .item = item, .right = right) ->
+        all(right, join(all(left, start, join), item), join)
+}
+
+one = item ->
+    Node(.left = Leaf, .item = item, .right = Leaf)
+
+export main = () -> {
+    tree = Node(
+        .left  = one(Change(.before = 1, .after = 3))
+        .item  = Change(.before = 2, .after = 9)
+        .right = Leaf
+    )
+    sum = all(tree, 0, (sum, change) ->
+        sum + change.after - change.before
+    )
+    Print!("{sum}")
+    menus = Change(
+        .before = ("tea" = 1)
+        .after  = ("tea" = 2, "pie" = 3)
+    )
+    pie = menus.after("pie") or 0
+    Print!("{pie}")
+}

@@ -1,17 +1,16 @@
-// A point times a number is a point, but a point times a point is a number.
+# A point times a number is a point, but a point times a point is a number.
 from terminal import Print!
 
 export Point: (
-    .x => Number
-    .y => Number
-) with {
-    p.times(n: Number) =>
-        Point(.x => p.x * n, .y => p.y * n)
-    p.times(q: Point) => p.x * q.x + p.y * q.y
-}
+    .x -> Number
+    .y -> Number
 
-export main = () => {
-    p = Point(.x => 1, .y => 2)
+    .times = n -> Point(.x = .x * n, .y = .y * n)
+    .dot   = q -> .x * q.x + .y * q.y
+)
+
+export main = () -> {
+    p = Point(.x = 1, .y = 2)
     q = p.times(3)
-    Print!("{q.x} {q.y} {p.times(q)}")
+    Print!("{q.x} {q.y} {p.dot(q)}")
 }

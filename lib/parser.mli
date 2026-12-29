@@ -2,7 +2,7 @@
 
 open Syntax
 
-(** What stands after a [=] or a [=>] that has a value on its right: up to but not including the token [stop]. *)
+(** What stands after a [=] or a [->] that has a value on its right: up to but not including the token [stop]. *)
 type body = { opener : int; stop : int }
 
 (** An [if], as places in the list of tokens. *)
@@ -15,9 +15,10 @@ type question = {
 type marks = {
   tight_before : bool array;  (** no space before this token, such as the [(] of a call *)
   tight_after : bool array;
-  spare : bool array;  (** brackets that say nothing, as in [(line) => ..] *)
+  spare : bool array;  (** brackets that say nothing, as in [(line) -> ..] *)
   mutable questions : question list;
   mutable bodies : body list;
+  mutable fills : int list;  (** where the rows start that a type fills in *)
 }
 
 type parsed = { items : item list; lexed : Lexer.t; layout : Layout.t; marks : marks }

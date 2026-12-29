@@ -1,4 +1,4 @@
-// A task list that takes typed commands.
+# A task list that takes typed commands.
 from terminal import Print!
 
 Progress: {
@@ -7,72 +7,74 @@ Progress: {
 }
 
 Task: (
-    .id       => Int
-    .title    => String
-    .progress => Progress = Todo
-) with {
-    task.show() => {
-        mark = if task.progress == Done then "x" else " "
-        "[{mark}] {task.id} {task.title}"
+    .id       -> Int
+    .title    -> String
+    .progress -> Progress = Todo
+
+    .show = {
+        mark = if .progress == Done then "x" else " "
+        "[{mark}] {.id} {.title}"
     }
-}
+)
 
 State: (
-    .tasks => (Int => Task ?)
-    .next  => Int
-) with {
-    state.add(title) => {
+    .tasks -> Int -> Task ?
+    .next  -> Int
+
+    .add = title -> {
         task = Task(
-            .id    => state.next
-            .title => title
+            .id    = .next
+            .title = title
         )
         State(
-            .tasks => state.tasks.put(
-                state.next
+            .tasks = .tasks.put(
+                .next
                 task
             )
-            .next => state.next + 1
+
+            .next = .next + 1
         )
     }
 
-    state.finish(id) => {
+    .finish = id -> {
         known =
-            state.tasks.pick((_, task) => task.id == id?)
-        known.len() > 0 or "there is no task {id}"?
-        tasks = state.tasks.change((_, task) =>
+            .tasks.pick((_, task) -> task.id == id?)
+        known.len > 0 or "there is no task {id}"?
+        tasks = .tasks.change((_, task) ->
             if task.id == id
-            then Task(.progress => Done, ...task)
+            then Task(.progress = Done, ...task)
             else task
         )
-        State(.tasks => tasks, ...state)
+        State(.tasks = tasks, ...this)
     }
 
-    state.run(command) => match command {
-        Add(title) => state.add(title)
-        Finish(id) => state.finish(id)?
-        Show => {
-            state.tasks.each!((_, task) =>
-                Print!(task.show())
+    .run = command -> match command {
+        Add(title) -> .add(title)
+        Finish(id) -> .finish(id)?
+
+        Show -> {
+            .tasks.each!((_, task) ->
+                Print!(task.show)
             )
-            state
+            this
         }
     }
 
-    state.step(line) => {
+    .step = line -> {
         command = read_command(line)?
-        state.run!(command)?
+        .run!(command)?
     }
 
-    state.run_all(lines) => lines.fold!(
-        state
-        (now, _, line) => match now.step!(line) {
-            problem? => {
+    .run_all = lines -> lines.fold!(
+        this
+        (now, _, line) -> match now.step!(line) {
+            problem? -> {
                 Print!(problem)
                 now
             }
         }
     )
-}
+)
 
 Command: {
     Add(String)
@@ -80,38 +82,40 @@ Command: {
     Show
 }
 
-read_command = line => {
+read_command = line -> {
     words = line.split(" ")
     rest = words.skip(1).join(" ")
-    name = words.first() or ""
+    name = words.first or ""
     match name {
-        "add" =>
+        "add" ->
             if rest == ""
             then "add needs a title"?
             else Add(rest)
-        "done" => {
-            id = rest.to_int()?
+
+        "done" -> {
+            id = rest.to_int?
             Finish(id)
         }
-        "show" => Show
-        ... => "I don't know {name}"?
+
+        "show" -> Show
+        ...    -> "I don't know {name}"?
     }
 }
 
-export main = () => {
+export main = () -> {
     lines = (
-        0 => "add buy milk"
-        1 => "add call Ann"
-        2 => "done 1"
-        3 => "done 9"
-        4 => "done x"
-        5 => "fly"
-        6 => "add"
-        7 => "show"
+        0 = "add buy milk"
+        1 = "add call Ann"
+        2 = "done 1"
+        3 = "done 9"
+        4 = "done x"
+        5 = "fly"
+        6 = "add"
+        7 = "show"
     )
     _ = State(
-        .tasks => ()
-        .next  => 1
+        .tasks = ()
+        .next  = 1
     ).run_all!(lines)
     ()
 }

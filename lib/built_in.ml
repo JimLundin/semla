@@ -39,7 +39,7 @@ let call (f : Program.built_in) arguments =
   match (f, arguments) with
   | Len, [ t ] -> whole (Source.signs (text t))
   | Split, [ _; mark ] when text mark = "" ->
-      raise (Wrong { message = "a text can't be split at nothing"; help = Some "use `chars()`" })
+      raise (Wrong { message = "a text can't be split at nothing"; help = Some "use `.chars`" })
   | Split, [ t; mark ] -> numbered (List.map (fun part -> Text part) (split (text t) (text mark)))
   | Chars, [ t ] -> numbered (List.map (fun sign -> Text sign) (signs (text t) 0))
   | Contains, [ t; part ] -> if find (text t) (text part) 0 = None then raise (Failed nothing) else nothing
@@ -51,9 +51,26 @@ let call (f : Program.built_in) arguments =
       match Number.read (text t) with
       | Some n -> Number n
       | None -> fail (Printf.sprintf "\"%s\" is not a number" (text t)))
-  | (Divide | Remainder), [ _; by ] when Q.sign (number by) = 0 -> fail "divided by zero"
-  | Divide, [ a; b ] -> Number (Q.div (number a) (number b))
-  | Remainder, [ a; b ] -> Number (Number.remainder (number a) (number b))
+  | Code, [ t ] -> (
+      match text t with
+      | "" -> fail "an empty text has no first sign"
+      | t -> whole (Uchar.to_int (Uchar.utf_decode_uchar (String.get_utf_8_uchar t 0))))
+  | Char, [ n ] ->
+      let n = number n in
+      if Number.is_whole n && Q.sign n >= 0 && Q.compare n (Q.of_int 0x10FFFF) <= 0 && Uchar.is_valid (Q.to_int n) then (
+        let sign = Buffer.create 4 in
+        Buffer.add_utf_8_uchar sign (Uchar.of_int (Q.to_int n));
+        Text (Buffer.contents sign))
+      else fail (Printf.sprintf "no sign has the number %s" (Number.show n))
+  | Byte, [ n ] ->
+      let n = number n in
+      if Number.is_whole n && Q.sign n >= 0 && Q.compare n (Q.of_int 255) <= 0 then
+        Bytes (String.make 1 (Char.chr (Q.to_int n)))
+      else fail "a byte is a whole number from 0 to 255"
+  | To_bytes, [ t ] -> Bytes (text t)
+  | Bytes_len, [ b ] -> whole (String.length (bytes b))
+  | Bytes_add, [ a; b ] -> Bytes (bytes a ^ bytes b)
+  | To_text, [ b ] -> if String.is_valid_utf_8 (bytes b) then Text (bytes b) else fail "these bytes are no text"
   | Round, [ n ] -> Number (Number.round (number n))
   | Take, [ map ] -> take map
   | Put, [ map; key; value ] -> with_rows map (Rows.add key value (rows map))

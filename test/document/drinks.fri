@@ -1,21 +1,31 @@
-// drinks.fri
+# drinks.fri
 import json
 from terminal import Print!
 
-Size: {
-    Small
-    Large
-} with {
-    Small.text() => "\"small\""
-    Large.text() => "\"large\""
-}
+Size: (
+    ...{
+        Small
+        Large
+    }
 
-export main = () => {
+    .text = match this {
+        Small -> "\"small\""
+        Large -> "\"large\""
+    }
+)
+
+Price: (
+    ...Number
+
+    .text = "{this}"
+)
+
+export main = () -> {
     sizes = (
-        "ann" => Small
-        "bo"  => Large
+        "ann" = Small
+        "bo"  = Large
     )
-    prices = ("tea" => 20)
+    prices = ("tea" = Price(20))
     Print!(json.object(sizes))
     Print!(json.object(prices))
     Print!(json.write(Small))

@@ -86,4 +86,10 @@ let find_sent c caller (call : expr) called bad =
             let t = if holds t bad then bad else t in
             Some (find c caller e t, t)
         | _ -> None)
+  | Access (value, _) -> (
+      match called.takes with
+      | [ t ] when contains t bad ->
+          let bad = if holds t bad then bad else t in
+          Some (find c caller value bad, bad)
+      | _ -> None)
   | _ -> None

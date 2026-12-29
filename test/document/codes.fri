@@ -1,0 +1,39 @@
+from terminal import Print!
+
+# ten is 1010 when it is written with only 0 and 1
+in_twos = n ->
+    if n < 2
+    then "{n}"
+    else "{in_twos(n // 2)}{n % 2}"
+
+# a small letter some steps further on, and "z" goes on with "a"
+moved_letter = (sign, steps) -> {
+    code = sign.code or 0
+    place = (code - 97 + steps) % 26
+    if code < 97 or code > 122
+    then sign
+    else (place + 97).char or sign
+}
+
+moved = (text, steps) -> text
+    .chars
+    .change((_, sign) -> moved_letter(sign, steps))
+    .join("")
+
+show = work -> match work() {
+    answer -> Print!("{answer}")
+    why?   -> Print!("no: {why}")
+}
+
+export main = () -> {
+    Print!(in_twos(10))
+    secret = moved("hey zoe!", 3)
+    Print!(secret)
+    Print!(moved(secret, -3))
+    Print!("{-7 // 3} {-7 % 3}, {7 // -3} {7 % -3}")
+    Print!("{7.5 // 2} {7.5 % 2}")
+    show!(() -> "".code?)
+    show!(() -> "å".code?)
+    show!(() -> 229.char?)
+    show!(() -> 55296.char?)
+}

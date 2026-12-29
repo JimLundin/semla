@@ -19,7 +19,7 @@ let format name source =
   match (Format.format source, tree source) with
   | Ok formatted, Some before ->
       if tree formatted <> Some before then fail name "this means something else" source formatted;
-      (* `#` only stands in the comments that this test adds, or in raw texts, which never change *)
+      (* raw texts never change *)
       if count_of '#' formatted <> count_of '#' source then fail name "a comment got lost" source formatted;
       (match Format.format formatted with
       | Ok again when again = formatted -> ()
@@ -47,10 +47,10 @@ let disturb text =
         replace text at (after_spaces at) " "
     | 3 ->
         let at = pick (places '\n' text) in
-        replace text at at " // #"
+        replace text at at " # #"
     | _ ->
         let at = pick (places '\n' text) in
-        replace text at at "\n    // #"
+        replace text at at "\n    # #"
 
 let rec times n f x = if n = 0 then x else times (n - 1) f (f x)
 

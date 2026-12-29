@@ -1,0 +1,66 @@
+from terminal import Print!
+
+# asks a database that somebody else has opened
+Query!: String -> String ? String
+
+# the name stands in for a real connection
+Connection: (
+    .name -> String
+
+    .ask = sql -> {
+        Print!("  ask {sql}")
+        if sql == "bad"
+        then "the query failed"?
+        else "row from {.name}"
+    }
+
+    .close = () -> Print!("close {.name}")
+)
+
+open = name -> {
+    Print!("open {name}")
+    Connection(.name = name)
+}
+
+serve = (work, connection) -> match work!() {
+    Query!(sql) -> connection.ask!(sql)?
+}?
+
+run = work -> {
+    connection = open!("shop")
+    match serve!(work, connection) {
+        answer -> {
+            connection.close!()
+            answer
+        }
+
+        why? -> {
+            connection.close!()
+            why?
+        }
+    }
+}
+
+fine = () -> Query!("one")?
+
+halfway = () -> {
+    row = Query!("one")?
+    if row != "" then "the work failed"? else row
+}
+
+broken = () -> {
+    first = Query!("bad")?
+    second = Query!("two")?
+    "{first}, {second}"
+}
+
+show = work -> match run!(work) {
+    answer -> Print!("= {answer}")
+    why?   -> Print!("? {why}")
+}
+
+export main = () -> {
+    show!(fine)
+    show!(halfway)
+    show!(broken)
+}

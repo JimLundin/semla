@@ -1,19 +1,19 @@
-// A drawing with layers, shapes and groups of shapes.
+# A drawing with layers, shapes and groups of shapes.
 from terminal import Print!
 
 Drawing: (
-    .title  => String
-    .layers => (Int => Layer ?)
-) with {
-    drawing.on_layer(name, step) => {
-        layers = drawing.layers.change((_, layer) =>
+    .title  -> String
+    .layers -> Int -> Layer ?
+
+    .on_layer = (name, step) -> {
+        layers = .layers.change((_, layer) ->
             if layer.name == name
             then layer.change(step)
             else layer
         )
-        Drawing(.layers => layers, ...drawing)
+        Drawing(.layers = layers, ...this)
     }
-}
+)
 
 Sight: {
     Shown
@@ -21,159 +21,176 @@ Sight: {
 }
 
 Layer: (
-    .name   => String
-    .sight  => Sight = Shown
-    .shapes => (Int => Shape ?)
-) with {
-    layer.change(step) => Layer(
-        .shapes =>
-            layer.shapes.change((_, item) => step(item))
-        ...layer
-    )
-}
+    .name   -> String
+    .sight  -> Sight = Shown
+    .shapes -> Int -> Shape ?
 
-Shape: {
-    Circle(
-        .center => Point
-        .radius => Number
-        .style => Style
+    .change = step -> Layer(
+        .shapes =
+            .shapes.change((_, item) -> step(item))
+
+        ...this
     )
-    Box(
-        .corner => Point
-        .width => Number
-        .height => Number
-        .style => Style
-    )
-    Label(
-        .at => Point
-        .says => String
-        .color => Color
-    )
-    Group(Int => Shape ?)
-} with {
-    // the same change for every kind of shape, also inside groups
-    shape.paint(color) => match shape {
-        Circle(circle) => Circle(
-            .style.fill => color
+)
+
+Shape: (
+    ...{
+        Circle(
+            .center -> Point
+            .radius -> Number
+            .style  -> Style
+        )
+        Box(
+            .corner -> Point
+            .width  -> Number
+            .height -> Number
+            .style  -> Style
+        )
+        Label(
+            .at    -> Point
+            .says  -> String
+            .color -> Color
+        )
+        Group(Int -> Shape ?)
+    }
+
+    # the same change for every kind of shape, also inside groups
+    .paint = color -> match this {
+        Circle(circle) -> Circle(
+            .style.fill = color
             ...circle
         )
-        Box(box) => Box(.style.fill => color, ...box)
-        Label(label) => Label(.color => color, ...label)
-        Group(shapes) => Group(shapes.change((_, inner) =>
+
+        Box(box)     -> Box(.style.fill = color, ...box)
+        Label(label) -> Label(.color = color, ...label)
+
+        Group(shapes) -> Group(shapes.change((_, inner) ->
             inner.paint(color)
         ))
     }
 
-    shape.thicken(by) => match shape {
-        Circle(circle) => Circle(
-            .style => circle.style.thicken(by)
+    .thicken = by -> match this {
+        Circle(circle) -> Circle(
+            .style = circle.style.thicken(by)
             ...circle
         )
-        Box(box) => Box(
-            .style => box.style.thicken(by)
+
+        Box(box) -> Box(
+            .style = box.style.thicken(by)
             ...box
         )
-        Label(_) => shape
-        Group(shapes) => Group(shapes.change((_, inner) =>
+
+        Label(_) -> this
+
+        Group(shapes) -> Group(shapes.change((_, inner) ->
             inner.thicken(by)
         ))
     }
 
-    Circle(circle).area() =>
-        3.14159 * circle.radius * circle.radius
-    Box(box).area() => box.width * box.height
-    Label(_).area() => 0
-    Group(shapes).area() => {
-        areas = shapes.change((_, inner) => inner.area())
-        areas.sum()
+    .area = match this {
+        Circle(circle) ->
+            3.14159 * circle.radius * circle.radius
+
+        Box(box) -> box.width * box.height
+        Label(_) -> 0
+
+        Group(shapes) -> {
+            areas = shapes.change((_, inner) -> inner.area)
+            areas.sum
+        }
     }
-}
+)
 
 Point: (
-    .x => Number
-    .y => Number
+    .x -> Number
+    .y -> Number
 )
 
 Style: (
-    .fill => Color
-    .border => (
-        .color => Color
-        .width => Number
-    )
-) with {
-    style.thicken(by) => Style(
-        .border.width => style.border.width + by
-        ...style
-    )
-}
+    .fill -> Color
 
-Color: (
-    .red   => Int
-    .green => Int
-    .blue  => Int
+    .border -> (
+        .color -> Color
+        .width -> Number
+    )
+
+    .thicken = by -> Style(
+        .border.width = .border.width + by
+        ...this
+    )
 )
 
-export main = () => {
+Color: (
+    .red   -> Int
+    .green -> Int
+    .blue  -> Int
+)
+
+export main = () -> {
     black = Color(
-        .red   => 0
-        .green => 0
-        .blue  => 0
+        .red   = 0
+        .green = 0
+        .blue  = 0
     )
     red = Color(
-        .red   => 255
-        .green => 0
-        .blue  => 0
+        .red   = 255
+        .green = 0
+        .blue  = 0
     )
     plain = Style(
-        .fill => black
-        .border => (
-            .color => black
-            .width => 1
+        .fill = black
+
+        .border = (
+            .color = black
+            .width = 1
         )
     )
     sun = Circle(
-        .center => Point(.x => 5, .y => 5)
-        .radius => 2
-        .style  => plain
+        .center = Point(.x = 5, .y = 5)
+        .radius = 2
+        .style  = plain
     )
     house = Group(
-        0 => Box(
-            .corner => Point(.x => 0, .y => 0)
-            .width  => 4
-            .height => 3
-            .style  => plain
+        0 = Box(
+            .corner = Point(.x = 0, .y = 0)
+            .width  = 4
+            .height = 3
+            .style  = plain
         )
-        1 => Label(
-            .at    => Point(.x => 1, .y => 1)
-            .says  => "home"
-            .color => black
+
+        1 = Label(
+            .at    = Point(.x = 1, .y = 1)
+            .says  = "home"
+            .color = black
         )
     )
     drawing = Drawing(
-        .title  => "Home"
-        .layers => (
-            0 => Layer(
-                .name   => "sky"
-                .shapes => (0 => sun)
+        .title = "Home"
+
+        .layers = (
+            0 = Layer(
+                .name   = "sky"
+                .shapes = (0 = sun)
             )
-            1 => Layer(
-                .name   => "ground"
-                .shapes => (0 => house)
+
+            1 = Layer(
+                .name   = "ground"
+                .shapes = (0 = house)
             )
         )
     )
     changed = drawing
         .on_layer(
             "ground"
-            shape => shape.paint(red)
+            shape -> shape.paint(red)
         )
         .on_layer(
             "sky"
-            shape => shape.thicken(2)
+            shape -> shape.thicken(2)
         )
-    changed.layers.each!((_, layer) =>
-        layer.shapes.each!((_, shape) =>
-            Print!("{layer.name}: {shape.area()} {shape:?}")
+    changed.layers.each!((_, layer) ->
+        layer.shapes.each!((_, shape) ->
+            Print!("{layer.name}: {shape.area} {shape:?}")
         )
     )
 }

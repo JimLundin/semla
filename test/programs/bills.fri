@@ -1,62 +1,71 @@
-// Shared bills: who paid what, and who owes whom.
+# Shared bills: who paid what, and who owes whom.
 from terminal import Print!
 
 Bill: (
-    .payer   => String
-    .amount  => Number
-    .sharers => (Int => String ?)
-) with {
-    // the payer gets the whole amount back, and everyone who shares owes a part
-    bill.changes() => {
-        share = bill.amount.divide(bill.sharers.len())?
+    .payer   -> String
+    .amount  -> Number
+    .sharers -> Int -> String ?
+
+    # the payer gets the whole amount back, and everyone who shares owes a part
+    .changes = {
+        share = .amount / .sharers.len?
         owe =
-            bill.sharers.build((i, name) => ().put(i + 1, (
-                .name => name
-                .by   => -share
+            .sharers.build((i, name) -> ().put(i + 1, (
+                .name = name
+                .by   = -share
             )))
         (
-            0 => (
-                .name => bill.payer
-                .by   => bill.amount
+            0 = (
+                .name = .payer
+                .by   = .amount
             )
+
             ...owe
         )
     }
-}
+)
 
-LineError: {
-    Shape(String)
-    Amount(String)
-    Nobody(String)
-} with {
-    Shape(line).explain() =>
-        "a line needs payer;amount;sharers: {line}"
-    Amount(written).explain() =>
-        "{written} is not an amount"
-    Nobody(line).explain() => "nobody shares {line}"
-}
+LineError: (
+    ...{
+        Shape(String)
+        Amount(String)
+        Nobody(String)
+    }
 
-// what each person is owed; below 0 means that they owe
-Balances: String => Number ? with {
-    owed.change(name, by) =>
-        owed.put(name, (owed(name) or 0) + by)
+    .explain = match this {
+        Shape(line) ->
+            "a line needs payer;amount;sharers: {line}"
 
-    // one payment at a time, from whoever owes most to whoever is owed most
-    owed.settle(step) => {
-        people = owed.build((name, sum) => ().put(name, (
-            .name => name
-            .sum  => sum
+        Amount(written) ->
+            "{written} is not an amount"
+
+        Nobody(line) -> "nobody shares {line}"
+    }
+)
+
+# what each person is owed; below 0 means that they owe
+Balances: (
+    ...String -> Number ?
+
+    .change = (name, by) ->
+        .put(name, (this(name) or 0) + by)
+
+    # one payment at a time, from whoever owes most to whoever is owed most
+    .settle = step -> {
+        people = .build((name, sum) -> ().put(name, (
+            .name = name
+            .sum  = sum
         )))
-        sorted = people.sort((a, b) => a.sum < b.sum?)
-        last = sorted.skip(sorted.len() - 1)
-        match last.first() {
-            high => {
-                low = sorted.first() or high
+        sorted = people.sort((a, b) -> a.sum < b.sum?)
+        last = sorted.skip(sorted.len - 1)
+        match last.first {
+            high -> {
+                low = sorted.first or high
                 amount =
                     if -low.sum < high.sum
                     then -low.sum
                     else high.sum
-                left = owed
+                left = this
                     .change(low.name, amount)
                     .change(high.name, -amount)
                 if high.sum == 0
@@ -64,70 +73,72 @@ Balances: String => Number ? with {
                 else left
                     .settle(step + 1)
                     .put(step, (
-                        .payer  => low.name
-                        .payee  => high.name
-                        .amount => amount
+                        .payer  = low.name
+                        .payee  = high.name
+                        .amount = amount
                     ))
             }
-            ? => ()
+
+            ? -> ()
         }
     }
-}
+)
 
-read_bill = line => {
-    (0 => payer, 1 => written, 2 => sharers) =
+read_bill = line -> {
+    (0 = payer, 1 = written, 2 = sharers) =
         line.split(";") or Shape(line)?
-    amount = written.to_number() or Amount(written)?
+    amount = written.to_number or Amount(written)?
     sharers != "" or Nobody(line)?
     Bill(
-        .payer   => payer
-        .amount  => amount
-        .sharers => sharers.split(",")
+        .payer   = payer
+        .amount  = amount
+        .sharers = sharers.split(",")
     )
 }
 
-balances = bills => {
-    owed = bills.fold((), (sums, _, bill) => {
-        changes = bill.changes()?
+balances = bills -> {
+    owed = bills.fold((), (sums, _, bill) -> {
+        changes = bill.changes?
         changes.fold(sums, add_part)
     })?
     Balances(owed)
 }
 
-add_part = (sums, _, part) => {
+add_part = (sums, _, part) -> {
     sum = sums(part.name) or 0
     sums.put(part.name, sum + part.by)
 }
 
-report = lines => {
-    bills = lines.change((_, item) => read_bill(item)?)?
+report = lines -> {
+    bills = lines.change((_, item) -> read_bill(item)?)?
     owed = balances(bills) or Nobody("a bill")?
-    sum = owed.sum()
-    owed.each!((name, owes) =>
+    sum = owed.sum
+    owed.each!((name, owes) ->
         Print!("{name}: {owes} or {owes.decimals(2)} kr")
     )
     Print!("sum {sum}")
     payments = owed.settle(0)
-    payments.each!((_, p) =>
+    payments.each!((_, p) ->
         Print!("{p.payer} pays {p.payee} {p.amount.decimals(2)} kr")
     )
 }
 
-export main = () => {
+export main = () -> {
     files = (
-        0 => (
-            0 => "Ann;100;Ann,Bo,Cia"
-            1 => "Bo;59.90;Ann,Bo"
-            2 => "Cia;0.1;Bo,Cia,Ann"
+        0 = (
+            0 = "Ann;100;Ann,Bo,Cia"
+            1 = "Bo;59.90;Ann,Bo"
+            2 = "Cia;0.1;Bo,Cia,Ann"
         )
-        1 => (0 => "Ann;ten;Bo")
-        2 => (0 => "Ann;10;")
-        3 => (0 => "Ann;10")
+
+        1 = (0 = "Ann;ten;Bo")
+        2 = (0 = "Ann;10;")
+        3 = (0 = "Ann;10")
     )
-    files.each!((_, item) => show!(item))
+    files.each!((_, item) -> show!(item))
 }
 
-show = lines => match report!(lines) {
-    ... => ()
-    problem? => Print!(problem.explain())
+show = lines -> match report!(lines) {
+    ...      -> ()
+    problem? -> Print!(problem.explain)
 }

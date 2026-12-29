@@ -4,53 +4,53 @@ Payment: {
     Unpaid
     Status(Int)
     Invoice(
-        .number => Int
-        .days => Int = 30
+        .number -> Int
+        .days   -> Int = 30
     )
 }
 
-longer = (a, b) => a.len() > b.len()?
+longer = (a, b) -> a.len > b.len?
 
-describe = payment => match payment {
-    Unpaid => "not paid"
-    Status(404) => "not found"
-    ...Status(code) => "status {code}"
-    Invoice(it) => "due in {it.days} days"
+describe = payment -> match payment {
+    Unpaid          -> "not paid"
+    Status(404)     -> "not found"
+    ...Status(code) -> "status {code}"
+    Invoice(it)     -> "due in {it.days} days"
 }
 
-escape = c => match c {
-    "<" => "&lt;"
-    ">" => "&gt;"
-    ... => c
+escape = c -> match c {
+    "<" -> "&lt;"
+    ">" -> "&gt;"
+    ... -> c
 }
 
-// text by text, all known: a map
+# text by text, all known: a map
 prices = (
-    "tea"   => 20
-    "latte" => 45
+    "tea"   = 20
+    "latte" = 45
 )
 
-state = (name, count) => match count {
-    0    => "no {name}"
-    1    => "one {name} left"
-    ...n => "{n} {name} left"
+state = (name, count) -> match count {
+    0    -> "no {name}"
+    1    -> "one {name} left"
+    ...n -> "{n} {name} left"
 }
 
-// cut gives the text before the mark,
-// and the text after it
-order = text => match text.cut(" ") {
-    (.before => n, .after => drink) => "{n} of {drink}"
-    ? => "can't read it"
+# cut gives the text before the mark,
+# and the text after it
+order = text -> match text.cut(" ") {
+    (.before = n, .after = drink) -> "{n} of {drink}"
+    ?                             -> "can't read it"
 }
 
-export main = () => {
+export main = () -> {
     a = describe(Status(404))
     b = describe(Status(5))
-    c = describe(Invoice(.number => 1))
+    c = describe(Invoice(.number = 1))
     e = escape("<")
     g = state("tea", 3)
     i = order("2 tea")
     d = if longer("abc", "ab") then "longer" else "shorter"
     Print!("{a}, {b}, {c}, {e}, {g}")
-    Print!("{d}, {i}, {prices.len()}")
+    Print!("{d}, {i}, {prices.len}")
 }

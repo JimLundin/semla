@@ -1,38 +1,40 @@
 export Item: (
-    .name  => String
-    .count => Int
-    .price => Number
-) with {
-    item.worth() => item.count * item.price
-}
+    .name  -> String
+    .count -> Int
+    .price -> Number
+
+    .worth = .count * .price
+)
 
 export StockError: {
     Unknown
     Short(Int)
 }
 
-export Stock: Int => Item ? with {
-    stock.take(name, n) => {
-        found = stock.find(name) or Unknown?
+export Stock: (
+    ...Int -> Item ?
+
+    .take = (name, n) -> {
+        found = .find(name) or Unknown?
         if found.count < n
         then Short(found.count)?
-        else Stock(stock.change((_, item) =>
+        else Stock(.change((_, item) ->
             if item.name == name
             then Item(
-                .count => item.count - n
+                .count = item.count - n
                 ...item
             )
             else item
         ))
     }
 
-    stock.value() => {
-        worths = stock.change((_, item) => item.worth())
-        worths.sum()
+    .value = {
+        worths = .change((_, item) -> item.worth)
+        worths.sum
     }
 
-    private stock.find(name) => {
-        found = stock.pick((_, item) => item.name == name?)
-        found.first()?
+    private .find = name -> {
+        found = .pick((_, item) -> item.name == name?)
+        found.first?
     }
-}
+)

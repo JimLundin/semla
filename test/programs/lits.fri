@@ -1,33 +1,43 @@
 from terminal import Print!
 
-Maybe: {
-    Some(Int)
-    None
-} with {
-    Some(0).inside() => "zero"
-    ...Some(n).inside() => "{n}"
-    None.inside() => "nothing"
+Maybe: (
+    ...{
+        Some(Int)
+        None
+    }
+
+    .inside = match this {
+        Some(n) -> match n { 0 -> "zero", ... -> "{n}" }
+        None    -> "nothing"
+    }
+)
+
+Word: (
+    ...{
+        Written(String)
+        Blank
+    }
+
+    .word = match this {
+        Written(w) -> match w {
+            "key" -> "the key"
+            ...   -> w
+        }
+
+        Blank -> "nothing"
+    }
+)
+
+size = name -> match name {
+    "small" -> 1
+    "large" -> 3
+    ...     -> 2
 }
 
-Word: {
-    Written(String)
-    Blank
-} with {
-    Written("key").word() => "the key"
-    ...Written(w).word() => w
-    Blank.word() => "nothing"
-}
-
-size = name => match name {
-    "small" => 1
-    "large" => 3
-    ...     => 2
-}
-
-many = n => match n {
-    0 => "none"
-    1 => "one"
-    ... => "many"
+many = n -> match n {
+    0   -> "none"
+    1   -> "one"
+    ... -> "many"
 }
 
 Answer: {
@@ -36,26 +46,26 @@ Answer: {
 }
 
 both = (
-    Yes => "yes"
-    No  => "no"
+    Yes = "yes"
+    No  = "no"
 )
 
-export main = () => {
+export main = () -> {
     words = (
-        0 => "small"
-        1 => "large"
-        2 => "odd"
+        0 = "small"
+        1 = "large"
+        2 = "odd"
     )
-    words.each!((_, w) => Print!("{w} {size(w)}"))
+    words.each!((_, w) -> Print!("{w} {size(w)}"))
     numbers = (
-        0 => 0
-        1 => 1
-        2 => 7
+        0 = 0
+        1 = 1
+        2 = 7
     )
-    numbers.each!((_, n) => Print!(many(n)))
-    Print!(Some(0).inside())
-    Print!(Some(5).inside())
-    Print!(Written("key").word())
-    Print!(Written("lamp").word())
+    numbers.each!((_, n) -> Print!(many(n)))
+    Print!(Some(0).inside)
+    Print!(Some(5).inside)
+    Print!(Written("key").word)
+    Print!(Written("lamp").word)
     Print!(both(Yes))
 }

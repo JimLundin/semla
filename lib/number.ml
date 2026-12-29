@@ -37,9 +37,12 @@ let read text =
   in
   if is_minus then Option.map Q.neg number else number
 
-let remainder a b =
+(** How often [b] goes into [a], rounded down. *)
+let whole a b =
   let times = Q.div a b in
-  Q.sub a (Q.mul b (Q.of_bigint (Z.fdiv (Q.num times) (Q.den times))))
+  Q.of_bigint (Z.fdiv (Q.num times) (Q.den times))
+
+let remainder a b = Q.sub a (Q.mul b (whole a b))
 
 let round n =
   let half = Q.of_ints (if Q.sign n < 0 then -1 else 1) 2 in

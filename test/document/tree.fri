@@ -1,0 +1,56 @@
+from terminal import Print!
+
+# smaller things are in low, larger ones in high
+Tree(Item): {
+    Leaf
+    Node(
+        .low  -> Tree(Item)
+        .item -> Item
+        .high -> Tree(Item)
+    )
+}
+
+Problem(Item): {
+    Twice(Item)
+    Empty
+}
+
+node = (low, item, high) -> Node(
+    .low  = low
+    .item = item
+    .high = high
+)
+
+add = (tree, new) -> match tree {
+    Leaf -> node(Leaf, new, Leaf)
+
+    Node(.low = low, .item = item, .high = high) -> {
+        if new == item then Twice(new)?
+        if new < item
+        then node(add(low, new)?, item, high)
+        else node(low, item, add(high, new)?)
+    }
+}
+
+first = tree -> match tree {
+    Leaf -> Empty?
+
+    Node(.low = low, .item = item, .high = _) ->
+        first(low) or item
+}
+
+show = work -> match work() {
+    answer       -> Print!("{answer}")
+    Twice(item)? -> Print!("{item} is there twice")
+    Empty?       -> Print!("the tree is empty")
+}
+
+numbers = () -> add(add(add(Leaf, 5)?, 3)?, 8)?
+names = () -> add(add(Leaf, "tea")?, "milk")?
+
+export main = () -> {
+    show!(() -> first(numbers()?)?)
+    show!(() -> first(names()?)?)
+    show!(() -> first(add(numbers()?, 3)?)?)
+    show!(() -> first(Leaf)?)
+}

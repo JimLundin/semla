@@ -1,119 +1,123 @@
-// A web server that keeps notes and saves them after every change.
+# A web server that keeps notes and saves them after every change.
 from file import Write!
 from server import Answer!, Next!
 from terminal import Print!
 
 State: (
-    .notes => (Int => String ?)
-    .next  => Int
-) with {
-    state.find(id) => state.notes(id) or Missing(id)?
+    .notes -> Int -> String ?
+    .next  -> Int
 
-    state.all() => {
+    .find = id -> .notes(id) or Missing(id)?
+
+    .all = {
         lines =
-            state.notes.change((id, text) => "{id}. {text}")
+            .notes.change((id, text) -> "{id}. {text}")
         (
-            .state  => state
-            .status => 200
-            .body   => lines.join("; ")
+            .state  = this
+            .status = 200
+            .body   = lines.join("; ")
         )
     }
 
-    state.add(body) => {
+    .add = body -> {
         body != "" or Empty?
-        id = state.next
+        id = .next
         changed = State(
-            .notes => state.notes.put(id, body)
-            .next  => id + 1
+            .notes = .notes.put(id, body)
+            .next  = id + 1
         )
         (
-            .state  => changed
-            .status => 201
-            .body   => "{id}"
+            .state  = changed
+            .status = 201
+            .body   = "{id}"
         )
     }
 
-    state.show(id) => {
-        note = state.find(id)?
+    .show = id -> {
+        note = .find(id)?
         (
-            .state  => state
-            .status => 200
-            .body   => note
+            .state  = this
+            .status = 200
+            .body   = note
         )
     }
 
-    state.change(id, body) => {
-        old = state.find(id)?
+    .change = (id, body) -> {
+        old = .find(id)?
         body != "" or Empty?
         changed = State(
-            .notes => state.notes.put(id, body)
-            ...state
+            .notes = .notes.put(id, body)
+            ...this
         )
         (
-            .state  => changed
-            .status => 200
-            .body   => "was: {old}"
+            .state  = changed
+            .status = 200
+            .body   = "was: {old}"
         )
     }
 
-    state.remove(id) => {
-        old = state.find(id)?
+    .remove = id -> {
+        old = .find(id)?
         changed = State(
-            .notes => state.notes.remove(id)
-            ...state
+            .notes = .notes.remove(id)
+            ...this
         )
         (
-            .state  => changed
-            .status => 200
-            .body   => "removed: {old}"
+            .state  = changed
+            .status = 200
+            .body   = "removed: {old}"
         )
     }
 
-    state.handle(request) => match request.path.split("/") {
-        (0 => "", 1 => "notes") => match request.verb {
-            "GET" => state.all()
-            "POST" => state.add(request.body)?
-            ...verb => NotAllowed(verb)?
+    .handle = request -> match request.path.split("/") {
+        (0 = "", 1 = "notes") -> match request.verb {
+            "GET"   -> .all
+            "POST"  -> .add(request.body)?
+            ...verb -> NotAllowed(verb)?
         }
-        (0 => "", 1 => "notes", 2 => written) => {
+
+        (0 = "", 1 = "notes", 2 = written) -> {
             id = read_id(written)?
             match request.verb {
-                "GET" => state.show(id)?
-                "PUT" => state.change(
+                "GET" -> .show(id)?
+
+                "PUT" -> .change(
                     id
                     request.body
                 )?
-                "DELETE" => state.remove(id)?
-                ...verb => NotAllowed(verb)?
+
+                "DELETE" -> .remove(id)?
+                ...verb  -> NotAllowed(verb)?
             }
         }
-        ... => NoPage?
+
+        ... -> NoPage?
     }
 
-    state.save() => {
+    .save = () -> {
         lines =
-            state.notes.change((id, text) => "{id} {text}")
+            .notes.change((id, text) -> "{id} {text}")
         match Write!(
             "notes.txt"
             lines.join("\n")
         ) {
-            ... => ""
-            problem? => "couldn't save: {problem}"
+            ...      -> ""
+            problem? -> "couldn't save: {problem}"
         }
     }
 
-    // answers one request after another and never ends
-    state.serve() => {
+    # answers one request after another and never ends
+    .serve = () -> {
         request = Next!(8080)
-        reply = match state.handle(request) {
-            problem? => (
-                .state  => state
-                .status => problem.status()
-                .body   => problem.explain()
+        reply = match .handle(request) {
+            problem? -> (
+                .state  = this
+                .status = problem.status
+                .body   = problem.explain
             )
         }
         trouble =
-            if reply.state != state
+            if reply.state != this
             then reply.state.save!()
             else ""
         if trouble != "" then Print!(trouble)
@@ -124,32 +128,40 @@ State: (
         )
         reply.state.serve!()
     }
-}
+)
 
-Problem: {
-    Missing(Int)
-    BadId(String)
-    Empty
-    NoPage
-    NotAllowed(String)
-} with {
-    Missing(_).status() => 404
-    NoPage.status() => 404
-    BadId(_).status() => 400
-    Empty.status() => 400
-    NotAllowed(_).status() => 405
+Problem: (
+    ...{
+        Missing(Int)
+        BadId(String)
+        Empty
+        NoPage
+        NotAllowed(String)
+    }
 
-    Missing(id).explain() => "there is no note {id}"
-    NoPage.explain() => "there is no such page"
-    NotAllowed(verb).explain() => "{verb} doesn't work here"
-    BadId(written).explain() =>
-        "{written} is not a note number"
-    Empty.explain() => "a note can't be empty"
-}
+    .status = match this {
+        Missing(_)    -> 404
+        NoPage        -> 404
+        BadId(_)      -> 400
+        Empty         -> 400
+        NotAllowed(_) -> 405
+    }
 
-read_id = written => written.to_int() or BadId(written)?
+    .explain = match this {
+        Missing(id)      -> "there is no note {id}"
+        NoPage           -> "there is no such page"
+        NotAllowed(verb) -> "{verb} doesn't work here"
 
-export main = () => State(
-    .notes => ()
-    .next  => 1
+        BadId(written) ->
+            "{written} is not a note number"
+
+        Empty -> "a note can't be empty"
+    }
+)
+
+read_id = written -> written.to_int or BadId(written)?
+
+export main = () -> State(
+    .notes = ()
+    .next  = 1
 ).serve!()

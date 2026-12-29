@@ -1,24 +1,24 @@
 from terminal import Print!
 
-gcd = (a, b) => match a.remainder(b) {
-    rest => gcd(b, rest)
-    ? => a
+gcd = (a, b) -> match a % b {
+    rest -> gcd(b, rest)
+    ?    -> a
 }
 
-Names: Int => String ?
+Names: Int -> String ?
 
-export main = () => {
+export main = () -> {
     g = gcd(48, 18)
     h = gcd(7, 0)
     second = (
-        0 => "a"
-        1 => "b"
-        2 => "c"
+        0 = "a"
+        1 = "b"
+        2 = "c"
     )(1)
     names = Names(
-        0 => "a"
-        1 => "b"
-        2 => "c"
+        0 = "a"
+        1 = "b"
+        2 = "c"
     )
     ninth = names(g + 3) or "nothing"
     Print!("{g} {h} {second:?} {ninth:?}")

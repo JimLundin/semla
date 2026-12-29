@@ -17,7 +17,15 @@ val look_at :
 
 (** Adds the names of a pattern. Also tells whether some value of the type fits. [others] are the arms beside one
     with [...], which take their values before it. *)
-val bind : State.checker -> ?sent:bool -> ?others:Cover.line list -> env -> Syntax.pattern -> Types.t -> env * bool
+val bind :
+  State.checker ->
+  ?sent:bool ->
+  ?others:Cover.line list ->
+  ?about:Types.t ->
+  env ->
+  Syntax.pattern ->
+  Types.t ->
+  env * bool
 
 (** How it fails if a value doesn't fit a pattern, if there can be such a value. *)
 val misfits : State.checker -> Syntax.pattern -> Types.t -> Types.reason option

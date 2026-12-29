@@ -1,8 +1,8 @@
 from terminal import Print!
 
 Bad: (
-    .name => String
-    .why  => Problem
+    .name -> String
+    .why  -> Problem
 )
 
 Problem: {
@@ -17,70 +17,70 @@ Delivery: {
     Sent(String)
 }
 
-load = name =>
+load = name ->
     if name == "a"
     then "text"
-    else Status(name.len())?
+    else Status(name.len)?
 
-// leaves the reason alone
-one = name => load(name) or "nothing"
+# leaves the reason alone
+one = name -> load(name) or "nothing"
 
-// gives it a name
-two = name => match load(name) {
-    why? => "sorry: {why:?}"
+# gives it a name
+two = name -> match load(name) {
+    why? -> "sorry: {why:?}"
 }
 
-// puts it in a new one
-three = name => match load(name) {
-    why? => Bad(.name => name, .why => why)?
+# puts it in a new one
+three = name -> match load(name) {
+    why? -> Bad(.name = name, .why = why)?
 }
 
-// tells the kinds apart
-four = name => match load(name) {
-    Down? => "no network"
-    Status(code)? => "the server said {code}"
+# tells the kinds apart
+four = name -> match load(name) {
+    Down?         -> "no network"
+    Status(code)? -> "the server said {code}"
 }
 
-// takes the value too
-five = name => match load(name) {
-    text => Print!(text)
-    Down? => Print!("no network")
-    Status(code)? => Print!("got {code}")
+# takes the value too
+five = name -> match load(name) {
+    text          -> Print!(text)
+    Down?         -> Print!("no network")
+    Status(code)? -> Print!("got {code}")
 }
 
-read = line => {
-    (.before => name, .after => price) = line.cut(",")
+read = line -> {
+    (.before = name, .after = price) = line.cut(",")
         or Shape(line)?
     "{name} costs {price}"
 }
 
-place = delivery => match delivery {
-    Sent(town) => town
-    Waiting    => "not sent yet"
+place = delivery -> match delivery {
+    Sent(town) -> town
+    Waiting    -> "not sent yet"
 }
 
-// leaves out what isn't sent
-towns = deliveries =>
-    deliveries.build((name, delivery) => match delivery {
-        Sent(town) => ().put(name, town)
-        Waiting    => ()
+# leaves out what isn't sent
+towns = deliveries ->
+    deliveries.build((name, delivery) -> match delivery {
+        Sent(town) -> ().put(name, town)
+        Waiting    -> ()
     })
 
-export main = () => {
+export main = () -> {
     five!("bb")
     a = one("b")
     b = two("b")
     c = match three("bb") {
-        w? => "{w:?}"
+        w? -> "{w:?}"
     }
     d = four("bb")
     e = read("a,b") or "no"
     f = match read("a") {
-        w? => "{w:?}"
+        w? -> "{w:?}"
     }
     g = towns((
-        "ann" => Sent("Lund")
-        "bo"  => Waiting
+        "ann" = Sent("Lund")
+        "bo"  = Waiting
     ))
     Print!("{a} {b} {c} {d} {e} {f} {g:?} {place(Waiting)}")
 }

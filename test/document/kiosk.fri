@@ -1,89 +1,93 @@
 from terminal import Print!
 
-// A small kiosk: what is on the shelf,
-// what it costs, and what was ordered.
+# A small kiosk: what is on the shelf,
+# what it costs, and what was ordered.
 Item: (
-    .count => Int
-    .price => Int
-) with {
-    // takes an order off the shelf
-    item.less(n) => Item(
-        .count => item.count - n
-        ...item
-    )
-}
+    .count -> Int
+    .price -> Int
 
-Shelf: String => Item ? with {
-    shelf.sell(order) => {
-        left = shelf.change((name, item) =>
+    # takes an order off the shelf
+    .less = n -> Item(
+        .count = .count - n
+        ...this
+    )
+)
+
+Shelf: (
+    ...String -> Item ?
+
+    .sell = order -> {
+        left = .change((name, item) ->
             item.less(order(name) or 0)
         )
         Shelf(left)
     }
 
-    // what is about to run out
-    shelf.low() => shelf.pick((_, item) => item.count < 3?)
+    # what is about to run out
+    .low = .pick((_, item) -> item.count < 3?)
 
-    // what an order costs
-    shelf.cost(order) => {
-        costs = order.change((name, count) =>
-            shelf.price(name) * count
+    # what an order costs
+    .cost = order -> {
+        costs = order.change((name, count) ->
+            .price(name) * count
         )
-        costs.sum()
+        costs.sum
     }
 
-    shelf.price(name) => match shelf(name) {
-        item => item.price
-        ? => 0
+    .price = name -> match this(name) {
+        item -> item.price
+        ?    -> 0
     }
-}
+)
 
-// reads "tea 2, coffee 1"
-read_order = line => {
+# reads "tea 2, coffee 1"
+read_order = line -> {
     parts = line.split(", ")
-    parts.build((_, part) => read_part(part) or ())
+    parts.build((_, part) -> read_part(part) or ())
 }
 
-read_part = part => {
+read_part = part -> {
     pair = part.cut(" ")?
-    count = pair.after.to_int()?
+    count = pair.after.to_int?
     ().put(pair.before, count)
 }
 
-export main = () => {
+export main = () -> {
     shelf = Shelf(
-        "tea" => Item(
-            .count => 5
-            .price => 20
+        "tea" = Item(
+            .count = 5
+            .price = 20
         )
-        "coffee" => Item(
-            .count => 2
-            .price => 25
+
+        "coffee" = Item(
+            .count = 2
+            .price = 25
         )
-        "cake" => Item(
-            .count => 4
-            .price => 30
+
+        "cake" = Item(
+            .count = 4
+            .price = 30
         )
     )
 
     lines = (
-        "Ann" => "tea 2, cake 1"
-        "Bo" => "coffee 1, tea 1, cake lots"
+        "Ann" = "tea 2, cake 1"
+        "Bo"  = "coffee 1, tea 1, cake lots"
     )
-    orders = lines.change((_, item) => read_order(item))
+    orders = lines.change((_, item) -> read_order(item))
     Print!("orders: {orders:?}")
 
-    bills = orders.change((_, order) => shelf.cost(order))
-    bills.each!((who, sum) => Print!("{who} pays {sum} kr"))
+    bills = orders.change((_, order) -> shelf.cost(order))
+    bills.each!((who, sum) -> Print!("{who} pays {sum} kr"))
 
     after = orders.fold(
         shelf
-        (left, _, order) => left.sell(order)
+        (left, _, order) -> left.sell(order)
     )
-    after.each!((name, item) => Print!("{name}: {item:?}"))
+    after.each!((name, item) -> Print!("{name}: {item:?}"))
     after
-        .low()
-        .each!((name, item) =>
+        .low
+        .each!((name, item) ->
             Print!("only {item.count} {name} left")
         )
 }

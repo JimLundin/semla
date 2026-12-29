@@ -1,12 +1,12 @@
 What small programs print, in the made-up world.
 
 --- numbers are exact
-export main = () => {
+export main = () -> {
     Print!("{1 / 4} {1 / 3} {0.1 + 0.2} {4 / 2} {1 / 3 * 3} {2 - 3 - 4}")
-    Print!("{(-7).remainder(3) or 0} {7.remainder(3) or 0}")
+    Print!("{(-7) % 3} {7 % 3}")
     Print!("{9223372036854775807 + 1}")
     Print!("{9223372036854775807 * 9223372036854775807}")
-    Print!("{(5 / 2).round()} {(-5 / 2).round()} {(7 / 5).round()} {(-7 / 5).round()} {(-1 / 8).abs()}")
+    Print!("{(5 / 2).round} {(-5 / 2).round} {(7 / 5).round} {(-7 / 5).round} {(-1 / 8).abs}")
     Print!("{-0.5} {12.5.decimals(2)} {(-0.004).decimals(2)} {(2 / 3).decimals(3)} {7.decimals(0)} {0.05.decimals(1)}")
 }
 >>>
@@ -18,15 +18,15 @@ export main = () => {
 -0.5 12.50 0.00 0.667 7 0.1
 
 --- text as numbers, and what isn't one
-read = word => {
-    whole = match word.to_int() { n => "{n}", why? => why }
-    any = match word.to_number() { n => "{n}", why? => why }
+read = word -> {
+    whole = match word.to_int { n -> "{n}", why? -> why }
+    any = match word.to_number { n -> "{n}", why? -> why }
     "{whole}, {any}"
 }
-export main = () => {
-    "12,-3,2.5,,1.,+1,1 ,007".split(",").each!((_, word) => Print!(read(word)))
-    Print!(match 1.divide(0) { n => "{n}", why? => why })
-    Print!("{7.divide(2) or 0} {(-7).remainder(2) or 0}")
+export main = () -> {
+    "12,-3,2.5,,1.,+1,1 ,007".split(",").each!((_, word) -> Print!(read(word)))
+    Print!(match 1 / (3 - 3) { n -> "{n}", ? -> "divided by zero" })
+    Print!("{7 / 2} {(-7) % 2}")
 }
 >>>
 12, 12
@@ -45,34 +45,34 @@ Money: Number
 Cell: {
     Free
     Held(String)
-    At(.row => Int, .name => String = "x")
+    At(.row -> Int, .name -> String = "x")
 }
-Pair: (.a => Int, .b => Int)
-export main = () => {
-    record = (.b => 1, .a => "x")
-    Print!("{():?} {record:?} {(1 => 5):?} {(-1 => 5):?}")
-    keys = ("a" => 7).put("b", 5)
-    Print!("{keys:?} {().put(1 / 3, 6):?} {().put(Pair(.b => 1, .a => 2), 6):?}")
+Pair: (.a -> Int, .b -> Int)
+export main = () -> {
+    record = (.b = 1, .a = "x")
+    Print!("{():?} {record:?} {(1 = 5):?} {(-1 = 5):?}")
+    keys = ("a" = 7).put("b", 5)
+    Print!("{keys:?} {().put(1 / 3, 6):?} {().put(Pair(.b = 1, .a = 2), 6):?}")
     said = "say \"hi\" {{x}} \\ \n"
     Print!("{said:?}")
-    cells = (Free => "a").put(Held("b"), "c")
-    Print!("{Money(5):?} {cells:?} {At(.row => 1):?}")
+    cells = (Free = "a").put(Held("b"), "c")
+    Print!("{Money(5):?} {cells:?} {At(.row = 1):?}")
 }
 >>>
-() (.a => "x", .b => 1) (1 => 5) (-1 => 5)
-("a" => 7, "b" => 5) (1/3 => 6) (Pair(.a => 2, .b => 1) => 6)
+() (.a = "x", .b = 1) (1 = 5) (-1 = 5)
+("a" = 7, "b" = 5) (1/3 = 6) (Pair(.a = 2, .b = 1) = 6)
 "say \"hi\" {{x}} \\ \n"
-Money(5) (Free => "a", Held("b") => "c") At(.name => "x", .row => 1)
+Money(5) (Free = "a", Held("b") = "c") At(.name = "x", .row = 1)
 
 --- data is equal by content
-same = (a, b) => if a == b then "same" else "other"
+same = (a, b) -> if a == b then "same" else "other"
 Money: Number
-export main = () => {
-    Print!(same((.a => 1, .b => 2), (.b => 2, .a => 1)))
-    Print!(same(("x" => 1, "y" => 2), ("y" => 1, "x" => 2)))
+export main = () -> {
+    Print!(same((.a = 1, .b = 2), (.b = 2, .a = 1)))
+    Print!(same(("x" = 1, "y" = 2), ("y" = 1, "x" = 2)))
     Print!(same(Money(1 / 2), Money(0.5)))
     Print!(same(1 / 3 * 3, 1))
-    Print!(same((), (0 => 1).pick((_, n) => n > 5?)))
+    Print!(same((), (0 = 1).pick((_, n) -> n > 5?)))
 }
 >>>
 same
@@ -82,57 +82,57 @@ same
 same
 
 --- a map is kept in the order of its keys
-export main = () => {
-    words = ("b" => 1, "a" => 2, "ab" => 3)
-    numbers = (10 => 1, 9 => 2, -1 => 3).put(1 / 2, 4)
+export main = () -> {
+    words = ("b" = 1, "a" = 2, "ab" = 3)
+    numbers = (10 = 1, 9 = 2, -1 = 3).put(1 / 2, 4)
     Print!("{words:?} {numbers:?}")
-    first = ("a" => 1, "b" => 2)
-    second = ("b" => 3, "c" => 4)
-    written = ("b" => 0, ...first, ...second)
+    first = ("a" = 1, "b" = 2)
+    second = ("b" = 3, "c" = 4)
+    written = ("b" = 0, ...first, ...second)
     Print!("{(...first, ...second):?} {(...second, ...first):?} {written:?}")
 }
 >>>
-("a" => 2, "ab" => 3, "b" => 1) (-1 => 3, 0.5 => 4, 9 => 2, 10 => 1)
-("a" => 1, "b" => 3, "c" => 4) ("a" => 1, "b" => 2, "c" => 4) ("a" => 1, "b" => 0, "c" => 4)
+("a" = 2, "ab" = 3, "b" = 1) (-1 = 3, 0.5 = 4, 9 = 2, 10 = 1)
+("a" = 1, "b" = 3, "c" = 4) ("a" = 1, "b" = 2, "c" = 4) ("a" = 1, "b" = 0, "c" = 4)
 
 --- changing something deep inside
-Place: (.town => String, .zip => Int)
+Place: (.town -> String, .zip -> Int)
 Person: (
-    .name => String
-    .home => Place
+    .name -> String
+    .home -> Place
 )
-export main = () => {
-    ann = Person(.name => "Ann", .home => Place(.town => "Lund", .zip => 1))
-    moved = Person(.home.town => "Malmö", ...ann)
+export main = () -> {
+    ann = Person(.name = "Ann", .home = Place(.town = "Lund", .zip = 1))
+    moved = Person(.home.town = "Malmö", ...ann)
     Print!("{moved:?}")
 }
 >>>
-Person(.home => Place(.town => "Malmö", .zip => 1), .name => "Ann")
+Person(.home = Place(.town = "Malmö", .zip = 1), .name = "Ann")
 
 --- going through maps
-export main = () => {
-    squares = (0..6).pick((_, n) => n.remainder(2) or 0 == 0?).change((_, n) => n * n)
+export main = () -> {
+    squares = (0..6).pick((_, n) -> n % 2 == 0?).change((_, n) -> n * n)
     Print!("{squares:?} {(3..6):?} {(5..3):?}")
-    pairs = (1..3).build((i, a) => (0..a).build((j, b) => ().put((.i => i, .j => j), a + b)))
+    pairs = (1..3).build((i, a) -> (0..a).build((j, b) -> ().put((.i = i, .j = j), a + b)))
     Print!("{pairs:?}")
-    grouped = ("a" => "x", "b" => "y", "c" => "x").group((_, word) => word)
+    grouped = ("a" = "x", "b" = "y", "c" = "x").group((_, word) -> word)
     Print!("{grouped:?}")
-    (0..4).each!((i, n) =>
+    (0..4).each!((i, n) ->
         if n > 1 then Print!("{i} is large") else Print!("{i} is small"))
 }
 >>>
-(0 => 0, 2 => 4, 4 => 16) (0 => 3, 1 => 4, 2 => 5) ()
-((.i => 0, .j => 0) => 1, (.i => 1, .j => 0) => 2, (.i => 1, .j => 1) => 3)
-("x" => ("a" => "x", "c" => "x"), "y" => ("b" => "y"))
+(0 = 0, 2 = 4, 4 = 16) (0 = 3, 1 = 4, 2 = 5) ()
+((.i = 0, .j = 0) = 1, (.i = 1, .j = 0) = 2, (.i = 1, .j = 1) = 3)
+("x" = ("a" = "x", "c" = "x"), "y" = ("b" = "y"))
 0 is small
 1 is small
 2 is large
 3 is large
 
 --- a key that comes twice
-export main = () => {
+export main = () -> {
     Print!("before")
-    twice = (0..4).build((i, n) => ().put(n.remainder(2) or 0, i))
+    twice = (0..4).build((i, n) -> ().put(n % 2, i))
     Print!("{twice:?}")
 }
 >>>
@@ -141,13 +141,13 @@ It stops:
 3: this isn't so
 
 --- a failure goes out until something takes it
-half = n =>
-    if (n.remainder(2) or 0) == 0 then n / 2 else "{n} is odd"?
-quarter = n => half(half(n)?)?
-export main = () => {
-    (0 => 8, 1 => 6).each!((_, n) => match quarter(n) {
-        part => Print!("{part}")
-        why? => Print!(why)
+half = n ->
+    if n % 2 == 0 then n / 2 else "{n} is odd"?
+quarter = n -> half(half(n)?)?
+export main = () -> {
+    (0 = 8, 1 = 6).each!((_, n) -> match quarter(n) {
+        part -> Print!("{part}")
+        why? -> Print!(why)
     })
     Print!("{quarter(5) or 0}")
 }
@@ -161,56 +161,56 @@ Problem: {
     Down
     Status(Int)
 }
-load = n => {
+load = n -> {
     n != 0 or Down?
     n != 2 or Status(500)?
     n
 }
-name = n => match load(n) {
-    page         => "page {page}"
-    Down?        => "down"
-    Status(code)? => "status {code}"
+name = n -> match load(n) {
+    page         -> "page {page}"
+    Down?        -> "down"
+    Status(code)? -> "status {code}"
 }
-short = n => match load(n) {
-    page => "fine"
-    ? => "not there"
+short = n -> match load(n) {
+    page -> "fine"
+    ? -> "not there"
 }
-wrapped = n => match load(n) {
-    page => page
-    why? => (.n => n, .why => why)?
+wrapped = n -> match load(n) {
+    page -> page
+    why? -> (.n = n, .why = why)?
 }
-export main = () => {
-    Print!("{(0..3).change((_, n) => name(n)):?}")
-    Print!("{(0..3).change((_, n) => short(n)):?}")
-    Print!("{(0..3).pick((_, n) => not load(n)?):?}")
-    last = match load(0) or load(2) { n => "{n}", why? => "{why:?}" }
-    outer = match wrapped(0) { n => "{n}", why? => "{why:?}" }
-    both = match load(1) and load(2) { n => "{n}", why? => "{why:?}" }
+export main = () -> {
+    Print!("{(0..3).change((_, n) -> name(n)):?}")
+    Print!("{(0..3).change((_, n) -> short(n)):?}")
+    Print!("{(0..3).pick((_, n) -> not load(n)?):?}")
+    last = match load(0) or load(2) { n -> "{n}", why? -> "{why:?}" }
+    outer = match wrapped(0) { n -> "{n}", why? -> "{why:?}" }
+    both = match load(1) and load(2) { n -> "{n}", why? -> "{why:?}" }
     Print!("{last} {outer} {both}")
     half = match load(0) {
-        n => n
-        Down? => 4
-        ? => 5
+        n -> n
+        Down? -> 4
+        ? -> 5
     }
     Print!("{half * 2}")
 }
 >>>
-(0 => "down", 1 => "page 1", 2 => "status 500")
-(0 => "not there", 1 => "fine", 2 => "not there")
-(0 => 0, 2 => 2)
-Status(500) (.n => 0, .why => Down) Status(500)
+(0 = "down", 1 = "page 1", 2 = "status 500")
+(0 = "not there", 1 = "fine", 2 = "not there")
+(0 = 0, 2 = 2)
+Status(500) (.n = 0, .why = Down) Status(500)
 8
 
 --- `or` binds tighter than `and`, and `?` comes last
-shelf = name => match name { "tea" => 3, ... => "no {name}"? }
-export main = () => {
+shelf = name -> match name { "tea" -> 3, ... -> "no {name}"? }
+export main = () -> {
     a = 10 - shelf("milk") or 7
     b = 10 - shelf("tea") or 7
     c = if 1 > 2 and 2 > 1 or 2 > 1 then "yes" else "no"
     d = if 1 > 2 or 2 > 1 and 3 > 4 then "yes" else "no"
     e = if 2 > 1 and 1 > 2 or 2 > 1 then "yes" else "no"
     Print!("{a} {b} {c} {d} {e}")
-    test = n => n == 3?
+    test = n -> n == 3?
     Print!(if test(3) then "three" else "other")
 }
 >>>
@@ -218,31 +218,31 @@ export main = () => {
 three
 
 --- a match on all three channels
-How_many!: String => Int
+How_many!: String -> Int
 Problem: {
     TooMany(Int)
 }
-order = name => {
+order = name -> {
     count = How_many!(name)
     count <= 5 or TooMany(count)?
     count * 10
 }
-export main = () => {
+export main = () -> {
     a = match order!("tea") {
-        n => "{n}"
-        why? => "{why:?}"
-        How_many!(_) => 2
+        n -> "{n}"
+        why? -> "{why:?}"
+        How_many!(_) -> 2
     }
     b = match order!("tea") {
-        How_many!(_) => 9
-        why? => "{why:?}"
-        n => "{n}"
+        How_many!(_) -> 9
+        why? -> "{why:?}"
+        n -> "{n}"
     }
     c = match order!("tea") {
-        n => "{n}"
-        How_many!("tea") => 1
-        ...How_many!(name) => name.len()
-        TooMany(count)? => "{count}"
+        n -> "{n}"
+        How_many!("tea") -> 1
+        ...How_many!(name) -> name.len
+        TooMany(count)? -> "{count}"
     }
     Print!("{a} {b} {c}")
 }
@@ -251,26 +251,26 @@ export main = () => {
 
 --- an answer that fails, and one inside another
 from file import Read!
-load = name => {
+load = name -> {
     text = Read!(name)?
     "{name}: {text}"
 }
-inner = () => match load!("a") {
-    text => text
-    why? => "inner {why}"
-    Read!(name) =>
+inner = () -> match load!("a") {
+    text -> text
+    why? -> "inner {why}"
+    Read!(name) ->
         if name == "a" then Read!("b")? else "other {name}"
 }
-export main = () => {
+export main = () -> {
     Print!(match load!("x") {
-        text => text
-        why? => "no: {why}"
-        Read!(name) => "not {name}"?
+        text -> text
+        why? -> "no: {why}"
+        Read!(name) -> "not {name}"?
     })
-    Print!(match load!("bo.txt") { text => text, why? => why })
-    Print!(match load!("dan.txt") { text => text, why? => why })
-    Print!(match inner!() { text => text, Read!(name) => "outer {name}" })
-    Print!(match inner!() { text => text, Read!(_) => "gone"? })
+    Print!(match load!("bo.txt") { text -> text, why? -> why })
+    Print!(match load!("dan.txt") { text -> text, why? -> why })
+    Print!(match inner!() { text -> text, Read!(name) -> "outer {name}" })
+    Print!(match inner!() { text -> text, Read!(_) -> "gone"? })
 }
 >>>
 no: not x
@@ -280,30 +280,30 @@ a: outer b
 inner gone
 
 --- an effect in a step, answered around it
-Ask!: Int => Int
-export main = () => {
-    each = () => (0..4).change!((_, n) => Ask!(n))
-    doubled = match each!() { all => all, Ask!(n) => n * 2 }
-    squares = match each!() { all => all, Ask!(n) => n * n }
+Ask!: Int -> Int
+export main = () -> {
+    each = () -> (0..4).change!((_, n) -> Ask!(n))
+    doubled = match each!() { all -> all, Ask!(n) -> n * 2 }
+    squares = match each!() { all -> all, Ask!(n) -> n * n }
     Print!("{doubled:?} {squares:?}")
 }
 >>>
-(0 => 0, 1 => 2, 2 => 4, 3 => 6) (0 => 0, 1 => 1, 2 => 4, 3 => 9)
+(0 = 0, 1 = 2, 2 = 4, 3 = 6) (0 = 0, 1 = 1, 2 = 4, 3 = 9)
 
 --- what was done outside stays done
-load = n => {
+load = n -> {
     Print!("loading {n}")
     if n > 1 then n else "{n} is too small"?
 }
-export main = () => {
-    both = () => {
+export main = () -> {
+    both = () -> {
         a = load!(2)?
         b = load!(1)?
         a + b
     }
     match both!() {
-        sum => Print!("{sum}")
-        why? => Print!(why)
+        sum -> Print!("{sum}")
+        why? -> Print!(why)
     }
     if load!(3) and load!(0) then Print!("both") else Print!("not both")
 }
@@ -317,41 +317,41 @@ not both
 
 --- arms with several values
 Light: { Red, Green }
-next = (light, count) => match (.light => light, .n => count) {
-    (.light => Red, .n => n) => "red {n}"
-    (.light => Green, .n => 0) => "green, and none"
-    ...(.light => Green, .n => n) => "green {n}"
+next = (light, count) -> match (.light = light, .n = count) {
+    (.light = Red, .n = n) -> "red {n}"
+    (.light = Green, .n = 0) -> "green, and none"
+    ...(.light = Green, .n = n) -> "green {n}"
 }
-few = n => match n {
-    0 | 1 => "few"
-    ... => "many"
+few = n -> match n {
+    0 | 1 -> "few"
+    ... -> "many"
 }
-export main = () =>
+export main = () ->
     Print!("{next(Red, 1)}, {next(Green, 0)}, {next(Green, 2)}, {few(1)}, {few(7)}")
 >>>
 red 1, green, and none, green 2, few, many
 
 --- patterns for maps
-Prices: String => Int ?
-read = prices => match prices {
-    ("tea" => n) => "only tea, {n}"
-    ...("tea" => n, ...rest) => "tea, {n}, and {rest.len()} more"
-    ... => "no tea"
+Prices: String -> Int ?
+read = prices -> match prices {
+    ("tea" = n) -> "only tea, {n}"
+    ...("tea" = n, ...rest) -> "tea, {n}, and {rest.len} more"
+    ... -> "no tea"
 }
-one = prices => match prices {
-    (_ => n) => "one, {n}"
-    ... => "not one"
+one = prices -> match prices {
+    (_ = n) -> "one, {n}"
+    ... -> "not one"
 }
-pair = map => match map {
-    (.before => a, .after => b) => "{a} and {b}"
+pair = map -> match map {
+    (.before = a, .after = b) -> "{a} and {b}"
 }
-export main = () => {
-    Print!(read(Prices("tea" => 1)))
-    Print!(read(Prices("tea" => 1, "coffee" => 2)))
-    Print!(read(Prices("nut" => 2)))
-    Print!(one(Prices("nut" => 2)))
+export main = () -> {
+    Print!(read(Prices("tea" = 1)))
+    Print!(read(Prices("tea" = 1, "coffee" = 2)))
+    Print!(read(Prices("nut" = 2)))
+    Print!(one(Prices("nut" = 2)))
     Print!(one(Prices()))
-    Print!(pair((.after => 1, .before => 2)))
+    Print!(pair((.after = 1, .before = 2)))
 }
 >>>
 only tea, 1
@@ -362,42 +362,42 @@ not one
 2 and 1
 
 --- the library
-export main = () => {
+export main = () -> {
     words = "tea,coffee,,milk".split(",")
     dashes = words.join("-")
-    Print!("{words:?} {words.len()} {dashes}")
+    Print!("{words:?} {words.len} {dashes}")
     more = words.push("x")
-    sorted = words.sort((a, b) => a < b?)
+    sorted = words.sort((a, b) -> a < b?)
     Print!("{sorted:?} {more:?}")
     Print!("{words.skip(2):?} {words.keep(1):?} {words.remove(2):?}")
-    Print!(words.first() or "none")
+    Print!(words.first or "none")
     Print!(if words.contains("milk") then "yes" else "no")
     signs = "åäö"
-    Print!("{signs.len()} {signs.chars():?}")
+    Print!("{signs.len} {signs.chars:?}")
     Print!(if "abc".contains("bc") and not "abc".contains("ac") then "yes" else "no")
-    parts = "a=b=c".cut("=") or (.before => "", .after => "")
-    prices = ("x" => 1.5, "y" => 2)
-    Print!("{parts:?} {prices.sum()}")
-    Print!(match "abc".cut("=") { _ => "cut", why? => why })
-    Print!("{prices.fold(1, (all, _, price) => all * price)}")
+    parts = "a=b=c".cut("=") or (.before = "", .after = "")
+    prices = ("x" = 1.5, "y" = 2)
+    Print!("{parts:?} {prices.sum}")
+    Print!(match "abc".cut("=") { _ -> "cut", why? -> why })
+    Print!("{prices.fold(1, (all, _, price) -> all * price)}")
 }
 >>>
-(0 => "tea", 1 => "coffee", 2 => "", 3 => "milk") 4 tea-coffee--milk
-(0 => "", 1 => "coffee", 2 => "milk", 3 => "tea") (0 => "tea", 1 => "coffee", 2 => "", 3 => "milk", 4 => "x")
-(2 => "", 3 => "milk") (0 => "tea") (0 => "tea", 1 => "coffee", 3 => "milk")
+(0 = "tea", 1 = "coffee", 2 = "", 3 = "milk") 4 tea-coffee--milk
+(0 = "", 1 = "coffee", 2 = "milk", 3 = "tea") (0 = "tea", 1 = "coffee", 2 = "", 3 = "milk", 4 = "x")
+(2 = "", 3 = "milk") (0 = "tea") (0 = "tea", 1 = "coffee", 3 = "milk")
 tea
 yes
-3 (0 => "å", 1 => "ä", 2 => "ö")
+3 (0 = "å", 1 = "ä", 2 = "ö")
 yes
-(.after => "b=c", .before => "a") 3.5
+(.after = "b=c", .before = "a") 3.5
 there is no =
 3
 
 --- calls on the last line can go on
-count = (n, sum) => if n == 0 then sum else count(n - 1, sum + n)
-even = n => if n == 0 then "even" else odd(n - 1)
-odd = n => if n == 0 then "odd" else even(n - 1)
-export main = () => {
+count = (n, sum) -> if n == 0 then sum else count(n - 1, sum + n)
+even = n -> if n == 0 then "even" else odd(n - 1)
+odd = n -> if n == 0 then "odd" else even(n - 1)
+export main = () -> {
     Print!("{count(1000000, 0)}")
     Print!(even(300001))
 }
@@ -406,8 +406,8 @@ export main = () => {
 odd
 
 --- calls that wait for each other
-deep = n => if n == 0 then 0 else 1 + deep(n - 1)
-export main = () => {
+deep = n -> if n == 0 then 0 else 1 + deep(n - 1)
+export main = () -> {
     Print!("{deep(50000)}")
     Print!("{deep(-1)}")
 }
@@ -417,25 +417,25 @@ It stops:
 1: too many calls are waiting for each other
 
 --- a mistake in the library is shown where it was called
-export main = () => {
+export main = () -> {
     parts = "a b".split("")
-    Print!("{parts.len()}")
+    Print!("{parts.len}")
 }
 >>>
 It stops:
 2: a text can't be split at nothing
 
 --- the same through a function of the library
-export main = () =>
+export main = () ->
     Print!(if "a b".cut("") then "cut" else "not cut")
 >>>
 It stops:
 2: a text can't be split at nothing
 
 --- values at the top are there before anything runs
-export main = () => Print!("{total} {first}")
-total = prices.sum()
-prices = (0 => 1, 1 => first)
+export main = () -> Print!("{total} {first}")
+total = prices.sum
+prices = (0 = 1, 1 = first)
 first = 2
 >>>
 3 2
@@ -449,36 +449,33 @@ It stops:
 --- a trait covers types that exist already
 import show
 import stock
-Cell: {
-    Free
-    Cross
-} with {
-    Free.text() => "."
-    Cross.text() => "x"
-}
-export main = () => {
-    nut = stock.Item(.name => "nut", .count => 3)
+Cell: (
+    ...{
+        Free
+        Cross
+    }
+
+    .text = match this {
+        Free -> "."
+        Cross -> "x"
+    }
+)
+export main = () -> {
+    nut = show.Thing(.name = "nut", .count = 3)
     Print!(show.write(Free))
-    Print!(show.write("a"))
-    Print!(show.write(2.5))
+    Print!(show.write(show.Word("a")))
+    Print!(show.write(show.Amount(2.5)))
     Print!(show.write(nut))
-    Print!(nut.text())
+    Print!(nut.text)
 }
 === show.fri
 import stock
-export text: This => String
-String with {
-    word.text() => "'{word}'"
-}
-Number with {
-    n.text() => "{n}"
-}
-stock.Item with {
-    item.text() => "{item.count} {item.name}"
-}
-export write = thing => "<{thing.text()}>"
+export Word: (...String, .text = "'{this}'")
+export Amount: (...Number, .text = "{this}")
+export Thing: (...stock.Item, .text = "{.count} {.name}")
+export write = thing -> "<{thing.text}>"
 === stock.fri
-export Item: (.name => String, .count => Int)
+export Item: (.name -> String, .count -> Int)
 >>>
 <.>
 <'a'>
@@ -489,22 +486,26 @@ export Item: (.name => String, .count => Int)
 --- the methods of a type
 Size: { Small, Large }
 Drink: (
-    .name => String
-    .size => Size = Small
-) with {
-    Drink(.size => Small, ...).price() => 20
-    Drink(.size => Large, ...).price() => 27.5
-    drink.twice() => drink.price() * 2
-}
-Shelf: String => Int ? with {
-    shelf.has(name) => if shelf(name) then "yes" else "no"
-    shelf.all() => shelf.sum()
-}
-export main = () => {
-    tea = Drink(.name => "tea")
-    large = Drink(.size => Large, ...tea)
-    shelf = Shelf("tea" => 3, "nut" => 4)
-    Print!("{tea.twice()} {large.price()} {shelf.all()}")
+    .name -> String
+    .size -> Size = Small
+
+    .price = match this {
+        Drink(.size = Small, ...) -> 20
+        Drink(.size = Large, ...) -> 27.5
+    }
+    .twice = .price * 2
+)
+Shelf: (
+    ...String -> Int ?
+
+    .has = name -> if this(name) then "yes" else "no"
+    .all = .sum
+)
+export main = () -> {
+    tea = Drink(.name = "tea")
+    large = Drink(.size = Large, ...tea)
+    shelf = Shelf("tea" = 3, "nut" = 4)
+    Print!("{tea.twice} {large.price} {shelf.all}")
     Print!(shelf.has("tea"))
     Print!(shelf.has("pie"))
 }
@@ -518,12 +519,12 @@ from file import Read!, Write!
 from input import Line!
 from net import Get!
 from server import Next!, Answer!
-export main = () => {
+export main = () -> {
     Print!(Line!() or "none")
     Write!("a.txt", "hello") or ()
     Print!(Read!("a.txt") or "gone")
-    Print!(match Get!("a.com") { page => page, why? => why })
-    Print!(match Get!("b.com") { page => page, why? => why })
+    Print!(match Get!("a.com") { page -> page, why? -> why })
+    Print!(match Get!("b.com") { page -> page, why? -> why })
     ask = Next!(80)
     Answer!(ask, 404, "no {ask.path}")
 }
@@ -537,7 +538,7 @@ GET /notes 404 no /notes
 
 --- a port that is no port
 from server import Next!, Answer!
-export main = () => {
+export main = () -> {
     ask = Next!(70000)
     Answer!(ask, 200, "")
 }
@@ -547,15 +548,15 @@ It stops:
 
 --- a failure without a reason
 Size: { Small, Large }
-small = size => match size { Small => 1, Large => ? }
-large = size => if size == Large then 2 else ?
-other = size => match small(size) { n => n + 1 }?
-last = size => {
+small = size -> match size { Small -> 1, Large -> ? }
+large = size -> if size == Large then 2 else ?
+other = size -> match small(size) { n -> n + 1 }?
+last = size -> {
     n = small(size) or large(size) or ?
     n > 1 or ?
     if n == 2 then "two" else ?
 }
-export main = () => {
+export main = () -> {
     Print!("{small(Large) or 0} {large(Small) or 0} {other(Large) or 0}")
     Print!(last(Large) or "none")
     Print!(last(Small) or "none")
@@ -568,43 +569,43 @@ none
 --- only the failures that are left
 from terminal import Print!
 OrderError: { SoldOut(String), Closed, Late(Int) }
-order = n => {
+order = n -> {
     if n > 9 then Late(n)?
     if n > 5 then SoldOut("tea")?
     if n > 2 then Closed? else n
 }
-one = n => match order(n) { SoldOut(_)? => 0 }?
-tea = n => match order(n) { SoldOut("tea")? => 0 }?
-two = n => match one(n) { Closed? => 2 }?
-none = n => match two(n) { Late(k)? => k }
-rest = n => match order(n) {
-    Closed?  => "closed"
-    m        => "{m}"
-    ...why?  => match why { SoldOut(what) => what, Late(_) => "late" }
+one = n -> match order(n) { SoldOut(_)? -> 0 }?
+tea = n -> match order(n) { SoldOut("tea")? -> 0 }?
+two = n -> match one(n) { Closed? -> 2 }?
+none = n -> match two(n) { Late(k)? -> k }
+rest = n -> match order(n) {
+    Closed?  -> "closed"
+    m        -> "{m}"
+    ...why?  -> match why { SoldOut(what) -> what, Late(_) -> "late" }
 }
-say = why => match why {
-    SoldOut(what) => what
-    Closed        => "closed"
-    Late(k)       => "late {k}"
+say = why -> match why {
+    SoldOut(what) -> what
+    Closed        -> "closed"
+    Late(k)       -> "late {k}"
 }
-arms = n => match one(n) {
-    m       => if m == 1 then order(7)? else m
-    Closed? => 5
+arms = n -> match one(n) {
+    m       -> if m == 1 then order(7)? else m
+    Closed? -> 5
 }?
-own = n => match one(n) { m => order(m + 7), Closed? => 5 }?
-count = n => match one(1) {
-    _       => if n == 0 then Late(7)? else count(n - 1)
-    Closed? => 5
+own = n -> match one(n) { m -> order(m + 7), Closed? -> 5 }?
+count = n -> match one(1) {
+    _       -> if n == 0 then Late(7)? else count(n - 1)
+    Closed? -> 5
 }?
-export main = () => {
+export main = () -> {
     Print!("{rest(1)} {rest(3)} {rest(7)}")
     Print!("{none(1)} {none(3)} {none(7)} {none(12)}")
-    Print!(match one(11) { m => "{m}", why? => say(why) })
-    Print!(match tea(3) { m => "{m}", why? => say(why) })
-    Print!(match arms(1) { m => "{m}", why? => say(why) })
-    Print!(match own(1) { m => "{m}", why? => say(why) })
-    Print!(match count(200000) { m => "{m}", why? => say(why) })
-    or_eight = (match one(11) { Closed? => 1 }) or 8
+    Print!(match one(11) { m -> "{m}", why? -> say(why) })
+    Print!(match tea(3) { m -> "{m}", why? -> say(why) })
+    Print!(match arms(1) { m -> "{m}", why? -> say(why) })
+    Print!(match own(1) { m -> "{m}", why? -> say(why) })
+    Print!(match count(200000) { m -> "{m}", why? -> say(why) })
+    or_eight = (match one(11) { Closed? -> 1 }) or 8
     Print!("{or_eight}")
 }
 >>>
@@ -619,8 +620,8 @@ late 7
 
 --- an `or` belongs to the call before it
 from terminal import Print!
-f = x => if x > 0 then x else ?
-export main = () => {
+f = x -> if x > 0 then x else ?
+export main = () -> {
     a = f(5) or 0 + 1
     b = f(0) or 7 + 1
     c = 1 + f(0) or 2 * 3
@@ -633,68 +634,68 @@ export main = () => {
 --- labels and keys in one type
 from terminal import Print!
 Cafe: (
-    .name => String
-    ...(String => Int ?)
+    .name -> String
+    ...String -> Int ?
 )
-Stock: ("tea" => Int, ...(String => Int ?))
+Stock: ("tea" -> Int, ...String -> Int ?)
 Color: { Red, Blue }
-Paint: (.name => String, ...(Color => Int))
-Shop: { Closed, Open(.name => String, ...(String => Int ?)), Full(String => Int ?) }
-Only: (.name => String, 1 => String)
-cafe = Cafe(.name => "Rost", "tea" => 5)
-stock = Stock("tea" => 5, "pie" => 1)
-kind = c => match c {
-    Cafe(.name => name) => "{name} is empty"
-    Cafe(.name => _, "tea" => n) => "only {n} tea"
-    ...Cafe(.name => name, ...rest) => "{name} has {rest.len()}"
+Paint: (.name -> String, ...Color -> Int)
+Shop: { Closed, Open(.name -> String, ...String -> Int ?), Full(String -> Int ?) }
+Only: (.name -> String, 1 -> String)
+cafe = Cafe(.name = "Rost", "tea" = 5)
+stock = Stock("tea" = 5, "pie" = 1)
+kind = c -> match c {
+    Cafe(.name = name) -> "{name} is empty"
+    Cafe(.name = _, "tea" = n) -> "only {n} tea"
+    ...Cafe(.name = name, ...rest) -> "{name} has {rest.len}"
 }
-more = (c, k) => c.put(k, 1)
-named = c => {
+more = (c, k) -> c.put(k, 1)
+named = c -> {
     n = c("tea") or 0
     "{c.name} {n}"
 }
-both = c => c.put("nut", 9).name
-free = (.name => "x", "a" => 1)
-sum = c => {
-    (.name => n, "a" => a, ...rest) = c or "no"?
+both = c -> c.put("nut", 9).name
+free = (.name = "x", "a" = 1)
+sum = c -> {
+    (.name = n, "a" = a, ...rest) = c or "no"?
     "{n} {a} {rest:?}"
 }
-export main = () => {
+export main = () -> {
     Print!(kind(cafe))
-    Print!(kind(Cafe(.name => "Leer")))
+    Print!(kind(Cafe(.name = "Leer")))
     Print!(kind(cafe.put("nut", 2)))
     m = more(cafe, "nut")
     Print!("{m:?} {stock:?}")
     t = stock("tea") + 1
     gone = stock.remove("tea")
     p = stock.remove("pie")
-    Print!("{t} {gone:?} {p:?} {stock.len()}")
+    Print!("{t} {gone:?} {p:?} {stock.len}")
     x = named(cafe)
     y = both(cafe)
     Print!("{x} {y} {free:?}")
-    paint = Paint(.name => "p", Red => 1, Blue => 2)
+    paint = Paint(.name = "p", Red = 1, Blue = 2)
     r = paint(Red)
     Print!("{r} {paint:?}")
     z = sum(free) or "none"
     w = free.put("b", 3)
     Print!(z)
-    big = (...free, .name => "y", "c" => 4)
+    big = (...free, .name = "y", "c" = 4)
     Print!("{big:?}")
-    o = Only(.name => "o", 1 => "one")
+    o = Only(.name = "o", 1 = "one")
     q = o(1)
     Print!("{q}")
-    s = Open(.name => "s", "k" => 2)
-    Print!(match s { Closed => "c", Open(.name => n, ...items) => "{n} {items:?}", Full(_) => "f" })
+    s = Open(.name = "s", "k" = 2)
+    Print!(match s { Closed -> "c", Open(.name = n, ...items) -> "{n} {items:?}", Full(_) -> "f" })
 }
 >>>
 only 5 tea
 Leer is empty
 Rost has 2
-Cafe(.name => "Rost", "nut" => 1, "tea" => 5) Stock("pie" => 1, "tea" => 5)
-6 ("pie" => 1) Stock("tea" => 5) 2
-Rost 5 Rost (.name => "x", "a" => 1)
-1 Paint(.name => "p", Red => 1, Blue => 2)
+Cafe(.name = "Rost", "nut" = 1, "tea" = 5) Stock("pie" = 1, "tea" = 5)
+6 ("pie" = 1) Stock("tea" = 5) 2
+Rost 5 Rost (.name = "x", "a" = 1)
+1 Paint(.name = "p", Red = 1, Blue = 2)
 x 1 ()
-(.name => "y", "a" => 1, "c" => 4)
+(.name = "y", "a" = 1, "c" = 4)
 one
-s ("k" => 2)
+s ("k" = 2)

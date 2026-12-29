@@ -25,7 +25,7 @@ const examples = {
   own: {
     title: "Your own",
     about: "An empty start. It stays in this browser.",
-    files: { "main.fri": 'from terminal import Print!\n\nexport main = () => {\n    Print!("Hello!")\n}\n' },
+    files: { "main.fri": 'from terminal import Print!\n\nexport main = () -> {\n    Print!("Hello!")\n}\n' },
   },
 };
 
@@ -360,7 +360,7 @@ function pressed(event) {
   } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     const line = code.value.slice(0, code.selectionStart).split("\n").pop();
     const margin = /^ */.exec(line)[0];
-    const goesIn = /(=|=>|\b(then|else)|[({])$/.test(line.trimEnd());
+    const goesIn = /(=|->|\b(then|else)|[({])$/.test(line.trimEnd());
     event.preventDefault();
     type("\n" + margin + (goesIn ? "    " : ""));
   } else if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !letsTabOut) {

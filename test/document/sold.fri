@@ -1,0 +1,43 @@
+from terminal import Print!
+
+# what anything that is sold has
+Priced: (
+    .price -> Number
+    .less  -> Number -> Number
+
+    .offer = "{.price} kr, today {.less(10)} kr"
+)
+
+Size: { Small, Large }
+
+# the type fills in both
+Drink: (
+    ...Priced
+    .size -> Size
+
+    .price = match .size {
+        Small -> 20
+        Large -> 27.5
+    }
+
+    .less = percent -> .price * (100 - percent) / 100
+)
+
+# the price is stored, and never goes down
+Book: (
+    ...Priced
+    .title -> String
+
+    .less = _ -> .price
+)
+
+total = (a, b) -> a.price + b.price
+
+export main = () -> {
+    tea = Drink(.size = Large)
+    book = Book(.title = "Emma", .price = 90)
+    Print!(tea.offer)
+    Print!(book.offer)
+    Print!("{total(tea, book)}")
+    Print!("{tea:?} {book:?}")
+}

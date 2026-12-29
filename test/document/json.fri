@@ -1,19 +1,11 @@
-// json.fri
-export text: This => String
+# json.fri
 
-String with {
-    word.text() => "\"{word}\""
-}
+# each thing has a `.text` that says how it is written
+export write = thing -> thing.text
 
-Number with {
-    n.text() => "{n}"
-}
-
-export write = thing => thing.text()
-
-export object = things => {
-    all = things.change((key, value) =>
-        "{key.text()}: {value.text()}"
+export object = things -> {
+    all = things.change((key, value) ->
+        "\"{key}\": {value.text}"
     )
     inside = all.join(", ")
     "{{{inside}}}"

@@ -14,44 +14,44 @@ FileError: {
 
 ParseError: { Empty }
 
-get = url => {
+get = url -> {
     url != "" or Down?
     url != "old" or Status(404)?
     Get!(url) or Down?
 }
 
-save = (name, page) => {
+save = (name, page) -> {
     name != "" or Missing("no name")?
     Write!(name, page) or Full?
 }
-// passes on both kinds without any wrapping
-load = (url, name) => {
+# passes on both kinds without any wrapping
+load = (url, name) -> {
     page = get!(url)?
     save!(name, page)?
     page
 }
-// a longer list takes everything from a shorter one
-load_all = (urls, name) => {
-    urls.len() > 0 or Empty?
-    urls.change!((_, url) => load!(url, name)?)?
+# a longer list takes everything from a shorter one
+load_all = (urls, name) -> {
+    urls.len > 0 or Empty?
+    urls.change!((_, url) -> load!(url, name)?)?
 }
 
-retry = (tries, step) => match step!() {
-    error? =>
+retry = (tries, step) -> match step!() {
+    error? ->
         if tries > 1
         then retry!(tries - 1, step)?
         else error?
 }
 
-explain = (url, name) =>
-    match retry!(5, () => load!(url, name)?) {
-        Down? => "no network"
-        Status(code)? => "the server said {code}"
-        Missing(file)? => "file: {file}"
-        ? => "something else"
+explain = (url, name) ->
+    match retry!(5, () -> load!(url, name)?) {
+        Down?          -> "no network"
+        Status(code)?  -> "the server said {code}"
+        Missing(file)? -> "file: {file}"
+        ?              -> "something else"
     }
 
-export main = () => {
+export main = () -> {
     Print!(explain!(
         "a.com"
         "a.txt"
@@ -62,7 +62,7 @@ export main = () => {
         "a.txt"
     ))
     match load_all!((), "a.txt") {
-        pages => Print!("{pages:?}")
-        problem? => Print!("stopped: {problem:?}")
+        pages    -> Print!("{pages:?}")
+        problem? -> Print!("stopped: {problem:?}")
     }
 }

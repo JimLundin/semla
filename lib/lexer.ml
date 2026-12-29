@@ -8,7 +8,7 @@ type kind =
   | Export
   | Private
   | From
-  | With
+  | This
   | Match
   | If
   | Then
@@ -23,7 +23,8 @@ type kind =
   | Comma
   | Colon
   | Is  (** [=] *)
-  | Gives  (** [=>] *)
+  | Gives  (** [->] *)
+  | Old_arrow  (** [=>], which only an error needs *)
   | Ampersand
   | Bar
   | Question
@@ -35,6 +36,7 @@ type kind =
   | Minus
   | Star
   | Slash
+  | Double_slash  (** [//] *)
   | Percent
   | Equal
   | Not_equal
@@ -56,13 +58,15 @@ type t = { tokens : token array; comments : comment list }
 let opens = function Open_round | Open_curly -> true | _ -> false
 let closes = function Close_round | Close_curly -> true | _ -> false
 
+(** What a comment starts with, to the end of its line. *)
+let comment_mark = "#"
+
 let words =
   [
     ("import", Import);
     ("export", Export);
     ("private", Private);
     ("from", From);
-    ("with", With);
     ("match", Match);
     ("if", If);
     ("then", Then);
@@ -70,14 +74,16 @@ let words =
     ("and", And);
     ("or", Or);
     ("not", Not);
+    ("this", This);
   ]
 
-(** Longest first, so that [...] isn't read as [..] and [.]. *)
+(** Longest first, so that [...] isn't read as [..] and [.], and [->] not as [-] and [>]. *)
 let marks =
   [
     ("...", Rest);
     ("..", Up_to);
-    ("=>", Gives);
+    ("->", Gives);
+    ("=>", Old_arrow);
     ("==", Equal);
     ("!=", Not_equal);
     ("<=", Less_or_equal);
@@ -97,6 +103,7 @@ let marks =
     ("+", Plus);
     ("-", Minus);
     ("*", Star);
+    ("//", Double_slash);
     ("/", Slash);
     ("%", Percent);
     ("<", Less);
@@ -218,7 +225,7 @@ let read_part ~file text start stop =
         | '\r' when starts_with "\r\n" text at stop -> at + 1
         | '\t' ->
             Diagnostic.error (place at (at + 1)) "a tab can't be used here" ~help:"use four spaces for each step in"
-        | '/' when starts_with "//" text at stop -> comment at
+        | _ when starts_with comment_mark text at stop -> comment at
         | '"' -> ( match text_end text at stop with Some ending -> push Text at ending | None -> unclosed at "`\"`")
         | 'r' when is_raw at -> raw_text at
         | c when is_digit c -> number at

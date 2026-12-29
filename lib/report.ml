@@ -44,7 +44,7 @@ let broken c =
   go ();
   broken
 
-let line c (place : place) = (place.file, fst (Source.position c.program.sources.(place.file).text place.start))
+let line c (place : Source.place) = (place.file, fst (Source.position c.program.sources.(place.file).text place.start))
 
 (** Finds out who is likely to blame. If a function works for another call, the mistake is in this call. Otherwise
     it is in the function. *)
@@ -123,7 +123,7 @@ let mistakes c roots =
 let needless c broken =
   let needed = Hashtbl.create 64 and unclear = ref [] in
   let one key work =
-    List.iter (fun (place, message, is_so) -> if not is_so then Hashtbl.replace needed (place, message) ()) work.notes;
+    List.iter (fun note -> if not note.is_so then Hashtbl.replace needed (note.on, note.message) ()) work.notes;
     (* After a mistake it isn't known whether something fails. *)
     let calls = List.filter (fun (called, _) -> Hashtbl.mem broken called) work.calls in
     unclear := List.map (fun (_, (call : Syntax.expr)) -> call.place) calls @ !unclear;
@@ -131,29 +131,35 @@ let needless c broken =
       unclear := List.map (fun (fault : fault) -> fault.place) work.faults @ !unclear
   in
   Hashtbl.iter one c.finished;
-  let is_inside (a : place) (b : place) = a.file = b.file && b.start <= a.start && a.stop <= b.stop in
+  let is_inside (a : Source.place) (b : Source.place) = a.file = b.file && b.start <= a.start && a.stop <= b.stop in
   let of_work _ work found =
-    let is_wrong ((place : place), message, _) =
-      (not (Hashtbl.mem needed (place, message)))
-      && (not (is_library c place.file))
-      && not (List.exists (fun call -> is_inside call place) !unclear)
+    let is_wrong note =
+      (not (Hashtbl.mem needed (note.on, note.message)))
+      && (not (is_library c note.on.file))
+      && not (List.exists (fun call -> is_inside call note.on) !unclear)
     in
-    List.map (fun (place, message, _) -> (place, message)) (List.filter is_wrong work.notes) @ found
+    List.map (fun note -> (note.on, note.message, note.advice)) (List.filter is_wrong work.notes) @ found
   in
   List.map
-    (fun (place, message) -> Diagnostic.make place message)
+    (fun (place, message, help) -> Diagnostic.make place message ?help)
     (List.sort_uniq compare (Hashtbl.fold of_work c.finished []))
 
-(** [main] has nobody to pass a failure on to, and nothing answers its own effects. *)
+(** [main] has nobody to pass a failure on to, and nothing answers its own effects. Those of a value that stands at the
+    top of a file have nobody either. *)
 let starts c roots =
-  let word (place : place) = Source.slice c.program.sources.(place.file).text place in
+  let word (place : Source.place) = Source.slice c.program.sources.(place.file).text place in
   let last_file = Must.last c.program.order ~why:"a program has a file" in
+  let is_top_value key =
+    key.takes = []
+    && Checker.arms_of (Checker.code c key.code.id).value = None
+    && not (Hashtbl.mem c.owners key.code.id)
+  in
   let of_root key =
     match (Hashtbl.find_opt c.table key, Hashtbl.find_opt c.names key.code.id) with
-    | Some outcome, Some place when Program.is_start (word place) && place.file = last_file ->
-        let is_main = word place = "main" in
+    | Some outcome, Some place when is_top_value key || (Program.is_start (word place) && place.file = last_file) ->
+        let is_main = (not (is_top_value key)) && word place = "main" in
         let unanswered = function
-          | Known { shown; at } when not (is_library c at.file) ->
+          | Known { shown; at; _ } when not (is_library c at.file) ->
               Some
                 (Diagnostic.make place
                    (Printf.sprintf "nothing answers `%s!`" shown)
