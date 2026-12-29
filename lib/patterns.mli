@@ -16,14 +16,7 @@ val look_at :
   State.checker -> Syntax.pattern list -> Types.t -> [ `All | `All_but_rest | `Some | `Failures ] -> Types.t list
 
 (** Adds the names of a pattern. Also tells whether some value of the type fits. *)
-val bind :
-  State.checker ->
-  ?sent:bool ->
-  ?about:Types.t ->
-  env ->
-  Syntax.pattern ->
-  Types.t ->
-  env * bool
+val bind : State.checker -> ?sent:bool -> ?about:Types.t -> env -> Syntax.pattern -> Types.t -> env * bool
 
 (** How it fails if a value doesn't fit a pattern, if there can be such a value. *)
 val misfits : State.checker -> Syntax.pattern -> Types.t -> Types.reason option

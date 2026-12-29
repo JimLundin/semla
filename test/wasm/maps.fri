@@ -29,12 +29,13 @@ parts = line -> {
 }
 
 first_of = items -> {
-    match items {
-        ()          -> "empty"
-        (_ = first) -> "only {first}"
+    match items.take {
+        row -> match row.rest.take {
+            next -> "{row.value}, {next.value}"
+            ?    -> "only {row.value}"
+        }
 
-        (_ = first, _ = second, ...) ->
-            "{first}, {second}"
+        ? -> "empty"
     }
 }
 
@@ -54,8 +55,6 @@ export main = () -> {
     Print!(line_of("same", shelf.remove("cola")))
     Print!(line_of("both", (...shelf, ...Shelf("a" = 1))))
     Print!(line_of("won", (...shelf, "tea" = 9)))
-    Print!(line_of("range", 2..6))
-    Print!(line_of("none", 6..2))
     Print!(shelf("tea") or 0)
     Print!(shelf("cola") or 0)
     Print!(shelf.len)

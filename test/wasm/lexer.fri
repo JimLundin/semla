@@ -155,14 +155,15 @@ read_one = (state, signs, row) -> {
 
         "r" -> read_raw(state, signs, row)?
 
-        ...c -> match is_letter(c) or (c == "_") {
-            _ -> read_word(state, signs, at, c)?
+        ... -> match is_letter(row.value)
+            or (row.value == "_") {
+                _ -> read_word(state, signs, at, row.value)?
 
-            ? -> match is_digit(c) {
-                _ -> read_whole(state, signs, at)?
-                ? -> read_mark(state, row)?
+                ? -> match is_digit(row.value) {
+                    _ -> read_whole(state, signs, at)?
+                    ? -> read_mark(state, row)?
+                }
             }
-        }
     }
 }
 

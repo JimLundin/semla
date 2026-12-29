@@ -14,8 +14,7 @@ work = n -> {
 
 run = (n, more) -> match work!(n) {
     sum         -> sum
-    Ask!(3)     -> "no 3"?
-    ...Ask!(x)  -> x * more
+    Ask!(x)     -> if x == 3 then "no 3"? else x * more
     Tell!(text) -> Print!(text)
 }
 

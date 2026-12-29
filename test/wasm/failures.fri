@@ -29,8 +29,10 @@ say = (drink, hour) -> match order(drink, hour) {
     text           -> text
     Closed?        -> "closed"
     SoldOut(what)? -> "no {what}"
-    Late(1)?       -> "just late"
-    ...Late(n)?    -> "{n} hours late"
+
+    Late(n)? -> if n == 1
+        then "just late"
+        else "{n} hours late"
 }
 
 some = (drink, hour) -> match order(drink, hour) {

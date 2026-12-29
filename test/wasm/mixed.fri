@@ -24,9 +24,12 @@ check = n -> {
 }
 
 explain = n -> match check(n) {
-    ok          -> "fine {ok}"
-    Low(-1)?    -> "just below"
-    ...Low(by)? -> "low by {-by}"
+    ok -> "fine {ok}"
+
+    Low(by)? -> match by {
+        -1  -> "just below"
+        ... -> "low by {-by}"
+    }
 
     Named(.who = who, .at = point)? ->
         "{who} {point.x} {point.y}"
@@ -51,8 +54,7 @@ draw = (left, sum) -> if left == 0
     else draw!(left - 1, sum + Pick!())
 
 game = start -> match draw!(5, start) {
-    0       -> "nothing"
-    ...sum  -> "sum {sum}"
+    sum -> match sum { 0 -> "nothing", ... -> "sum {sum}" }
     Pick!() -> 3
 }
 

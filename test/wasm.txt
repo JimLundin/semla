@@ -8,10 +8,10 @@
 498 bytes, tail calls, texts
 
 --- wasm/effects.fri
-864 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+859 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/failures.fri
-1289 bytes, garbage collection, tail calls, exceptions, texts
+1259 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/fib.fri
 139 bytes
@@ -26,16 +26,16 @@
 74 bytes, texts
 
 --- wasm/lexer.fri
-6787 bytes, garbage collection, tail calls, exceptions, texts
+6831 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/many.fri
 2638 bytes, garbage collection, tail calls, texts
 
 --- wasm/maps.fri
-6406 bytes, garbage collection, tail calls, exceptions, texts
+6204 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/mixed.fri
-2230 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+2207 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/shapes.fri
 1198 bytes, garbage collection, tail calls, texts
@@ -74,10 +74,10 @@ error: this file has no `main`
 
 --- programs/patterns.fri
 error: `:?` can't become wasm yet
-  --> programs/patterns.fri:39:21
+  --> programs/patterns.fri:42:11
    |
-39 |     ...why?    -> "{why:?}"
-   |                     ^^^
+42 |         "{why:?}"
+   |           ^^^
 
 --- programs/tasks.fri
 4177 bytes, garbage collection, tail calls, exceptions, texts

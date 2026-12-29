@@ -187,7 +187,6 @@ let turn from into =
 let into want from code = if ends code then code else code @ turn from want
 
 (** What [take] gives for a map: the key and the value of the first row, and all other rows. *)
-let first_row = record [ "key"; "rest"; "value" ]
 
 (** The nodes of a map for these rows, which are in order. *)
 let nodes rows =
@@ -499,7 +498,7 @@ let how_it_fails m (e : expr) =
   | _ -> Never_fails
 
 let takes_every_failure (arms : arm list) =
-  let every (arm : arm) = (arm.rest && arm.choices = []) || List.exists (List.for_all takes_all) arm.choices in
+  let every (arm : arm) = arm.choices = [] || List.exists (List.for_all takes_all) arm.choices in
   List.exists every arms
 
 (** Whether something can fail where it stands. With [~thrown] only as an exception, which is what a call does. *)
@@ -627,12 +626,6 @@ let rec expr m around want (e : expr) : instruction list =
       let code, kept = keep around (type_of m a) form (value form a) in
       let test = compare_with m around (negated comparison) kept.get form a b in
       code @ test @ fail_if around.fails nothing @ into want form kept.get
-  | Up_to ({ it = Number n; _ }, b) when Q.sign n = 0 ->
-      into want Anything (value Whole b @ [ Number 0L; Number 0L; help m "range" ])
-  | Up_to (a, b) ->
-      let first, start = keep around Types.Int Whole (value Whole a) in
-      let count = value Whole b @ start.get @ [ help m "subtract" ] in
-      into want Anything (first @ count @ (Number 0L :: start.get) @ [ help m "range" ])
   | Not test ->
       let first code = code @ fail around.fails nothing in
       attempt m around Nothing test ~first ~otherwise:(into want Nothing [])
@@ -1022,7 +1015,7 @@ and pattern m around ~missed ~sure (value : named) (p : pattern) =
             let first, kept = keep around type_ form (if form = Nothing then [] else get) in
             let more, names = pattern m { around with names } ~missed ~sure kept inside in
             (code @ first @ more, names)
-        | (At_number _ | At_text _ | First), _ -> refuse p.from "labels and keys in one value"
+        | (At_number _ | At_text _), _ -> refuse p.from "labels and keys in one value"
       in
       List.fold_left slot ([], around.names) slots
 
@@ -1032,15 +1025,15 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
   let known = function
     | At_number n ->
         order_kind m Numbers;
-        Some (Types.A_number { text = Number.show n; is_whole = true }, n, "", [ Number (whole p.from n); Make boxed ])
+        (Types.A_number { text = Number.show n; is_whole = true }, n, "", [ Number (whole p.from n); Make boxed ])
     | At_text text ->
         order_kind m Texts;
-        Some (Types.A_text text, Q.zero, text, [ Text text ])
-    | First | At_field _ -> None
+        (Types.A_text text, Q.zero, text, [ Text text ])
+    | At_field _ -> refuse p.from "labels and keys in one value"
   in
   (* What a row has goes to the pattern inside. *)
-  let inside names (get : instruction list) key pattern_ =
-    let type_ = value_type m p.from ?key value.type_ in
+  let inside names (get : instruction list) literal pattern_ =
+    let type_ = value_type m p.from ~key:literal value.type_ in
     let form = form_of m type_ in
     let first, kept =
       if takes_all pattern_ && not (has_names pattern_) then ([], value)
@@ -1051,22 +1044,13 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
   in
   let start, (all : named) = keep around value.type_ Anything (into Anything value.form value.get) in
   let keys = List.map (fun (key, _) -> known key) slots in
-  let is_known = List.for_all Option.is_some keys in
   (* Rows have to go one by one if somebody wants to know what is left. *)
-  let removes = (match others with Kept _ -> true | _ -> false) || not is_known in
-  let one (code, names, (rest : named)) (known, (_, pattern_)) =
-    let first, item, left =
-      match known with
-      | None ->
-          let first, (row : named) = keep around Types.Any Anything (rest.get @ [ help m "take" ]) in
-          let get at = row.get @ [ As first_row; Take (first_row, at) ] in
-          (miss_unless (rest.get @ [ Is choice ]) @ first, get 2, get 1)
-      | Some (_, _, _, key) ->
-          let first, (row : named) = keep around Types.Any Anything (rest.get @ key @ [ help m "find" ]) in
-          let left = if removes then rest.get @ key @ [ help m "remove" ] else [] in
-          (first @ miss_unless (row.get @ [ Is choice ]), row.get @ item_of, left)
-    in
-    let more, names = inside names item (Option.map (fun (literal, _, _, _) -> literal) known) pattern_ in
+  let removes = match others with Kept _ -> true | _ -> false in
+  let one (code, names, (rest : named)) ((literal, _, _, key), (_, pattern_)) =
+    let first, (row : named) = keep around Types.Any Anything (rest.get @ key @ [ help m "find" ]) in
+    let left = if removes then rest.get @ key @ [ help m "remove" ] else [] in
+    let first = first @ miss_unless (row.get @ [ Is choice ]) in
+    let more, names = inside names (row.get @ item_of) literal pattern_ in
     let last, rest = if removes then keep around Types.Any Anything left else ([], rest) in
     (code @ first @ more @ last, names, rest)
   in
@@ -1074,7 +1058,6 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
   match others with
   | Ignored -> (code, names)
   | None_left when sure -> (code, names)
-  | None_left when removes -> (code @ rest.get @ [ Is choice; Break_if missed ], names)
   | None_left ->
       (* All keys are there, so the size tells if there are more. *)
       let size = all.get @ [ As choice; Take (choice, 1); As node; Take (node, 4); As boxed; Take (boxed, 0) ] in
@@ -1084,7 +1067,7 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
 (** The arms for these values, each in the form [want]. [otherwise] is what happens if none takes them, and [None] if the
     checker has found that one always does. *)
 and arms m around want (values : named list) (all : arm list) otherwise =
-  let rest, others = List.partition (fun (arm : arm) -> arm.rest) all in
+  let rest, others = List.partition (fun (arm : arm) -> arm.choices = []) all in
   let done_ = new_label () in
   let one ~sure (arm : arm) =
     let fits missed ~sure patterns names =
