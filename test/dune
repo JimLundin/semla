@@ -115,7 +115,19 @@
   programs/priced.fri
   programs/patterns.fri
   programs/tasks.fri
-  programs/words.fri)
+  programs/words.fri
+  document/any_loud.fri
+  document/any_nested.fri
+  document/any_pick.fri
+  document/cell.fri
+  document/close.fri
+  document/load.fri
+  document/loud.fri
+  document/mix.fri
+  document/mixed.fri
+  document/ranked.fri
+  document/remember.fri
+  document/tree.fri)
  (action
   (with-stdout-to
    wasm.out

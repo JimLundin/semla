@@ -1,59 +1,62 @@
-// How a map is held in wasm: a tree in the order of the keys.
-// A new map shares nearly all of it with the old one. The
-// compiler puts these functions into each program that uses
-// maps. They only know that keys and items are something.
+# How a map is held in wasm: a tree in the order of the keys.
+# A new map shares nearly all of it with the old one. The
+# compiler puts these functions into each program that uses
+# maps. They only know that keys and items are something.
 
-// `Empty` is also `()`.
+# `Empty` is also `()`.
 Tree: {
     Empty
     Node(
-        .item  => Something
-        .key   => Something
-        .left  => Tree
-        .right => Tree
-        .size  => Int
+        .item  -> Something
+        .key   -> Something
+        .left  -> Tree
+        .right -> Tree
+        .size  -> Int
     )
 }
 
 Something: { One(Int), Else }
 
-// less than 0, 0 or more than 0
-Order!: (Something, Something) => Int
+# less than 0, 0 or more than 0
+Order!: (Something, Something) -> Int
 
-size = tree => match tree {
-    Empty   => 0
-    Node(n) => n.size
+size = tree -> match tree {
+    Empty   -> 0
+    Node(n) -> n.size
 }
 
-node = (left, key, item, right) => Node(
-    .item  => item
-    .key   => key
-    .left  => left
-    .right => right
-    .size  => size(left) + size(right) + 1
+node = (left, key, item, right) -> Node(
+    .item  = item
+    .key   = key
+    .left  = left
+    .right = right
+    .size  = size(left) + size(right) + 1
 )
 
-// One side may have three times as many rows as the other.
-// With more than that, a row from there comes to the top.
-balanced = (left, key, item, right) => {
+# One side may have three times as many rows as the other.
+# With more than that, a row from there comes to the top.
+balanced = (left, key, item, right) -> {
     a = size(left)
     b = size(right)
     match a + b < 2 {
-        _ => node(left, key, item, right)
-        ? => match b > a * 3 {
-            _ => from_right(left, key, item, right)
-            ? => match a > b * 3 {
-                _ => from_left(left, key, item, right)
-                ? => node(left, key, item, right)
+        _ -> node(left, key, item, right)
+
+        ? -> match b > a * 3 {
+            _ -> from_right(left, key, item, right)
+
+            ? -> match a > b * 3 {
+                _ -> from_left(left, key, item, right)
+                ? -> node(left, key, item, right)
             }
         }
     }
 }
 
-from_right = (left, key, item, right) => match right {
-    Empty => node(left, key, item, right)
-    Node(r) => match r.left {
-        Node(m) =>
+from_right = (left, key, item, right) -> match right {
+    Empty -> node(left, key, item, right)
+
+    Node(r) -> match r.left {
+        Node(m) ->
             if m.size < size(r.right) * 2
             then node(
                 node(left, key, item, r.left)
@@ -67,7 +70,8 @@ from_right = (left, key, item, right) => match right {
                 m.item
                 node(m.right, r.key, r.item, r.right)
             )
-        Empty => node(
+
+        Empty -> node(
             node(left, key, item, Empty)
             r.key
             r.item
@@ -76,10 +80,11 @@ from_right = (left, key, item, right) => match right {
     }
 }
 
-from_left = (left, key, item, right) => match left {
-    Empty => node(left, key, item, right)
-    Node(l) => match l.right {
-        Node(m) =>
+from_left = (left, key, item, right) -> match left {
+    Empty -> node(left, key, item, right)
+
+    Node(l) -> match l.right {
+        Node(m) ->
             if m.size < size(l.left) * 2
             then node(
                 l.left
@@ -93,7 +98,8 @@ from_left = (left, key, item, right) => match left {
                 m.item
                 node(m.right, key, item, right)
             )
-        Empty => node(
+
+        Empty -> node(
             l.left
             l.key
             l.item
@@ -102,13 +108,15 @@ from_left = (left, key, item, right) => match left {
     }
 }
 
-put = (tree, key, item) => match tree {
-    Empty => node(Empty, key, item, Empty)
-    Node(n) => {
+put = (tree, key, item) -> match tree {
+    Empty -> node(Empty, key, item, Empty)
+
+    Node(n) -> {
         order = Order!(key, n.key)
         match order {
-            0 => node(n.left, key, item, n.right)
-            ... =>
+            0 -> node(n.left, key, item, n.right)
+
+            ... ->
                 if order < 0
                 then balanced(
                     put!(n.left, key, item)
@@ -126,14 +134,16 @@ put = (tree, key, item) => match tree {
     }
 }
 
-// the part of the tree with this key at its top
-find = (tree, key) => match tree {
-    Empty => Empty
-    Node(n) => {
+# the part of the tree with this key at its top
+find = (tree, key) -> match tree {
+    Empty -> Empty
+
+    Node(n) -> {
         order = Order!(key, n.key)
         match order {
-            0   => tree
-            ... =>
+            0 -> tree
+
+            ... ->
                 if order < 0
                 then find!(n.left, key)
                 else find!(n.right, key)
@@ -141,13 +151,15 @@ find = (tree, key) => match tree {
     }
 }
 
-remove = (tree, key) => match tree {
-    Empty => Empty
-    Node(n) => {
+remove = (tree, key) -> match tree {
+    Empty -> Empty
+
+    Node(n) -> {
         order = Order!(key, n.key)
         match order {
-            0   => together(n.left, n.right)
-            ... =>
+            0 -> together(n.left, n.right)
+
+            ... ->
                 if order < 0
                 then balanced(
                     remove!(n.left, key)
@@ -165,51 +177,54 @@ remove = (tree, key) => match tree {
     }
 }
 
-// All keys on the left come before those on the right.
-together = (left, right) => match right {
-    Empty => left
-    Node(r) => {
+# All keys on the left come before those on the right.
+together = (left, right) -> match right {
+    Empty -> left
+
+    Node(r) -> {
         row = first(r.left, r.key, r.item, r.right)
         balanced(left, row.key, row.value, row.rest)
     }
 }
 
-// the first row of a node, and all others
-first = (left, key, item, right) => match left {
-    Empty => (.key => key, .rest => right, .value => item)
-    Node(l) => {
+# the first row of a node, and all others
+first = (left, key, item, right) -> match left {
+    Empty -> (.key = key, .rest = right, .value = item)
+
+    Node(l) -> {
         row = first(l.left, l.key, l.item, l.right)
         (
-            .key   => row.key
-            .rest  => balanced(row.rest, key, item, right)
-            .value => row.value
+            .key   = row.key
+            .rest  = balanced(row.rest, key, item, right)
+            .value = row.value
         )
     }
 }
 
-// Whoever calls this knows that there is a row.
-take = tree => match tree {
-    Empty   => first(Empty, Else, Else, Empty)
-    Node(n) => first(n.left, n.key, n.item, n.right)
+# Whoever calls this knows that there is a row.
+take = tree -> match tree {
+    Empty   -> first(Empty, Else, Else, Empty)
+    Node(n) -> first(n.left, n.key, n.item, n.right)
 }
 
-// Rows of `more` win.
-join = (tree, more) => match more {
-    Empty => tree
-    Node(m) => {
+# Rows of `more` win.
+join = (tree, more) -> match more {
+    Empty -> tree
+
+    Node(m) -> {
         before = join!(tree, m.left)
         now = put!(before, m.key, m.item)
         join!(now, m.right)
     }
 }
 
-// This only says with what the functions are called.
-export main = () => match uses!() {
-    Order!(_, _) => 0
-    done         => done
+# This only says with what the functions are called.
+export main = () -> match uses!() {
+    Order!(_, _) -> 0
+    done         -> done
 }
 
-uses = () => {
+uses = () -> {
     all = put!(Empty, Else, Else)
     row = take(all)
     _ = find!(row.rest, Else)

@@ -1,10 +1,10 @@
-// Asks a question, and goes on with the answer.
+# Asks a question, and goes on with the answer.
 from terminal import Print!
 
-Ask!: Int => Int ? String
-Tell!: String => ()
+Ask!: Int -> Int ? String
+Tell!: String -> ()
 
-work = n => {
+work = n -> {
     a = Ask!(n) or 1000
     Tell!("got {a}")
     b = Ask!(n + 1) or 1000
@@ -12,23 +12,26 @@ work = n => {
     a + b
 }
 
-run = (n, more) => match work!(n) {
-    sum => sum
-    Ask!(3) => "no 3"?
-    ...Ask!(x) => x * more
-    Tell!(text) => Print!(text)
+run = (n, more) -> match work!(n) {
+    sum         -> sum
+    Ask!(3)     -> "no 3"?
+    ...Ask!(x)  -> x * more
+    Tell!(text) -> Print!(text)
 }
 
-deep = n => if n == 0 then Ask!(1) or 0 else deep!(n - 1) + 1
+deep = n ->
+    if n == 0
+    then Ask!(1) or 0
+    else deep!(n - 1) + 1
 
-inner = () => match deep!(3) {
-    n => n
-    // this one goes on outwards
-    Ask!(x) => (Ask!(x + 1) or 0) * 10
+inner = () -> match deep!(3) {
+    n -> n
+    # this one goes on outwards
+    Ask!(x) -> (Ask!(x + 1) or 0) * 10
 }
 
-export main = () => {
+export main = () -> {
     Print!(run!(1, 10))
     Print!(run!(2, 10))
-    Print!(match inner!() { n => n, Ask!(x) => x + 5 })
+    Print!(match inner!() { n -> n, Ask!(x) -> x + 5 })
 }

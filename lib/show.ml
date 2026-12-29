@@ -48,7 +48,7 @@ let most_shown = 3
 let literal c = function
   | A_number { text; _ } -> text
   | A_text text -> Value.quoted text
-  | A_choice { of_type; number } ->
+  | A_choice { of_type; number; _ } ->
       let choices = Program.choices_of (type_named c of_type).is.definition in
       (Must.at choices number ~why:"a choice is one of its type").name.name
 
@@ -91,7 +91,7 @@ and is_map c u = List.exists (function Has_items | Looked_up _ -> true | _ -> fa
 let rec show c l t =
   match exact c t with
   | Literal one -> literal c one
-  | Some_of (id, numbers) -> ( match choices c id numbers with [ only ] -> only | several -> one_of several)
+  | Some_of (id, _, numbers) -> ( match choices c id numbers with [ only ] -> only | several -> one_of several)
   | Joined all when List.for_all is_literal all && List.length all <= most_shown ->
       literals c (List.filter_map (function Literal one -> Some one | _ -> None) all)
   | Written_map (_ :: _ as rows) ->
@@ -107,27 +107,35 @@ and show_general c l t =
   | Int -> "Int"
   | Number | Some_number -> "Number"
   | Text -> "String"
+  | Bytes -> "Bytes"
   | Map (Never, Never) -> "()"
   | Map (key, value) -> row c l (show_simple c l key) value ^ " ?"
   | Total (key, value) -> row c l (show_simple c l key) value
-  | Record labels ->
-      let label (name, t) = Printf.sprintf ".%s => %s" name (show_simple c l t) in
-      "(" ^ String.concat ", " (List.map label labels) ^ ")"
+  | Record labels -> "(" ^ String.concat ", " (List.map (label c l) labels) ^ ")"
   | Mixed { labels; keys; others } ->
-      let label (name, t) = Printf.sprintf ".%s => %s" name (show_simple c l t) in
-      let key (key, t) = Printf.sprintf "%s => %s" (literal c key) (show_simple c l t) in
-      let other (key, value) = Printf.sprintf "...(%s ?)" (row c l (show_simple c l key) value) in
-      let all = List.map label labels @ List.map key keys @ List.map other (Option.to_list others) in
+      let key (key, t) = Printf.sprintf "%s -> %s" (literal c key) (show c l t) in
+      let other (key, value) = Printf.sprintf "...%s ?" (row c l (show_simple c l key) value) in
+      let all = List.map (label c l) labels @ List.map key keys @ List.map other (Option.to_list others) in
       "(" ^ String.concat ", " all ^ ")"
-  | Named id -> (type_named c id).called
+  | Named (id, _) when (type_named c id).is.is_hidden -> (
+      match Program.choices_of (type_named c id).is.definition with
+      | [] -> one_of (parts_shown c l t)
+      | all -> one_of (choices c id (List.mapi (fun at _ -> at) all)))
+  | Named (id, []) -> (type_named c id).called
+  | Named (id, inputs) -> (type_named c id).called ^ in_brackets c l inputs
+  | Place t -> "Place" ^ in_brackets c l [ t ]
+  | Rigid (name, _) -> name
   | Joined all -> (
       let one t = match settled c t with Any -> ".." | t -> show c l t in
       (* Every [Int] is a [Number] too. *)
       let has_number = List.mem Number all in
-      match distinct (List.map one (List.filter (fun t -> not (has_number && t = Int)) all)) with
+      let one t =
+        match t with Named (id, _) when (type_named c id).is.is_hidden -> parts_shown c l t | t -> [ one t ]
+      in
+      match distinct (List.concat_map one (List.filter (fun t -> not (has_number && t = Int)) all)) with
       | [ only ] -> only
       | several -> one_of several)
-  | Function (Signature (place, _) :: _) -> Source.slice c.program.sources.(place.file).text place
+  | Function (Signature ({ written; _ }, _) :: _) -> Source.slice c.program.sources.(written.file).text written
   | Function _ -> "a function"
   | Unknown u when List.mem u l.inside ->
       if not (List.mem u l.round) then l.round <- u :: l.round;
@@ -137,7 +145,21 @@ and show_general c l t =
       let text = show_unknown c l u in
       l.inside <- List.drop 1 l.inside;
       text
-  | Any | Literal _ | Some_of _ | Written_map _ -> "anything"
+  | Any | Literal _ | Some_of _ | Written_map _ | Kept_at _ -> "anything"
+
+(** [.name -> String], or [...Payment] for what a product is too. *)
+and label c l (name, t) = if name = Syntax.core then "..." ^ show_simple c l t else "." ^ name ^ " -> " ^ show c l t
+
+and in_brackets c l inputs = "(" ^ String.concat ", " (List.map (show c l) inputs) ^ ")"
+
+(** The choices that are written inside another type, one by one. *)
+and parts_shown c l t =
+  let one = function
+    | Named (id, _) when (type_named c id).is.is_hidden ->
+        choices c id (List.mapi (fun at _ -> at) (Program.choices_of (type_named c id).is.definition))
+    | t -> [ show c l t ]
+  in
+  List.concat_map one (Fit.parts c t)
 
 (** With brackets around an arrow. *)
 and show_simple c l t =
@@ -145,7 +167,7 @@ and show_simple c l t =
   if has_arrow c t && not (match settled c t with Unknown u -> List.mem u l.inside | _ -> false) then "(" ^ text ^ ")"
   else text
 
-and row c l key value = Printf.sprintf "%s => %s" key (show_simple c l value)
+and row c l key value = Printf.sprintf "%s -> %s" key (show c l value)
 
 and show_unknown c l = function
   | Reason_of u -> failure l u
@@ -184,10 +206,10 @@ and function_ c l takes { gives; fails; reaches } =
   let takes =
     match takes with [ one ] -> show_simple c l one | all -> "(" ^ String.concat ", " (List.map (show c l) all) ^ ")"
   in
-  let gives = show_simple c l gives in
+  let gives = show c l gives in
   let fails = match show_fails c l fails with "" -> "" | text -> " " ^ text in
   let reaches = match show_reaches c reaches with "" -> "" | text -> " ! " ^ text in
-  Printf.sprintf "%s => %s%s%s" takes gives fails reaches
+  Printf.sprintf "%s -> %s%s%s" takes gives fails reaches
 
 and show_fails c l fails =
   (* What is left of a type in one place, and in another one, is shown once. *)
@@ -202,7 +224,9 @@ and show_fails c l fails =
   let one = function
     | Plain | No_arm _ -> [ "()" ]
     | Because t -> (
-        let one t = match exact c t with Some_of (id, numbers) -> choices c id numbers | t -> [ show_simple c l t ] in
+        let one t =
+          match exact c t with Some_of (id, _, numbers) -> choices c id numbers | t -> [ show_simple c l t ]
+        in
         let all = match exact c t with Joined all when List.exists is_some_of all -> all | _ -> [] in
         if all <> [] then List.concat_map one all
         else
@@ -219,7 +243,7 @@ and show_fails c l fails =
 and show_reaches c reaches =
   let one = function
     | Known { shown; _ } -> Some shown
-    (* Only for a function that was sent in. That a method might do it too is just confusing. *)
+    (* Only for a function that was sent in. That a label might do it too is just confusing. *)
     | Passed (Some (Called _ as u)) when Hashtbl.mem c.reaches_out u -> Some ".."
     | Passed _ -> None
   in

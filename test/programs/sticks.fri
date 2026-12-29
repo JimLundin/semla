@@ -1,22 +1,25 @@
-// Take 1, 2 or 3 sticks. Whoever takes the last one wins.
+# Take 1, 2 or 3 sticks. Whoever takes the last one wins.
 import solve
 from terminal import Print!
 
-Sticks: Int with {
-    left.moves() => (1..4)
-        .pick((_, n) => n <= left?)
-        .change((_, n) => Sticks(left - n))
+Sticks: (
+    ...Int
 
-    _.result() => -1
+    .moves = (1..4)
+        .pick((_, n) -> n <= this?)
+        .change((_, n) -> Sticks(this - n))
+
+    .result = -1
+)
+
+export main = () -> {
+    starts = (0 = 7, 1 = 8)
+    starts.each!((_, item) -> show!(item))
 }
 
-export main = () => {
-    starts = (0 => 7, 1 => 8)
-    starts.each!((_, item) => show!(item))
-}
-
-show = left => match solve.best(Sticks(left)) {
-    next =>
+show = left -> match solve.best(Sticks(left)) {
+    next ->
         Print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
-    ? => Print!("no move")
+
+    ? -> Print!("no move")
 }

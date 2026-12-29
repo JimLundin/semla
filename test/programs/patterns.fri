@@ -1,6 +1,6 @@
 from terminal import Print!
 
-// Patterns after `or` and `else`, in steps, in keys and inside each other.
+# Patterns after `or` and `else`, in steps, in keys and inside each other.
 Problem: {
     Down
     Status(Int)
@@ -14,147 +14,150 @@ Color: {
 
 Size: { Low }
 
-Problems: String => Problem ?
+Problems: String -> Problem ?
 
 Reply: {
-    Good(Int => Color ?)
+    Good(Int -> Color ?)
     Bad(Problem)
 }
 
-load = n => {
+load = n -> {
     n != 0 or Down?
     n != 2 or Status(500)?
     n != 3 or Text("bad")?
     n
 }
 
-one = n => match load(n) {
-    Down? => 0
-    ? => 9
+one = n -> match load(n) {
+    Down? -> 0
+    ?     -> 9
 }
 
-chain = n => match load(n) {
-    Down?      => 1
-    Status(c)? => c
-    ...why?    => "{why:?}"
+chain = n -> match load(n) {
+    Down?      -> 1
+    Status(c)? -> c
+    ...why?    -> "{why:?}"
 }
 
-again = n => match load(n) {
-    Down? => load(n + 5) or 7
-    ? => 7
+again = n -> match load(n) {
+    Down? -> load(n + 5) or 7
+    ?     -> 7
 }
 
-some = n => match load(n) {
-    Status(404)? => 0
-    ...why? =>
+some = n -> match load(n) {
+    Status(404)? -> 0
+
+    ...why? ->
         if why == Down or why == Text("bad")
         then -1
         else 1
 }
 
-partly = n => match load(n) {
-    Down? => Status(1)?
+partly = n -> match load(n) {
+    Down? -> Status(1)?
 }?
 
-piped = n => {
+piped = n -> {
     x = match load(n) {
-        Down? => 1
-        ? => 2
+        Down? -> 1
+        ?     -> 2
     }
     x * 2
 }
 
-shape = line => {
-    (0 => a, 1 => b) = line.split(",")
+shape = line -> {
+    (0 = a, 1 = b) = line.split(",")
         or line.split(";")
         or "{line} has no two parts"?
-    "{a}{b.len()}"
+    "{a}{b.len}"
 }
 
-pair = line => {
-    (0 => _, 1 => b) = line.split(",")?
+pair = line -> {
+    (0 = _, 1 = b) = line.split(",")?
     b
 }
 
-value = (map, key) => {
+value = (map, key) -> {
     Status(n) = map(key) or "none"?
     n
 }
 
-typed = v => {
+typed = v -> {
     n = v
     n + 1
 }
 
-deep = r => match r {
-    Good(_ => Red, ...) => "starts red"
-    Good(0 => Green, 1 => _) => "ends green"
-    Bad(Status(404)) => "not found"
-    Bad(Down) => "down"
-    ... => "else"
+deep = r -> match r {
+    Good(_ = Red, ...)     -> "starts red"
+    Good(0 = Green, 1 = _) -> "ends green"
+    Bad(Status(404))       -> "not found"
+    Bad(Down)              -> "down"
+    ...                    -> "else"
 }
 
-counted = counts => counts.pick((color, _) => color == Red?)
+counted = counts -> counts.pick((color, _) -> color == Red?)
 
-second = xs => xs.pick((i, _) => i == 1?)
+second = xs -> xs.pick((i, _) -> i == 1?)
 
-whole = n => if n > 9 then n else Low?
+whole = n -> if n > 9 then n else Low?
 
-als = n => match whole(n) {
-    x => x
-    Low? => 0
+als = n -> match whole(n) {
+    x    -> x
+    Low? -> 0
 }
 
-all = n => one(n)
+all = n -> one(n)
 
-told = f => match f() {
-    why? => "[{why}]"
+told = f -> match f() {
+    why? -> "[{why}]"
 }
 
-export main = () => {
-    ones = (0..4).change((_, item) => all(item))
-    chains = (0..4).change((_, item) => chain(item))
-    agains = (0..4).change((_, item) => again(item))
-    somes = (0..4).change((_, item) => some(item))
-    partlys = (0..2).change((_, n) => match partly(n) {
-        why? => why
+export main = () -> {
+    ones = (0..4).change((_, item) -> all(item))
+    chains = (0..4).change((_, item) -> chain(item))
+    agains = (0..4).change((_, item) -> again(item))
+    somes = (0..4).change((_, item) -> some(item))
+    partlys = (0..2).change((_, n) -> match partly(n) {
+        why? -> why
     })
-    pipeds = (0..4).change((_, item) => piped(item))
+    pipeds = (0..4).change((_, item) -> piped(item))
     Print!("{ones:?} {chains:?} {agains:?}")
     Print!("{somes:?} {partlys:?} {pipeds:?}")
-    a = told(() => shape("a;bc")?)
-    b = told(() => shape("abc")?)
+    a = told(() -> shape("a;bc")?)
+    b = told(() -> shape("abc")?)
     c = pair("x,y") or "nothing"
     d = pair("x") or "nothing"
     map = Problems(
-        "a" => Status(3)
-        "b" => Down
+        "a" = Status(3)
+        "b" = Down
     )
     wanted = (
-        0 => "a"
-        1 => "b"
-        2 => "c"
+        0 = "a"
+        1 = "b"
+        2 = "c"
     )
-    e = wanted.change((_, key) => value(map, key) or 0)
+    e = wanted.change((_, key) -> value(map, key) or 0)
     Print!("{a} {b} {c} {d} {e:?} {typed(4)}")
     results = (
-        0 => Good(0 => Red)
-        1 => Good(
-            0 => Green
-            1 => Red
+        0 = Good(0 = Red)
+
+        1 = Good(
+            0 = Green
+            1 = Red
         )
-        2 => Bad(Status(404))
-        3 => Bad(Down)
-        4 => Good()
+
+        2 = Bad(Status(404))
+        3 = Bad(Down)
+        4 = Good()
     )
-    f = results.change((_, item) => deep(item))
+    f = results.change((_, item) -> deep(item))
     colors = counted((
-        Red => 3
-        Green => 4
+        Red   = 3
+        Green = 4
     ))
     s = second((
-        0 => 5
-        1 => 6
+        0 = 5
+        1 = 6
     ))
     Print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")
 }

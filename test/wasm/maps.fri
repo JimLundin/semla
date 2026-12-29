@@ -1,98 +1,101 @@
-// Maps: asking, changing, going through, and taking apart.
+# Maps: asking, changing, going through, and taking apart.
 from terminal import Print!
 
-Shelf: String => Int ?
+Shelf: String -> Int ?
 Color: { Red, Green, Blue(Int) }
-Prices: Color => Int ?
+Prices: Color -> Int ?
 
-line_of = (called, items) => {
-    rows = items.fold("", (text, key, item) =>
+line_of = (called, items) -> {
+    rows = items.fold("", (text, key, item) ->
         "{text} {key}={item}"
     )
     "{called}:{rows}"
 }
 
-// a map that is taken apart by its keys
-parts = line => {
+# a map that is taken apart by its keys
+parts = line -> {
     match line.split(" ") {
-        (0 => "") => "nothing"
-        (0 => "add", 1 => a, 2 => b) => "{a} and {b}"
-        (0 => "say", ...rest) => {
+        (0 = "")                  -> "nothing"
+        (0 = "add", 1 = a, 2 = b) -> "{a} and {b}"
+
+        (0 = "say", ...rest) -> {
             said = rest.join(" ")
             "says {said}"
         }
-        (0 => "skip", 2 => third, ...) => "third {third}"
-        ... => "something else"
+
+        (0 = "skip", 2 = third, ...) -> "third {third}"
+        ...                          -> "something else"
     }
 }
 
-first_of = items => {
+first_of = items -> {
     match items {
-        () => "empty"
-        (_ => first) => "only {first}"
-        (_ => first, _ => second, ...) =>
+        ()          -> "empty"
+        (_ = first) -> "only {first}"
+
+        (_ = first, _ = second, ...) ->
             "{first}, {second}"
     }
 }
 
-number = text => {
-    match text.to_int() {
-        n => "{n}"
-        why? => why
+number = text -> {
+    match text.to_int {
+        n    -> "{n}"
+        why? -> why
     }
 }
 
-export main = () => {
-    shelf = Shelf("tea" => 5, "coffee" => 2, "milk" => 7)
+export main = () -> {
+    shelf = Shelf("tea" = 5, "coffee" = 2, "milk" = 7)
     Print!(line_of("shelf", shelf))
     Print!(line_of("more", shelf.put("juice", 1)))
     Print!(line_of("other", shelf.put("tea", 1)))
     Print!(line_of("fewer", shelf.remove("milk")))
     Print!(line_of("same", shelf.remove("cola")))
-    Print!(line_of("both", (...shelf, ...Shelf("a" => 1))))
-    Print!(line_of("won", (...shelf, "tea" => 9)))
+    Print!(line_of("both", (...shelf, ...Shelf("a" = 1))))
+    Print!(line_of("won", (...shelf, "tea" = 9)))
     Print!(line_of("range", 2..6))
     Print!(line_of("none", 6..2))
     Print!(shelf("tea") or 0)
     Print!(shelf("cola") or 0)
-    Print!(shelf.len())
-    prices = Prices(Green => 3, Red => 1)
+    Print!(shelf.len)
+    prices = Prices(Green = 3, Red = 1)
     Print!(prices(Green) or 0)
     Print!(prices(Blue(3)) or 0)
-    Print!(prices.put(Blue(1), 5).sum())
+    Print!(prices.put(Blue(1), 5).sum)
     Print!(if Blue(2) == Blue(1) then "same" else "other")
     Print!(if "b" < "a" then "less" else "more")
     lines = (
-        0 => ""
-        1 => "add 1 2"
-        2 => "add 1"
-        3 => "say a b c"
-        4 => "skip b c d"
-        5 => "skip"
+        0 = ""
+        1 = "add 1 2"
+        2 = "add 1"
+        3 = "say a b c"
+        4 = "skip b c d"
+        5 = "skip"
     )
-    lines.each!((_, line) => {
+    lines.each!((_, line) -> {
         Print!(parts(line))
         ()
     })
     numbers = (
-        0 => "12"
-        1 => "-7"
-        2 => "-"
-        3 => ""
-        4 => "1x"
+        0 = "12"
+        1 = "-7"
+        2 = "-"
+        3 = ""
+        4 = "1x"
     )
-    numbers.each!((_, text) => {
+    numbers.each!((_, text) -> {
         Print!(number(text))
         ()
     })
-    sorted = numbers.sort((a, b) => a < b?)
+    sorted = numbers.sort((a, b) -> a < b?)
     Print!(sorted.join("|"))
     Print!(first_of(numbers))
     Print!(first_of(numbers.keep(1)))
     Print!(first_of(numbers.keep(0)))
     signs = "så 😀!"
-    Print!(signs.len())
-    Print!(signs.chars().join("."))
+    Print!(signs.len)
+    Print!(signs.chars.join("."))
     Print!(if "banana".contains("nan") then "in" else "out")
     Print!(if "banana".contains("nab") then "in" else "out")
 }

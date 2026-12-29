@@ -97,6 +97,59 @@ let helpers : func list =
         Operate And_i32;
         If ([ I64 ], [ Get 2; Get 1; Operate Add_i64 ], [ Get 2 ]);
       ];
+    (* What [//] gives is rounded down, and the engine rounds towards 0. *)
+    whole "whole"
+      ([ Get 0; Get 1; Operate Divide_i64; Tee 2; Get 1; Operate Multiply_i64; Get 0; Operate Unequal_i64 ]
+      @ [ Get 0; Get 1; Operate Xor_i64; Number 0L; Operate Less_i64; Operate And_i32 ]
+      @ [ If ([ I64 ], [ Get 2; Number 1L; Operate Subtract_i64 ], [ Get 2 ]) ]);
+    (* Both one after another. *)
+    {
+      name = "add bytes";
+      takes = [ Any; Any ];
+      gives = [ Any ];
+      locals = [ Ref Octets; Ref Octets; Ref Octets; I32 ];
+      body =
+        (let copy from at = [ Get 4 ] @ at @ [ Get from; Number_i32 0; Get from; On_octets How_many_octets ] in
+         [ Get 0; As Octets; Tee 2; On_octets How_many_octets; Tee 5; Get 1; As Octets; Tee 3 ]
+         @ [ On_octets How_many_octets; Operate Add_i32; On_octets New_octets; Set 4 ]
+         @ copy 2 [ Number_i32 0 ] @ [ On_octets Copy_octets ] @ copy 3 [ Get 5 ] @ [ On_octets Copy_octets; Get 4 ]);
+    };
+    (* Less than 0, 0 or more than 0. *)
+    {
+      name = "order bytes";
+      takes = [ Any; Any ];
+      gives = [ I32 ];
+      locals = [ Ref Octets; Ref Octets; I32; I32 ];
+      body =
+        (let again = new_label () in
+         let count at = [ Get at; On_octets How_many_octets ] and one at = [ Get at; Get 4; On_octets Octet_at ] in
+         let differ = count 2 @ count 3 @ [ Operate Subtract_i32; Return ] in
+         let step =
+           [ Get 4 ] @ count 2
+           @ [ Operate Less_i32; Operate Zero_i32; Get 4 ]
+           @ count 3
+           @ [ Operate Less_i32; Operate Zero_i32; Operate Add_i32; If ([], differ, []) ]
+           @ one 2 @ one 3
+           @ [ Operate Subtract_i32; Tee 5; If ([], [ Get 5; Return ], []) ]
+           @ [ Get 4; Number_i32 1; Operate Add_i32; Set 4; Break again ]
+         in
+         [ Get 0; As Octets; Set 2; Get 1; As Octets; Set 3; Loop (again, [], step); Unreachable ]);
+    };
+    (* What a program outside needs to read them. *)
+    {
+      name = "bytes.len";
+      takes = [ Any ];
+      gives = [ I32 ];
+      locals = [];
+      body = [ Get 0; As Octets; On_octets How_many_octets ];
+    };
+    {
+      name = "bytes.at";
+      takes = [ Any; I32 ];
+      gives = [ I32 ];
+      locals = [];
+      body = [ Get 0; As Octets; Get 1; On_octets Octet_at ];
+    };
     (* As many numbers as the first input says. The key of the first one is the second input, and it is itself the sum of
        that and the third. *)
     {
@@ -128,7 +181,7 @@ let helpers : func list =
   ]
 
 (** Values that can be put in order: keys, and what is compared. *)
-type kind = Numbers | Choices | Texts
+type kind = Numbers | Choices | All_bytes | Texts
 
 let order_of ~as_text ~order_of_texts kinds =
   let both code = (Get 0 :: code) @ (Get 1 :: code) in
@@ -137,6 +190,7 @@ let order_of ~as_text ~order_of_texts kinds =
         let numbers = both [ As boxed; Take (boxed, 0) ] in
         numbers @ (Operate Greater_i64 :: numbers) @ [ Operate Less_i64; Operate Subtract_i32 ]
     | Texts -> both [ as_text ] @ [ order_of_texts ]
+    | All_bytes -> both [] @ [ Call "order bytes" ]
     | Choices ->
         both [ Call "which" ]
         @ [ Operate Subtract_i32; Tee 2; Operate Zero_i32; Get 0; Is choice; Operate And_i32 ]
@@ -145,6 +199,7 @@ let order_of ~as_text ~order_of_texts kinds =
   let is_it = function
     | Numbers -> [ Get 0; Is boxed ]
     | Choices -> [ Get 0; Call "which"; Number_i32 0; Operate Greater_or_equal_i32 ]
+    | All_bytes -> [ Get 0; Is Octets ]
     | Texts -> [ Number_i32 1 ]
   in
   let rec go = function

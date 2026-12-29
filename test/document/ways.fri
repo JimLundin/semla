@@ -1,0 +1,108 @@
+from memory import New!, Load!, Save!
+from terminal import Print!
+
+Tell!: Int -> ()
+
+count = New!(100)
+
+inside = () -> {
+    a = New!(1)
+    Save!(a, 5)
+    Load!(a)
+}
+
+makes = () -> New!(1)
+
+given = place -> {
+    n = Load!(place)
+    Save!(place, n + 1)
+}
+
+borrows = () -> {
+    a = New!(1)
+    given!(a)
+    given!(a)
+    Load!(a)
+}
+
+in_product = () -> (.a = 1, .box = New!(1))
+
+counter = () -> {
+    a = New!(1)
+    () -> {
+        n = Load!(a)
+        Save!(a, n + 1)
+        n
+    }
+}
+
+uses_counter = () -> {
+    next = counter!()
+    x = next!()
+    y = next!()
+    x + y
+}
+
+failing = () -> {
+    a = New!(1)
+    a?
+}
+
+hides = place -> {
+    a = New!(2)
+    Save!(place, a)
+}
+
+hidden = () -> {
+    outer = New!(())
+    hides!(outer)
+    3
+}
+
+shared = () -> {
+    n = Load!(count)
+    Save!(count, n + 1)
+    n
+}
+
+calls_shared = () -> shared!() + shared!()
+
+pass = (f, x) -> f!(x)
+
+passes = () -> {
+    a = New!(1)
+    pass!(given, a)
+    Load!(a)
+}
+
+nested = n -> {
+    a = New!(n)
+    b = if n > 0 then nested(n - 1) else 0
+    Save!(a, b + 1)
+    Load!(a)
+}
+
+asks = () -> {
+    a = New!(1)
+    n = Load!(a)
+    Tell!(n)
+}
+
+export main = () -> {
+    a = inside()
+        + borrows()
+        + uses_counter()
+        + hidden()
+        + passes()
+        + nested(3)
+    b = calls_shared!()
+    c = failing!() or makes!()
+    p = in_product!()
+    e = Load!(p.box)
+    d = Load!(c)
+    match asks!() {
+        _        -> ()
+        Tell!(n) -> Print!("told {n}")
+    }
+    Print!("{a} {b} {d} {e}")
+}

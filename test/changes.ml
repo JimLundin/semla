@@ -13,7 +13,7 @@ let from_env name otherwise = Option.fold (Sys.getenv_opt name) ~none:otherwise 
 (* Words that can take each other's place. The marks [?] and [!] are taken away instead. *)
 let group : Lexer.kind -> _ = function
   | Name _ | Capital _ | Number _ | Text -> Some `Word
-  | Plus | Minus | Star | Less | Greater | Equal -> Some `Operator
+  | Plus | Minus | Star | Slash | Double_slash | Percent | Less | Greater | Equal -> Some `Operator
   | Question | Bang -> Some `Mark
   | _ -> None
 

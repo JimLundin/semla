@@ -1,2 +1,3 @@
-export Read!: String => String ? String
-export Write!: (String, String) => () ? String
+export Read!: String -> String ? String
+export Write!: (String, String) -> () ? String
+export Write_bytes!: (String, Bytes) -> () ? String

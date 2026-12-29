@@ -4,23 +4,23 @@ Menu: { NoPrice(String) }
 
 Count: { Odd(Int) }
 
-cost = name => if name == "tea" then 20 else NoPrice(name)?
+cost = name -> if name == "tea" then 20 else NoPrice(name)?
 
-even = n => if n > 10 then n else Odd(n)?
+even = n -> if n > 10 then n else Odd(n)?
 
-export main = () => {
+export main = () -> {
     out = match cost("cake") or even(3) {
-        n => "{n}"
-        Odd(n)? => "odd {n}"
+        n       -> "{n}"
+        Odd(n)? -> "odd {n}"
     }
     both = match cost("tea") and even(3) {
-        n              => "{n}"
-        NoPrice(name)? => "no {name}"
-        Odd(n)?        => "odd {n}"
+        n              -> "{n}"
+        NoPrice(name)? -> "no {name}"
+        Odd(n)?        -> "odd {n}"
     }
     last = match cost("tea") and even(12) {
-        n => "{n}"
-        why? => "{why:?}"
+        n    -> "{n}"
+        why? -> "{why:?}"
     }
     Print!("{out}, {both}, {last}")
 }

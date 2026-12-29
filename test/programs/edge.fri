@@ -1,17 +1,17 @@
 from file import Write!
 from terminal import Print!
 
-save = text => {
+save = text -> {
     text != "" or "nothing to save"?
     Write!("a.txt", text)?
 }
 
-export main = () => {
-    texts = (0 => "hi", 1 => "")
-    texts.each!((_, item) => show!(item))
+export main = () -> {
+    texts = (0 = "hi", 1 = "")
+    texts.each!((_, item) -> show!(item))
 }
 
-show = text => match save!(text) {
-    ... => Print!("saved")
-    problem? => Print!(problem)
+show = text -> match save!(text) {
+    ...      -> Print!("saved")
+    problem? -> Print!(problem)
 }

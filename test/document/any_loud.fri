@@ -1,0 +1,19 @@
+from terminal import Print!
+
+Change(Item): (
+    .before -> Item, .after -> Item
+
+    .loud = "{.before.loud} THEN {.after.loud}"
+)
+
+Title: (...String, .loud = "{this}!")
+
+export main = () -> {
+    word = Change(
+        .before = Title("tea")
+        .after  = Title("chai")
+    )
+    Print!(word.loud)
+    twice = Change(.before = word, .after = word)
+    Print!(twice.loud)
+}

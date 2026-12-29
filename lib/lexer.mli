@@ -10,7 +10,7 @@ type kind =
   | Export
   | Private
   | From
-  | With
+  | This
   | Match
   | If
   | Then
@@ -25,7 +25,8 @@ type kind =
   | Comma
   | Colon
   | Is  (** [=] *)
-  | Gives  (** [=>] *)
+  | Gives  (** [->] *)
+  | Old_arrow  (** [=>], which only an error needs *)
   | Ampersand
   | Bar
   | Question
@@ -37,6 +38,7 @@ type kind =
   | Minus
   | Star
   | Slash
+  | Double_slash  (** [//] *)
   | Percent
   | Equal
   | Not_equal
@@ -62,3 +64,6 @@ val closes : kind -> bool
 val read_part : file:int -> string -> int -> int -> t
 
 val read : file:int -> string -> t
+
+(** What a comment starts with, to the end of its line. *)
+val comment_mark : string

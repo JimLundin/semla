@@ -39,6 +39,10 @@
      (cat library/file.fri)
      (echo "|fri});\n"))
     (progn
+     (echo "(\"memory\", {fri|")
+     (cat library/memory.fri)
+     (echo "|fri});\n"))
+    (progn
      (echo "(\"net\", {fri|")
      (cat library/net.fri)
      (echo "|fri});\n"))

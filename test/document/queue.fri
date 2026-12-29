@@ -1,0 +1,39 @@
+from memory import New!, Load!, Save!
+from terminal import Print!
+
+Ticket!: () -> Int
+
+order = name -> {
+    number = Ticket!()
+    "{name} has number {number}"
+}
+
+morning = () -> {
+    ann = order!("Ann")
+    bo = order!("Bo")
+    "{ann}, {bo}"
+}
+
+fixed = work -> match work!() {
+    text      -> text
+    Ticket!() -> 7
+}
+
+in_memory = work -> {
+    next = New!(1)
+    match work!() {
+        text -> text
+
+        Ticket!() -> {
+            number = Load!(next)
+            Save!(next, number + 1)
+            number
+        }
+    }
+}
+
+export main = () -> {
+    Print!(fixed(morning))
+    Print!(in_memory(morning))
+    Print!(in_memory(morning))
+}

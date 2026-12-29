@@ -1,21 +1,21 @@
 from terminal import Print!
 
-Shelf: String => Int ?
+Shelf: String -> Int ?
 
 prices = (
-    "pie" => 45
-    "tea" => 20
+    "pie" = 45
+    "tea" = 20
 )
 
-ask = name => prices(name)
+ask = name -> prices(name)
 
-double = n => n * 2
+double = n -> n * 2
 
-test_double = () => {
+test_double = () -> {
     assert(double(2) == 4)
 }
 
-export main = () => {
+export main = () -> {
     shelf = Shelf(prices)
     tea = ask("tea")
     cola = shelf("cola") or 0

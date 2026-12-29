@@ -5,38 +5,38 @@ Problem: {
     TooMany(Int)
 }
 
-Menu: String => Int ?
+Menu: String -> Int ?
 
-menu = Menu("tea" => 20, "coffee" => 35)
+menu = Menu("tea" = 20, "coffee" = 35)
 
-// an effect of your own, not answered
-How_many!: String => Int
+# an effect of your own, not answered
+How_many!: String -> Int
 
-order = name => {
+order = name -> {
     price = menu(name) or NoDrink(name)?
     count = How_many!(name)
     count <= 5 or TooMany(count)?
     price * count
 }
 
-// takes the value and the failure;
-// the effect goes on to the caller
-bill = name => match order!(name) {
-    kronor => "{kronor} kr"
-    NoDrink(drink)? => "no {drink} here"
-    TooMany(count)? => "{count} is too many"
+# takes the value and the failure;
+# the effect goes on to the caller
+bill = name -> match order!(name) {
+    kronor          -> "{kronor} kr"
+    NoDrink(drink)? -> "no {drink} here"
+    TooMany(count)? -> "{count} is too many"
 }
 
-export main = () => {
-    // answers the effect; bill can't fail
+export main = () -> {
+    # answers the effect; bill can't fail
     two = match bill!("tea") {
-        How_many!(_) => 2
+        How_many!(_) -> 2
     }
-    // all three, in another order
+    # all three, in another order
     lots = match order!("coffee") {
-        kronor => "{kronor} kr"
-        why? => "{why:?}"
-        How_many!(_) => 9
+        kronor       -> "{kronor} kr"
+        why?         -> "{why:?}"
+        How_many!(_) -> 9
     }
     Print!("{two}, {lots}")
 }

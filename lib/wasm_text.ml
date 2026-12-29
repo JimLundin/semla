@@ -21,6 +21,10 @@ let part = instruction 0x9c
 let signs_of = instruction 0xa0
 let move_on = instruction 0xa2
 let next_signs = instruction 0xa4
+let next = instruction 0xa1
+let utf8_length = instruction 0x83
+let into_octets = instruction 0xb2
+let of_octets = instruction 0xb8
 
 (* A text can stand where anything can, so only the way back needs something. *)
 let is_text = Engine "\xfb\x14\x67"
@@ -28,6 +32,9 @@ let as_text = Engine "\xfb\x17\x67"
 
 (** Goes to the end, and says how many signs that were. *)
 let count = [ signs_of; Number_i32 (-1); move_on; Operate To_i64 ]
+
+let first_sign = [ signs_of; next; Operate To_i64_signed ]
+let is_missing = Engine "\xd1"
 
 let helpers : func list =
   [
@@ -104,6 +111,22 @@ let helpers : func list =
         balanced ~key:1 ~count:2 ~half:3
           ~make:(fun key count -> (Get 0 :: key) @ count @ [ Call "next signs" ])
           ~item:[ Get 0; Number_i32 1; next_signs; Get 0; Number_i32 1; move_on; Drop ];
+    };
+    {
+      name = "to bytes";
+      takes = [ type_ ];
+      gives = [ Any ];
+      locals = [ Ref Octets ];
+      body =
+        [ Get 0; utf8_length; On_octets New_octets; Set 1 ] @ [ Get 0; Get 1; Number_i32 0; into_octets; Drop; Get 1 ];
+    };
+    (* Null if they are no text. *)
+    {
+      name = "to text";
+      takes = [ Any ];
+      gives = [ type_ ];
+      locals = [ Ref Octets ];
+      body = [ Get 0; As Octets; Tee 1; Number_i32 0; Get 1; On_octets How_many_octets; of_octets ];
     };
     (* The number in a text, and whether there is one. *)
     {

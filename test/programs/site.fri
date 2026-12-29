@@ -1,253 +1,277 @@
-// Turns notes written in Markdown into web pages, with an index and a check for broken links.
+# Turns notes written in Markdown into web pages, with an index and a check for broken links.
 from file import Read!, Write!
 from terminal import Print!
 
 Note: (
-    .name  => String
-    .title => String
-    .lines => (Int => String ?)
-) with {
-    // the target of every link in the note
-    note.links() => note.lines.build((i, line) =>
-        targets(line.chars()).build((j, target) => ().put(
+    .name  -> String
+    .title -> String
+    .lines -> Int -> String ?
+
+    # the target of every link in the note
+    .links = .lines.build((i, line) ->
+        targets(line.chars).build((j, target) -> ().put(
             (
-                .line => i
-                .link => j
+                .line = i
+                .link = j
             )
             target
         ))
     )
 
-    note.save() => {
-        title = html(note.title.chars())
+    .save = () -> {
+        title = html(.title.chars)
         Write!(
-            "{note.name}.html"
-            "<title>{title}</title>\n<h1>{title}</h1>\n{body(note.lines)}"
-        ) or NotSaved(note.name)?
+            "{.name}.html"
+            "<title>{title}</title>\n<h1>{title}</h1>\n{body(.lines)}"
+        ) or NotSaved(.name)?
     }
 
-    // where a line stands: in a list or not
+    # where a line stands: in a list or not
 
-    // splits at the first place where mark stands
+    # splits at the first place where mark stands
 
-    // reads a link whose [ has already been read
+    # reads a link whose [ has already been read
 
-    // a list starts at its first item and ends after its last
-    note.broken(names) => {
-        inside = note
-            .links()
-            .pick((_, target) =>
+    # a list starts at its first item and ends after its last
+    .broken = names -> {
+        inside = this
+            .links
+            .pick((_, target) ->
                 (not outside(target)
                     and not names.contains(target))?
             )
-        inside.change((_, target) => (
-            .note   => note.name
-            .target => target
+        inside.change((_, target) -> (
+            .note   = .name
+            .target = target
         ))
     }
-}
+)
 
 Place: {
     Inside
     Outside
 }
 
-Block: {
-    Heading(Int => String ?)
-    Item(Int => String ?)
-    Words(Int => String ?)
-    Empty
-} with {
-    Heading(words).show() => tagged("h2", html(words))
-    Item(words).show() => tagged("li", html(words))
-    Words(words).show() => tagged("p", html(words))
-    Empty.show() => ""
+Block: (
+    ...{
+        Heading(Int -> String ?)
+        Item(Int -> String ?)
+        Words(Int -> String ?)
+        Empty
+    }
 
-    Item(_).place() => Inside
-    ..._.place() => Outside
-}
+    .show = match this {
+        Heading(words) -> tagged("h2", html(words))
+        Item(words)    -> tagged("li", html(words))
+        Words(words)   -> tagged("p", html(words))
+        Empty          -> ""
+    }
 
-SiteError: {
-    NoFile(String)
-    NoTitle(String)
-    NotSaved(String)
-} with {
-    NoFile(name).explain() =>
-        "there is no note called {name}"
-    NoTitle(name).explain() =>
-        "{name} must start with a title"
-    NotSaved(name).explain() => "{name} could not be saved"
-}
+    .place = match this {
+        Item(_) -> Inside
+        ...     -> Outside
+    }
+)
 
-cut = (chars, mark) => {
-    size = mark.len()
-    all = 0..chars.len()
-    spots = all.pick((_, i) => chars
+SiteError: (
+    ...{
+        NoFile(String)
+        NoTitle(String)
+        NotSaved(String)
+    }
+
+    .explain = match this {
+        NoFile(name) ->
+            "there is no note called {name}"
+
+        NoTitle(name) ->
+            "{name} must start with a title"
+
+        NotSaved(name) -> "{name} could not be saved"
+    }
+)
+
+cut = (chars, mark) -> {
+    size = mark.len
+    all = 0..chars.len
+    spots = all.pick((_, i) -> chars
         .skip(i)
         .keep(size)
         .join("") == mark?)
-    spot = spots.first()?
+    spot = spots.first?
     (
-        .before => chars.keep(spot)
-        .after  => chars.skip(spot + size)
+        .before = chars.keep(spot)
+        .after  = chars.skip(spot + size)
     )
 }
 
-read_link = chars => {
+read_link = chars -> {
     label = cut(chars, "](")?
     target = cut(label.after, ")")?
     (
-        .label  => label.before
-        .target => target.before.join("")
-        .after  => target.after
+        .label  = label.before
+        .target = target.before.join("")
+        .after  = target.after
     )
 }
 
-escape = c => match c {
-    "&" => "&amp;"
-    "<" => "&lt;"
-    ">" => "&gt;"
-    ... => c
+escape = c -> match c {
+    "&" -> "&amp;"
+    "<" -> "&lt;"
+    ">" -> "&gt;"
+    ... -> c
 }
 
-html = signs => match signs {
-    () => ""
-    (_ => "`", ...rest) => marked(rest, "`", "code")
-    (_ => "*", _ => "*", ...rest) => marked(rest, "**", "b")
-    (_ => "[", ...rest) => match read_link(rest) {
-        link =>
+html = signs -> match signs {
+    ()                          -> ""
+    (_ = "`", ...rest)          -> marked(rest, "`", "code")
+    (_ = "*", _ = "*", ...rest) -> marked(rest, "**", "b")
+
+    (_ = "[", ...rest) -> match read_link(rest) {
+        link ->
             "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
-        ? => plain("[", rest)
+
+        ? -> plain("[", rest)
     }
-    ...(_ => c, ...rest) => plain(escape(c), rest)
+
+    ...(_ = c, ...rest) -> plain(escape(c), rest)
 }
 
-plain = (start, rest) => "{start}{html(rest)}"
+plain = (start, rest) -> "{start}{html(rest)}"
 
-marked = (rest, mark, tag) => match cut(rest, mark) {
-    found =>
+marked = (rest, mark, tag) -> match cut(rest, mark) {
+    found ->
         "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
-    ? => plain(mark, rest)
+
+    ? -> plain(mark, rest)
 }
 
-outside = target => target.contains("://")?
+outside = target -> target.contains("://")?
 
-address = target =>
+address = target ->
     if outside(target)
     then target
     else "{target}.html"
 
-targets = chars => match chars.take() {
-    row => match row.value == "[" and read_link(row.rest) {
-        link => targets(link.after).put(
+targets = chars -> match chars.take {
+    row -> match row.value == "[" and read_link(row.rest) {
+        link -> targets(link.after).put(
             row.key
             link.target
         )
-        ? => targets(row.rest)
+
+        ? -> targets(row.rest)
     }
-    ? => ()
+
+    ? -> ()
 }
 
-block = line => match line.chars() {
-    () => Empty
-    (_ => "#", _ => "#", _ => " ", ...words) =>
+block = line -> match line.chars {
+    () -> Empty
+
+    (_ = "#", _ = "#", _ = " ", ...words) ->
         Heading(words)
-    (_ => "-", _ => " ", ...words) => Item(words)
-    ...words => Words(words)
+
+    (_ = "-", _ = " ", ...words) -> Item(words)
+    ...words                     -> Words(words)
 }
 
-tagged = (tag, inside) => "<{tag}>{inside}</{tag}>\n"
+tagged = (tag, inside) -> "<{tag}>{inside}</{tag}>\n"
 
-body = lines => {
-    blocks = lines.change((_, item) => block(item))
+body = lines -> {
+    blocks = lines.change((_, item) -> block(item))
     show_after(Outside, blocks)
 }
 
-show_after = (before, blocks) => match blocks {
-    (_ => now, ...rest) => {
-        place = now.place()
-        "{between(before, place)}{now.show()}{show_after(place, rest)}"
+show_after = (before, blocks) -> match blocks {
+    (_ = now, ...rest) -> {
+        place = now.place
+        "{between(before, place)}{now.show}{show_after(place, rest)}"
     }
-    () => between(before, Outside)
+
+    () -> between(before, Outside)
 }
 
-between = (before, now) => match (
-    .before => before
-    .now    => now
+between = (before, now) -> match (
+    .before = before
+    .now    = now
 ) {
-    (.before => Outside, .now => Inside) => "<ul>\n"
-    (.before => Inside, .now => Outside) => "</ul>\n"
-    ... => ""
+    (.before = Outside, .now = Inside) -> "<ul>\n"
+    (.before = Inside, .now = Outside) -> "</ul>\n"
+    ...                                -> ""
 }
 
-read_note = name => {
+read_note = name -> {
     written = Read!("{name}.md") or NoFile(name)?
     lines = written.split("\n")
-    first = lines.first() or ""
-    (_ => "#", _ => " ", ...title) = first.chars()
+    first = lines.first or ""
+    (_ = "#", _ = " ", ...title) = first.chars
         or NoTitle(name)?
     Note(
-        .name  => name
-        .title => title.join("")
-        .lines => lines.skip(1)
+        .name  = name
+        .title = title.join("")
+        .lines = lines.skip(1)
     )
 }
 
-broken_links = notes => {
-    names = notes.change((_, note) => note.name)
-    notes.build((i, note) => note
+broken_links = notes -> {
+    names = notes.change((_, note) -> note.name)
+    notes.build((i, note) -> note
         .broken(names)
-        .build((j, link) => ().put(
+        .build((j, link) -> ().put(
             (
-                .note => i
-                .link => j
+                .note = i
+                .link = j
             )
             link
         )))
 }
 
-index = notes => {
-    sorted = notes.sort((a, b) => a.title < b.title?)
-    lines = sorted.change((_, note) =>
+index = notes -> {
+    sorted = notes.sort((a, b) -> a.title < b.title?)
+    lines = sorted.change((_, note) ->
         "- [{note.title}]({note.name})"
     )
     Note(
-        .name  => "index"
-        .title => "All notes"
-        .lines => lines
+        .name  = "index"
+        .title = "All notes"
+        .lines = lines
     )
 }
 
-build = names => {
-    notes = names.change!((_, item) => read_note!(item)?)?
+build = names -> {
+    notes = names.change!((_, item) -> read_note!(item)?)?
     index(notes).save!()?
-    notes.each!((_, note) => note.save!()?)?
+    notes.each!((_, note) -> note.save!()?)?
     broken_links(notes)
 }
 
-tell = broken => match broken {
-    () => Print!("Done.")
-    ... => broken.each!((_, link) =>
+tell = broken -> match broken {
+    () -> Print!("Done.")
+
+    ... -> broken.each!((_, link) ->
         Print!("{link.note} links to {link.target}, which is missing")
     )
 }
 
-export main = () => {
+export main = () -> {
     sites = (
-        0 => (
-            0 => "bread"
-            1 => "soup"
+        0 = (
+            0 = "bread"
+            1 = "soup"
         )
-        1 => (
-            0 => "bread"
-            1 => "cake"
+
+        1 = (
+            0 = "bread"
+            1 = "cake"
         )
-        2 => (0 => "shopping")
+
+        2 = (0 = "shopping")
     )
-    sites.each!((_, item) => show!(item))
+    sites.each!((_, item) -> show!(item))
 }
 
-show = names => match build!(names) {
-    broken => tell!(broken)
-    problem? => Print!(problem.explain())
+show = names -> match build!(names) {
+    broken   -> tell!(broken)
+    problem? -> Print!(problem.explain)
 }

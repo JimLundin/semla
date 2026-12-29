@@ -13,6 +13,8 @@ and shape =
   | Function of type_ list * type_ list
   | Closure of { code : shape; holds : type_ list }  (** what a function value is, with what it uses from around it *)
   | Continuation of shape  (** a function that is waiting to go on *)
+  | Cell  (** a struct with one field that can change *)
+  | Octets  (** an array of bytes *)
 
 type target
 type tag = { takes : type_ list; gives : type_ list; called : string }
@@ -51,6 +53,14 @@ type operator =
   | Less_or_equal_i32
   | Greater_or_equal_i32
 
+(** What can be done with {!Octets}. *)
+type on_octets =
+  | New_octets  (** all 0, as many as the number on the stack says *)
+  | One_octet
+  | Octet_at
+  | How_many_octets
+  | Copy_octets
+
 type instruction =
   | Number_i32 of int
   | Number of int64
@@ -78,6 +88,8 @@ type instruction =
   | Function_value of string
   | Make of shape
   | Take of shape * int  (** a field of a struct *)
+  | Change_cell
+  | On_octets of on_octets
   | Is of shape
   | As of shape
   | Make_small  (** a small number in place of a struct *)

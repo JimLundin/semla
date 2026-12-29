@@ -1,25 +1,25 @@
 from terminal import Print!
 
-// a map, and it can fail
-Prices: String => Int ?
+# a map, and it can fail
+Prices: String -> Int ?
 
-prices = Prices("tea" => 20)
+prices = Prices("tea" = 20)
 
-// functions
-find = name => prices(name) or "no {name}"?
+# functions
+find = name -> prices(name) or "no {name}"?
 
-free = name => 0
+free = name -> 0
 
-always = f => match f("tea") {
-    n => "{n} kr"
+always = f -> match f("tea") {
+    n -> "{n} kr"
 }
 
-maybe = f => match f("cake") {
-    n => "{n} kr"
-    why? => "{why:?}"
+maybe = f -> match f("cake") {
+    n    -> "{n} kr"
+    why? -> "{why:?}"
 }
 
-export main = () => {
+export main = () -> {
     a = always(free)
     b = maybe(find)
     c = maybe(free)

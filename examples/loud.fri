@@ -1,20 +1,22 @@
 from terminal import Print!
 
-// anything that can be shouted
-loud: This => String
+# your own type around a text
+Title: (
+    ...String
 
-String with {
-    text.loud() => "{text}!"
-}
+    .loud = "{this}!"
+)
 
 Tea: (
-    .cups => Int
-) with {
-    tea.loud() => "{tea.cups} cups!"
-}
+    .cups -> Int
 
-export main = () => {
-    hello = "hi".loud()
-    tea = Tea(.cups => 2).loud()
-    Print!("{hello} {tea}")
+    .loud = "{.cups} cups!"
+)
+
+# takes anything that has `.loud`
+twice = thing -> "{thing.loud} {thing.loud}"
+
+export main = () -> {
+    Print!(twice(Title("hi")))
+    Print!(twice(Tea(.cups = 2)))
 }

@@ -1,23 +1,24 @@
 import stock
 from terminal import Print!
 
-report = (shop, name, n) => match shop.take(name, n) {
-    left => "stock is now worth {left.value()}"
-    stock.Unknown? => "there is no {name}"
-    stock.Short(have)? => "only {have} left"
+report = (shop, name, n) -> match shop.take(name, n) {
+    left               -> "stock is now worth {left.value}"
+    stock.Unknown?     -> "there is no {name}"
+    stock.Short(have)? -> "only {have} left"
 }
 
-export main = () => {
+export main = () -> {
     shop = stock.Stock(
-        0 => stock.Item(
-            .name  => "bolt"
-            .count => 10
-            .price => 2
+        0 = stock.Item(
+            .name  = "bolt"
+            .count = 10
+            .price = 2
         )
-        1 => stock.Item(
-            .name  => "nut"
-            .count => 3
-            .price => 1
+
+        1 = stock.Item(
+            .name  = "nut"
+            .count = 3
+            .price = 1
         )
     )
     Print!(report(
@@ -37,8 +38,8 @@ export main = () => {
     ))
 }
 
-test_unknown_item = () =>
+test_unknown_item = () ->
     match stock.Stock().take("gear", 1) {
-        ... => "there is no gear"?
-        error? => assert(error == stock.Unknown)
+        ...    -> "there is no gear"?
+        error? -> assert(error == stock.Unknown)
     }

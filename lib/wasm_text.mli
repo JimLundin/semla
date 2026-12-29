@@ -23,5 +23,14 @@ val as_text : instruction
 (** How many signs a text has. *)
 val count : instruction list
 
+(** The number of the first sign, or -1 if there is none. *)
+val first_sign : instruction list
+
+(** The text with one sign, from its number. *)
+val of_sign : instruction
+
+(** Whether a text is null, which only the helper [to text] gives. *)
+val is_missing : instruction
+
 (** What needs more than one instruction. Only what a program uses gets into its module. *)
 val helpers : func list

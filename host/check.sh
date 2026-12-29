@@ -12,6 +12,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp test/wasm/*.fri examples/priced.fri examples/*.txt "$work"
 for name in calc lits main ors points sides solve sticks stock tasks words; do cp "test/programs/$name.fri" "$work"; done
+for name in any_loud any_nested any_pick cell change close func load loud queue ranked remember same sell shape total tree ways; do
+  cp "test/document/$name.fri" "$work"
+done
 # A number that isn't whole can't become wasm yet, so a large coffee costs a little more here.
 sed 's/27\.5/28/' examples/cafe.fri >"$work/cafe.fri"
 # The lexer reads itself.
@@ -35,7 +38,7 @@ const fail = () => { throw new WebAssembly.Exception(program.exports.fail, ["no"
 const files = { $files };
 const bytes_of = (text) => Uint8Array.from(atob(text), (sign) => sign.charCodeAt(0));
 const read = (name) => (name in files ? new TextDecoder().decode(bytes_of(files[name])) : fail());
-const world = { terminal: { Print: (value) => out.push(value) }, file: { Read: read, Write: fail } };
+const world = { terminal: { Print: (value) => out.push(value) }, file: { Read: read, Write: fail, Write_bytes: fail } };
 const bytes = bytes_of("$(base64 -w0 "$work/$name.wasm")");
 try {
   program = (await WebAssembly.instantiate(bytes, world)).instance;

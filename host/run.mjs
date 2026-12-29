@@ -18,11 +18,18 @@ const or_fail = (act) => (...values) => {
   }
 };
 
+// Bytes come as something that only the program can look into.
+const bytes_of = (bytes) => {
+  const { "bytes.len": count, "bytes.at": at } = program.exports;
+  return Uint8Array.from({ length: count(bytes) }, (_, place) => at(bytes, place));
+};
+
 const world = {
   terminal: { Print: (value) => console.log(String(value)) },
   file: {
     Read: or_fail((name) => readFileSync(name, "utf8")),
     Write: or_fail((name, text) => writeFileSync(name, text)),
+    Write_bytes: or_fail((name, bytes) => writeFileSync(name, bytes_of(bytes))),
   },
 };
 

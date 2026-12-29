@@ -1,0 +1,30 @@
+from terminal import Print!
+
+# somebody else chooses one of two
+Pick!(Item): (Item, Item) -> Item ? String
+
+lunch = () -> {
+    dish = Pick!("soup", "pie")?
+    price = Pick!(90, 110)?
+    "{dish} for {price + 5}"
+}
+
+show = work -> match work!() {
+    answer -> Print!("{answer}")
+    why?   -> Print!("? {why}")
+}
+
+first = () -> match lunch!()? {
+    answer        -> answer
+    Pick!(one, _) -> one
+}
+
+nobody = () -> match lunch!()? {
+    answer      -> answer
+    Pick!(_, _) -> "nobody could choose"?
+}
+
+export main = () -> {
+    show!(first)
+    show!(nobody)
+}

@@ -1,23 +1,23 @@
-// What every number has. The others are built in.
+# What every number has. The others are built in.
 
-Number with {
-    // 12.5.decimals(2) is "12.50"
-    amount.decimals(places) => {
+Number: (
+    # 12.5.decimals(2) is "12.50"
+    .decimals = places -> {
         range = 0..places
-        scale = range.fold(1, (so_far, _, _) => so_far * 10)
-        scaled = amount * scale
-        rounded = scaled.round()
-        size = rounded.abs()
+        scale = range.fold(1, (so_far, _, _) -> so_far * 10)
+        scaled = this * scale
+        rounded = scaled.round
+        size = rounded.abs
         digits = "{size}"
-        missing = 0..places + 1 - digits.len()
+        missing = 0..places + 1 - digits.len
         padded =
-            missing.fold(digits, (text, _, _) => "0{text}")
-        signs = padded.chars()
-        whole = signs.keep(signs.len() - places).join("")
-        rest = signs.skip(signs.len() - places).join("")
+            missing.fold(digits, (text, _, _) -> "0{text}")
+        signs = padded.chars
+        whole = signs.keep(signs.len - places).join("")
+        rest = signs.skip(signs.len - places).join("")
         minus = if rounded < 0 then "-" else ""
         if places == 0
         then "{minus}{whole}"
         else "{minus}{whole}.{rest}"
     }
-}
+)

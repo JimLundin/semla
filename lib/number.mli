@@ -8,7 +8,10 @@ val show : Q.t -> string
 (** Reads [12], [-3] or [27.5]. *)
 val read : string -> Q.t option
 
-(** What is left of [a] after as many whole [b] as fit, so [-7] and [3] give [2]. *)
+(** How often [b] goes into [a], rounded down, so [-7] and [3] give [-3]. *)
+val whole : Q.t -> Q.t -> Q.t
+
+(** What is left of [a] after that, so [-7] and [3] give [2]. *)
 val remainder : Q.t -> Q.t -> Q.t
 
 (** The nearest whole number. A half goes away from 0. *)

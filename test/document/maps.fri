@@ -1,8 +1,8 @@
 from terminal import Print!
 
 Task: (
-    .name  => String
-    .state => State
+    .name  -> String
+    .state -> State
 )
 
 State: {
@@ -10,63 +10,63 @@ State: {
     Done
 }
 
-Prices: String => Int ?
+Prices: String -> Int ?
 
-cheap = prices => prices.pick((_, price) => price < 25?)
+cheap = prices -> prices.pick((_, price) -> price < 25?)
 
-doubled = prices => prices.change((_, price) => price * 2)
+doubled = prices -> prices.change((_, price) -> price * 2)
 
-// what each thing in the order costs
-costs = (order, prices) =>
-    order.build((name, count) => match prices(name) {
-        price => ().put(name, count * price)
-        ? => ()
+# what each thing in the order costs
+costs = (order, prices) ->
+    order.build((name, count) -> match prices(name) {
+        price -> ().put(name, count * price)
+        ?     -> ()
     })
 
-// every name gets a line
-labels = (order, prices) =>
-    order.change((name, count) => match prices(name) {
-        price => "{count * price} kr"
-        ? => "not sold here"
+# every name gets a line
+labels = (order, prices) ->
+    order.change((name, count) -> match prices(name) {
+        price -> "{count * price} kr"
+        ?     -> "not sold here"
     })
 
-// two maps give a key with two parts
-pairs = (rows, columns) =>
-    rows.build((r, row) => columns.build((c, column) => {
-        key = (.row => r, .column => c)
+# two maps give a key with two parts
+pairs = (rows, columns) ->
+    rows.build((r, row) -> columns.build((c, column) -> {
+        key = (.row = r, .column = c)
         ().put(key, row * column)
     }))
 
-finish = (tasks, name) => tasks.change((_, task) =>
+finish = (tasks, name) -> tasks.change((_, task) ->
     if task.name == name
-    then Task(.state => Done, ...task)
+    then Task(.state = Done, ...task)
     else task
 )
 
-// the first price over a limit
-over = (prices, limit) => {
-    row = prices.take() or "none"?
+# the first price over a limit
+over = (prices, limit) -> {
+    row = prices.take or "none"?
     if row.value > limit
     then row.key
     else over(row.rest, limit)?
 }
 
-export main = () => {
-    prices = Prices("tea" => 20, "coffee" => 30)
-    order = ("tea" => 2, "milk" => 1)
+export main = () -> {
+    prices = Prices("tea" = 20, "coffee" = 30)
+    order = ("tea" = 2, "milk" = 1)
     a = cheap(prices)
     b = doubled(prices)
     c = costs(order, prices)
     l = labels(order, prices)
     d = pairs(
-        ("a" => 1)
-        ("x" => 2, "y" => 3)
+        ("a" = 1)
+        ("x" = 2, "y" = 3)
     )
     e = finish(
         (
-            "mon" => Task(
-                .name  => "wash"
-                .state => Todo
+            "mon" = Task(
+                .name  = "wash"
+                .state = Todo
             )
         )
         "wash"

@@ -1,0 +1,35 @@
+from terminal import Print!
+
+Change(Item): (.before -> Item, .after -> Item)
+
+Drink: (
+    .name  -> String
+    .price -> Change(Number)
+    .word  -> Change(String)
+)
+
+Tree(Item): {
+    Leaf
+    Node(
+        .left  -> Tree(Item)
+        .item  -> Item
+        .right -> Tree(Item)
+    )
+}
+Wood: (.oak -> Tree(Int))
+
+rise = drink -> drink.price.after - drink.price.before
+
+export main = () -> {
+    tea = Drink(
+        .name  = "tea"
+        .price = Change(.before = 30, .after = 32.5)
+        .word  = Change(.before = "te", .after = "tea")
+    )
+    Print!("{rise(tea)}")
+    wood = Wood(.oak = Leaf)
+    Print!("{wood:?}")
+    more = Wood(.oak =
+        Node(.left = wood.oak, .item = 3, .right = Leaf))
+    Print!("{more:?}")
+}

@@ -5,27 +5,27 @@ Problem: {
     Short(Int)
 }
 
-Shelf: String => Int ?
+Shelf: String -> Int ?
 
-sell = (shelf, name, n) => {
+sell = (shelf, name, n) -> {
     left = shelf(name) or Unknown?
     left >= n or Short(left)?
     left - n
 }
 
-buy = (shelf, name, n) => match sell(shelf, name, n) {
-    left => "{left} left"
-    ? => "no sale"
+buy = (shelf, name, n) -> match sell(shelf, name, n) {
+    left -> "{left} left"
+    ?    -> "no sale"
 }
 
-ask = (shelf, name, n) => match sell(shelf, name, n) {
-    left         => "{left} left"
-    Unknown?     => "no such thing"
-    Short(left)? => "only {left} left"
+ask = (shelf, name, n) -> match sell(shelf, name, n) {
+    left         -> "{left} left"
+    Unknown?     -> "no such thing"
+    Short(left)? -> "only {left} left"
 }
 
-export main = () => {
-    s = Shelf("tea" => 3)
+export main = () -> {
+    s = Shelf("tea" = 3)
     a = buy(s, "tea", 5)
     b = buy(s, "tea", 2)
     c = ask(s, "tea", 5)

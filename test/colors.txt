@@ -1,111 +1,111 @@
 Which color every word gets.
 
 --- values inside a text are code
-x = "a {n.len()} {{b}} {c:?}\"" + r"{n}"
+x = "a {n.len} {{b}} {c:?}\"" + r"{n}"
 >>>
-x = <txt "a >{n.<fun len>()}<txt  {{b}} >{c:?}<txt \""> + <txt r"{n}">
+x = <txt "a >{n.len}<txt  {{b}} >{c:?}<txt \""> + <txt r"{n}">
 
 --- a name that looks like a type is a name
-Row: (.number => Int, .name => String = "")
-next = (int, n: Number) => int + n
+Row: (.number -> Int, .name -> String = "")
+next = (int, n: Number) -> int + n
 >>>
-<typ Row>: (.number => <typ Int>, .name => <typ String> = <txt "">)
-<fun next> = (int, n: <typ Number>) => int + n
+<typ Row>: (.number -> <typ Int>, .name -> <typ String> = <txt "">)
+<fun next> = (int, n: <typ Number>) -> int + n
 
 --- functions are colored where they are named and called
-a = (x, y) => b!(x.c())
-price: This => Int ! file.Read & Ask
-Random!: Int => Int
-x = Sent((.y => z))
+a = (x, y) -> b!(x.c)
+Price!: String -> Int ! file.Read & Ask
+Random!: Int -> Int
+x = Sent((.y = z))
 w = v
-u = (.y => z)
+u = (.y = z)
 f = file.Read!(n)
 >>>
-<fun a> = (x, y) => <fun b><key !>(x.<fun c>())
-<fun price>: <typ This> => <typ Int> <key !> file.<fun Read> & <fun Ask>
-<fun Random><key !>: <typ Int> => <typ Int>
-x = <typ Sent>((.y => z))
+<fun a> = (x, y) -> <fun b><key !>(x.c)
+<fun Price><key !>: <typ String> -> <typ Int> <key !> file.<fun Read> & <fun Ask>
+<fun Random><key !>: <typ Int> -> <typ Int>
+x = <typ Sent>((.y = z))
 w = v
-u = (.y => z)
+u = (.y = z)
 f = file.<fun Read><key !>(n)
 
 --- the words of a match and a test
-f = n => match g!(n) {
-    0 | 1 => "few"
-    ...text => text
-    Down? => "none"
-    ? => 5
-    file.Read!(_) => "2 tea"
+f = n -> match g!(n) {
+    0 | 1 -> "few"
+    ...text -> text
+    Down? -> "none"
+    ? -> 5
+    file.Read!(_) -> "2 tea"
 }
-g = n => if n > 0 and not n > 5 or 1 == n? then n else 0
+g = n -> if n > 0 and not n > 5 or 1 == n? then n else 0
 >>>
-<fun f> = n => <key match> <fun g><key !>(n) {
-    <num 0> | <num 1> => <txt "few">
-    ...text => text
-    <typ Down><key ?> => <txt "none">
-    <key ?> => <num 5>
-    file.<fun Read><key !>(_) => <txt "2 tea">
+<fun f> = n -> <key match> <fun g><key !>(n) {
+    <num 0> | <num 1> -> <txt "few">
+    ...text -> text
+    <typ Down><key ?> -> <txt "none">
+    <key ?> -> <num 5>
+    file.<fun Read><key !>(_) -> <txt "2 tea">
 }
-<fun g> = n => <key if> n > <num 0> <key and> <key not> n > <num 5> <key or> <num 1> == n<key ?> <key then> n <key else> <num 0>
+<fun g> = n -> <key if> n > <num 0> <key and> <key not> n > <num 5> <key or> <num 1> == n<key ?> <key then> n <key else> <num 0>
 
 --- imports, and comments
-// all of it
+# all of it
 import file
 from terminal import Print!
 from stock import Item, count
-export g = xs => 2   // some
+export g = xs -> 2   # some
 >>>
-<com // all of it>
+<com # all of it>
 <key import> file
 <key from> terminal <key import> <fun Print><key !>
 <key from> stock <key import> <typ Item>, count
-<key export> <fun g> = xs => <num 2>   <com // some>
+<key export> <fun g> = xs -> <num 2>   <com # some>
 
 --- å is one sign
-// å
-name = "hej {namn} då" // slut
+# å
+name = "hej {namn} då" # slut
 >>>
-<com // å>
-name = <txt "hej >{namn}<txt  då"> <com // slut>
+<com # å>
+name = <txt "hej >{namn}<txt  då"> <com # slut>
 
 --- a file that is not Rostfri has no colors
 a = "never closed
 >>>
 a = "never closed
 
---- a type with methods
-Size: { Small, Large(Int) } with {
-    Small.price() => 20
-    private Large(n).price() => n
-    size.twice() => size.price() * 2
-}
-Shelf: String => (Size => Int) ?
-export stock.Item with {
-    item.text() => item.name
-}
->>>
-<typ Size>: { <typ Small>, <typ Large>(<typ Int>) } <key with> {
-    <typ Small>.<fun price>() => <num 20>
-    <key private> <typ Large>(n).<fun price>() => n
-    size.<fun twice>() => size.<fun price>() * <num 2>
-}
-<typ Shelf>: <typ String> => (<typ Size> => <typ Int>) <key ?>
-<key export> stock.<typ Item> <key with> {
-    item.<fun text>() => item.name
-}
+--- a type that fills in labels
+Size: (
+    ...{ Small, Large(Int) }
 
---- a function and a map are both written with an arrow
-twice = f => f(f)
-prices = ("tea" => 20, Small => 5)
+    .price = match this { Small -> 20, Large(n) -> n }
+
+    private .twice = .price * 2
+    .sell = n -> .price * n
+)
+Shelf: String -> Size -> Int ?
 >>>
-<fun twice> = f => <fun f>(f)
-prices = (<txt "tea"> => <num 20>, <typ Small> => <num 5>)
+<typ Size>: (
+    ...{ <typ Small>, <typ Large>(<typ Int>) }
+
+    .price = <key match> <key this> { <typ Small> -> <num 20>, <typ Large>(n) -> n }
+
+    <key private> .twice = .price * <num 2>
+    .<fun sell> = n -> .price * n
+)
+<typ Shelf>: <typ String> -> <typ Size> -> <typ Int> <key ?>
+
+--- a function and a map
+twice = f -> f(f)
+prices = ("tea" = 20, Small = 5)
+>>>
+<fun twice> = f -> <fun f>(f)
+prices = (<txt "tea"> = <num 20>, <typ Small> = <num 5>)
 
 --- a type right below the import of an effect
 from terminal import Print!
 
-World: (.turn => Int)
+World: (.turn -> Int)
 >>>
 <key from> terminal <key import> <fun Print><key !>
 
-<typ World>: (.turn => <typ Int>)
+<typ World>: (.turn -> <typ Int>)

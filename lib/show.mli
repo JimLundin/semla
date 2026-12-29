@@ -30,7 +30,7 @@ val show : State.checker -> letters -> Types.t -> string
 (** With brackets around an arrow. *)
 val show_simple : State.checker -> letters -> Types.t -> string
 
-(** [(A, Int) => B ? E], for a function that isn't known. *)
+(** [(A, Int) -> B ? E], for a function that isn't known. *)
 val call_of : State.checker -> letters -> Types.t list -> Types.unknown -> string
 
 val function_ : State.checker -> letters -> Types.t list -> Types.outcome -> string

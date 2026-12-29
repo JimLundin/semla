@@ -1,126 +1,138 @@
-// A calculator: turns text into tokens, then works out the value.
+# A calculator: turns text into tokens, then works out the value.
 from terminal import Print!
 
-Token: {
-    Num(Int)
-    Sign(String)
-} with {
-    Num(_).name() => "number"
-    Sign(s).name() => s
-}
+Token: (
+    ...{
+        Num(Int)
+        Sign(String)
+    }
 
-read_tokens = chars => match chars.take() {
-    row => read_from(
+    .name = match this {
+        Num(_)  -> "number"
+        Sign(s) -> s
+    }
+)
+
+read_tokens = chars -> match chars.take {
+    row -> read_from(
         row.key
         row.value
         row.rest
     )
-    ? => ()
+
+    ? -> ()
 }
 
-read_from = (at, c, rest) => match c {
-    " " => read_tokens(rest)
-    ... => match c.to_int() {
-        digit => read_number(at, digit, rest)
-        ? => read_tokens(rest).put(at, Sign(c))
+read_from = (at, c, rest) -> match c {
+    " " -> read_tokens(rest)
+
+    ... -> match c.to_int {
+        digit -> read_number(at, digit, rest)
+        ?     -> read_tokens(rest).put(at, Sign(c))
     }
 }
 
-// goes on with a number for as long as there are digits
-read_number = (at, n, chars) => {
-    next = chars.first() or ""
-    match next.to_int() {
-        digit => read_number(
+# goes on with a number for as long as there are digits
+read_number = (at, n, chars) -> {
+    next = chars.first or ""
+    match next.to_int {
+        digit -> read_number(
             at
             n * 10 + digit
             chars.skip(1)
         )
-        ? => read_tokens(chars).put(at, Num(n))
+
+        ? -> read_tokens(chars).put(at, Num(n))
     }
 }
 
-next_name = tokens => match tokens.first() {
-    token => token.name()
-    ? => "end"
+next_name = tokens -> match tokens.first {
+    token -> token.name
+    ?     -> "end"
 }
 
-single = tokens => {
-    row = tokens.take()
+single = tokens -> {
+    row = tokens.take
         or "something is missing at the end"?
     match row.value {
-        Num(n) => (.value => n, .rest => row.rest)
-        Sign("(") => {
+        Num(n) -> (.value = n, .rest = row.rest)
+
+        Sign("(") -> {
             inside = sums(row.rest)?
             if next_name(inside.rest) == ")"
             then (
-                .value => inside.value
-                .rest  => inside.rest.skip(1)
+                .value = inside.value
+                .rest  = inside.rest.skip(1)
             )
             else "a ) is missing"?
         }
-        ...Sign(s) => "did not expect {s}"?
+
+        ...Sign(s) -> "did not expect {s}"?
     }
 }
 
-more_products = left => match next_name(left.rest) {
-    "*" => {
+more_products = left -> match next_name(left.rest) {
+    "*" -> {
         right = single(left.rest.skip(1))?
         more_products((
-            .value => left.value * right.value
-            .rest => right.rest
+            .value = left.value * right.value
+            .rest  = right.rest
         ))?
     }
-    ... => left
+
+    ... -> left
 }
 
-products = tokens => {
+products = tokens -> {
     left = single(tokens)?
     more_products(left)?
 }
 
-more_sums = left => match next_name(left.rest) {
-    "+" => {
+more_sums = left -> match next_name(left.rest) {
+    "+" -> {
         right = products(left.rest.skip(1))?
         more_sums((
-            .value => left.value + right.value
-            .rest => right.rest
+            .value = left.value + right.value
+            .rest  = right.rest
         ))?
     }
-    "-" => {
+
+    "-" -> {
         right = products(left.rest.skip(1))?
         more_sums((
-            .value => left.value - right.value
-            .rest => right.rest
+            .value = left.value - right.value
+            .rest  = right.rest
         ))?
     }
-    ... => left
+
+    ... -> left
 }
 
-sums = tokens => {
+sums = tokens -> {
     left = products(tokens)?
     more_sums(left)?
 }
 
-calculate = written => {
-    result = sums(read_tokens(written.chars()))?
-    match result.rest.first() {
-        token => "did not expect {token.name()}"?
-        ? => result.value
+calculate = written -> {
+    result = sums(read_tokens(written.chars))?
+    match result.rest.first {
+        token -> "did not expect {token.name}"?
+        ?     -> result.value
     }
 }
 
-export main = () => {
+export main = () -> {
     all = (
-        0 => "2 * (3 + 4) - 5"
-        1 => "10 - 3 - 2"
-        2 => "2 * (3 + 4"
-        3 => "7 +"
-        4 => "2 3"
+        0 = "2 * (3 + 4) - 5"
+        1 = "10 - 3 - 2"
+        2 = "2 * (3 + 4"
+        3 = "7 +"
+        4 = "2 3"
     )
-    all.each!((_, item) => show!(item))
+    all.each!((_, item) -> show!(item))
 }
 
-show = written => match calculate(written) {
-    value => Print!("{written} = {value}")
-    problem? => Print!("{written}: {problem}")
+show = written -> match calculate(written) {
+    value    -> Print!("{written} = {value}")
+    problem? -> Print!("{written}: {problem}")
 }

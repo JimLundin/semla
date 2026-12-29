@@ -1,142 +1,155 @@
 from terminal import Print!
 
-// A turn-based game: players have cities, and cities have stores and work.
+# A turn-based game: players have cities, and cities have stores and work.
 World: (
-    .turn    => Int
-    .players => (String => Player ?)
-) with {
-    world.harvest(who, where, amount) => {
-        player = world.players(who)
+    .turn    -> Int
+    .players -> String -> Player ?
+
+    .harvest = (who, where, amount) -> {
+        player = .players(who)
             or "there is no player {who}"?
         city = player.cities(where)
             or "{who} has no city {where}"?
         stored = city.store("grain", amount)
         cities = player.cities.put(where, stored)
-        richer = Player(.cities => cities, ...player)
-        players = world.players.put(who, richer)
-        World(.players => players, ...world)
+        richer = Player(.cities = cities, ...player)
+        players = .players.put(who, richer)
+        World(.players = players, ...this)
     }
 
-    world.end_turn() => {
-        players = world.players
+    .end_turn = {
+        players = .players
         World(
-            .turn    => world.turn + 1
-            .players => players.change((_, player) =>
-                player.end_turn()
+            .turn = .turn + 1
+
+            .players = players.change((_, player) ->
+                player.end_turn
             )
         )
     }
 
-    world.show_harvest(place) => match world.harvest(
+    .show_harvest = place -> match .harvest(
         place.who
         place.where
         7
     ) {
-        next => Print!("{next.end_turn():?}")
-        problem? => Print!(problem)
+        next     -> Print!("{next.end_turn:?}")
+        problem? -> Print!(problem)
     }
-}
+)
 
 Player: (
-    .gold   => Int
-    .cities => (String => City ?)
-) with {
-    player.end_turn() => {
-        cities = player.cities.change((_, city) =>
-            City(.work => city.work.end_turn(), ...city)
+    .gold   -> Int
+    .cities -> String -> City ?
+
+    .end_turn = {
+        cities = .cities.change((_, city) ->
+            City(.work = city.work.end_turn, ...city)
         )
-        Player(.cities => cities, ...player)
+        Player(.cities = cities, ...this)
     }
-}
+)
 
 City: (
-    .people => Int
-    .work   => Work
-    .stores => (String => Int ?)
-) with {
-    city.store(what, amount) => {
-        stored = city.stores(what) or 0
-        stores = city.stores.put(what, stored + amount)
-        City(.stores => stores, ...city)
-    }
-}
+    .people -> Int
+    .work   -> Work
+    .stores -> String -> Int ?
 
-Work: {
-    Idle
-    Building(
-        .what => String
-        .left => Int
-        .crew => Int
-    )
-    Training(
-        .unit => String
-        .left => Int
-    )
-} with {
-    Idle.end_turn() => Idle
-    Building(project).end_turn() => {
-        left = project.left - project.crew
-        if left <= 0
-        then Idle
-        else Building(
-            .left => left
-            ...project
+    .store = (what, amount) -> {
+        stored = .stores(what) or 0
+        stores = .stores.put(what, stored + amount)
+        City(.stores = stores, ...this)
+    }
+)
+
+Work: (
+    ...{
+        Idle
+        Building(
+            .what -> String
+            .left -> Int
+            .crew -> Int
+        )
+        Training(
+            .unit -> String
+            .left -> Int
         )
     }
-    Training(course).end_turn() =>
-        if course.left <= 1
-        then Idle
-        else Training(
-            .left => course.left - 1
-            ...course
-        )
-}
 
-export main = () => {
+    .end_turn = match this {
+        Idle -> Idle
+
+        Building(project) -> {
+            left = project.left - project.crew
+            if left <= 0
+            then Idle
+            else Building(
+                .left = left
+                ...project
+            )
+        }
+
+        Training(course) ->
+            if course.left <= 1
+            then Idle
+            else Training(
+                .left = course.left - 1
+                ...course
+            )
+    }
+)
+
+export main = () -> {
     wall = Building(
-        .what => "wall"
-        .left => 5
-        .crew => 3
+        .what = "wall"
+        .left = 5
+        .crew = 3
     )
     guards = Training(
-        .unit => "guard"
-        .left => 1
+        .unit = "guard"
+        .left = 1
     )
     world = World(
-        .turn    => 1
-        .players => (
-            "Ann" => Player(
-                .gold   => 10
-                .cities => (
-                    "Lund"  => City(
-                        .people => 40
-                        .work   => wall
-                        .stores => ("grain" => 5)
+        .turn = 1
+
+        .players = (
+            "Ann" = Player(
+                .gold = 10
+
+                .cities = (
+                    "Lund" = City(
+                        .people = 40
+                        .work   = wall
+                        .stores = ("grain" = 5)
                     )
-                    "Ystad" => City(
-                        .people => 12
-                        .work   => guards
-                        .stores => ()
+
+                    "Ystad" = City(
+                        .people = 12
+                        .work   = guards
+                        .stores = ()
                     )
                 )
             )
-            "Bo"  => Player(.gold => 3, .cities => ())
+
+            "Bo" = Player(.gold = 3, .cities = ())
         )
     )
 
     places = (
-        0 => (
-            .who   => "Ann"
-            .where => "Lund"
+        0 = (
+            .who   = "Ann"
+            .where = "Lund"
         )
-        1 => (
-            .who   => "Ann"
-            .where => "Malmo"
+
+        1 = (
+            .who   = "Ann"
+            .where = "Malmo"
         )
-        2 => (
-            .who   => "Cia"
-            .where => "Lund"
+
+        2 = (
+            .who   = "Cia"
+            .where = "Lund"
         )
     )
-    places.each!((_, place) => world.show_harvest!(place))
+    places.each!((_, place) -> world.show_harvest!(place))
 }

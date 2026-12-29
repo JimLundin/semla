@@ -7,19 +7,22 @@ This is version 1 of the language. The specification is [the baseline](https://c
 ```text
 from terminal import Print!
 
+# What the café sells
 Size: { Small, Large }
 
 Drink: (
-    .name => String
-    .size => Size = Small
-) with {
-    Drink(.size => Small, ...).price() => 20
-    Drink(.size => Large, ...).price() => 27.5
-}
+    .name -> String
+    .size -> Size = Small
 
-export main = () => {
-    tea = Drink(.name => "tea")
-    Print!("{tea.name}: {tea.price()} kr")
+    .price = match .size {
+        Small -> 20
+        Large -> 27.5
+    }
+)
+
+export main = () -> {
+    tea = Drink(.name = "tea")
+    Print!("{tea.name}: {tea.price} kr")
 }
 ```
 
@@ -84,9 +87,12 @@ A page has no network, no server and only the files that it shows. A call that o
 | choices and products | structs, which the garbage collector of the engine takes care of |
 | maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Rostfri, in `lib/in_wasm/map.fri`, and a program gets those that it uses |
 | texts | the engine's own texts, `stringref`, with its instructions for them |
+| what a type fills in | a function that gets the value first. One that several types take in is made once for each of them |
+| a place from `New!` | a struct with one field that can change |
+| `Bytes` | an array of bytes. A program that gives them to an effect also exports `bytes.len` and `bytes.at`, to read them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
 
-Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing products or maps, labels and keys in one value, an effect as a function, and a `?` inside the call that a `match` answers effects for.
+Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing products or maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. A `?` can only stand inside the call that a `match` answers effects for if the `match` has no arms for failures.
 
 What a program needs is said when it is made. Two parts are still experiments:
 
@@ -176,20 +182,20 @@ The compiler on GitHub is built from OCaml's newest code once a day. So a check 
 `rostfri types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
 
 ```text
-Item: (.price => Number)
+Item: (.price -> Number)
 
-cheap = items«: K => A ?» => items.pick((_, item«: A») => item.price«: Number» < 50?)«: K => A ?»
-«cheap: (K => A ?) => (K => A ?)»
-«  where A has .price => Number»
+cheap = items«: K -> A ?» -> items.pick((_, item«: A») -> item.price«: Number» < 50?)«: K -> A ?»
+«cheap: (K -> A ?) -> K -> A ?»
+«  where A has .price -> Number»
 ```
 
-`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `String ? NetError ! net.Get` is written the same everywhere: what comes, how it can fail, and what it does outside. A `?` with nothing after it is a failure without a reason. A map that is written out has only its own keys, `{ "pie", "tea" } => Int`, so asking for one of them can't fail. `..` in a type stands for what the checker didn't follow, and `! ..` depends on the function that is sent in.
+`A`, `B` and so on are types that the caller decides, `K` is a key, and `E` is what something unknown fails with. `String ? NetError ! net.Get` is written the same everywhere: what comes, how it can fail, and what it does outside. A `?` with nothing after it is a failure without a reason. A map that is written out has only its own keys, `{ "pie", "tea" } -> Int`, so asking for one of them can't fail. `..` in a type stands for what the checker didn't follow, and `! ..` depends on the function that is sent in.
 
 ## What the formatter does
 
-It decides spaces and indentation, four spaces for each step in. What stands in `{ }` is on one line or has a line for each part, and so do the `then` and `else` of an `if`. Arrows stay in a column if they were written in one. Brackets around one plain input go, `(line) => ..`. Other line breaks, comments and single empty lines stay where they are.
+It decides spaces and indentation, four spaces for each step in. What stands in `{ }` is on one line or has a line for each part, and so do the `then` and `else` of an `if`. In rows of one line next to each other in the same block, the same sign stands in a column. A row over several lines has an empty line around it. Brackets around one plain input go, `(line) -> ..`. Other line breaks, comments and single empty lines stay where they are.
 
-A line that is longer than 60 signs is broken, first at the outermost place: `then` and `else`, after `=>` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer. Both numbers are one line each in `format.ml`, `widest` and `step`.
+A line that is longer than 60 signs is broken, first at the outermost place: `then` and `else`, after `->` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer. Both numbers are one line each in `format.ml`, `widest` and `step`.
 
 ## When a mistake shows
 
@@ -209,4 +215,4 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |
 | A map has at most 10,000,000 numbers from `..` | `longest` in `interpreter.ml` |
 
-Not built: what stands under Later on the baseline page.
+Not built: more than one open row in a type, as in `(...String -> Int ?, ...Int -> Int ?)`, and a type after `...` in a pattern. Both are refused, and the error says so.

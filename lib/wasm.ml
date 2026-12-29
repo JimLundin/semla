@@ -10,6 +10,8 @@ and shape =
   | Function of type_ list * type_ list
   | Closure of { code : shape; holds : type_ list }  (** what a function value is, with what it uses from around it *)
   | Continuation of shape  (** a function that is waiting to go on *)
+  | Cell  (** a struct with one field that can change *)
+  | Octets  (** an array of bytes *)
 
 type target = int
 type tag = { takes : type_ list; gives : type_ list; called : string }
@@ -48,6 +50,14 @@ type operator =
   | Less_or_equal_i32
   | Greater_or_equal_i32
 
+(** What can be done with {!Octets}. *)
+type on_octets =
+  | New_octets  (** all 0, as many as the number on the stack says *)
+  | One_octet
+  | Octet_at
+  | How_many_octets
+  | Copy_octets
+
 type instruction =
   | Number_i32 of int
   | Number of int64
@@ -75,6 +85,8 @@ type instruction =
   | Function_value of string
   | Make of shape
   | Take of shape * int  (** a field of a struct *)
+  | Change_cell
+  | On_octets of on_octets
   | Is of shape
   | As of shape
   | Make_small  (** a small number in place of a struct *)
@@ -177,6 +189,8 @@ and shape_at w shape =
         let above = shape_at w (Closure { code; holds = [] }) in
         "\x4f" ^ many [ count above ] ^ "\x5f" ^ many (List.map field (Ref code :: holds))
     | Continuation f -> "\x5d" ^ index_type (shape_at w f)
+    | Cell -> "\x5f\x01\x6e\x01"
+    | Octets -> "\x5e\x78\x01"
   in
   number_of w.types written
 
@@ -261,6 +275,12 @@ and instruction w around one =
       "\xd2" ^ call name
   | Make s -> "\xfb\x00" ^ shape s
   | Take (s, at) -> "\xfb\x02" ^ shape s ^ count at
+  | Change_cell -> "\xfb\x05" ^ shape Cell ^ "\x00"
+  | On_octets New_octets -> "\xfb\x07" ^ shape Octets
+  | On_octets One_octet -> "\xfb\x08" ^ shape Octets ^ "\x01"
+  | On_octets Octet_at -> "\xfb\x0d" ^ shape Octets
+  | On_octets How_many_octets -> "\xfb\x0f"
+  | On_octets Copy_octets -> "\xfb\x11" ^ shape Octets ^ shape Octets
   | Is s -> "\xfb\x14" ^ index_type (shape_at w s)
   | As s -> "\xfb\x16" ^ index_type (shape_at w s)
   | Make_small -> "\xfb\x1c"

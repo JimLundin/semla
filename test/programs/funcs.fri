@@ -1,66 +1,66 @@
 from terminal import Print!
 
 Problem: (
-    .line  => Int
-    .about => String
+    .line  -> Int
+    .about -> String
 )
 
-apply = (n, change) => change(n)
+apply = (n, change) -> change(n)
 
-parse = (line, word) => match word.to_int() {
-    about? => Problem(
-        .line  => line
-        .about => about
+parse = (line, word) -> match word.to_int {
+    about? -> Problem(
+        .line  = line
+        .about = about
     )?
 }
 
-// two checks before the real work, without nesting
-share = (total, people) => {
+# two checks before the real work, without nesting
+share = (total, people) -> {
     people != 0 or "nobody to share with"?
     total >= people or "not enough for {people}"?
     half = total / 2
     half + people
 }
 
-try_twice = step => step!() or step!()?
+try_twice = step -> step!() or step!()?
 
-busy = n => if n > 0 then 404? else n
+busy = n -> if n > 0 then 404? else n
 
-show_parsed = word => match parse(3, word) {
-    n => Print!("read {n}")
-    p? => Print!("line {p.line}: {p.about}")
+show_parsed = word -> match parse(3, word) {
+    n  -> Print!("read {n}")
+    p? -> Print!("line {p.line}: {p.about}")
 }
 
-show_share = people => match share(10, people) {
-    each => Print!("{each}")
-    problem? => Print!(problem)
+show_share = people -> match share(10, people) {
+    each     -> Print!("{each}")
+    problem? -> Print!(problem)
 }
 
-export main = () => {
+export main = () -> {
     step = 10
-    add = x => x + step
+    add = x -> x + step
     a = apply(1, add)
     b = add(5)
     Print!("{a} {b}")
 
-    say = name => Print!("hello {name}")
+    say = name -> Print!("hello {name}")
     say!("Jim")
 
-    words = (0 => "7", 1 => "x")
-    words.each!((_, item) => show_parsed!(item))
+    words = (0 = "7", 1 = "x")
+    words.each!((_, item) -> show_parsed!(item))
     crowds = (
-        0 => 3
-        1 => 0
-        2 => 11
+        0 = 3
+        1 = 0
+        2 = 11
     )
-    crowds.each!((_, item) => show_share!(item))
-    attempt = () => {
+    crowds.each!((_, item) -> show_share!(item))
+    attempt = () -> {
         Print!("trying")
         n = busy(1)?
         n
     }
     match try_twice!(attempt) {
-        n => Print!("{n}")
-        code? => Print!("error {code}")
+        n     -> Print!("{n}")
+        code? -> Print!("error {code}")
     }
 }

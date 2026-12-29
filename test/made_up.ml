@@ -21,6 +21,8 @@ let files =
     ("april.txt", "1 apr,food,5,XXX");
     ("empty.txt", "");
     ("numbers.txt", "1\n2\n3");
+    ("next.txt", "1");
+    ("words.txt", "tea");
   ]
 
 let lines =
@@ -79,7 +81,8 @@ let world () : World.t * Buffer.t =
   let lines = ref lines and requests = ref requests in
   let write_file name text =
     Hashtbl.replace known name text;
-    Ok (print (Printf.sprintf "<%s: %s>" name text))
+    let shown = if String.is_valid_utf_8 text then text else String.escaped text in
+    Ok (print (Printf.sprintf "<%s: %s>" name shown))
   in
   let next_request _ = Ok (Option.map (fun (verb, path, body) -> { World.verb; path; body }) (next requests)) in
   ( {

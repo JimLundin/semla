@@ -1,0 +1,7 @@
+# A place keeps a value, which can be replaced by another.
+# Only these effects can make, read and change it.
+
+export Place(Item): (Item)
+export New!(Item): Item -> Place(Item)
+export Load!(Item): Place(Item) -> Item
+export Save!(Item): (Place(Item), Item) -> ()

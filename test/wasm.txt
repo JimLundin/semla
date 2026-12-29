@@ -1,5 +1,8 @@
 --- wasm/big.fri
-4363 bytes, garbage collection, tail calls, texts
+3672 bytes, garbage collection, tail calls, texts
+
+--- wasm/bytes.fri
+3895 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/count.fri
 498 bytes, tail calls, texts
@@ -32,10 +35,10 @@
 6406 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/mixed.fri
-2220 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+2230 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/shapes.fri
-1192 bytes, garbage collection, tail calls, texts
+1198 bytes, garbage collection, tail calls, texts
 
 --- wasm/signs.fri
 2470 bytes, garbage collection, tail calls, texts
@@ -44,7 +47,7 @@
 error: this file has no `main`
  --> wasm/units.fri:1:1
   |
-1 | export double = n => n * 2
+1 | export double = n -> n * 2
   | ^
   = help: a program starts with `export main = () => { .. }`
 
@@ -52,20 +55,20 @@ error: this file has no `main`
 4395 bytes, garbage collection, tail calls, texts
 
 --- programs/points.fri
-487 bytes, garbage collection, tail calls, texts
+454 bytes, garbage collection, tail calls, texts
 
 --- programs/cafe.fri
 error: a number that isn't whole can't become wasm yet
   --> programs/cafe.fri:17:22
    |
-17 |             Large => 27.5
+17 |             Large -> 27.5
    |                      ^^^^
 
 --- programs/priced.fri
 error: this file has no `main`
  --> programs/priced.fri:1:1
   |
-1 | // Anything that can be sold.
+1 | # Anything that can be sold.
   | ^
   = help: a program starts with `export main = () => { .. }`
 
@@ -73,7 +76,7 @@ error: this file has no `main`
 error: `:?` can't become wasm yet
   --> programs/patterns.fri:39:21
    |
-39 |     ...why?    => "{why:?}"
+39 |     ...why?    -> "{why:?}"
    |                     ^^^
 
 --- programs/tasks.fri
@@ -81,4 +84,48 @@ error: `:?` can't become wasm yet
 
 --- programs/words.fri
 3343 bytes, garbage collection, tail calls, exceptions, texts
+
+--- document/any_loud.fri
+238 bytes, garbage collection, texts
+
+--- document/any_nested.fri
+910 bytes, garbage collection, tail calls, texts
+
+--- document/any_pick.fri
+588 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+
+--- document/cell.fri
+395 bytes, garbage collection, tail calls, texts
+
+--- document/close.fri
+664 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+
+--- document/load.fri
+715 bytes, garbage collection, tail calls, exceptions, texts
+
+--- document/loud.fri
+282 bytes, garbage collection, tail calls, texts
+
+--- document/mix.fri
+error: a label that several types fill in can't become wasm yet
+  --> document/mix.fri:22:35
+   |
+22 |     some = all.change((_, x) -> x.less(1))
+   |                                   ^^^^
+
+--- document/mixed.fri
+error: labels and keys in one value can't become wasm yet
+  --> document/mixed.fri:15:11
+   |
+15 |     tea = cafe("tea") or 0 + 1
+   |           ^^^^
+
+--- document/ranked.fri
+450 bytes, garbage collection, tail calls, exceptions, texts
+
+--- document/remember.fri
+572 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+
+--- document/tree.fri
+873 bytes, garbage collection, tail calls, exceptions, texts
 

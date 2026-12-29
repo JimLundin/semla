@@ -1,38 +1,38 @@
 from terminal import Print!
 
-Table: Int => Int ?
+Table: Int -> Int ?
 
-after = n => (n * 7919 + 13).remainder(100003) or 0
+after = n -> (n * 7919 + 13) % 100003
 
-// puts two rows and takes one away, again and again
-mix = (n, seed, all) => match n {
-    0   => all
-    ... => step(n, after(seed), all)
+# puts two rows and takes one away, again and again
+mix = (n, seed, all) -> match n {
+    0   -> all
+    ... -> step(n, after(seed), all)
 }
 
-step = (n, a, all) => {
+step = (n, a, all) -> {
     b = after(a)
     c = after(b)
-    one = all.put(a.remainder(90) or 0, n)
-    two = one.put(b.remainder(90) or 0, n + 1)
-    mix(n - 1, c, two.remove(c.remainder(90) or 0))
+    one = all.put(a % 90, n)
+    two = one.put(b % 90, n + 1)
+    mix(n - 1, c, two.remove(c % 90))
 }
 
-show = all =>
-    all.fold("", (text, key, item) => "{text} {key}={item}")
+show = all ->
+    all.fold("", (text, key, item) -> "{text} {key}={item}")
 
-// takes the rows one by one
-drain = (all, text) => match all.take() {
-    row => drain(row.rest, "{text}{row.key} ")
-    ?   => text
+# takes the rows one by one
+drain = (all, text) -> match all.take {
+    row -> drain(row.rest, "{text}{row.key} ")
+    ?   -> text
 }
 
-export main = () => {
+export main = () -> {
     a = mix(300, 1, Table())
     b = mix(120, 77, Table())
     Print!(show(a))
     Print!(show(b))
     Print!(show((...a, ...b)))
     Print!(drain((...b, ...a), ""))
-    Print!("{a.len()} {(...a, ...b).len()}")
+    Print!("{a.len} {(...a, ...b).len}")
 }

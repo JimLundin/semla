@@ -1,19 +1,19 @@
 from terminal import Print!
 
-count = words => words
-    .group((_, word) => word)
-    .change((_, same) => same.len())
+count = words -> words
+    .group((_, word) -> word)
+    .change((_, same) -> same.len)
 
-export main = () => {
+export main = () -> {
     text = "the cat and the dog and the bird"
     counts = count(text.split(" "))
-    words = counts.change((word, count) =>
-        (.word => word, .count => count)
+    words = counts.change((word, count) ->
+        (.word = word, .count = count)
     )
-    ranked = words.sort((a, b) => a.count > b.count?)
+    ranked = words.sort((a, b) -> a.count > b.count?)
     ranked
         .keep(2)
-        .each!((_, one) =>
+        .each!((_, one) ->
             Print!("{one.word}: {one.count}")
         )
 }

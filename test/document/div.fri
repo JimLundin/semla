@@ -1,0 +1,35 @@
+from terminal import Print!
+
+average = prices -> prices.sum / prices.len?
+
+or_zero = (total, count) -> total / count or 0
+
+one_more = (total, count) -> 1 + total / count or 0
+
+long = (a, b, c) -> a / b * c?
+
+compared = (total, count) ->
+    if total / count > 100
+    then "dear"
+    else "cheap"
+
+is_not = (total, count) ->
+    if not total / count > 100
+    then "not dear"
+    else "dear"
+
+said = (a, b) -> "{a // b or -1}"
+
+export main = () -> {
+    two = (0 = 10, 1 = 20)
+    a = average(two) or -1
+    b = average(()) or -1
+    Print!("{a} {b}")
+    Print!("{or_zero(6, 4)} {or_zero(6, 0)}")
+    Print!("{one_more(6, 4)} {one_more(6, 0)}")
+    c = long(1, 0, 3) or 7
+    Print!("{c} {compared(900, 2)} {compared(900, 0)}")
+    Print!("{is_not(900, 0)} {said(7, 2)} {said(7, 0)}")
+    half = 7 / 2
+    Print!("{half} {7 % 4}")
+}

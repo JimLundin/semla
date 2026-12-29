@@ -17,7 +17,7 @@ let code = function
 let plain = "\027[39m"
 let wanted ~is_terminal = is_terminal && Option.value (Sys.getenv_opt "NO_COLOR") ~default:"" = ""
 
-(** Whether a function, or the type of one, starts at this token: what it takes stands before its [=>]. *)
+(** Whether a function, or the type of one, starts at this token: what it takes stands before its [->]. *)
 let starts_function (tokens : Lexer.token array) start =
   let rec go at depth =
     at < Array.length tokens
@@ -39,16 +39,16 @@ let is_function (tokens : Lexer.token array) at =
   let kind = kind_at tokens in
   let starts_line = (tokens.(at).first && tokens.(at).column = 0) || kind (at - 1) = Some Lexer.Export in
   match (kind (at + 1), kind (at + 2)) with
-  (* [f(x)], [f!(x)], and a method where it is written, [shelf.sell(drink) => ..] *)
+  (* [f(x)] and [f!(x)] *)
   | Some Open_round, _ when not tokens.(at + 1).first -> true
   | Some Bang, Some Open_round -> true
-  (* [name = x => ..] *)
+  (* [name = x -> ..] *)
   | Some Is, Some _ -> starts_function tokens (at + 2)
-  (* the trait [price: This => Number] *)
+  (* the type of a function, [cheap: Drink -> Number] *)
   | Some Colon, Some _ -> starts_line && starts_function tokens (at + 2)
   | _ -> false
 
-(** An effect is written as a type, and does what a function does: [Read!(name)], [Ask!: Int => Int], and both names in
+(** An effect is written as a type, and does what a function does: [Read!(name)], [Ask!: Int -> Int], and both names in
     [! file.Read & Ask]. *)
 let is_effect (tokens : Lexer.token array) at =
   let kind = kind_at tokens in
@@ -59,7 +59,7 @@ let is_effect (tokens : Lexer.token array) at =
     | Some Lexer.Dot, Some (Lexer.Name _) -> kind (at - 3)
     | before, _ -> before
   in
-  (* In [This => Int ! file.Read] the [!] belongs to what comes after it. *)
+  (* In [String -> Int ! file.Read] the [!] belongs to what comes after it. *)
   let ends = match kind (at + 2) with Some (Lexer.Name _ | Capital _) -> tokens.(at + 2).first | _ -> true in
   (kind (at + 1) = Some Lexer.Bang && ends) || before = Some Lexer.Bang || before = Some Lexer.Ampersand
 
@@ -96,7 +96,7 @@ and of_tokens ~file text tokens =
     | Number _ -> is Number
     | Capital _ -> is (if is_effect tokens at then Function else Type)
     | Name _ -> if is_function tokens at then is Function else []
-    | Import | Export | Private | From | With | Match | If | Then | Else | And | Or | Not | Question | Bang ->
+    | Import | Export | Private | From | This | Match | If | Then | Else | And | Or | Not | Question | Bang ->
         is Keyword
     | _ -> []
   in

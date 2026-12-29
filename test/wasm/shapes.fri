@@ -1,51 +1,72 @@
-// Choices, products, methods and match.
+# Choices, products, methods and match.
 from terminal import Print!
 
-Color: { Red, Green, Blue } with {
-    Red.name() => "red"
-    Green.name() => "green"
-    Blue.name() => "blue"
+Color: (
+    ...{ Red, Green, Blue }
+
+    .name = match this {
+        Red   -> "red"
+        Green -> "green"
+        Blue  -> "blue"
+    }
+)
+
+Shape: (
+    ...{
+        Dot
+        Square(Int)
+        Box(
+            .wide  -> Int
+            .high  -> Int
+            .color -> Color = Blue
+        )
+    }
+
+    .area = match this {
+        Dot          -> 0
+        Square(side) -> side * side
+        Box(box)     -> box.wide * box.high
+    }
+)
+
+Tree: {
+    Leaf
+    Node(.left -> Tree, .value -> Int, .right -> Tree)
 }
 
-Shape: {
-    Dot
-    Square(Int)
-    Box(.wide => Int, .high => Int, .color => Color = Blue)
-} with {
-    Dot.area() => 0
-    Square(side).area() => side * side
-    Box(box).area() => box.wide * box.high
+add = (tree, value) -> match tree {
+    Leaf ->
+        Node(.left = Leaf, .value = value, .right = Leaf)
+
+    Node(node) ->
+        if value < node.value
+        then Node(...node, .left = add(node.left, value))
+        else Node(...node, .right = add(node.right, value))
 }
 
-Tree: { Leaf, Node(.left => Tree, .value => Int, .right => Tree) }
+sum = tree -> match tree {
+    Leaf -> 0
 
-add = (tree, value) => match tree {
-    Leaf => Node(.left => Leaf, .value => value, .right => Leaf)
-    Node(node) => if value < node.value
-        then Node(...node, .left => add(node.left, value))
-        else Node(...node, .right => add(node.right, value))
-}
-
-sum = tree => match tree {
-    Leaf => 0
-    Node(.left => left, .value => value, .right => right) =>
+    Node(.left = left, .value = value, .right = right) ->
         sum(left) + value + sum(right)
 }
 
-show = tree => match tree {
-    Leaf => ""
-    Node(node) => "{show(node.left)}{node.value} {show(node.right)}"
+show = tree -> match tree {
+    Leaf -> ""
+
+    Node(node) ->
+        "{show(node.left)}{node.value} {show(node.right)}"
 }
 
-paint = shape => match shape {
-    Box(box) => box.color.name()
-    Dot | Square(1) => "tiny"
-    ... => "plain"
+paint = shape -> match shape {
+    Box(box)        -> box.color.name
+    Dot | Square(1) -> "tiny"
+    ...             -> "plain"
 }
 
-export main = () => {
-    box = Box(.wide => 3, .high => 4)
-    Print!("{Dot.area()} {Square(5).area()} {box.area()}")
+export main = () -> {
+    box = Box(.wide = 3, .high = 4)
+    Print!("{Dot.area} {Square(5).area} {box.area}")
     Print!("{paint(Dot)} {paint(Square(1))} {paint(Square(2))} {paint(box)}")
     tree = add(add(add(add(Leaf, 5), 2), 8), 3)
     Print!("{show(tree)}= {sum(tree)}")

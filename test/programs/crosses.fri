@@ -1,82 +1,87 @@
-// Noughts and crosses, played by the same solver.
+# Noughts and crosses, played by the same solver.
 import solve
 from terminal import Print!
 
-Cell: {
-    Free
-    Cross
-    Nought
-} with {
-    Cross.other() => Nought
-    ..._.other() => Cross
-}
-
-Board: (
-    .cells => (Int => Cell ?)
-    .turn  => Cell
-) with {
-    // has the player who moved last won?
-    board.lost() => {
-        last = board.turn.other()
-        full =
-            lines.pick((_, line) => board.owns(line, last)?)
-        full.len() > 0?
+Cell: (
+    ...{
+        Free
+        Cross
+        Nought
     }
 
-    board.owns(line, player) => {
-        others = line.pick((_, i) =>
-            (board.cells(i) or Free) != player?
-        )
-        others.len() == 0?
+    .other = match this {
+        Cross -> Nought
+        ...   -> Cross
     }
-
-    board.moves() =>
-        if board.lost()
-        then ()
-        else board.cells
-            .pick((_, cell) => cell == Free?)
-            .change((spot, _) => board.place(spot))
-
-    board.place(spot) => Board(
-        .cells => board.cells.put(
-            spot
-            board.turn
-        )
-        .turn => board.turn.other()
-    )
-
-    board.result() => if board.lost() then -1 else 0
-}
-
-lines = (
-    0 => (0 => 0, 1 => 1, 2 => 2)
-    1 => (0 => 3, 1 => 4, 2 => 5)
-    2 => (0 => 6, 1 => 7, 2 => 8)
-    3 => (0 => 0, 1 => 3, 2 => 6)
-    4 => (0 => 1, 1 => 4, 2 => 7)
-    5 => (0 => 2, 1 => 5, 2 => 8)
-    6 => (0 => 0, 1 => 4, 2 => 8)
-    7 => (0 => 2, 1 => 4, 2 => 6)
 )
 
-export main = () => {
-    // Cross has two in a row, and it is Cross's turn
+Board: (
+    .cells -> Int -> Cell ?
+    .turn  -> Cell
+
+    # has the player who moved last won?
+    .lost = {
+        last = .turn.other
+        full =
+            lines.pick((_, line) -> .owns(line, last)?)
+        full.len > 0?
+    }
+
+    .owns = (line, player) -> {
+        others = line.pick((_, i) ->
+            (.cells(i) or Free) != player?
+        )
+        others.len == 0?
+    }
+
+    .moves =
+        if .lost
+        then ()
+        else .cells
+            .pick((_, cell) -> cell == Free?)
+            .change((spot, _) -> .place(spot))
+
+    .place = spot -> Board(
+        .cells = .cells.put(
+            spot
+            .turn
+        )
+
+        .turn = .turn.other
+    )
+
+    .result = if .lost then -1 else 0
+)
+
+lines = (
+    0 = (0 = 0, 1 = 1, 2 = 2)
+    1 = (0 = 3, 1 = 4, 2 = 5)
+    2 = (0 = 6, 1 = 7, 2 = 8)
+    3 = (0 = 0, 1 = 3, 2 = 6)
+    4 = (0 = 1, 1 = 4, 2 = 7)
+    5 = (0 = 2, 1 = 5, 2 = 8)
+    6 = (0 = 0, 1 = 4, 2 = 8)
+    7 = (0 = 2, 1 = 4, 2 = 6)
+)
+
+export main = () -> {
+    # Cross has two in a row, and it is Cross's turn
     cells = (
-        0 => Cross
-        1 => Cross
-        2 => Free
-        3 => Nought
-        4 => Nought
-        5 => Free
-        6 => Free
-        7 => Free
-        8 => Free
+        0 = Cross
+        1 = Cross
+        2 = Free
+        3 = Nought
+        4 = Nought
+        5 = Free
+        6 = Free
+        7 = Free
+        8 = Free
     )
     match solve.best(Board(
-        .cells => cells
-        .turn  => Cross
+        .cells = cells
+        .turn  = Cross
     )) {
-        next => Print!("{next.cells:?}")
-        ? => Print!("no move")
+        next -> Print!("{next.cells:?}")
+        ?    -> Print!("no move")
     }
 }

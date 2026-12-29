@@ -22,7 +22,13 @@ val literal : State.checker -> Syntax.pattern option -> Types.literal option
 (** Whether it looks for fields by name. *)
 val has_fields : Syntax.pattern -> bool
 
-(** The type that a pattern asks for, if it isn't just a name. *)
+(** [Card(n)] asks an [Order] only which payment it is, so for that it becomes [(...Card(n), ...)]. *)
+val on_core : State.checker -> Types.t -> Syntax.pattern -> Syntax.pattern
+
+(** A type for which nothing is said about its inputs. *)
+val any_of : State.checker -> int -> Types.t
+
+(** The type that a pattern asks for, if it isn't just a name. Its inputs can be {!Types.Any}. *)
 val type_of_pattern : State.checker -> Syntax.pattern -> Types.t option
 
 (** Values that no line takes, as they are shown in an error. *)

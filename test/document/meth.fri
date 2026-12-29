@@ -1,26 +1,25 @@
 from terminal import Print!
 
 Point: (
-    .x => Number
-    .y => Number
-) with {
-    p.times(n: Number) =>
-        Point(.x => p.x * n, .y => p.y * n)
-    p.times(q: Point) => p.x * q.x + p.y * q.y
-}
+    .x -> Number
+    .y -> Number
 
-Cell: {
-    Free
-    Cross
-    Nought
-} with {
-    Free.sign() => "."
-    Cross.sign() => "x"
-    Nought.sign() => "o"
-}
+    .times = n -> Point(.x = .x * n, .y = .y * n)
+    .dot   = q -> .x * q.x + .y * q.y
+)
 
-export main = () => {
-    p = Point(.x => 1, .y => 2)
+Cell: (
+    ...{ Free, Cross, Nought }
+
+    .sign = match this {
+        Free   -> "."
+        Cross  -> "x"
+        Nought -> "o"
+    }
+)
+
+export main = () -> {
+    p = Point(.x = 1, .y = 2)
     q = p.times(3)
-    Print!("{q:?} {p.times(q)} {Cross.sign()}")
+    Print!("{q:?} {p.dot(q)} {Cross.sign}")
 }

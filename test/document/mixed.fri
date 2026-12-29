@@ -1,26 +1,26 @@
 from terminal import Print!
 
 Cafe: (
-    .name => String
-    ...(String => Int ?)
+    .name     -> String
+    ...String -> Int ?
 )
 
 cafe = Cafe(
-    .name => "Rost"
-    "tea" => 5
-    "pie" => 3
+    .name = "Rost"
+    "tea" = 5
+    "pie" = 3
 )
 
-export main = () => {
+export main = () -> {
     tea = cafe("tea") or 0 + 1
     more = cafe.put("cola", 2)
     less = cafe.remove("tea")
-    (.name => name, ...stock) = cafe
+    (.name = name, ...stock) = cafe
     twice = Cafe(
-        .name => name
-        ...stock.change((_, n) => n * 2)
+        .name = name
+        ...stock.change((_, n) -> n * 2)
     )
-    Print!("{cafe.name} {tea} {stock.len()}")
+    Print!("{cafe.name} {tea} {stock.len}")
     Print!("{more:?}")
     Print!("{twice:?}")
     Print!("{less:?}")

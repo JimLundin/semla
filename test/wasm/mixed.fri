@@ -1,4 +1,4 @@
-// What is easy to get wrong.
+# What is easy to get wrong.
 from terminal import Print!
 import units
 
@@ -6,94 +6,95 @@ limit = 10
 twice_limit = limit * 2
 greeting = "hi {twice_limit}"
 
-Price: Int with {
-    price.shown() => "{price} kr"
-}
+Price: (...Int, .shown = "{this} kr")
 
-Point: (.x => Int, .y => Int = 7)
+Point: (.x -> Int, .y -> Int = 7)
 
-Pick!: () => Int
-Say!: { Int, String } => ()
+Pick!: () -> Int
+Say!: { Int, String } -> ()
 
-Problem: { Low(Int), Named(.who => String, .at => Point) }
+Problem: { Low(Int), Named(.who -> String, .at -> Point) }
 
-check = n => {
+check = n -> {
     if n < 0 then Low(n)? else ()
     if n > limit
-    then Named(.who => "max", .at => Point(.x => n))?
+    then Named(.who = "max", .at = Point(.x = n))?
     else ()
     n
 }
 
-explain = n => match check(n) {
-    ok => "fine {ok}"
-    Low(-1)? => "just below"
-    ...Low(by)? => "low by {-by}"
-    Named(.who => who, .at => point)? =>
+explain = n -> match check(n) {
+    ok          -> "fine {ok}"
+    Low(-1)?    -> "just below"
+    ...Low(by)? -> "low by {-by}"
+
+    Named(.who = who, .at = point)? ->
         "{who} {point.x} {point.y}"
 }
 
-both = (a, b) => (check(a) and check(b))?
+both = (a, b) -> (check(a) and check(b))?
 
-any = n => match n {
-    1 | 2 | 3 => "few"
-    ... => "many"
+any = n -> match n {
+    1 | 2 | 3 -> "few"
+    ...       -> "many"
 }
 
-word = text => match text {
-    "one" => 1
-    "two" | "a pair" => 2
-    ... => ?
+word = text -> match text {
+    "one"            -> 1
+    "two" | "a pair" -> 2
+    ...              -> ?
 }
 
-// an effect in a loop, and a failure through the answers
-draw = (left, sum) => if left == 0
+# an effect in a loop, and a failure through the answers
+draw = (left, sum) ->
+    if left == 0
     then sum
     else draw!(left - 1, sum + Pick!())
 
-game = start => match draw!(5, start) {
-    0 => "nothing"
-    ...sum => "sum {sum}"
-    Pick!() => 3
+game = start -> match draw!(5, start) {
+    0       -> "nothing"
+    ...sum  -> "sum {sum}"
+    Pick!() -> 3
 }
 
-loud = () => {
+loud = () -> {
     Say!("a text")
     Say!(5)
     word("three") or 3
 }
 
-quiet = () => match loud!() {
-    n => n + 1
-    Say!(_) => ()
+quiet = () -> match loud!() {
+    n       -> n + 1
+    Say!(_) -> ()
 }
 
-guard = n => match game_of!(n) {
-    sum => "ok {sum}"
-    Low(by)? => "low {by}"
-    Named(_)? => "high"
-    Pick!() => n * 4
+guard = n -> match game_of!(n) {
+    sum       -> "ok {sum}"
+    Low(by)?  -> "low {by}"
+    Named(_)? -> "high"
+    Pick!()   -> n * 4
 }
 
-game_of = _ => {
+game_of = _ -> {
     first = check(Pick!())?
     first + Pick!()
 }
 
-nested = x => {
+nested = x -> {
     inner = match word(x) {
-        n => match check(n * 6) {
-            m => m
-            Low(_)? => 0
+        n -> match check(n * 6) {
+            m       -> m
+            Low(_)? -> 0
         }?
-        ? => -1
+
+        ? -> -1
     }
     inner
 }
 
-export main = () => {
+export main = () -> {
     Print!(greeting)
-    Print!("{units.double(4)} {Price(3).shown()}")
+    Print!("{units.double(4)} {Price(3).shown}")
     Print!("{explain(3)}, {explain(-1)}, {explain(-4)}, {explain(11)}")
     Print!("{both(1, 2) or 0} {both(-1, 2) or 0} {both(1, 20) or 0}")
     pair = word("a pair") or 0
@@ -106,7 +107,7 @@ export main = () => {
     Print!(nested("one") or 99)
     Print!(nested("two") or 99)
     Print!(nested("q") or 99)
-    move = by => point => Point(...point, .x => point.x + by)
-    moved = move(5)(Point(.x => 1, .y => 2))
+    move = by -> point -> Point(...point, .x = point.x + by)
+    moved = move(5)(Point(.x = 1, .y = 2))
     Print!("{moved.x} {moved.y}")
 }

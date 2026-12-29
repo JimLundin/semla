@@ -1,106 +1,111 @@
-// Taking maps apart and putting them together with ...
+# Taking maps apart and putting them together with ...
 from terminal import Print!
 
-first = items => match items {
-    ()               => "empty"?
-    (_ => item, ...) => item
+first = items -> match items {
+    ()              -> "empty"?
+    (_ = item, ...) -> item
 }
 
-last = items => match items {
-    () => "empty"?
-    (_ => item, ...rest) => last(rest) or item
+last = items -> match items {
+    ()                  -> "empty"?
+    (_ = item, ...rest) -> last(rest) or item
 }
 
-// a map is in the order of its keys
-reverse = items =>
-    items.build((i, item) => ().put(-i, item))
+# a map is in the order of its keys
+reverse = items ->
+    items.build((i, item) -> ().put(-i, item))
 
-sorted = items => items.build((i, item) => ().put(
+sorted = items -> items.build((i, item) -> ().put(
     (
-        .item  => item
-        .place => i
+        .item  = item
+        .place = i
     )
     item
 ))
 
-words = line => {
+words = line -> {
     line != "" or "empty line"?
     line.split(" ")
 }
 
-run = line => match words(line) {
-    found => told(found)
-    problem? => "failed: {problem}"
+run = line -> match words(line) {
+    found    -> told(found)
+    problem? -> "failed: {problem}"
 }
 
-told = words => match words {
-    (_ => command) => "only {command}"
-    ...(_ => command, ...names) => {
-        count = names.len()
+told = words -> match words {
+    (_ = command) -> "only {command}"
+
+    ...(_ = command, ...names) -> {
+        count = names.len
         joined = names.join("+")
         "{command} with {count}: {joined}"
     }
-    () => "nothing"
+
+    () -> "nothing"
 }
 
-ends = other => match other {
-    (_ => a, _ => c, ...rest) => {
+ends = other -> match other {
+    (_ = a, _ = c, ...rest) -> {
         b = last(rest) or c
-        n = c + rest.sum() - b
+        n = c + rest.sum - b
         "{a} and {b} around {n}"
     }
-    ... => {
-        n = other.len()
+
+    ... -> {
+        n = other.len
         "{n} items"
     }
 }
 
-show = items => {
-    words = items.change((_, n) => "{n}")
+show = items -> {
+    words = items.change((_, n) -> "{n}")
     words.join(" ")
 }
 
-export main = () => {
+export main = () -> {
     none = ()
     Print!(show((
-        0 => first((
-            0 => 3
-            1 => 1
-            2 => 2
+        0 = first((
+            0 = 3
+            1 = 1
+            2 = 2
         )) or 0
-        1 => last((
-            0 => 3
-            1 => 1
-            2 => 2
+
+        1 = last((
+            0 = 3
+            1 = 1
+            2 = 2
         )) or 0
-        2 => last(none) or 0
+
+        2 = last(none) or 0
     )))
     Print!(show(reverse((
-        0 => 1
-        1 => 2
-        2 => 3
+        0 = 1
+        1 = 2
+        2 = 3
     ))))
     Print!(show(sorted((
-        0 => 3
-        1 => 1
-        2 => 2
-        3 => 3
-        4 => 0
+        0 = 3
+        1 = 1
+        2 = 2
+        3 = 3
+        4 = 0
     ))))
     lines = (
-        0 => "add bolt nut"
-        1 => "list"
-        2 => ""
+        0 = "add bolt nut"
+        1 = "list"
+        2 = ""
     )
-    lines.each!((_, line) => Print!(run(line)))
+    lines.each!((_, line) -> Print!(run(line)))
     Print!(ends((
-        0 => 1
-        1 => 2
-        2 => 3
-        3 => 4
+        0 = 1
+        1 = 2
+        2 = 3
+        3 = 4
     )))
-    Print!(ends((0 => 1)))
-    bolt = (.name => "bolt", .count => 2)
-    more = (.count => 5, ...bolt)
+    Print!(ends((0 = 1)))
+    bolt = (.name = "bolt", .count = 2)
+    more = (.count = 5, ...bolt)
     Print!("{more.name} {more.count} {bolt.count}")
 }

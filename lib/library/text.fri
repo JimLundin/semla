@@ -1,14 +1,14 @@
-// What every text has. The others are built in.
+# What every text has. The others are built in.
 
-String with {
-    // the text before the first mark, and the text after it
-    text.cut(mark) => {
-        parts = text.split(mark)
-        if parts.len() > 1
+String: (
+    # the text before the first mark, and the text after it
+    .cut = mark -> {
+        parts = this.split(mark)
+        if parts.len > 1
         then (
-            .before => parts.first() or ""
-            .after  => parts.skip(1).join(mark)
+            .before = parts.first or ""
+            .after  = parts.skip(1).join(mark)
         )
         else "there is no {mark}"?
     }
-}
+)

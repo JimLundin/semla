@@ -1,26 +1,26 @@
 from terminal import Print!
 
 Item: (
-    .name  => String
-    .price => Int
+    .name  -> String
+    .price -> Int
 )
 
-prices = stock => stock.change((_, item) => item.price)
+prices = stock -> stock.change((_, item) -> item.price)
 
-names = stock => stock
-    .pick((_, item) => item.price < 5?)
-    .change((_, item) => item.name)
+names = stock -> stock
+    .pick((_, item) -> item.price < 5?)
+    .change((_, item) -> item.name)
     .join(", ")
 
-list = stock => {
-    rows = stock.change((key, item) => "{key}: {item.name}")
+list = stock -> {
+    rows = stock.change((key, item) -> "{key}: {item.name}")
     rows.join("\n")
 }
 
-export main = () => {
-    nut = Item(.name => "nut", .price => 3)
-    bolt = Item(.name => "bolt", .price => 4)
-    s = ("a" => nut, "b" => bolt)
+export main = () -> {
+    nut = Item(.name = "nut", .price = 3)
+    bolt = Item(.name = "bolt", .price = 4)
+    s = ("a" = nut, "b" = bolt)
     Print!("{prices(s):?} {names(s)}")
     Print!(list(s))
 }
