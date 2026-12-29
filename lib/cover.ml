@@ -257,9 +257,9 @@ let rec inside c (pattern : pattern option) kind : line option =
               if List.for_all is_there slots && (others <> None_left || count = List.length keys) then
                 Some (List.map (fun key -> Option.map snd (List.find_opt (is_key key) slots)) keys)
               else None
-          | Length { count = length; _ } when length = count || (length > count && others <> None_left) ->
-              (* If a key that is written out is there, is never sure. *)
-              if slots <> [] then None else Some (List.init (2 * length) (fun _ -> None))
+          (* If a key that is written out is there, is never sure. *)
+          | Length { count = length; _ } when slots = [] && (length = 0 || others <> None_left) ->
+              Some (List.init (2 * length) (fun _ -> None))
           | _ -> None))
 
 let rec split count = function
