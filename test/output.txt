@@ -445,6 +445,13 @@ not dear 3 -1
 {"tea": 20}
 "small"
 
+--- document/early.fri
+looking at bun
+looking at pie
+pie
+looking at tea
+none
+
 --- document/fail.fri
 got 2
 nothing sorry: Status(1) Bad(.name = "bb", .why = Status(2)) the server said 2 a costs b Shape("a") ("ann" = "Lund") not sent yet
