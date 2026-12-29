@@ -109,7 +109,9 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 - It takes one definition at a time, and only that definition and the types and effects it names decide what comes out: `emit.fri` needs no worked out types and no numbers from the rest of the program. `link.fri` finds what `main` needs and gives out the numbers at the end. So what comes out for a definition could be kept until one of those changes.
 - Every value has the same form in wasm, whatever its type, so a whole number is a struct of its own.
-- It doesn't check types. Check a program with `rostfri check` first.
+- No program becomes wasm without its check, the compiler itself included. `checked.fri` is that step: `names.fri` and `rows.fri` find what is wrong with names and with the rows of types, and then `whole.fri` works out what every definition gives, starting from `main` and the tests. `check.fri` is only the check.
+- What a definition gives is worked out for each set of types it gets. A function learns about others only by asking `Worked!`, so it is known what each result depends on, and the results could be kept too.
+- It doesn't look at functions that nobody calls, and doesn't say yet when a `?` or an `or` isn't needed. `rostfri check` does.
 
 `host/itself.sh` lets it compile itself and compares the bytes. `host/programs.sh` compiles the test programs with it and compares what they print with what `rostfri run` prints. Both need Node 27.
 

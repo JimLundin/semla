@@ -1,40 +1,38 @@
 # The compiler: writes `NAME.wasm` for the program in `NAME.fri`.
 # The name comes as a line of input.
+from checked import check, shown
 from file import Write_bytes!
 from input import Line!
 from link import link
-from program import load
+from program import at_path, load
 from terminal import Print!
 from write import file
 
 export main = () -> match compiled!() {
     done -> Print!(done)
-    why? -> Print!("error: {why}")
+    why? -> Print!(why)
 }
 
+# No program becomes wasm without its check.
 compiled = () -> {
-    path = Line!()?
-    parts = path.split("/")
-    name = parts(parts.len - 1) or path
-    folder = parts.keep(parts.len - 1).join("/")
-    all = load!(
-        if folder == "" then "" else "{folder}/"
-        name
-    )?
+    from_here = at_path(Line!()?)
+    name = from_here.name
+    all = load!(from_here.folder, name)?
+    checked = check!(all, from_here.folder, name)?
     state = link(all, name)
     if state.problems.len > 0
-        then fail(problems(all, state.problems))?
+        then fail(shown(
+            all
+            from_here.folder
+            state.problems
+        ))?
     bytes = file(state, name)
-    Write_bytes!("{name}.wasm", bytes)?
-    "{name}.wasm: {bytes.len} bytes"
+    match Write_bytes!("{name}.wasm", bytes) {
+        _ -> "{name}.wasm: {bytes.len} bytes"
+
+        why? ->
+            "error: {name}.wasm can't be written: {why}"?
+    }
 }
 
 fail = why -> why?
-
-problems = (all, found) -> {
-    lines = found.change((_, why) -> {
-        name = all.numbers(why.span.file) or "?"
-        "{name}.fri {why.span.start}: {why.says}"
-    })
-    lines.join("\n")
-}

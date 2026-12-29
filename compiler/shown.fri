@@ -363,8 +363,13 @@ reason_texts = (here, type) -> match type.is {
 }
 
 export show_reaches = reaches -> {
-    names = once(reaches.fold(Texts(()), (all, _, one) ->
-        Texts(all.put(all.len, one.effect.name))
+    names = reaches.fold(Names(()), (all, _, one) -> {
+        name = one.effect.name
+        Names(all.put(name, name))
+    })
+    also(names.fold(Texts(()), (all, _, name) ->
+        Texts(all.put(all.len, name))
     ))
-    also(names)
 }
+
+Names: (String -> String ?)

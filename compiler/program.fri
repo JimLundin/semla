@@ -1,10 +1,12 @@
 # The files of a program, and what each name in them stands for.
 from file import Read!
 import parser
-from source import Answer, Maybe, No, None, Some, Span, Yes
+from source import Answer, Maybe, No, None, Problem, Some,
+    Span, Yes
 from source import from_text
 from syntax import Expr, Fill, Name, Signature, Type
 import syntax
+from told import show
 
 # What a name at the top of a file stands for. It says where that
 # is written, and nothing of what stands there.
@@ -20,6 +22,8 @@ export Meaning: {
     )
     An_effect(.file -> String, .name -> String)
     A_file(String)
+    # Choices of different types that have the same name.
+    Several(Int -> Meaning ?)
 }
 
 export Declared: (
@@ -44,6 +48,10 @@ export File: (
     # where the names of the values are written, and of the rows
     # that types fill in, as in `Drink.price`
     .places -> String -> Span ?
+    # what other files can use
+    .exports -> String -> () ?
+    # as it is written
+    .items -> Int -> syntax.Item ?
 )
 
 export Program: (
@@ -56,7 +64,7 @@ export Program: (
 
 # The library writes its effects down, and the world outside does
 # them.
-is_library = name -> match name {
+export is_library = name -> match name {
     "file"
         | "input"
         | "memory"
@@ -77,36 +85,75 @@ always = (
     3 = "number"
 )
 
-# The program that starts in this file, or what is wrong in it.
+# `bench/sell` is the program `sell` in the folder `bench/`.
+export at_path = path -> {
+    parts = path.split("/")
+    folder = parts.keep(parts.len - 1).join("/")
+    (
+        .name   = parts(parts.len - 1) or path
+        .folder = if folder == "" then "" else "{folder}/"
+    )
+}
+
+# The program that starts in this file, or what is wrong in it,
+# ready to be shown.
 export load = (folder, name) -> {
     start = Program(.files = (), .order = (), .numbers = ())
     known = always.fold!(start, (so_far, _, one) ->
-        file!("", so_far, "library/{one}")?
+        file!("", so_far, "library/{one}", why -> why)?
     )?
-    file!(folder, known, name)?
+    file!(folder, known, name, why -> "error: {why}")?
 }
 
-file = (folder, known, name) -> match known.files(name) {
-    _ -> known
-    ? -> new_file!(folder, known, name)?
-}
+# `.blame` says where a file is imported that has no text.
+file = (folder, known, name, blame) ->
+    match known.files(name) {
+        _ -> known
 
-new_file = (folder, known, name) -> {
-    path = if name.contains("library/")
-        then "{name}.fri"
-        else "{folder}{name}.fri"
-    text = Read!(path)?
+        ? -> {
+            loading = known.numbers.pick((_, one) ->
+                one == name?
+            )
+            if loading.len > 0
+                then fail(blame("these files import each other in a circle"))?
+            path = path_of(folder, name)
+            match Read!(path) {
+                text ->
+                    new_file!(
+                        folder
+                        known
+                        name
+                        path
+                        text
+                    )?
+
+                why? ->
+                    fail(blame("{path} can't be read: {why}"))?
+            }
+        }
+    }
+
+path_of = (folder, name) -> if name.contains("library/")
+    then "{name}.fri"
+    else "{folder}{name}.fri"
+
+new_file = (folder, known, name, path, text) -> {
     number = known.numbers.len
     read = parser.read!(from_text(number, text))
     if read.errors.len > 0
-        then fail(all_wrong(path, read.errors))?
+        then fail(all_wrong(path, text, read.errors))?
     imports = imported(read.items)
     with_this = Program(
         .numbers = known.numbers.put(number, name)
         ...known
     )
     with_all = imports.fold!(with_this, (so_far, _, one) ->
-        file!(folder, so_far, one)?
+        file!(folder, so_far, full_name(one.name), why ->
+            show(path, text, Problem(
+                .span = one.span
+                .says = why
+            ))
+        )?
     )?
     empty = File(
         .name    = name
@@ -117,9 +164,16 @@ new_file = (folder, known, name) -> {
         .types   = ()
         .effects = ()
         .places  = ()
+        .exports = ()
+        .items   = ()
     )
-    whole = read.items.fold(empty, (so_far, _, item) ->
-        with_item(with_all, so_far, item.is)
+    start = File(.items = read.items, ...empty)
+    with_items = read.items.fold(start, (so_far, _, item) ->
+        with_item(with_all, so_far, item)
+    )
+    # The names of types win over those of their choices.
+    whole = read.items.fold(with_items, (so_far, _, item) ->
+        with_choices(so_far, item)
     )
     Program(
         .files = with_all.files.put(name, whole)
@@ -133,29 +187,65 @@ new_file = (folder, known, name) -> {
 
 fail = why -> why?
 
-all_wrong = (path, errors) -> {
-    all = errors.change((_, why) ->
-        "{path} {why.span.start}: {why.says} | {why.help}"
-    )
-    all.join("\n")
+all_wrong = (path, text, errors) -> {
+    all = errors.change((_, why) -> show(path, text, why))
+    all.join("\n\n")
 }
 
-full_name = name -> if is_library(name)
+export full_name = name -> if is_library(name)
     then "library/{name}"
     else name
 
 imported = items ->
     items.fold((), (all, _, item) -> match item.is {
         syntax.Import(name) ->
-            all.put(all.len, full_name(name.name))
+            all.put(all.len, name)
 
         syntax.Import_from(some) ->
-            all.put(all.len, full_name(some.file.name))
+            all.put(all.len, some.file)
 
         ... -> all
     })
 
-with_item = (known, file, item) -> match item {
+with_item = (known, file, item) -> {
+    before = if item.exported == Yes
+        then exported(file, item.is)
+        else file
+    with_names(known, before, item.is)
+}
+
+exported = (file, item) -> match item {
+    syntax.New_type(type)  -> export_name(file, type.name)
+    syntax.New_effect(one) -> export_name(file, one.name)
+    syntax.Value(value)    -> export_name(file, value.name)
+    ...                    -> file
+}
+
+export_name = (file, name) -> File(
+    .exports = file.exports.put(name.name, ())
+    ...file
+)
+
+with_choices = (file, item) -> match item.is {
+    syntax.New_type(type) -> choices_of(type.holds).fold(
+        file
+        (so_far, _, choice) -> {
+            name = choice.name
+            before = if item.exported == Yes
+                then export_name(so_far, name)
+                else so_far
+            named(before, name.name, A_choice(
+                .file = file.name
+                .type = type.name.name
+                .name = name.name
+            ))
+        }
+    )
+
+    ... -> file
+}
+
+with_names = (known, file, item) -> match item {
     syntax.Import(name) ->
         named(file, name.name, A_file(full_name(name.name)))
 
@@ -163,7 +253,7 @@ with_item = (known, file, item) -> match item {
         match known.files(full_name(some.file.name)) {
             other ->
                 some.names.fold(file, (so_far, _, one) ->
-                    taken_over(so_far, other, one.name.name)
+                    taken_over(so_far, other, one)
                 )
 
             ? -> file
@@ -176,8 +266,8 @@ with_item = (known, file, item) -> match item {
             .holds  = type.holds
             .fills  = type.fills
         )
-        with_type = File(
-            .types = file.types.put(name, declared)
+        File(
+            .types = first(file.types, name, declared)
 
             .places = type.fills.fold(
                 file.places
@@ -194,25 +284,13 @@ with_item = (known, file, item) -> match item {
                 A_type(.file = file.name, .name = name)
             )
         )
-        choices_of(type.holds).fold(
-            with_type
-            (so_far, _, choice) -> named(
-                so_far
-                choice.name.name
-                A_choice(
-                    .file = file.name
-                    .type = name
-                    .name = choice.name.name
-                )
-            )
-        )
     }
 
     syntax.New_effect(effect) -> {
         name = effect.name.name
         File(
             .effects =
-                file.effects.put(name, Declared_effect(
+                first(file.effects, name, Declared_effect(
                     .inputs    = effect.inputs
                     .signature = effect.signature
                 ))
@@ -233,21 +311,61 @@ with_item = (known, file, item) -> match item {
             .takes = takes(value.value)
         )
         File(
-            .values = file.values.put(name, value.value)
+            .values = first(file.values, name, value.value)
             .places = file.places.put(name, value.name.span)
             ...named(file, name, meaning)
         )
     }
 }
 
-taken_over = (file, other, name) ->
+# A name that is written twice is a mistake, and then the first
+# one counts.
+first = (all, name, value) -> match all(name) {
+    _ -> all
+    ? -> all.put(name, value)
+}
+
+# Only what the other file exports, and an effect only with `!`.
+taken_over = (file, other, one) -> {
+    name = one.name.name
     match other.names(name) {
-        meaning -> named(file, name, meaning)
-        ?       -> file
+        ? -> file
+
+        meaning -> if has(other.exports, name)
+            and one.is_effect == is_effect(meaning)
+            then named(file, name, meaning)
+            else file
+    }
+}
+
+is_effect = meaning -> match meaning {
+    An_effect(_) -> Yes
+    ...          -> No
+}
+
+# The first one with a name has it, but a name can stand for
+# choices of several types.
+named = (file, name, meaning) -> {
+    now = match file.names(name) {
+        ?     -> meaning
+        other -> next_to(other, meaning)
+    }
+    File(.names = file.names.put(name, now), ...file)
+}
+
+export next_to = (a, b) -> match b {
+    A_choice(one) -> match a {
+        A_choice(other) -> if other.file == one.file
+            and other.type == one.type
+            then a
+            else Several((0 = a, 1 = b))
+
+        Several(all) -> Several(all.put(all.len, b))
+        ...          -> a
     }
 
-named = (file, name, meaning) ->
-    File(.names = file.names.put(name, meaning), ...file)
+    ... -> a
+}
 
 takes = value -> match value.it {
     syntax.Function(f) -> f.takes.len
@@ -309,6 +427,8 @@ export no_file = File(
     .types   = ()
     .effects = ()
     .places  = ()
+    .exports = ()
+    .items   = ()
 )
 
 export no_type = Declared(

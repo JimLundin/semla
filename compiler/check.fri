@@ -1,43 +1,19 @@
 # Says what is wrong in the program that starts in `NAME.fri`.
 # The name comes as a line of input.
-import calls
+from checked import check
 from input import Line!
-import known
-from program import load
-from report import report
+from program import at_path, load
 from terminal import Print!
-import whole
 
 export main = () -> match go!() {
-    _    -> ()
-    why? -> Print!("error: {why}")
+    done -> Print!(done)
+    why? -> Print!(why)
 }
 
 go = () -> {
-    path = Line!()?
-    parts = path.split("/")
-    name = parts(parts.len - 1) or path
-    folder = parts.keep(parts.len - 1).join("/")
-    all = load!(
-        if folder == "" then "" else "{folder}/"
-        name
-    )?
-    checked = known.start!(all)
-    at_start = known.here!(checked, whole.no_function)
-    main_value = calls.top_value(at_start, name, "main")
-        or "there is no `main`"?
-    entries = whole.check!(checked, main_value)
-    found = report!(checked, main_value, entries)
-    found.each!((_, one) -> {
-        file = all.numbers(one.span.file) or "?"
-        Print!("{file} {one.span.start} {one.says} | {one.help}")
-    })
-    match entries(whole.key_of(main_value)) {
-        entry -> {
-            gives = entry.outcome.gives
-            Print!("{entries.len} {gives.key}")
-        }
-
-        ? -> ()
-    }
+    from_here = at_path(Line!()?)
+    name = from_here.name
+    all = load!(from_here.folder, name)?
+    entries = check!(all, from_here.folder, name)?
+    "{name}: nothing wrong, {entries.len} pieces of work"
 }

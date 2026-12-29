@@ -576,7 +576,7 @@ made_from = (here, of, given) -> match given {
             every_key!(here, of, pair, all)
         }
 
-        ... -> whole_made!(here, of, record!(here, all))
+        ... -> whole_made!(here, of, types.nothing)
     }
 }
 

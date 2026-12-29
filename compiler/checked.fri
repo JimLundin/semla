@@ -1,0 +1,53 @@
+# The step that every program goes through before it becomes wasm:
+# first its names, and then its types.
+import known
+from memory import Load!, New!, Save!
+import names
+from program import Program, no_file
+import report
+from source import Problem
+from told import Wrong!, show
+import whole
+
+Problems: (Int -> Problem ?)
+
+# Fails with all that is wrong, ready to be shown.
+export check = (all, folder, name) -> {
+    in_names = names_in!(all)
+    if in_names.len > 0
+        then fail(shown(all, folder, in_names))?
+    checked = known.start!(all)
+    starts = whole.starts_of!(checked, name)
+        or "error: `{name}` has no `main`"?
+    entries = whole.check!(checked, starts)
+    found = report.report!(checked, starts, entries)
+    if found.len > 0
+        then fail(shown(all, folder, found))?
+    entries
+}
+
+fail = why -> why?
+
+names_in = all -> {
+    found = New!(Problems(()))
+    match names.check!(all) {
+        _ -> Load!(found)
+
+        Wrong!(one) -> {
+            before = Load!(found)
+            Save!(
+                found
+                Problems(before.put(before.len, one))
+            )
+        }
+    }
+}
+
+export shown = (all, folder, found) -> {
+    lines = found.change((_, one) -> {
+        name = all.numbers(one.span.file) or "?"
+        file = all.files(name) or no_file
+        show("{folder}{name}.fri", file.text, one)
+    })
+    lines.join("\n\n")
+}

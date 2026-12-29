@@ -115,7 +115,21 @@ place_of = here -> {
 }
 
 is_whole = (file, home, id) -> {
-    value = file.values(home)?
+    value = match file.values(home) {
+        value -> value
+
+        ? -> {
+            parts = home.split(".")
+            type = file.types(parts(0)?)?
+            label = parts(1)?
+            row = type.fills.pick((_, one) ->
+                one.name.name == label?
+            )
+            match row.first? {
+                one -> one.value
+            }
+        }
+    }
     value.id == id?
 }
 

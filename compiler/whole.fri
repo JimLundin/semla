@@ -54,8 +54,8 @@ nobody = 1000000
 
 not_yet = types.gives(types.never)
 
-# Works out `main` and all that it leads to.
-export check = (all, main) -> {
+# Works out these values and all that they lead to.
+export check = (all, starts) -> {
     whole = Whole(
         .all     = all
         .entries = New!(Entries(()))
@@ -64,21 +64,23 @@ export check = (all, main) -> {
         .open    = New!(Some_keys(()))
         .lows    = New!(Lows(()))
     )
-    work = Work(.of = main, .takes = Types(()))
-    in_rounds!(whole, work, 1)
+    in_rounds!(whole, starts, 1)
     Load!(whole.entries)
 }
 
 # What a place holds can come up after somebody has read it.
-in_rounds = (whole, work, round) -> {
+in_rounds = (whole, starts, round) -> {
     before = Load!(whole.all.changes)
     Save!(whole.ready, Keys(()))
     Save!(whole.open, Some_keys(()))
-    done = asked!(whole, work, 0) or not_yet
-    done.fails.each((_, _) -> ())
+    starts.each!((_, one) -> {
+        work = Work(.of = one, .takes = Types(()))
+        done = asked!(whole, work, 0) or not_yet
+        done.fails.each((_, _) -> ())
+    })
     if Load!(whole.all.changes) > before
         and round < most_rounds
-        then in_rounds!(whole, work, round + 1)
+        then in_rounds!(whole, starts, round + 1)
         else ()
 }
 
@@ -272,6 +274,24 @@ listed = texts -> texts.join(";")
 
 export key_of = main ->
     work_key(Work(.of = main, .takes = Types(())))
+
+# `main` and all tests in the file that the program starts in.
+export starts_of = (all, name) -> {
+    here = known.here!(all, no_function)
+    file = all.program.files(name)?
+    tests = file.values.pick((value, _) -> is_test(value)?)
+    start = calls.top_value(here, name, "main")?
+    tests.fold!(Starts((0 = start)), (so_far, test, _) ->
+        match calls.top_value(here, name, test) {
+            found -> Starts(so_far.put(so_far.len, found))
+            ?     -> so_far
+        }
+    )
+}
+
+is_test = name -> name.chars.keep(5).join("") == "test_"?
+
+Starts: (Int -> types.Callee ?)
 
 # Nothing is being worked out yet.
 export no_function = types.Callee(

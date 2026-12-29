@@ -9,12 +9,18 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 let program;
 
+// "ENOENT: no such file or directory, open 'a.txt'", without what the program knows itself.
+const reason_of = (why) => {
+  const reason = why.code ? why.message.replace(/^\w+: /, "").replace(/, .*$/s, "") : why.message;
+  return reason === "no such file or directory" ? "no such file" : reason;
+};
+
 // A failure in the program is an exception in wasm, so a failure out here has to be one too.
 const or_fail = (act) => (...values) => {
   try {
     return act(...values);
   } catch (why) {
-    throw new WebAssembly.Exception(program.exports.fail, [why.message]);
+    throw new WebAssembly.Exception(program.exports.fail, [reason_of(why)]);
   }
 };
 

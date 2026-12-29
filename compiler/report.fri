@@ -21,33 +21,52 @@ Broken: (String -> () ?)
 export Problems: (Int -> Problem ?)
 
 # Everything that is wrong, in the order of the files.
-export report = (all, main, entries) ->
-    match reported!(all, main, entries) {
+export report = (all, starts, entries) ->
+    match reported!(all, starts, entries) {
         # Everything is worked out by now.
         known.Applied!(_, _, _) -> types.broken
     }
 
-reported = (all, main, entries) -> {
+reported = (all, starts, entries) -> {
     here = known.here!(all, whole.no_function)
-    root = whole.key_of(main)
-    ways = ways_from(entries, root)
-    reached = Entries(entries.pick((key, _) ->
-        has(ways.found, key)?
-    ))
-    broken = all_broken(reached, Broken(()))
-    book = Book(
-        .reached = reached
-        .broken  = broken
-        .ways    = ways.found
+    all_ways = starts.change((_, start) ->
+        ways_from(entries, whole.key_of(start))
     )
-    found = ways.order.fold!(Found(()), (so_far, _, key) ->
+    found = all_ways.fold(Ways(()), (so_far, _, one) ->
+        Ways((...so_far, ...one.found))
+    )
+    reached =
+        Entries(entries.pick((key, _) -> has(found, key)?))
+    broken = all_broken(reached, Broken(()))
+    said =
+        starts.fold!(nothing_yet, (so_far, at, start) -> {
+            ways = all_ways(at) or no_ways
+            from_start!(
+                here
+                start
+                so_far
+                ways.order
+                Book(
+                    .reached = reached
+                    .broken  = broken
+                    .ways    = ways.found
+                )
+            )
+        })
+    in_order(said)
+}
+
+nothing_yet = Found(.all = Ones(()), .said = Said(()))
+no_ways = Seen(.found = Ways(()), .order = Waiting(()))
+
+from_start = (here, start, before, order, book) -> {
+    found = order.fold!(before, (so_far, _, key) ->
         of_entry!(here, book, so_far, key)
     )
-    more = match entries(root) {
-        entry -> at_start!(here, main, entry, found)
+    match book.reached(whole.key_of(start)) {
+        entry -> at_start!(here, start, entry, found)
         ?     -> found
     }
-    in_order(more)
 }
 
 Book: (
@@ -118,12 +137,9 @@ all_broken = (entries, before) -> {
 
 # With the number of its file and its place in front, and how
 # many there are at that place.
-Found: (String -> One ?)
-One: (
-    .span    -> Span
-    .problem -> Problem
-    .is_said -> String
-)
+Found: (.all -> Ones, .said -> Said)
+Ones: (String -> Problem ?)
+Said: (String -> () ?)
 
 of_entry = (here, book, found, key) ->
     match book.reached(key) {
@@ -144,15 +160,17 @@ of_entry = (here, book, found, key) ->
 
 one_fault = (here, book, found, entry, key, fault) -> {
     said = "{at_place(fault.span)} {fault.says}"
-    same = found.pick((_, one) -> one.is_said == said?)
-    if same.len > 0
+    now = Found(
+        .said = Said(found.said.put(said, ()))
+        ...found
+    )
+    if has(found.said, said)
         then found
-        else blamed!(here, book, found, key, fault, said)
+        else blamed!(here, book, now, key, fault)
 }
 
-blamed = (here, book, found, key, fault, said) -> {
-    to_blame = blame(here, book, key, None)
-    problem = match to_blame {
+blamed = (here, book, found, key, fault) -> {
+    problem = match blame(here, book, key, None) {
         None -> Problem(
             .span = fault.span
             .says = fault.says
@@ -167,26 +185,27 @@ blamed = (here, book, found, key, fault, said) -> {
         )
     }
     place = at_place(problem.span)
-    same =
-        found.pick((_, one) -> at_place(one.span) == place?)
-    is_first = match book.ways(key) or None {
-        None    -> "yes"
-        Some(_) -> "no"
-    }
+    same = found.all.pick((_, one) ->
+        at_place(one.span) == place?
+    )
     # Two ways to the same mistake of the caller are one mistake.
-    if is_first == "no" and same.len > 0
-        then found
-        else with_one(found, problem, said)
+    match book.ways(key) or None {
+        None -> with_one(found, problem)
+
+        Some(_) -> if same.len > 0
+            then found
+            else with_one(found, problem)
+    }
 }
 
-with_one = (found, problem, said) -> Found(found.put(
-    "{at_place(problem.span)} {number(found.len)}"
-    One(
-        .span    = problem.span
-        .problem = problem
-        .is_said = said
-    )
-))
+with_one = (found, problem) -> Found(
+    .all = Ones(found.all.put(
+        "{at_place(problem.span)} {number(found.all.len)}"
+        problem
+    ))
+
+    ...found
+)
 
 number = n -> "{n + 1000000}"
 
@@ -267,10 +286,10 @@ at_start = (here, main, entry, found) -> {
 
                     .help =
                         "answer it with an arm in a `match`"
-                ), "")
+                ))
         })
     text = shown.show_fails!(here, outcome.fails)
-    if text == ""
+    if text == "" or main.home != "main"
         then unanswered
         else with_one(unanswered, Problem(
             .span = place
@@ -278,12 +297,12 @@ at_start = (here, main, entry, found) -> {
 
             .help =
                 "nobody calls `main`, so it has to take care of every failure"
-        ), "")
+        ))
 }
 
 in_order = found ->
-    found.fold(Problems(()), (all, _, one) ->
-        Problems(all.put(all.len, one.problem))
+    found.all.fold(Problems(()), (all, _, one) ->
+        Problems(all.put(all.len, one))
     )
 
 listed = texts -> texts.join(", ")

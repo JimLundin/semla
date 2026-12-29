@@ -157,7 +157,8 @@ not_printed = (here, e, part) -> {
 
 quote = "\""
 
-# `Int` if all of these are, and otherwise `Number`.
+# `Int` if all of these are, and otherwise `Number`. After a
+# mistake it can be both.
 export number_of = (here, all) -> {
     bases = all.change!((_, one) -> fit.base!(here, one))
     exact =
@@ -956,14 +957,20 @@ asked_literals =
     }
 
 some_keys = rows -> {
-    all = rows.fold((), (so_far, _, one) -> so_far.put(
-        so_far.len
-        "`{shown.literal(one.key)}`"
-    ))
+    names = rows.fold(Names(()), (so_far, _, one) -> {
+        text = "`{shown.literal(one.key)}`"
+        Names(so_far.put(text, text))
+    })
+    all = names.fold(Listed(()), (so_far, _, one) ->
+        Listed(so_far.put(so_far.len, one))
+    )
     if all.len > 3
         then "{all.len} keys, such as {commas(all.keep(3))}"
         else all_of(all)
 }
+
+Names: (String -> String ?)
+Listed: (Int -> String ?)
 
 commas = texts -> texts.join(", ")
 all_of = texts -> texts.join(" and ")
@@ -1236,7 +1243,10 @@ on_place = (here, effect, args) -> {
 # The effect is about where the place was made, if that is known.
 effects_on = (effect, held) -> {
     all = types.each_of(held)
-    all.fold(types.no_reaches, (so_far, _, one) ->
+    start = if all.len == 0
+        then one_effect(effect, None)
+        else types.no_reaches
+    all.fold(start, (so_far, _, one) ->
         types.with_reach(so_far, types.Reach(
             .effect = effect
 

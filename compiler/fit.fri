@@ -271,6 +271,15 @@ with_open = (here, rows, open) -> match open.is {
         ? -> Rows(.others = Some(pair), ...rows)
     }
 
+    # A function is what it is besides its labels.
+    types.Functions(_) -> if rows.labels.len
+        + rows.keys.len > 0
+        then rows
+        else Rows(
+            .labels = Union(()).put("", open)
+            ...rows
+        )
+
     ... -> rows
 }
 
@@ -1530,7 +1539,24 @@ added = (here, all, type) -> match all.take {
 }
 
 # One type for both, unless they have to stay next to each other.
-two = (here, a, b) -> {
+two = (here, a, b) -> match both_functions(a, b) {
+    # Each of them can be called, so none stands for the other.
+    all -> all
+    ?   -> two_others!(here, a, b)
+}?
+
+both_functions = (a, b) -> match a.is {
+    types.Functions(x) -> match b.is {
+        types.Functions(y) ->
+            types.functions(types.Codes((...x, ...y)))
+
+        ... -> ?
+    }
+
+    ... -> ?
+}
+
+two_others = (here, a, b) -> {
     now = quietly(here)
     to_b = match fits!(now, a, b) {
         _ -> Yes
@@ -1587,13 +1613,6 @@ by_parts = (here, a, b) -> match a.is {
     types.Product(_) -> if is_rows(b)
         then mixed_parts!(here, a, b)?
         else ?
-
-    types.Functions(x) -> match b.is {
-        types.Functions(y) ->
-            types.functions(types.Codes((...x, ...y)))
-
-        ... -> ?
-    }
 
     types.Named(x) -> match b.is {
         types.Named(y) -> if types.whose_key(x.whose)
