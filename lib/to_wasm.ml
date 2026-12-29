@@ -12,7 +12,7 @@ type form =
   | Words  (** a text, which belongs to the engine *)
   | Anything  (** the one that all others can become *)
 
-let types_of = function Nothing -> [] | Whole -> [ I64 ] | Words -> [ Extern ] | Anything -> [ Any ]
+let types_of = function Nothing -> [] | Whole -> [ I64 ] | Words -> [ Wasm_text.type_ ] | Anything -> [ Any ]
 
 (** A function value gets itself first, for what it uses from around it. *)
 let code_of count =
@@ -37,6 +37,8 @@ type t = {
   mutable outside_fails : bool;
   mutable ordered : kind list;  (** what the program puts in order *)
   mutable has_order : bool;
+  for_maps : func list Lazy.t;  (** what the part of the language for maps became *)
+  is_for_maps : bool;  (** whether this is that part, and not a program *)
 }
 
 (** A function that is being made. *)
@@ -156,17 +158,32 @@ let put_in_order m place t =
 
 let turn from into =
   match (from, into) with
-  | Nothing, Nothing | Whole, Whole | Words, Words | Anything, Anything -> []
+  | Nothing, Nothing | Whole, Whole | Words, Words | Words, Anything | Anything, Anything -> []
   | (Whole | Words | Anything), Nothing -> [ Drop ]
   | Nothing, Anything -> nothing
   (* Only what never gives a value is in this form where another one is wanted. *)
   | Nothing, (Whole | Words) | Whole, Words | Words, Whole -> [ Unreachable ]
   | Whole, Anything -> [ Make boxed ]
-  | Words, Anything -> [ Text_to_any ]
   | Anything, Whole -> [ As boxed; Take (boxed, 0) ]
-  | Anything, Words -> [ Any_to_text ]
+  | Anything, Words -> [ Wasm_text.as_text ]
 
 let into want from code = if ends code then code else code @ turn from want
+
+(** What [take] gives for a map: the key and the value of the first row, and all other rows. *)
+let first_row = record [ "key"; "rest"; "value" ]
+
+(** The nodes of a map for these rows, which are in order. *)
+let nodes rows =
+  let rec go first count =
+    if count = 0 then nothing
+    else
+      let half = count / 2 in
+      let key, value = rows.(first + half) in
+      let size = [ Number (Int64.of_int count); Make boxed ] in
+      let sides = go first half @ go (first + half + 1) (count - half - 1) in
+      (Number_i32 1 :: value) @ key @ sides @ size @ [ Make node; Make choice ]
+  in
+  go 0 (Array.length rows)
 
 (** Names a value that is on the stack, or already has a name. *)
 let keep around type_ form code =
@@ -183,25 +200,17 @@ let use_import m (one : import) = Hashtbl.replace m.imports one.name one
 
 (** Everything that a function calls has to be in the module as well. *)
 let rec add_helper m name =
-  match List.find_opt (fun (one : import) -> one.name = name) text_functions with
-  | Some one -> use_import m one
-  | None when name = "order" -> m.has_order <- true
-  | None -> (
-      match List.find_opt (fun (one : func) -> one.name = name) helpers with
-      | Some one when not (Hashtbl.mem m.functions name) ->
-          Hashtbl.replace m.functions name (Some one);
-          m.order <- name :: m.order;
-          add_calls_of m one
-      | _ -> ())
+  if name = "order" then m.has_order <- true
+  else if not (Hashtbl.mem m.functions name) then
+    match List.find_opt (fun (one : func) -> one.name = name) (helpers @ Wasm_text.helpers @ Lazy.force m.for_maps) with
+    | Some one ->
+        Hashtbl.replace m.functions name (Some one);
+        m.order <- name :: m.order;
+        add_calls_of m one
+    | None -> ()
 
 and add_calls_of m (one : func) =
-  let rec look = function
-    | Call name | Call_last name -> add_helper m name
-    | If (_, a, b) -> List.iter look (a @ b)
-    | Loop (_, _, all) -> List.iter look all
-    | _ -> ()
-  in
-  List.iter look one.body
+  List.iter (Wasm.iter (function Call name | Call_last name -> add_helper m name | _ -> ())) one.body
 
 let help m name =
   add_helper m name;
@@ -322,7 +331,7 @@ let fail goal reason =
   | To { label; reason = false } -> (
       (* Working out the reason can still do something. *)
       match reason with
-      | [ Number_i32 _; Make_small ] | [ Text _; Text_to_any ] | [ Get _ ] -> [ Break label ]
+      | [ Number_i32 _; Make_small ] | [ Text _ ] | [ Get _ ] -> [ Break label ]
       | _ -> reason @ [ Drop; Break label ])
 
 (** Fails if the number on the stack isn't 0. *)
@@ -491,11 +500,11 @@ let rec expr m around want (e : expr) : instruction list =
       let test = compare_with m around (negated comparison) kept.get form a b in
       code @ test @ fail_if around.fails nothing @ into want form kept.get
   | Up_to ({ it = Number n; _ }, b) when Q.sign n = 0 ->
-      into want Anything (value Whole b @ (Number 0L :: nothing) @ [ help m "range" ])
+      into want Anything (value Whole b @ [ Number 0L; Number 0L; help m "range" ])
   | Up_to (a, b) ->
       let first, start = keep around Types.Int Whole (value Whole a) in
       let count = value Whole b @ start.get @ [ help m "subtract" ] in
-      into want Anything (first @ count @ start.get @ nothing @ [ help m "range" ])
+      into want Anything (first @ count @ (Number 0L :: start.get) @ [ help m "range" ])
   | Not test ->
       let first code = code @ fail around.fails nothing in
       attempt m around Nothing test ~first ~otherwise:(into want Nothing [])
@@ -601,9 +610,9 @@ and compare_with m around comparison first form (a : expr) (b : expr) =
   | Whole, Whole -> first @ second Whole @ [ Operate (compare_whole comparison) ]
   | Words, Words -> (
       match comparison with
-      | Equal -> first @ second Words @ [ help m "same" ]
-      | Not_equal -> first @ second Words @ [ help m "same"; Operate Zero_i32 ]
-      | _ -> first @ second Words @ [ help m "compare texts"; Number_i32 0; Operate (compare_order comparison) ])
+      | Equal -> first @ second Words @ [ Wasm_text.same ]
+      | Not_equal -> first @ second Words @ [ Wasm_text.same; Operate Zero_i32 ]
+      | _ -> first @ second Words @ [ Wasm_text.order; Number_i32 0; Operate (compare_order comparison) ])
   | Anything, Anything -> (
       let holds_nothing t =
         match Fit.base m.checker t with
@@ -628,7 +637,7 @@ and text m around pieces =
   in
   match List.map piece pieces with
   | [] -> [ Text "" ]
-  | first :: rest -> first @ List.concat_map (fun one -> one @ [ help m "concat" ]) rest
+  | first :: rest -> first @ List.concat_map (fun one -> one @ [ Wasm_text.join ]) rest
 
 (** A value as it looks in a text. *)
 and words m around (e : expr) =
@@ -645,8 +654,12 @@ and shown m = function
 (** Where only the running program knows if it is a number or a text. *)
 and call_helper_shown m =
   let name = "show_any" in
-  add_function m name ~takes:[ Any ] ~gives:[ Extern ] (fun _ ->
-      [ Get 0; Is boxed; If ([ Extern ], [ Get 0; As boxed; Take (boxed, 0); help m "show" ], [ Get 0; Any_to_text ]) ]);
+  add_function m name ~takes:[ Any ] ~gives:[ Wasm_text.type_ ] (fun _ ->
+      [
+        Get 0;
+        Is boxed;
+        If ([ Wasm_text.type_ ], [ Get 0; As boxed; Take (boxed, 0); help m "show" ], [ Get 0; Wasm_text.as_text ]);
+      ]);
   Call name
 
 (* --- making values *)
@@ -712,27 +725,25 @@ and written_rows m around e all =
   let anything = expr m around Anything in
   let keys = List.map known all in
   if List.length all = 1 || List.for_all Option.is_some keys then
-    (* The last row is made first, so what does something has to come before that. *)
-    let is_simple = List.length all = 1 || List.for_all (fun (_, value) -> is_plain value) all in
+    (* The parts of a node come in another order than they are written in, so what does something has to come first. *)
+    let is_simple = List.for_all (fun (key, value) -> is_plain key && is_plain value) all in
     let one known (key, value) =
-      let first, value =
-        if is_simple then ([], anything value)
-        else
-          let first, (kept : named) = keep around Types.Any Anything (anything value) in
-          (first, kept.get)
-      in
-      (first, (known, (anything key, value)))
+      if is_simple then ([], (known, (anything key, anything value)))
+      else
+        let first, (key : named) = keep around Types.Any Anything (anything key) in
+        let second, (value : named) = keep around Types.Any Anything (anything value) in
+        (first @ second, (known, (key.get, value.get)))
     in
     let first, rows = List.split (List.map2 one keys all) in
     let rows = List.sort (fun (a, _) (b, _) -> Option.compare compare_known a b) rows in
-    List.concat first @ List.fold_right (fun (_, (key, value)) rest -> key @ rest @ value @ [ Make row ]) rows nothing
+    List.concat first @ nodes (Array.of_list (List.map snd rows))
   else (
     put_keys_in_order m e;
     (* The same key twice is a mistake. *)
     let one rows (key, value) =
       let first, (rows : named) = keep around Types.Any Anything rows in
       let second, (key : named) = keep around Types.Any Anything (anything key) in
-      let look = rows.get @ key.get @ [ help m "find"; Is row; If ([], [ Unreachable ], []) ] in
+      let look = rows.get @ key.get @ [ help m "find"; Is choice; If ([], [ Unreachable ], []) ] in
       first @ second @ look @ rows.get @ key.get @ anything value @ [ help m "put" ]
     in
     List.fold_left one nothing all)
@@ -799,7 +810,7 @@ and pattern m around ~missed ~sure (value : named) (p : pattern) =
     else
       match (wanted, value.form, t.is) with
       | Whole, Anything, _ -> value.get @ [ Is boxed; Operate Zero_i32; Break_if missed ]
-      | Words, Anything, _ -> value.get @ [ Any_to_text; help m "is_text"; Operate Zero_i32; Break_if missed ]
+      | Words, Anything, _ -> value.get @ [ Wasm_text.is_text; Operate Zero_i32; Break_if missed ]
       | Anything, Anything, Named _ when Fit.fits m.checker value.type_ (Fit.held m.checker t) -> []
       | _ -> refuse p.from "asking for this type"
   in
@@ -818,11 +829,10 @@ and pattern m around ~missed ~sure (value : named) (p : pattern) =
       let n = whole p.from n in
       (kind @ miss_if (into Whole value.form value.get @ [ Number n; Operate Unequal_i64 ]), around.names)
   | Is_text text ->
-      let kind =
-        if value.form = Anything then miss_if (value.get @ [ Any_to_text; help m "is_text"; Operate Zero_i32 ]) else []
-      in
+      let kind = if value.form = Anything then miss_if (value.get @ [ Wasm_text.is_text; Operate Zero_i32 ]) else [] in
       ( (kind
-        @ if sure then [] else miss_if (into Words value.form value.get @ [ Text text; help m "same"; Operate Zero_i32 ])
+        @
+        if sure then [] else miss_if (into Words value.form value.get @ [ Text text; Wasm_text.same; Operate Zero_i32 ])
         ),
         around.names )
   | Choice_is (path, inside) -> (
@@ -883,58 +893,51 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
         Some (Types.A_number { text = Number.show n; is_whole = true }, n, "", [ Number (whole p.from n); Make boxed ])
     | At_text text ->
         order_kind m Texts;
-        Some (Types.A_text text, Q.zero, text, [ Text text; Text_to_any ])
+        Some (Types.A_text text, Q.zero, text, [ Text text ])
     | First | At_field _ -> None
   in
-  let rest_of row_ = row_ @ [ As row; Take (row, 1) ] in
   (* What a row has goes to the pattern inside. *)
   let inside names (get : instruction list) key pattern_ =
     let type_ = value_type m p.from ?key value.type_ in
     let form = form_of m type_ in
-    let get = if form = Nothing then [] else get @ (As row :: Take (row, 2) :: turn Anything form) in
     let first, kept =
-      if takes_all pattern_ && not (has_names pattern_) then ([], value) else keep around type_ form get
+      if takes_all pattern_ && not (has_names pattern_) then ([], value)
+      else keep around type_ form (if form = Nothing then [] else get @ turn Anything form)
     in
     let more, names = pattern m { around with names } ~missed ~sure kept pattern_ in
     (first @ more, names)
   in
-  let start = into Anything value.form value.get in
+  let start, (all : named) = keep around value.type_ Anything (into Anything value.form value.get) in
   let keys = List.map (fun (key, _) -> known key) slots in
-  let code, names, rest =
-    if List.for_all Option.is_some keys && not (match others with Kept _ -> true | _ -> false) then
-      (* The keys are in order, so every key is behind the one before it. *)
-      let slots = List.map2 (fun key (_, inside) -> (Must.some key ~why:"all keys are known", inside)) keys slots in
-      let order ((_, a, text, _), _) ((_, b, other, _), _) =
-        match Q.compare a b with 0 -> String.compare text other | order -> order
-      in
-      let find = help m (if others = None_left then "first is" else "find") in
-      let one (code, names, rest) ((literal, _, _, key), pattern_) =
-        let first, (found : named) = keep around Types.Any Anything (rest @ key @ [ find ]) in
-        let more, names = inside names found.get (Some literal) pattern_ in
-        (code @ first @ miss_unless (found.get @ [ Is row ]) @ more, names, rest_of found.get)
-      in
-      List.fold_left one ([], around.names, start) (List.sort order slots)
-    else
-      let one (code, names, rest) (known, pattern_) =
-        let first, (rest : named) = keep around Types.Any Anything rest in
-        match known with
-        | None ->
-            let more, names = inside names rest.get None pattern_ in
-            (code @ first @ miss_unless (rest.get @ [ Is row ]) @ more, names, rest_of rest.get)
-        | Some (literal, _, _, key) ->
-            let second, (found : named) = keep around Types.Any Anything (rest.get @ key @ [ help m "find" ]) in
-            let more, names = inside names found.get (Some literal) pattern_ in
-            let left = rest.get @ key @ [ help m "remove" ] in
-            (code @ first @ second @ miss_unless (found.get @ [ Is row ]) @ more, names, left)
-      in
-      List.fold_left one ([], around.names, start) (List.map2 (fun key (_, inside) -> (key, inside)) keys slots)
+  let is_known = List.for_all Option.is_some keys in
+  (* Rows have to go one by one if somebody wants to know what is left. *)
+  let removes = (match others with Kept _ -> true | _ -> false) || not is_known in
+  let one (code, names, (rest : named)) (known, (_, pattern_)) =
+    let first, item, left =
+      match known with
+      | None ->
+          let first, (row : named) = keep around Types.Any Anything (rest.get @ [ help m "take" ]) in
+          let get at = row.get @ [ As first_row; Take (first_row, at) ] in
+          (miss_unless (rest.get @ [ Is choice ]) @ first, get 2, get 1)
+      | Some (_, _, _, key) ->
+          let first, (row : named) = keep around Types.Any Anything (rest.get @ key @ [ help m "find" ]) in
+          let left = if removes then rest.get @ key @ [ help m "remove" ] else [] in
+          (first @ miss_unless (row.get @ [ Is choice ]), row.get @ item_of, left)
+    in
+    let more, names = inside names item (Option.map (fun (literal, _, _, _) -> literal) known) pattern_ in
+    let last, rest = if removes then keep around Types.Any Anything left else ([], rest) in
+    (code @ first @ more @ last, names, rest)
   in
+  let code, names, rest = List.fold_left one (start, around.names, all) (List.combine keys slots) in
   match others with
   | Ignored -> (code, names)
-  | None_left -> ((code @ if sure then [] else rest @ [ Is row; Break_if missed ]), names)
-  | Kept name ->
-      let last, kept = keep around value.type_ Anything rest in
-      (code @ last, Names.add name.name kept names)
+  | None_left when sure -> (code, names)
+  | None_left when removes -> (code @ rest.get @ [ Is choice; Break_if missed ], names)
+  | None_left ->
+      (* All keys are there, so the size tells if there are more. *)
+      let size = all.get @ [ As choice; Take (choice, 1); As node; Take (node, 4); As boxed; Take (boxed, 0) ] in
+      (code @ size @ [ Number (Int64.of_int (List.length slots)); Operate Unequal_i64; Break_if missed ], names)
+  | Kept name -> (code, Names.add name.name { rest with type_ = value.type_ } names)
 
 (** The arms for these values, each in the form [want]. [otherwise] is what happens if none takes them, and [None] if the
     checker has found that one always does. *)
@@ -1203,9 +1206,9 @@ and ask_map m around want (f : Syntax.expr) key =
   let found = expr m around Anything f @ expr m around Anything key @ [ help m "find" ] in
   if may_miss m f key then
     let first, (found : named) = keep around Types.Any Anything found in
-    let test = found.get @ [ Is row; Operate Zero_i32 ] @ fail_if around.fails nothing in
-    first @ test @ into want Anything (found.get @ [ As row; Take (row, 2) ])
-  else into want Anything (found @ [ As row; Take (row, 2) ])
+    let test = found.get @ [ Is choice; Operate Zero_i32 ] @ fail_if around.fails nothing in
+    first @ test @ into want Anything (found.get @ item_of)
+  else into want Anything (found @ item_of)
 
 and call_function m around is_last want (f : Syntax.expr) args =
   let code = code_of (List.length args) in
@@ -1225,8 +1228,8 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
   | Remainder -> remainder m around want first args
   | Take ->
       let code, (rows : named) = keep around Types.Any Anything (value Anything first) in
-      (* A row is already the product that this gives. *)
-      code @ rows.get @ [ Is row; Operate Zero_i32 ] @ fail_if around.fails nothing @ into want Anything rows.get
+      let test = rows.get @ [ Is choice; Operate Zero_i32 ] @ fail_if around.fails nothing in
+      code @ test @ into want Anything (rows.get @ [ help m "take" ])
   | Put ->
       put_keys_in_order m first;
       put_keys_in_order m e;
@@ -1234,9 +1237,11 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
   | Remove ->
       put_keys_in_order m first;
       into want Anything (value Anything first @ sent @ [ help m "remove" ])
-  | Len -> into want Whole (value Words first @ [ help m "signs" ])
+  | Len -> into want Whole (value Words first @ Wasm_text.count)
   | Chars -> into want Anything (value Words first @ [ help m "chars" ])
-  | Split -> into want Anything (texts (first :: args) @ [ Number 0L; help m "split" ])
+  | Split ->
+      order_kind m Numbers;
+      into want Anything (texts (first :: args) @ [ help m "split" ])
   | Contains ->
       let test = [ help m "where"; Number_i32 0; Operate Less_i32 ] in
       texts (first :: args) @ test @ fail_if around.fails nothing @ into want Nothing []
@@ -1246,9 +1251,7 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
         if wants_reason then keep around Types.Text Words (value Words first)
         else ([], { get = value Words first; form = Words; type_ = Types.Text })
       in
-      let why () =
-        [ Text "\"" ] @ text.get @ [ help m "concat"; Text "\" is not a whole number"; help m "concat"; Text_to_any ]
-      in
+      let why () = [ Text "\"" ] @ text.get @ [ Wasm_text.join; Text "\" is not a whole number"; Wasm_text.join ] in
       let test = Operate Zero_i32 :: fail_if around.fails (if wants_reason then why () else nothing) in
       code @ text.get @ [ help m "to int" ] @ test @ turn Whole want
   | Round -> value want first
@@ -1267,7 +1270,7 @@ and remainder m around want (a : expr) args =
   | [ b ] ->
       let first, a = keep around Types.Int Whole (expr m around Whole a) in
       let second, b = keep around Types.Int Whole (expr m around Whole b) in
-      let why = [ Text "divided by zero"; Text_to_any ] in
+      let why = [ Text "divided by zero" ] in
       let test = b.get @ [ Operate Zero_i64; If ([], fail around.fails why, []) ] in
       into want Whole (first @ second @ test @ a.get @ b.get @ [ help m "remainder" ])
   | _ -> refuse a.place "this"
@@ -1275,7 +1278,9 @@ and remainder m around want (a : expr) args =
 (** Asks for an effect. If nothing in the program answers it, whoever runs the program does. *)
 and reach m around want (effect_ : signature Program.named) args =
   let forms = List.map (fun t -> form_of m (Fit.held m.checker t)) effect_.is.takes in
-  if Hashtbl.mem m.answered effect_.at then
+  if m.is_for_maps then
+    into want Whole (List.concat (List.map2 (expr m around) forms args) @ [ Call "order"; Operate To_i64_signed ])
+  else if Hashtbl.mem m.answered effect_.at then
     let sent = List.concat (List.map2 (expr m around) forms args) in
     let form = form_of m (Fit.held m.checker effect_.is.gives) in
     let code = sent @ [ Suspend (tag_of m effect_) ] in
@@ -1475,7 +1480,7 @@ let module_of m (main : expr) main_key =
             refuse main.place "an effect that can fail, and is answered in some places only";
           in_order @ handle m around Nothing ~name:ask ~takes:[] ~captured:[] (List.map answer left));
   if m.has_order then (
-    let order = order_of m.ordered in
+    let order = order_of ~as_text:Wasm_text.as_text ~order_of_texts:Wasm_text.order m.ordered in
     Hashtbl.replace m.functions order.name (Some order);
     m.order <- order.name :: m.order;
     add_calls_of m order);
@@ -1495,39 +1500,85 @@ let module_of m (main : expr) main_key =
     exported_tag = (if m.outside_fails then Some failure else None);
   }
 
+let start_with (c : State.checker) starts ~for_maps ~is_for_maps ~next_choice =
+  let m =
+    {
+      checker = c;
+      program = c.program;
+      seen = Hashtbl.create 256;
+      calls = Hashtbl.create 64;
+      keys = Hashtbl.create 64;
+      answered = Hashtbl.create 8;
+      choices = Hashtbl.create 16;
+      next_choice;
+      functions = Hashtbl.create 64;
+      order = [];
+      imports = Hashtbl.create 8;
+      globals = [];
+      outside_fails = false;
+      ordered = [];
+      has_order = false;
+      for_maps;
+      is_for_maps;
+    }
+  in
+  let add (key : State.key) (work : State.work) =
+    add_to m.keys key.code.id key;
+    Hashtbl.iter (add_to m.seen) work.seen;
+    List.iter (fun (called, (e : expr)) -> add_to m.calls e.id called) work.calls
+  in
+  Hashtbl.iter add (reachable c starts);
+  look_for_answers m;
+  m
+
+let starts_of (c : State.checker) (value : expr) =
+  Hashtbl.fold (fun (key : State.key) _ all -> if key.code.id = value.id then key :: all else all) c.finished []
+
+(** The functions for maps. They are written in the language, in [in_wasm/map.fri]. *)
+let for_maps =
+  lazy
+    (let read _ = Ok Library.map_in_wasm in
+     let program =
+       match Program.read ~read "map.fri" with
+       | _, Ok program -> program
+       | _, Error _ -> Must.broken "the file for maps has mistakes"
+     in
+     let checker, _ = Checker.everything program in
+     let top = (Program.main_file program).top in
+     let functions =
+       List.filter_map
+         (function name, Program.Value { is = { it = Function _; _ } as value; _ } -> Some (name, value) | _ -> None)
+         (Names.bindings top)
+     in
+     let main = Must.some (List.assoc_opt "main" functions) ~why:"the file for maps has a `main`" in
+     let m = start_with checker (starts_of checker main) ~for_maps:(lazy []) ~is_for_maps:true ~next_choice:0 in
+     (* An empty map is [()], which is the choice 0. *)
+     (match Names.find_opt "Empty" top with
+     | Some (Choice { is = { of_type; number; _ }; _ }) ->
+         let (_ : int) = number_of m of_type number in
+         ()
+     | _ -> ());
+     let functions = List.filter (fun (name, _) -> name <> "main" && name <> "uses") functions in
+     let names = List.map (fun (name, value) -> (function_named m value, name)) functions in
+     let named name = Option.value (List.assoc_opt name names) ~default:name in
+     let rename = function
+       | Call name -> [ Call (named name) ]
+       | Call_last name -> [ Call_last (named name) ]
+       | one -> [ one ]
+     in
+     let one (made, name) =
+       let one = Must.some (Option.join (Hashtbl.find_opt m.functions made)) ~why:"every function is finished" in
+       { one with name; body = Wasm.change rename one.body }
+     in
+     List.map one names)
+
 let program (c : State.checker) =
   let main = Program.main_file c.program in
   match Names.find_opt "main" main.top with
   | Some (Value { is = { it = Function _; _ } as value; _ }) -> (
-      let starts =
-        Hashtbl.fold (fun (key : State.key) _ all -> if key.code.id = value.id then key :: all else all) c.finished []
-      in
-      let m =
-        {
-          checker = c;
-          program = c.program;
-          seen = Hashtbl.create 256;
-          calls = Hashtbl.create 64;
-          keys = Hashtbl.create 64;
-          answered = Hashtbl.create 8;
-          choices = Hashtbl.create 16;
-          next_choice = 1;
-          functions = Hashtbl.create 64;
-          order = [];
-          imports = Hashtbl.create 8;
-          globals = [];
-          outside_fails = false;
-          ordered = [];
-          has_order = false;
-        }
-      in
-      let add (key : State.key) (work : State.work) =
-        add_to m.keys key.code.id key;
-        Hashtbl.iter (add_to m.seen) work.seen;
-        List.iter (fun (called, (e : expr)) -> add_to m.calls e.id called) work.calls
-      in
-      Hashtbl.iter add (reachable c starts);
-      look_for_answers m;
+      let starts = starts_of c value in
+      (* The first two choices are a map without rows and one with rows. *)
+      let m = start_with c starts ~for_maps ~is_for_maps:false ~next_choice:2 in
       try Ok (module_of m value (Must.first starts ~why:"the checker has worked out `main`"))
       with Diagnostic.Error error -> Error error)
   | _ ->

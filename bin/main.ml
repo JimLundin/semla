@@ -104,7 +104,7 @@ let feature : Wasm.feature -> string = function
   | Tail_calls -> "tail calls"
   | Exceptions -> "exceptions"
   | Stack_switching -> "stack switching (experimental)"
-  | Text_functions -> "the texts of JavaScript"
+  | Texts -> "stringref"
 
 let wasm path =
   let files, _, checker, errors = checked path in

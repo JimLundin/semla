@@ -12,9 +12,12 @@ val choice : shape
 (** A product, with its labels in alphabetical order. *)
 val record : 'a list -> shape
 
-(** The first row of a map: its key, all other rows, and its value. The keys are in order. It is held as the product that
-    [take] gives, and a map without rows is [()]. *)
-val row : shape
+(** What a node of a map has. The map itself is a {!choice} with number 1 that holds this, or [()]. The rest is in
+    [in_wasm/map.fri]. *)
+val node : shape
+
+(** From a node to its item. *)
+val item_of : instruction list
 
 (** [()], which is also the first of the small numbers. *)
 val nothing : instruction list
@@ -25,11 +28,20 @@ val failure : tag
 (** Only those that a program uses get into its module. Some of them call [order], which {!order_of} makes. *)
 val helpers : func list
 
-(** What every engine with JavaScript has for texts. *)
-val text_functions : import list
+(** The body of a function that makes a map with whole numbers as keys. [key], [count] and [half] are the places of the
+    first key, of how many there are, and of something to work with. [make] calls the function itself for a part of them,
+    and [item] gives the item for [key + half]. The items are asked for in order. *)
+val balanced :
+  key:int ->
+  count:int ->
+  half:int ->
+  make:(instruction list -> instruction list -> instruction list) ->
+  item:instruction list ->
+  instruction list
 
 (** Values that can be put in order: keys, and what is compared. *)
 type kind = Numbers | Choices | Texts
 
-(** A function that gives less than 0, 0 or more than 0. It only knows these kinds. *)
-val order_of : kind list -> func
+(** A function that gives less than 0, 0 or more than 0. It only knows these kinds. The engine's texts come from
+    elsewhere: how anything becomes one, and how two are put in order. *)
+val order_of : as_text:instruction -> order_of_texts:instruction -> kind list -> func

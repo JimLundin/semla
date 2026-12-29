@@ -3,7 +3,7 @@
 #
 #     CHROME=google-chrome host/check.sh
 #
-# It is no part of `dune test`, since it needs a Chrome that knows stack switching. Version 159 does.
+# It is no part of `dune test`, since it needs a Chrome that knows stack switching and stringref. Version 159 does.
 
 set -eu
 cd "$(dirname "$0")/.."
@@ -38,8 +38,7 @@ const read = (name) => (name in files ? new TextDecoder().decode(bytes_of(files[
 const world = { terminal: { Print: (value) => out.push(value) }, file: { Read: read, Write: fail } };
 const bytes = bytes_of("$(base64 -w0 "$work/$name.wasm")");
 try {
-  const texts = { builtins: ["js-string"], importedStringConstants: "'" };
-  program = (await WebAssembly.instantiate(bytes, world, texts)).instance;
+  program = (await WebAssembly.instantiate(bytes, world)).instance;
   program.exports.main();
 } catch (why) {
   out.push("stopped: " + why);
@@ -47,7 +46,7 @@ try {
 document.querySelector("pre").textContent = "START\n" + out.join("\n") + "\nEND\n";
 </script>
 END
-  "${CHROME:-google-chrome}" --headless --no-sandbox --js-flags=--wasm-wasmfx --virtual-time-budget=5000 --dump-dom \
+  "${CHROME:-google-chrome}" --headless --no-sandbox "--js-flags=--wasm-wasmfx --wasm-stringref" --virtual-time-budget=5000 --dump-dom \
     "file://$work/$name.html" 2>/dev/null |
     sed -n '/START/,/^END$/p;/^END$/q' | sed '1d;$d' | sed 's/&lt;/</g;s/&gt;/>/g;s/&amp;/\&/g' >"$work/got"
   if diff "$work/want" "$work/got"; then

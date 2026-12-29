@@ -5,8 +5,7 @@ type type_ =
   | I32
   | I64
   | Any  (** any value that the garbage collector takes care of *)
-  | Extern  (** a value from outside, which is what a text is *)
-  | Extern_there  (** the same, and never null *)
+  | Engine_type of string  (** one that only a part of the compiler knows, in bytes *)
   | Ref of shape  (** it can be null, but only before it is set *)
 
 and shape =
@@ -47,6 +46,7 @@ type operator =
   | Less_unsigned_i32
   | Subtract_i32
   | To_i64
+  | To_i64_signed
   | Greater_i32
   | Less_or_equal_i32
   | Greater_or_equal_i32
@@ -83,8 +83,7 @@ type instruction =
   | Make_small  (** a small number in place of a struct *)
   | Is_small
   | As_small
-  | Text_to_any
-  | Any_to_text
+  | Engine of string  (** one that only a part of the compiler knows, in bytes *)
   | Continue_new of shape
   | Continue_with of { from : shape; into : shape }  (** gives a continuation the first of its values *)
   | Suspend of tag
@@ -105,9 +104,15 @@ type t = {
 }
 
 (** What the engine has to know, besides what every engine has. *)
-type feature = Garbage_collection | Tail_calls | Exceptions | Stack_switching | Text_functions
+type feature = Garbage_collection | Tail_calls | Exceptions | Stack_switching | Texts
 
 val features : t -> feature list
+
+(** Goes through an instruction and all in it. *)
+val iter : (instruction -> unit) -> instruction -> unit
+
+(** The same instructions with others in place of each one that has none in it. *)
+val change : (instruction -> instruction list) -> instruction list -> instruction list
 
 (** Whether nothing after this instruction can run. *)
 val ends : instruction list -> bool

@@ -1,38 +1,44 @@
 --- wasm/big.fri
-3260 bytes, garbage collection, tail calls, texts
+4363 bytes, garbage collection, tail calls, texts
 
 --- wasm/count.fri
-566 bytes, tail calls, texts
+498 bytes, tail calls, texts
 
 --- wasm/effects.fri
-934 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+864 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/failures.fri
-1390 bytes, garbage collection, exceptions, texts
+1289 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/fib.fri
 139 bytes
 
 --- wasm/files.fri
-206 bytes, tail calls, exceptions, texts
+174 bytes, tail calls, exceptions, texts
 
 --- wasm/functions.fri
-790 bytes, garbage collection, tail calls, texts
+711 bytes, garbage collection, tail calls, texts
 
 --- wasm/hello.fri
-73 bytes, texts
+74 bytes, texts
 
 --- wasm/lexer.fri
-5784 bytes, garbage collection, tail calls, exceptions, texts
+6787 bytes, garbage collection, tail calls, exceptions, texts
+
+--- wasm/many.fri
+2638 bytes, garbage collection, tail calls, texts
 
 --- wasm/maps.fri
-4826 bytes, garbage collection, tail calls, exceptions, texts
+6406 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/mixed.fri
-2319 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+2220 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/shapes.fri
-1259 bytes, garbage collection, tail calls, texts
+1192 bytes, garbage collection, tail calls, texts
+
+--- wasm/signs.fri
+2470 bytes, garbage collection, tail calls, texts
 
 --- wasm/units.fri
 error: this file has no `main`
@@ -43,10 +49,10 @@ error: this file has no `main`
   = help: a program starts with `export main = () => { .. }`
 
 --- wasm/writer.fri
-3035 bytes, garbage collection, tail calls, texts
+4395 bytes, garbage collection, tail calls, texts
 
 --- programs/points.fri
-550 bytes, garbage collection, texts
+487 bytes, garbage collection, tail calls, texts
 
 --- programs/cafe.fri
 error: a number that isn't whole can't become wasm yet
@@ -71,8 +77,8 @@ error: `:?` can't become wasm yet
    |                     ^^^
 
 --- programs/tasks.fri
-2984 bytes, garbage collection, tail calls, exceptions, texts
+4177 bytes, garbage collection, tail calls, exceptions, texts
 
 --- programs/words.fri
-2177 bytes, garbage collection, tail calls, exceptions, texts
+3343 bytes, garbage collection, tail calls, exceptions, texts
 

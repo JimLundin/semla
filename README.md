@@ -82,13 +82,18 @@ A page has no network, no server and only the files that it shows. A call that o
 | an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
 | a call on the last line | a tail call, so it takes no room |
 | choices and products | structs, which the garbage collector of the engine takes care of |
-| maps | a chain of structs, one for each row, in the order of the keys. The first struct is also what `take` gives |
-| texts | the texts of JavaScript, with the engine's own functions for them |
+| maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Rostfri, in `lib/in_wasm/map.fri`, and a program gets those that it uses |
+| texts | the engine's own texts, `stringref`, with its instructions for them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
 
 Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing products or maps, labels and keys in one value, an effect as a function, and a `?` inside the call that a `match` answers effects for.
 
-What a program needs is said when it is made. All but stack switching has been in browsers since Chrome 137, Firefox 134 and Safari 26.2, and works in Node 26. Stack switching is only needed for a `match` that answers effects, and is still an experiment: Chrome 159 has it behind `chrome://flags/#enable-experimental-webassembly-stack-switching`, or `--js-flags=--wasm-wasmfx`. Node 26 has it behind `--experimental-wasm-wasmfx`, but its V8 (14.6) stops with an error of its own on these programs. The first versions of Node 27 run them with `--wasm-wasmfx`.
+What a program needs is said when it is made. Two parts are still experiments:
+
+- Texts need `stringref`, a proposal that only V8 has, behind `--wasm-stringref`. That is the engine of Chrome and Node.
+- Stack switching is only needed for a `match` that answers effects, and is behind `--wasm-wasmfx`.
+
+Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, and so do the first versions of Node 27 with both settings. Node 26 calls the first one `--experimental-wasm-stringref`, but stops with an error of its own when a program switches stacks.
 
 `host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `rostfri run` prints.
 
@@ -106,7 +111,8 @@ A program goes through these files in `lib/`, from top to bottom:
 | `checker.ml` | works out all types, with the rule for each expression |
 | `interpreter.ml` | runs the program |
 | `to_wasm.ml` | turns a program into a wasm module instead |
-| `wasm_parts.ml` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
+| `wasm_text.ml` | everything about texts in wasm, the only file to change for an engine with other texts |
+| `wasm_parts.ml`, `in_wasm/map.fri` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
 | `wasm.ml` | writes such a module as bytes |
 
 | Beside them | |

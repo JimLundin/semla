@@ -2,8 +2,7 @@ type type_ =
   | I32
   | I64
   | Any  (** any value that the garbage collector takes care of *)
-  | Extern  (** a value from outside, which is what a text is *)
-  | Extern_there  (** the same, and never null *)
+  | Engine_type of string  (** one that only a part of the compiler knows, in bytes *)
   | Ref of shape  (** it can be null, but only before it is set *)
 
 and shape =
@@ -44,6 +43,7 @@ type operator =
   | Less_unsigned_i32
   | Subtract_i32
   | To_i64
+  | To_i64_signed
   | Greater_i32
   | Less_or_equal_i32
   | Greater_or_equal_i32
@@ -80,8 +80,7 @@ type instruction =
   | Make_small  (** a small number in place of a struct *)
   | Is_small
   | As_small
-  | Text_to_any
-  | Any_to_text
+  | Engine of string  (** one that only a part of the compiler knows, in bytes *)
   | Continue_new of shape
   | Continue_with of { from : shape; into : shape }  (** gives a continuation the first of its values *)
   | Suspend of tag
@@ -106,7 +105,7 @@ type t = {
 }
 
 (** What the engine has to know, besides what every engine has. *)
-type feature = Garbage_collection | Tail_calls | Exceptions | Stack_switching | Text_functions
+type feature = Garbage_collection | Tail_calls | Exceptions | Stack_switching | Texts
 
 let rec ends all =
   match List.rev all with
@@ -159,8 +158,7 @@ let rec type_ w = function
   | I32 -> "\x7f"
   | I64 -> "\x7e"
   | Any -> "\x6e"
-  | Extern -> "\x6f"
-  | Extern_there -> "\x64\x6f"
+  | Engine_type bytes -> bytes
   | Ref shape -> "\x63" ^ index_type (shape_at w shape)
 
 (** Which type of the module a shape is. The ones that it is made of come before it. *)
@@ -213,6 +211,7 @@ let operator = function
   | Xor_i64 -> "\x85"
   | To_i32 -> "\xa7"
   | To_i64 -> "\xad"
+  | To_i64_signed -> "\xac"
 
 let rec code w around all = String.concat "" (List.map (instruction w around) all)
 
@@ -222,7 +221,7 @@ and instruction w around one =
   let tag t = count (number_of w.tags t) in
   let label l = count (Must.some (List.find_index (Int.equal l) around) ~why:"a jump goes to a label around it") in
   let call name = count (position w.calls name) in
-  let global name = count (w.texts.size + position w.kept name) in
+  let global name = count (position w.kept name) in
   let block gives =
     match gives with [] -> "\x40" | [ t ] -> type_ w t | _ -> index_type (shape_at w (Function ([], gives)))
   in
@@ -230,7 +229,7 @@ and instruction w around one =
   match one with
   | Number_i32 n -> "\x41" ^ signed (Int64.of_int n)
   | Number n -> "\x42" ^ signed n
-  | Text text -> "\x23" ^ count (Must.some (place_in w.texts text) ~why:"the texts are collected first")
+  | Text text -> "\xfb\x82\x01" ^ count (Must.some (place_in w.texts text) ~why:"the texts are collected first")
   | Get at -> "\x20" ^ count at
   | Set at -> "\x21" ^ count at
   | Tee at -> "\x22" ^ count at
@@ -267,8 +266,7 @@ and instruction w around one =
   | Make_small -> "\xfb\x1c"
   | Is_small -> "\xfb\x14\x6c"
   | As_small -> "\xfb\x16\x6c\xfb\x1d"
-  | Text_to_any -> "\xfb\x1a"
-  | Any_to_text -> "\xfb\x1b"
+  | Engine bytes -> bytes
   | Continue_new s -> "\xe0" ^ shape s
   | Continue_with { from; into } ->
       let from = shape from in
@@ -289,6 +287,18 @@ let rec iter f one =
   | If (_, a, b) -> List.iter (iter f) (a @ b)
   | _ -> ()
 
+(** The same instructions with something else in place of some of them. *)
+let rec change f all =
+  let inside = change f in
+  let one = function
+    | Block (l, t, all) -> [ Block (l, t, inside all) ]
+    | Loop (l, t, all) -> [ Loop (l, t, inside all) ]
+    | Try it -> [ Try { it with body = inside it.body } ]
+    | If (t, a, b) -> [ If (t, inside a, inside b) ]
+    | one -> f one
+  in
+  List.concat_map one all
+
 let every f m = List.iter (fun (one : func) -> List.iter (iter f) one.body) m.functions
 
 let features m =
@@ -299,11 +309,10 @@ let features m =
     | Call_last _ | Call_value_last _ -> need Tail_calls
     | Throw _ | Try _ -> need Exceptions
     | Suspend _ | Resume _ -> need Stack_switching
-    | Text _ -> need Text_functions
+    | Text _ | Engine _ -> need Texts
     | _ -> ()
   in
   every look m;
-  if List.exists (fun (one : import) -> fst one.from = "wasm:js-string") m.imports then need Text_functions;
   List.sort compare !found
 
 (** Types that stand next to each other in a function are written once, with how many there are. *)
@@ -334,9 +343,7 @@ let bytes m =
   let in_order table = List.rev table.all in
   let from (file, name) = name_ file ^ name_ name in
   let import (one : import) = from one.from ^ "\x00" ^ count (shape_at w (Function (one.takes, one.gives))) in
-  (* The engine makes a text out of the name of what is imported from here. *)
-  let text one = from ("'", one) ^ "\x03\x6f\x00" in
-  let imports = List.map import m.imports @ List.map text (in_order texts) in
+  let imports = List.map import m.imports in
   let functions = List.map (fun (one : func) -> count (shape_at w (Function (one.takes, one.gives)))) m.functions in
   let global (_, t) =
     let start =
@@ -344,7 +351,7 @@ let bytes m =
       | I32 -> "\x41\x00"
       | I64 -> "\x42\x00"
       | Any -> "\xd0\x71"
-      | Extern | Extern_there -> "\xd0\x72"
+      | Engine_type bytes -> "\xd0" ^ bytes
       | Ref s -> "\xd0" ^ index_type (shape_at w s)
     in
     type_ w t ^ "\x01" ^ start ^ "\x0b"
@@ -371,19 +378,20 @@ let bytes m =
     | all -> [ "\x03\x00" ^ many (List.map (fun name -> count (position w.calls name)) all) ]
   in
   let types = in_order w.types in
-  let section id title parts =
+  let section ?(before = "") id title parts =
     if parts = [] then None
     else
-      let inside = many parts in
+      let inside = before ^ many parts in
       Some (title, String.make 1 (Char.chr id) ^ count (String.length inside) ^ inside)
   in
   let sections =
     List.filter_map Fun.id
       [
         section 1 "types" types;
-        section 2 "imports and texts" imports;
+        section 2 "imports" imports;
         section 3 "functions" functions;
         section 13 "tags" tags;
+        section ~before:"\x00" 14 "texts" (List.map name_ (in_order texts));
         section 6 "globals" globals;
         section 7 "exports" exports;
         section 9 "function values" values;

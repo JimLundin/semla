@@ -2,3 +2,6 @@
     makes this from the files in [library/]. *)
 
 val files : (string * string) list
+
+(** The functions for maps that go into a program as wasm. No program can import them. *)
+val map_in_wasm : string

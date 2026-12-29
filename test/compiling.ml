@@ -12,7 +12,7 @@ let feature : Wasm.feature -> string = function
   | Tail_calls -> "tail calls"
   | Exceptions -> "exceptions"
   | Stack_switching -> "stack switching"
-  | Text_functions -> "texts"
+  | Texts -> "texts"
 
 let made path =
   let show sources errors = String.concat "" (List.map (Diagnostic.render sources) errors) in

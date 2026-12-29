@@ -1,6 +1,6 @@
 // Runs a program that `rostfri wasm` made:
 //
-//     node --experimental-wasm-wasmfx host/run.mjs FILE.wasm
+//     node --wasm-wasmfx --wasm-stringref host/run.mjs FILE.wasm
 //
 // This is all that a program needs from outside. A number comes as a BigInt and a text as a string.
 
@@ -26,7 +26,6 @@ const world = {
   },
 };
 
-const texts = { builtins: ["js-string"], importedStringConstants: "'" };
-const { instance } = await WebAssembly.instantiate(await readFile(process.argv[2]), world, texts);
+const { instance } = await WebAssembly.instantiate(await readFile(process.argv[2]), world);
 program = instance;
 program.exports.main();

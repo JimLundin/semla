@@ -63,7 +63,8 @@
  (deps
   (glob_files programs/*.fri)
   (glob_files document/*.fri)
-  (glob_files ../lib/library/*.fri))
+  (glob_files ../lib/library/*.fri)
+  ../lib/in_wasm/map.fri)
  (action
   (run ./formatting.exe %{deps})))
 
