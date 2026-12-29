@@ -3,7 +3,6 @@ type kind =
   | Capital of string  (** a type or a choice *)
   | Number of string
   | Text  (** [".."] *)
-  | Raw_text of int  (** [r".."] or [r#".."#], with the number of [#] *)
   | Import
   | Export
   | Private
@@ -30,7 +29,6 @@ type kind =
   | Question
   | Bang
   | Dot
-  | Up_to
   | Rest
   | Plus
   | Minus
@@ -77,11 +75,10 @@ let words =
     ("this", This);
   ]
 
-(** Longest first, so that [...] isn't read as [..] and [.], and [->] not as [-] and [>]. *)
+(** Longest first, so that [...] isn't read as three [.], and [->] not as [-] and [>]. *)
 let marks =
   [
     ("...", Rest);
-    ("..", Up_to);
     ("->", Gives);
     ("=>", Old_arrow);
     ("==", Equal);
@@ -163,17 +160,6 @@ let read_part ~file text start stop =
     comments := { at = at_; own_line = !first; column = column at; before = !count } :: !comments;
     stop
   in
-  let raw_text at =
-    let quote = skip (( = ) '#') text (at + 1) stop in
-    let hashes = quote - at - 1 in
-    let ending = "\"" ^ String.make hashes '#' in
-    let rec find place =
-      if place >= stop || text.[place] = '\n' then unclosed at ("`" ^ ending ^ "`")
-      else if starts_with ending text place stop then place + String.length ending
-      else find (place + 1)
-    in
-    push (Raw_text hashes) at (find (quote + 1))
-  in
   let number at =
     let whole = skip is_digit text at stop in
     let has_decimals = whole + 1 < stop && text.[whole] = '.' && is_digit text.[whole + 1] in
@@ -209,10 +195,7 @@ let read_part ~file text start stop =
         in
         Diagnostic.error ?help (place at (at + 1)) (Printf.sprintf "`%c` means nothing in Rostfri" text.[at])
   in
-  let is_raw at =
-    let quote = skip (( = ) '#') text (at + 1) stop in
-    quote < stop && text.[quote] = '"'
-  in
+  let paused at size name ~help = Diagnostic.error (place at (at + size)) (name ^ " on pause") ~help in
   let rec go at =
     if at < stop then
       go
@@ -227,7 +210,10 @@ let read_part ~file text start stop =
             Diagnostic.error (place at (at + 1)) "a tab can't be used here" ~help:"use four spaces for each step in"
         | _ when starts_with comment_mark text at stop -> comment at
         | '"' -> ( match text_end text at stop with Some ending -> push Text at ending | None -> unclosed at "`\"`")
-        | 'r' when is_raw at -> raw_text at
+        | 'r' when starts_with "r\"" text at stop ->
+            paused at 2 "texts that start with `r` are" ~help:"write `\"` alone, with `\\\\` for `\\` and `{{` for `{`"
+        | '.' when starts_with ".." text at stop && not (starts_with "..." text at stop) ->
+            paused at 2 "ranges are" ~help:"write the numbers, `(0 = 1, 1 = 2)`, or a function that calls itself"
         | c when is_digit c -> number at
         | c when is_letter c || c = '_' -> word at
         | _ -> mark at)

@@ -1,9 +1,9 @@
 Which color every word gets.
 
 --- values inside a text are code
-x = "a {n.len} {{b}} {c:?}\"" + r"{n}"
+x = "a {n.len} {{b}} {c:?}\""
 >>>
-x = <txt "a >{n.len}<txt  {{b}} >{c:?}<txt \""> + <txt r"{n}">
+x = <txt "a >{n.len}<txt  {{b}} >{c:?}<txt \"">
 
 --- a name that looks like a type is a name
 Row: (.number -> Int, .name -> String = "")

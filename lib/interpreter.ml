@@ -68,9 +68,6 @@ let rec bind run env (pattern : pattern) (value : Value.t) =
               Option.map (fun value -> (env, value, Names.remove name.name fields, rows)) value
           | At_number n -> row (Number n)
           | At_text t -> row (Text t)
-          | First ->
-              let* first, value = Rows.min_binding_opt rows in
-              Some (env, value, fields, Rows.remove first rows)
         in
         let* env = bind env inside value in
         Some (env, fields, rows)
@@ -87,16 +84,14 @@ let bind_all run env patterns values =
     (fun env pattern value -> Option.bind env (fun env -> bind run env pattern value))
     (Some env) patterns values
 
-(** The arm that takes these values. One with [...] only gets what the others leave. *)
+(** The arm that takes these values. One without a pattern, [...] or [?], only gets what the others leave. *)
 let find_arm run env (arms : arm list) values =
   let fits (arm : arm) =
-    let env =
-      if arm.choices = [] then Some env else List.find_map (fun all -> bind_all run env all values) arm.choices
-    in
-    Option.map (fun env -> (env, arm.body)) env
+    Option.map (fun env -> (env, arm.body)) (List.find_map (fun all -> bind_all run env all values) arm.choices)
   in
-  let rest, others = List.partition (fun (arm : arm) -> arm.rest) arms in
-  List.find_map fits (others @ rest)
+  match List.find_map fits arms with
+  | Some found -> Some found
+  | None -> Option.map (fun (arm : arm) -> (env, arm.body)) (List.find_opt (fun (arm : arm) -> arm.choices = []) arms)
 
 let choose run env arms values =
   match find_arm run env arms values with Some found -> found | None -> Value.impossible "a value that no arm takes"
@@ -151,16 +146,6 @@ let holds comparison order =
   | Greater -> order > 0
   | Less_or_equal -> order <= 0
   | Greater_or_equal -> order >= 0
-
-(** A map is held in memory as a whole. *)
-let longest = 10_000_000
-
-let up_to place a b =
-  let count = Q.sub b a in
-  if Q.compare count (Q.of_int longest) > 0 then
-    Diagnostic.error place (Printf.sprintf "%d numbers are the most that `..` makes" longest);
-  let number at = Value.Number (Q.add a (Q.of_int at)) in
-  Value.numbered (List.init (max 0 (Q.to_int count)) number)
 
 (** Puts a row in a map that doesn't have its key yet. *)
 let add_row run place rows key value =
@@ -252,9 +237,6 @@ let rec eval run ?(last = false) env (e : expr) : Value.t =
   | Compare (comparison, a, b) ->
       let a = value a in
       if holds comparison (Value.compare a (value b)) then a else nothing_fits ()
-  | Up_to (a, b) ->
-      let a = number a in
-      up_to e.place a (number b)
   | Not test -> ( match value test with _ -> nothing_fits () | exception Failed _ -> Value.nothing)
   | And (a, b) ->
       let (_ : Value.t) = value a in

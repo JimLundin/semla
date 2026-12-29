@@ -779,10 +779,6 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       if any_type c a = None && any_type c b = None && not (has_place c a || has_place c b) then
         compared c e how (left, a) (right, b);
       plain a
-  | Up_to (first, last) ->
-      must c first (data c env first) Int "the start of a range";
-      must c last (data c env last) Int "the end of a range";
-      good (Map (Int, Int))
   | Not value ->
       let (_ : Types.t * Reasons.t) = test c env value in
       plain nothing
@@ -1832,13 +1828,9 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
   in
   covered c place ~is_failure ~is_input (List.map (fun arm -> (arm, lines_of arm)) all) (List.mapi learn types);
   let one (arm : arm) =
-    let others = List.concat_map (fun (other : arm) -> if other.at = arm.at then [] else lines_of other) all in
     let bind_all patterns =
       let one (env, fits) (pattern, t) =
-        let env, fits' =
-          if arm.rest && List.length types = 1 then Patterns.bind c env pattern t ~sent:whole ~others
-          else Patterns.bind c env pattern t ~sent:whole
-        in
+        let env, fits' = Patterns.bind c env pattern t ~sent:whole in
         (env, fits && fits')
       in
       let env, fits = List.fold_left one (env, true) (List.combine patterns types) in
@@ -1875,23 +1867,26 @@ and covered c place ~is_failure ~is_input all types =
   | Some missing -> fault_ c place "no arm takes %s" (String.concat " and " missing)
   | None -> ());
   if not (List.exists (has_any c) types) then
-    let is_rest (arm : arm) = arm.rest || arm.choices = [] in
-    let one (before, rests) ((arm : arm), own) =
-      let overlap line = List.exists (fun other -> Cover.both_take c other line types) in
-      let beside = if is_rest arm then rests else before in
+    let one before ((arm : arm), own) =
+      let overlap line = List.exists (fun other -> Cover.both_take c other line types) before in
       let takes_some line = Cover.both_take c line line types in
       if is_failure then
         needless c arm.at (own <> [] && not (List.exists takes_some own)) "nothing that comes here fits this arm";
-      (if List.exists (fun line -> overlap line beside) own then
-         fault_ c arm.at "this arm takes a value that another arm takes too"
-       else if is_rest arm then
-         let others = List.concat_map (fun (other, lines) -> if is_rest other then [] else lines) all in
-         needless c arm.at
-           (others <> [] && Cover.missing c others types = None)
-           (if not is_failure then "the other arms leave nothing for `...`" else "the other arms leave nothing for `?`"));
-      if is_rest arm then (before, rests @ own) else (before @ own, rests)
+      if arm.choices <> [] then (
+        if List.exists overlap own then fault_ c arm.at "this arm takes a value that another arm takes too";
+        before @ own)
+      else
+        let others = List.concat_map (fun ((other : arm), lines) -> if other.choices = [] then [] else lines) all in
+        let is_second =
+          List.exists (fun ((other : arm), _) -> other.choices = [] && other.at.start < arm.at.start) all
+        in
+        if is_second then fault_ c arm.at "this arm takes a value that another arm takes too";
+        needless c arm.at
+          (others <> [] && Cover.missing c others types = None)
+          (if not is_failure then "the other arms leave nothing for `...`" else "the other arms leave nothing for `?`");
+        before
     in
-    let (_ : Cover.line list * Cover.line list) = List.fold_left one ([], []) all in
+    let (_ : Cover.line list) = List.fold_left one [] all in
     ()
 
 (* --- all of the work *)

@@ -12,10 +12,13 @@ Payment: {
 longer = (a, b) -> a.len > b.len?
 
 describe = payment -> match payment {
-    Unpaid          -> "not paid"
-    Status(404)     -> "not found"
-    ...Status(code) -> "status {code}"
-    Invoice(it)     -> "due in {it.days} days"
+    Unpaid -> "not paid"
+
+    Status(code) -> if code == 404
+        then "not found"
+        else "status {code}"
+
+    Invoice(it) -> "due in {it.days} days"
 }
 
 escape = c -> match c {
@@ -31,9 +34,9 @@ prices = (
 )
 
 state = (name, count) -> match count {
-    0    -> "no {name}"
-    1    -> "one {name} left"
-    ...n -> "{n} {name} left"
+    0   -> "no {name}"
+    1   -> "one {name} left"
+    ... -> "{count} {name} left"
 }
 
 # cut gives the text before the mark,

@@ -231,10 +231,7 @@ let bang p after =
 (* --- texts *)
 
 (** Where the signs of a text start and stop, without its quotes. *)
-let inside (kind : Lexer.kind) (place : place) =
-  match kind with
-  | Raw_text hashes -> (place.start + hashes + 2, place.stop - hashes - 1)
-  | _ -> (place.start + 1, place.stop - 1)
+let inside (place : place) = (place.start + 1, place.stop - 1)
 
 let sign_at p at : place = { file = p.file; start = at; stop = at + 1 }
 
@@ -412,7 +409,7 @@ and after_rest p start =
     if is p Gives then Open_row (chain p first [ t ]) else Put_in t
 
 (** Whether a key that is written out comes, as in [("tea" -> Int)]. *)
-and at_key p = match ahead p 0 with Token (Number _ | Text | Raw_text _ | Minus) -> true | _ -> false
+and at_key p = match ahead p 0 with Token (Number _ | Text | Minus) -> true | _ -> false
 
 and written_row p =
   let key = written_key p in
@@ -437,7 +434,7 @@ and written_key p =
   | At_number n -> make p start (Number n)
   | At_text "" -> make p start (Text [])
   | At_text text -> make p start (Text [ Plain text ])
-  | At_field _ | First -> unexpected p "a key"
+  | At_field _ -> unexpected p "a key"
 
 (** [.size -> Size = Small], or [.price = ..], which the type fills in. *)
 and labelled p =
@@ -614,9 +611,9 @@ and literal p wanted : key_pattern =
           skip p;
           At_number (Q.neg (Q.of_string n))
       | _ -> unexpected p "a number")
-  | Token ((Text | Raw_text _) as kind) -> (
+  | Token Text -> (
       let place = (advance p).place in
-      match text_pieces p kind place with
+      match text_pieces p place with
       | [] -> At_text ""
       | [ Plain text ] -> At_text text
       | _ -> Diagnostic.error place "a pattern can't have values in a text" ~help:"a real brace is written twice, `{{`")
@@ -636,7 +633,7 @@ and pattern p : pattern =
       match literal p "a pattern" with
       | At_number n -> made (Is_number n)
       | At_text text -> made (Is_text text)
-      | At_field _ | First -> unexpected p "a pattern")
+      | At_field _ -> unexpected p "a pattern")
 
 (** [Card(n)], or [Drink(.size = Small, ...)]. Which of them is a type and which a choice is found out later. *)
 and made_of p : pattern =
@@ -665,7 +662,7 @@ and at_slot p steps =
   match ahead p steps with
   | Token (Rest | Dot) -> true
   | Token Minus -> sign (steps + 2)
-  | Token (Number _ | Text | Raw_text _ | Name _ | Capital _) -> sign (steps + 1)
+  | Token (Number _ | Text | Name _ | Capital _) -> sign (steps + 1)
   | _ -> false
 
 and slots p =
@@ -684,7 +681,7 @@ and slots p =
         others := Kept (name p "a name");
         None
     | Token (Name _ | Capital _) -> core (made_of p)
-    | Token (Number _ | Text | Raw_text _ | Minus) -> core (pattern p)
+    | Token (Number _ | Text | Minus) -> core (pattern p)
     | Token (Open_round | Open_curly) -> unbuilt ()
     | _ ->
         others := Ignored;
@@ -700,12 +697,12 @@ and slots p =
         match ahead p 0 with
         | Token Dot -> At_field (label_name p)
         | Token (Name "_") ->
-            skip p;
-            First
+            Diagnostic.error (here p) "patterns for the first row of a map are on pause"
+              ~help:"write `match map.take { row -> .. }`, with `row.key`, `row.value` and `row.rest`"
         | Token (Name word) when ahead p 1 = Token Is ->
             Diagnostic.error (here p) "a pattern can't give a key a name"
               ~help:
-                (Printf.sprintf "write `.%s = ..` for a label, or `_ = ..` for the first row; `take` gives its key" word)
+                (Printf.sprintf "write `.%s = ..` for a label, and ask `map.take` for the first row and its key" word)
         | Token (Name _ | Capital _ | Open_round) ->
             Diagnostic.error (here p) "every part of a map has a key"
               ~help:"write `(.before = a)` for a label, and `(0 = first, ...)` for a key"
@@ -739,37 +736,34 @@ and make p start it =
   incr p.ids;
   { id; place = since p start; it }
 
-and text_pieces p (kind : Lexer.kind) place =
-  let start, stop = inside kind place in
-  match kind with
-  | Raw_text _ -> [ Plain (String.sub p.text start (stop - start)) ]
-  | _ ->
-      let plain = Buffer.create 16 in
-      let flush pieces =
-        let text = Buffer.contents plain in
-        Buffer.clear plain;
-        if text = "" then pieces else Plain text :: pieces
-      in
-      let rec go at pieces =
-        let is_double c = at + 1 < stop && p.text.[at + 1] = c in
-        let add c by =
-          Buffer.add_char plain c;
-          go (at + by) pieces
-        in
-        if at >= stop then List.rev (flush pieces)
-        else
-          match p.text.[at] with
-          | '\\' -> add (escaped p at) 2
-          | ('{' | '}') as c when is_double c -> add c 2
-          | '}' ->
-              Diagnostic.error (sign_at p at) "this `}` closes nothing" ~help:"a brace in a text is written twice, `}}`"
-          | '{' ->
-              let last, brace = hole_end p (at + 1) stop in
-              let value = hole p (at + 1) last in
-              go (brace + 1) (Hole { value; as_data = brace > last } :: flush pieces)
-          | c -> add c 1
-      in
-      go start []
+and text_pieces p place =
+  let start, stop = inside place in
+  let plain = Buffer.create 16 in
+  let flush pieces =
+    let text = Buffer.contents plain in
+    Buffer.clear plain;
+    if text = "" then pieces else Plain text :: pieces
+  in
+  let rec go at pieces =
+    let is_double c = at + 1 < stop && p.text.[at + 1] = c in
+    let add c by =
+      Buffer.add_char plain c;
+      go (at + by) pieces
+    in
+    if at >= stop then List.rev (flush pieces)
+    else
+      match p.text.[at] with
+      | '\\' -> add (escaped p at) 2
+      | ('{' | '}') as c when is_double c -> add c 2
+      | '}' ->
+          Diagnostic.error (sign_at p at) "this `}` closes nothing" ~help:"a brace in a text is written twice, `}}`"
+      | '{' ->
+          let last, brace = hole_end p (at + 1) stop in
+          let value = hole p (at + 1) last in
+          go (brace + 1) (Hole { value; as_data = brace > last } :: flush pieces)
+      | c -> add c 1
+  in
+  go start []
 
 (** The value in the braces of a text. *)
 and hole p start stop =
@@ -847,7 +841,7 @@ and fails_alone p =
 (** Reads the [?] after a value. Data becomes the reason of a failure, and anything else passes its own on. *)
 and question p (value : expr) =
   let is_data (value : expr) =
-    match value.it with Number _ | Text _ | Name _ | Make _ | Record _ | Function _ | Up_to _ -> true | _ -> false
+    match value.it with Number _ | Text _ | Name _ | Make _ | Record _ | Function _ -> true | _ -> false
   in
   question_mark p;
   if value.it = Record [] then
@@ -864,7 +858,7 @@ and maybe p =
 
 and compare_ p =
   let start = here p in
-  let left = side p in
+  let left = sum p in
   let sign () =
     match ahead p 0 with
     | _ when has_ended p -> None
@@ -880,18 +874,9 @@ and compare_ p =
   | None -> left
   | Some sign_ ->
       skip p;
-      let right = side p in
+      let right = sum p in
       if sign () <> None then Diagnostic.error (here p) "a comparison has two sides" ~help:"write `a < b and b < c`";
       make p start (Compare (sign_, left, right))
-
-and side p =
-  let start = here p in
-  let left = sum p in
-  if is p Up_to && not (has_ended p) then (
-    skip p;
-    let right = sum p in
-    make p start (Up_to (left, right)))
-  else left
 
 and sum p =
   let start = here p in
@@ -996,9 +981,9 @@ and plain p =
   in
   match ahead p 0 with
   | Token (Number n) -> here_is (Number (Q.of_string n))
-  | Token ((Text | Raw_text _) as kind) ->
+  | Token Text ->
       let place = (advance p).place in
-      make p start (Text (text_pieces p kind place))
+      make p start (Text (text_pieces p place))
   | Token (Name "_") ->
       Diagnostic.error start "`_` has no value"
         ~help:"it only stands in a pattern, and takes any value without naming it"
@@ -1033,7 +1018,7 @@ and at_part p steps =
       let rec after at = if ahead p at = Token Dot && is_name p (at + 1) then after (at + 2) else at in
       let after = after steps in
       after > steps && sign after
-  | Token (Number _ | Text | Raw_text _) -> sign (steps + 1)
+  | Token (Number _ | Text) -> sign (steps + 1)
   | Token Minus -> sign (steps + 2)
   | _ ->
       let length = path_length p steps in
@@ -1161,49 +1146,52 @@ and match_arm p =
     if is p Question then (
       skip p;
       if rest then all_failures p first;
-      (true, `Failure []))
-    else if rest && is p Gives then (rest, `Answer [])
+      `Failure [])
+    else if rest && (is p Gives || is p Bar) then `Answer []
+    else if rest then
+      Diagnostic.error first "arms that start with `...` and a pattern are on pause"
+        ~help:"`... -> ..` takes what is left; give the value a name before the `match` to use it there"
     else if (library && is_capital p 2 && ahead p 3 = Token Bang) || (is_capital p 0 && ahead p 1 = Token Bang) then (
       let path = path p "an effect" in
       bang p "the effect";
       if not (is p Open_round) then unexpected p "`(` after `!`";
       tight_before p (piece p);
-      (rest, `Asked (path, bracketed p Close_round (fun () -> pattern p))))
+      `Asked (path, bracketed p Close_round (fun () -> pattern p)))
     else
       let pattern = pattern p in
-      ( rest,
-        if is p Question then (
-          question_mark p;
-          (match pattern.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p first | _ -> ());
-          `Failure [ [ pattern ] ])
-        else `Answer [ [ pattern ] ] )
+      if is p Question then (
+        question_mark p;
+        (match pattern.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p first | _ -> ());
+        `Failure [ [ pattern ] ])
+      else `Answer [ [ pattern ] ]
   in
   let rec more found = if eat p (Token Bar) then more (head () :: found) else List.rev found in
   let heads = more [ head () ] in
-  let is_all = function _, `Failure [] -> true | _ -> false in
-  if List.length heads > 1 && List.exists is_all heads then
+  if List.length heads > 1 && List.mem (`Failure []) heads then
     Diagnostic.error (since p start) "a `?` that takes every failure stands alone in its arm"
       ~help:"leave the other patterns out, since `?` takes those failures too";
-  let rest = List.exists fst heads in
+  if List.length heads > 1 && List.mem (`Answer []) heads then
+    Diagnostic.error (since p start) "a `...` that takes what is left stands alone in its arm"
+      ~help:"leave the other patterns out, since `...` takes those values too";
   let body = body p in
   (match (heads, body.it) with
-  | [ (_, `Failure []) ], Fail { it = Record []; _ } -> only_passes_on p start
-  | [ (_, `Failure [ [ { takes = Named_as name; _ } ] ]) ], Fail { it = Name again; _ } when again = name.name ->
+  | [ `Failure [] ], Fail { it = Record []; _ } -> only_passes_on p start
+  | [ `Failure [ [ { takes = Named_as name; _ } ] ] ], Fail { it = Name again; _ } when again = name.name ->
       only_passes_on p start
   | _ -> ());
-  let arm choices = { at = since p start; rest; choices; body } in
+  let arm choices = { at = since p start; choices; body } in
   let mixed () =
     Diagnostic.error (since p start) "an arm takes answers, failures or one effect, and not several of these"
       ~help:"each pattern for a failure has its own `?`, as in `NoPage? | Missing(_)? -> ..`"
   in
-  match snd (Must.first heads ~why:"an arm starts with a pattern") with
+  match Must.first heads ~why:"an arm starts with a pattern" with
   | `Answer _ ->
-      Answer (arm (List.concat_map (function _, `Answer all -> all | _, (`Failure _ | `Asked _) -> mixed ()) heads))
+      Answer (arm (List.concat_map (function `Answer all -> all | `Failure _ | `Asked _ -> mixed ()) heads))
   | `Failure _ ->
-      Failure (arm (List.concat_map (function _, `Failure all -> all | _, (`Answer _ | `Asked _) -> mixed ()) heads))
+      Failure (arm (List.concat_map (function `Failure all -> all | `Answer _ | `Asked _ -> mixed ()) heads))
   | `Asked (effect_, _) ->
       let takes = function
-        | _, `Asked (other, takes) when other = effect_ || List.length heads = 1 -> takes
+        | `Asked (other, takes) when other = effect_ || List.length heads = 1 -> takes
         | _ -> mixed ()
       in
       Asked { effect_; arm = arm (List.map takes heads) }

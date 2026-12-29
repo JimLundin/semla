@@ -92,7 +92,6 @@ and of_tokens ~file text tokens =
     let is color = [ (token.place, color) ] in
     match token.kind with
     | Text -> of_text ~file text token.place
-    | Raw_text _ -> is Text
     | Number _ -> is Number
     | Capital _ -> is (if is_effect tokens at then Function else Type)
     | Name _ -> if is_function tokens at then is Function else []
