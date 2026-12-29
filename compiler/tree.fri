@@ -11,6 +11,9 @@ export main = () -> {
     file = read!(source)
     if file.errors.len > 0
         then file.errors.each!((_, why) ->
-            Print!("{why.span.start} {why.span.stop} {why.says} {why.help}"))
-        else file.items.each!((_, item) -> Print!(show(item)))
+            Print!("{why.span.start} {why.span.stop} {why.says} {why.help}")
+        )
+        else file.items.each!((_, item) ->
+            Print!(show(item))
+        )
 }

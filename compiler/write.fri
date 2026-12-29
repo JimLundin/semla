@@ -1,0 +1,278 @@
+# The bytes of a wasm file, from pieces that all have a number.
+import emit
+from link import State, choice_key, fail_shape, signature
+import pieces
+from pieces import count, no_bytes, octet, octets, together
+
+many = parts -> count(parts.len).add(together(parts))
+
+name = text -> {
+    bytes = text.bytes
+    count(bytes.len).add(bytes)
+}
+
+in_list = map ->
+    map.fold((), (all, key, _) -> pieces.add(all, key))
+
+# The keys in the order of their numbers.
+in_order = map ->
+    map.fold((), (all, key, at) -> all.put(at, key))
+
+shape_at = (state, shape) -> state.shapes(shape) or 0
+
+function_at = (state, symbol) -> match symbol {
+    pieces.Outside(_) -> state.outside(symbol) or 0
+    ... -> (state.numbers(symbol) or 0) + state.outside.len
+}
+
+# --- types
+
+# The types of the values that these letters stand for.
+held = (state, letters) -> {
+    all = letters.chars
+    all.change((_, letter) -> match letter {
+        "i" -> octet(127)
+        "l" -> octet(126)
+        "t" -> octet(103)
+
+        "o" -> octet(99).add(pieces.signed(shape_at(
+            state
+            pieces.Octets
+        )))
+
+        ... -> octet(110)
+    })
+}
+
+# a field that never changes
+fixed = octets((0 = 110, 1 = 0))
+fixed_number = octets((0 = 127, 1 = 0))
+
+# a type that others can add to, or one that adds to another
+open = octets((0 = 80, 1 = 0, 2 = 95))
+above = (state, shape) -> octets((0 = 79, 1 = 1))
+    .add(count(shape_at(state, shape)))
+    .add(octet(95))
+
+function_field = (state, arity) -> octet(99)
+    .add(pieces.signed(shape_at(state, function_of(arity))))
+    .add(octet(0))
+
+function_of = arity -> pieces.Takes(
+    .takes = pieces.anythings(arity + 1)
+    .gives = pieces.anythings(1)
+)
+
+written = (state, shape) -> match shape {
+    pieces.Boxed -> octets((0 = 95, 1 = 1, 2 = 126, 3 = 0))
+
+    pieces.Holding ->
+        octet(95).add(many((0 = fixed_number, 1 = fixed)))
+
+    pieces.Base -> open.add(many((0 = fixed_number)))
+
+    pieces.Fields(size) ->
+        above(state, pieces.Base).add(many(
+            pieces
+                .times(size + 1, fixed)
+                .put(0, fixed_number)
+        ))
+
+    pieces.Cell   -> octets((0 = 95, 1 = 1, 2 = 110, 3 = 1))
+    pieces.Octets -> octets((0 = 94, 1 = 120, 2 = 1))
+
+    pieces.Takes(of) -> {
+        takes = many(held(state, of.takes))
+        gives = many(held(state, of.gives))
+        octet(96).add(takes).add(gives)
+    }
+
+    pieces.Closure(arity) ->
+        open.add(many((0 = function_field(state, arity))))
+
+    pieces.Captures(of) ->
+        above(state, pieces.Closure(of.arity)).add(many(
+            pieces
+                .times(of.count + 1, fixed)
+                .put(0, function_field(state, of.arity))
+        ))
+}
+
+# --- code
+
+code = (state, piece) -> match piece {
+    pieces.Raw(bytes) -> bytes
+
+    pieces.All(parts) ->
+        together(parts.change((_, one) -> code(state, one)))
+
+    pieces.Keep(at) -> octet(33).add(count(at))
+
+    pieces.Function_at(symbol) ->
+        count(function_at(state, symbol))
+
+    pieces.Shape_at(shape) -> count(shape_at(state, shape))
+
+    pieces.Signed_shape(shape) ->
+        pieces.signed(shape_at(state, shape))
+
+    pieces.Text_at(words) -> count(state.texts(words) or 0)
+
+    pieces.Global_at(symbol) ->
+        count(state.globals(symbol) or 0)
+
+    pieces.Value_at(symbol) ->
+        octet(210).add(count(function_at(state, symbol)))
+
+    pieces.Inner(func) ->
+        octet(210).add(count(function_at(state, func.name)))
+
+    pieces.Choice_at(of) -> small(state.choices(
+        choice_key(of.file, of.type, of.name)
+    ) or 0)
+
+    pieces.Layout_at(of) ->
+        small(match state.layouts(of.is) {
+            layout -> layout.number
+            ?      -> 0
+        })
+
+    pieces.Refused(_) -> octet(0)
+}
+
+small = n -> octet(65).add(pieces.signed(n))
+
+body = (state, func) -> {
+    locals =
+        many(held(state, func.locals).change((_, type) ->
+            octet(1).add(type)
+        ))
+    all = locals.add(code(state, func.code)).add(octet(11))
+    count(all.len).add(all)
+}
+
+# --- the file
+
+section = (id, before, parts) -> if parts.len == 0
+    then no_bytes
+    else full_section(id, before, parts)
+
+full_section = (id, before, parts) -> {
+    all = before.add(many(parts))
+    octet(id).add(count(all.len)).add(all)
+}
+
+export file = (state, main) -> {
+    signatures = state.order.change((_, symbol) ->
+        match state.funcs(symbol) {
+            func -> count(shape_at(state, signature(func)))
+            ?    -> no_bytes
+        }
+    )
+    bodies = state.order.change((_, symbol) ->
+        match state.funcs(symbol) {
+            func -> body(state, func)
+            ?    -> no_bytes
+        }
+    )
+    texts = in_order(state.texts).change((_, words) ->
+        name(words)
+    )
+    globals =
+        in_order(state.globals).change((_, _) -> octets((
+            0 = 110
+            1 = 1
+            2 = 208
+            3 = 113
+            4 = 11
+        )))
+    types = in_order(state.shapes).change((_, shape) ->
+        written(state, shape)
+    )
+    imports = in_order(state.outside).change((_, symbol) ->
+        imported(state, symbol)
+    )
+    values = in_list(state.values).change((_, symbol) ->
+        count(function_at(state, symbol))
+    )
+    tag = octet(0).add(count(shape_at(state, fail_shape)))
+    together((
+        0 = octets((
+            0 = 0
+            1 = 97
+            2 = 115
+            3 = 109
+            4 = 1
+            5 = 0
+            6 = 0
+            7 = 0
+        ))
+
+        1 = section(1, no_bytes, types)
+        2 = section(2, no_bytes, imports)
+        3 = section(3, no_bytes, signatures)
+        4 = section(13, no_bytes, (0 = tag))
+        5 = section(14, octet(0), texts)
+        6 = section(6, no_bytes, globals)
+        7 = section(7, no_bytes, exports(state, main))
+
+        8 = section(9, no_bytes, if values.len == 0
+            then ()
+            else (0 =
+                octets((0 = 3, 1 = 0)).add(many(values))))
+
+        9 = section(10, no_bytes, bodies)
+    ))
+}
+
+exports = (state, main) -> (
+    0 = exported(
+        state
+        "main"
+        pieces.Top(.file = main, .name = "main")
+    )
+
+    1 = exported(
+        state
+        "bytes.len"
+        pieces.Helper("bytes.len")
+    )
+
+    2 = exported(
+        state
+        "bytes.at"
+        pieces.Helper("bytes.at")
+    )
+
+    3 = name("fail").add(octets((0 = 4, 1 = 0)))
+)
+
+exported = (state, outside, symbol) -> name(outside)
+    .add(octet(0))
+    .add(count(function_at(state, symbol)))
+
+# `terminal.Print!` is `Print` in the module `terminal` outside.
+imported = (state, symbol) -> match symbol {
+    pieces.Outside(of) -> {
+        parts = of.file.split("/")
+        file = parts(1) or of.file
+        name(file)
+            .add(name(of.name))
+            .add(octet(0))
+            .add(count(
+                shape_at(state, outside_shape(state, of))
+            ))
+    }
+
+    ... -> no_bytes
+}
+
+outside_shape = (state, of) ->
+    match emit.signature_in(state.program, of) {
+        found -> pieces.Takes(
+            .takes = emit.outside_takes(found)
+            .gives = emit.outside_gives(found)
+        )
+
+        ? -> fail_shape
+    }

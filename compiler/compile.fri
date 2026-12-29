@@ -1,0 +1,40 @@
+# The compiler: writes `NAME.wasm` for the program in `NAME.fri`.
+# The name comes as a line of input.
+from file import Write_bytes!
+from input import Line!
+from link import link
+from program import load
+from terminal import Print!
+from write import file
+
+export main = () -> match compiled!() {
+    done -> Print!(done)
+    why? -> Print!("error: {why}")
+}
+
+compiled = () -> {
+    path = Line!()?
+    parts = path.split("/")
+    name = parts(parts.len - 1) or path
+    folder = parts.keep(parts.len - 1).join("/")
+    all = load!(
+        if folder == "" then "" else "{folder}/"
+        name
+    )?
+    state = link(all, name)
+    if state.problems.len > 0
+        then fail(problems(all, state.problems))?
+    bytes = file(state, name)
+    Write_bytes!("{name}.wasm", bytes)?
+    "{name}.wasm: {bytes.len} bytes"
+}
+
+fail = why -> why?
+
+problems = (all, found) -> {
+    lines = found.change((_, why) -> {
+        name = all.order(why.span.file) or "?"
+        "{name}.fri {why.span.start}: {why.says}"
+    })
+    lines.join("\n")
+}

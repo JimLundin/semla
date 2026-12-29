@@ -1,0 +1,411 @@
+# What the compiler puts into each program that uses it. It is
+# written in Rostfri as far as that goes. The effects here are no
+# effects: `library/runtime.fri` alone can ask what is written in
+# wasm by hand, in `compiler/helpers.fri`.
+#
+# What is built in has the name of what it is for in front:
+# `texts_split` is `split` of a text.
+
+# How a map is held: a tree in the order of the keys. A new map
+# shares nearly all of it with the old one. This type has to be
+# the first one, so that `Empty` is `()`.
+Tree: {
+    Empty
+    Node(
+        .item  -> Int
+        .key   -> Int
+        .left  -> Tree
+        .right -> Tree
+        .size  -> Int
+    )
+}
+
+size = tree -> match tree {
+    Empty   -> 0
+    Node(n) -> n.size
+    ...     -> 0 - 1
+}
+
+node = (left, key, item, right) -> Node(
+    .item  = item
+    .key   = key
+    .left  = left
+    .right = right
+    .size  = size(left) + size(right) + 1
+)
+
+# One side may have three times as many rows as the other.
+# With more than that, a row from there comes to the top.
+balanced = (left, key, item, right) -> {
+    a = size(left)
+    b = size(right)
+    match a + b < 2 {
+        _ -> node(left, key, item, right)
+
+        ? -> match b > a * 3 {
+            _ -> from_right(left, key, item, right)
+
+            ? -> match a > b * 3 {
+                _ -> from_left(left, key, item, right)
+                ? -> node(left, key, item, right)
+            }
+        }
+    }
+}
+
+from_right = (left, key, item, right) -> match right {
+    Empty -> node(left, key, item, right)
+
+    Node(r) -> match r.left {
+        Node(m) -> if m.size < size(r.right) * 2
+            then node(
+                node(left, key, item, r.left)
+                r.key
+                r.item
+                r.right
+            )
+            else node(
+                node(left, key, item, m.left)
+                m.key
+                m.item
+                node(m.right, r.key, r.item, r.right)
+            )
+
+        Empty -> node(
+            node(left, key, item, Empty)
+            r.key
+            r.item
+            r.right
+        )
+    }
+}
+
+from_left = (left, key, item, right) -> match left {
+    Empty -> node(left, key, item, right)
+
+    Node(l) -> match l.right {
+        Node(m) -> if m.size < size(l.left) * 2
+            then node(
+                l.left
+                l.key
+                l.item
+                node(l.right, key, item, right)
+            )
+            else node(
+                node(l.left, l.key, l.item, m.left)
+                m.key
+                m.item
+                node(m.right, key, item, right)
+            )
+
+        Empty -> node(
+            l.left
+            l.key
+            l.item
+            node(Empty, key, item, right)
+        )
+    }
+}
+
+put = (tree, key, item) -> match tree {
+    Empty -> node(Empty, key, item, Empty)
+
+    Node(n) -> {
+        order = Order!(key, n.key)
+        match order {
+            0 -> node(n.left, key, item, n.right)
+
+            ... -> if order < 0
+                then balanced(
+                    put(n.left, key, item)
+                    n.key
+                    n.item
+                    n.right
+                )
+                else balanced(
+                    n.left
+                    n.key
+                    n.item
+                    put(n.right, key, item)
+                )
+        }
+    }
+}
+
+# the part of the tree with this key at its top
+find = (tree, key) -> match tree {
+    Empty -> Empty
+
+    Node(n) -> {
+        order = Order!(key, n.key)
+        match order {
+            0 -> tree
+
+            ... -> if order < 0
+                then find(n.left, key)
+                else find(n.right, key)
+        }
+    }
+}
+
+remove = (tree, key) -> match tree {
+    Empty -> Empty
+
+    Node(n) -> {
+        order = Order!(key, n.key)
+        match order {
+            0 -> together(n.left, n.right)
+
+            ... -> if order < 0
+                then balanced(
+                    remove(n.left, key)
+                    n.key
+                    n.item
+                    n.right
+                )
+                else balanced(
+                    n.left
+                    n.key
+                    n.item
+                    remove(n.right, key)
+                )
+        }
+    }
+}
+
+# All keys on the left come before those on the right.
+together = (left, right) -> match right {
+    Empty -> left
+
+    Node(r) -> {
+        row = first(r.left, r.key, r.item, r.right)
+        balanced(left, row.key, row.value, row.rest)
+    }
+}
+
+# the first row of a node, and all others
+first = (left, key, item, right) -> match left {
+    Empty -> (.key = key, .rest = right, .value = item)
+
+    Node(l) -> {
+        row = first(l.left, l.key, l.item, l.right)
+        (
+            .key   = row.key
+            .rest  = balanced(row.rest, key, item, right)
+            .value = row.value
+        )
+    }
+}
+
+# Rows of `more` win.
+join = (tree, more) -> match more {
+    Empty -> tree
+
+    Node(m) -> {
+        before = join(tree, m.left)
+        now = put(before, m.key, m.item)
+        join(now, m.right)
+    }
+}
+
+# --- what every map has
+
+maps_take = tree -> match tree {
+    Empty   -> ?
+    Node(n) -> first(n.left, n.key, n.item, n.right)
+}
+
+maps_put = (tree, key, item) -> put(tree, key, item)
+maps_remove = (tree, key) -> remove(tree, key)
+maps_len = tree -> size(tree)
+
+# what a map has for a key
+look = (tree, key) -> match tree {
+    Empty -> ?
+
+    Node(n) -> {
+        order = Order!(key, n.key)
+        match order {
+            0 -> n.item
+
+            ... -> look(
+                if order < 0 then n.left else n.right
+                key
+            )?
+        }
+    }
+}
+
+order_maps = (a, b) -> match a {
+    Empty -> if size(b) == 0 then 0 else 0 - 1
+
+    ... -> match b {
+        Empty -> 1
+
+        ... -> {
+            x = maps_take(a)?
+            y = maps_take(b)?
+            order_rows(x, y)
+        }
+    }
+}
+
+order_rows = (x, y) -> {
+    keys = Order!(x.key, y.key)
+    items = if keys == 0
+        then Order!(x.value, y.value)
+        else keys
+    if items == 0 then order_maps(x.rest, y.rest) else items
+}
+
+# --- texts
+
+texts_len = text -> Signs!(text)
+
+texts_code = text -> if Units!(text) == 0
+    then "an empty text has no first sign"?
+    else First!(text)
+
+texts_bytes = text -> Octets!(text)
+
+# where the mark starts, or -1
+where = (text, mark, at, size, last) -> if at > last
+    then 0 - 1
+    else where_from(text, mark, at, size, last)
+
+where_from = (
+    text
+    mark
+    at
+    size
+    last
+) -> if Part!(text, at, at + size) == mark
+    then at
+    else where(text, mark, at + 1, size, last)
+
+found = (text, mark, at) -> {
+    size = Units!(mark)
+    where(text, mark, at, size, Units!(text) - size)
+}
+
+texts_contains = (text, part) -> if found(text, part, 0) < 0
+    then ?
+    else ()
+
+# Between all signs there is nothing, so a split without a mark
+# would never end.
+texts_split = (text, mark) -> {
+    assert(Units!(mark) > 0)
+    split(text, mark, 0, ())
+}
+
+split = (text, mark, start, parts) -> {
+    at = found(text, mark, start)
+    if at < 0
+        then put(
+            parts
+            size(parts)
+            Part!(text, start, Units!(text))
+        )
+        else split(
+            text
+            mark
+            at + Units!(mark)
+            put(parts, size(parts), Part!(text, start, at))
+        )
+}
+
+texts_chars = text -> chars(text, 0, Units!(text), ())
+
+# A large sign takes two units.
+chars = (text, at, stop, signs) -> if at >= stop
+    then signs
+    else one_sign(text, at, stop, signs)
+
+one_sign = (text, at, stop, signs) -> {
+    unit = Unit!(text, at)
+    next = if unit >= 55296 and unit < 56320
+        then at + 2
+        else at + 1
+    all = put(signs, size(signs), Part!(text, at, next))
+    chars(text, next, stop, all)
+}
+
+texts_to_int = text -> {
+    stop = Units!(text)
+    start = if stop > 0
+        then minus(Unit!(text, 0))
+        else 0
+    if stop == start then no_int(text)?
+    # counting down also reaches the smallest number that there is
+    below = digits_from(text, start, stop, 0)?
+    if start == 1 then below else 0 - below
+}
+
+minus = unit -> if unit == 45 then 1 else 0
+
+no_int = text -> "\"{text}\" is not a whole number"?
+
+digits_from = (text, at, stop, total) -> if at >= stop
+    then total
+    else digits_from(
+        text
+        at + 1
+        stop
+        total * 10 - digit(text, Unit!(text, at) - 48)?
+    )?
+
+digit = (text, n) -> if n >= 0 and n < 10
+    then n
+    else no_int(text)?
+
+# --- numbers
+
+numbers_abs = n -> if n < 0 then 0 - n else n
+numbers_round = n -> n
+
+numbers_char = n -> if n >= 0
+    and n < 55296
+    or n >= 57344
+    and n < 1114112
+    then Sign_of!(n)
+    else "no sign has the number {n}"?
+
+numbers_byte = n -> if n >= 0 and n < 256
+    then Octet!(n)
+    else "a byte is a whole number from 0 to 255"?
+
+# a number as a text
+show = n -> if n < 0 then "-{digits(0 - n)}" else digits(n)
+
+digits = n -> if n < 10
+    then Sign_of!(48 + n)
+    else "{digits(n // 10)}{digits(n % 10)}"
+
+# --- bytes
+
+bytes_len = bytes -> Octets_len!(bytes)
+bytes_add = (bytes, more) -> Octets_add!(bytes, more)
+
+bytes_to_text = bytes ->
+    Text_from!(bytes, "these bytes are no text")
+
+look_in_bytes = (bytes, at) -> if at >= 0
+    and at < Octets_len!(bytes)
+    then Octet_at!(bytes, at)
+    else ?
+
+order_bytes = (a, b) -> order_from(a, b, 0)
+
+order_from = (a, b, at) -> {
+    first = Octets_len!(a)
+    second = Octets_len!(b)
+    if at < first and at < second
+        then order_one(a, b, at)
+        else Order!(first, second)
+}
+
+order_one = (a, b, at) -> {
+    order = Order!(Octet_at!(a, at), Octet_at!(b, at))
+    if order == 0 then order_from(a, b, at + 1) else order
+}

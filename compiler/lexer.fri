@@ -82,9 +82,9 @@ export Lexed: (
 
 # What stands before the first token and after the last one.
 no_token = Token(
-    .kind = Comma
-    .span = Span(.file = 0, .start = 0, .stop = 0)
-    .first = No
+    .kind   = Comma
+    .span   = Span(.file = 0, .start = 0, .stop = 0)
+    .first  = No
     .column = 0
 )
 

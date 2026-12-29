@@ -24,8 +24,16 @@ const bytes_of = (bytes) => {
   return Uint8Array.from({ length: count(bytes) }, (_, place) => at(bytes, place));
 };
 
+let lines;
+function next_line() {
+  lines ??= readFileSync(0, "utf8").split("\n");
+  if (lines.length < 2) throw new Error("there are no more lines");
+  return lines.shift();
+}
+
 const world = {
   terminal: { Print: (value) => console.log(String(value)) },
+  input: { Line: or_fail(next_line) },
   file: {
     Read: or_fail((name) => readFileSync(name, "utf8")),
     Write: or_fail((name, text) => writeFileSync(name, text)),
