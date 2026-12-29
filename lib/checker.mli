@@ -23,5 +23,6 @@ val own_keys : State.checker -> int -> (State.key * Syntax.item) list
     [.sell = drink -> ..]. *)
 val inner_function : State.checker -> State.key -> State.key option
 
-(** Works out the whole program, and gives the places where the work starts. *)
-val everything : Program.t -> State.checker * State.key list
+(** Works out the whole program, and gives the places where the work starts. With [~only_main] it looks only at what
+    [main] leads to, which is faster but leaves mistakes elsewhere out. *)
+val everything : ?only_main:bool -> Program.t -> State.checker * State.key list

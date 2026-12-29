@@ -1,0 +1,2534 @@
+# Builds the tree of a file, with one function for each rule of
+# the grammar.
+import lexer
+import syntax
+from layout import arrange, End, Next, Of
+from memory import Load!, New!, Save!
+from reader import advance, ahead, bang, bracketed, capital,
+    comes, deeper, eat, gives_after_brackets, here, is, is_at,
+    is_capital, is_name, is_new_line, is_path, label_name,
+    last_token, name, need, old_mark, partner, path, path_length,
+    piece, question_mark, since, skip, start_of, unexpected,
+    wrong
+from source import Answer, Maybe, No, None, Problem, Some,
+    Source, Span, Yes
+
+add = (list, item) -> list.put(list.len, item)
+
+# --- types
+
+# What stands between the brackets of a type.
+Inner: {
+    Labelled(syntax.Label)
+    Keyed(syntax.Row)
+    Open_row(syntax.Type)
+    # `...Person`
+    Takes_in(syntax.Type)
+    Filled(syntax.Fill)
+    Only(syntax.Type)
+}
+
+plain_type = (p, start, is) ->
+    syntax.Type(.span = since!(p, start), .is = is)
+
+type = p -> deeper!(p, () -> type_inside!(p)?)?
+
+type_inside = p -> {
+    start = here!(p)
+    if is!(p, lexer.Open_round) and gives_after_brackets!(p)
+        then chain!(p, start, inputs_of_type!(p)?)?
+        else type_or_chain!(p, start)?
+}
+
+type_or_chain = (p, start) -> {
+    first = simple!(p)?
+    if is!(p, lexer.Question) and is_at!(p, 1, lexer.Gives)
+        then wrong(
+            here!(p)
+            "no arrow stands before this `?`"
+            "a `?` stands after what an arrow gives, as in `Int -> String ? -> Int`"
+        )?
+    if is!(p, lexer.Gives)
+        then chain!(p, start, (0 = first))?
+        else first
+}
+
+is_only = inner -> match inner { Only(_) -> (), ... -> ? }
+
+has_only = all ->
+    all.pick((_, one) -> is_only(one)?).len > 0?
+
+# What stands in brackets before an arrow.
+inputs_of_type = p -> {
+    start = here!(p)
+    all =
+        bracketed!(p, lexer.Close_round, () -> inner!(p)?)?
+    match all.len {
+        0 -> ()
+
+        ... -> if all.len > 1 and has_only(all)
+            then all.change((_, one) -> only_type(one)?)?
+            else (0 = in_brackets!(p, start, all)?)
+    }
+}
+
+only_type = inner -> match inner {
+    Only(type) -> type
+
+    ... -> wrong(
+        place_of(inner)
+        "a function takes either types or one product"
+        "put the product in `( )` of its own, `((.x -> Int), String) -> Int`"
+    )?
+}
+
+place_of = inner -> match inner {
+    Labelled(label) -> label.name.span
+    Keyed(row)      -> row.key.span
+    Open_row(type)  -> type.span
+    Takes_in(type)  -> type.span
+    Filled(fill)    -> fill.name.span
+    Only(type)      -> type.span
+}
+
+# A product, or one type with brackets around it.
+in_brackets = (p, start, all) -> {
+    found = in_all!(p, start, all)?
+    match found.fills(0) {
+        fill -> wrong(
+            fill.name.span
+            "only a type with a name can fill in a label"
+            "write it right after `Name:`, at the top of a file"
+        )?
+
+        ? -> found.holds
+    }
+}
+
+# The same, with what the type fills in.
+in_all = (p, start, all) -> {
+    span = since!(p, start)
+    fills = all.fold((), (so_far, _, one) -> match one {
+        Filled(fill) -> add(so_far, fill)
+        ...          -> so_far
+    })
+    alone = match all(0) {
+        one -> if all.len == 1 and is_only(one)
+            then Some(only_type(one)?)
+            else None
+
+        ? -> None
+    }
+    match alone {
+        Some(type) -> (
+            .holds =
+                syntax.Type(.span = span, .is = type.is)
+
+            .fills = ()
+        )
+
+        None -> (
+            .holds =
+                syntax.Type(.span = span, .is = rows(all)?)
+
+            .fills = fills
+        )
+    }
+}
+
+rows = all -> {
+    all.each((_, one) -> match one {
+        Only(type) -> refuse_type(type)?
+        ...        -> ()
+    })?
+    labels = all.fold((), (so_far, _, one) -> match one {
+        Labelled(label) -> add(so_far, label)
+        ...             -> so_far
+    })
+    written = all.fold((), (so_far, _, one) -> match one {
+        Keyed(row) -> add(so_far, row)
+        ...        -> so_far
+    })
+    open = all.fold((), (so_far, _, one) -> match one {
+        Open_row(type) -> add(so_far, type)
+        ...            -> so_far
+    })
+    taken = all.fold((), (so_far, _, one) -> match one {
+        Takes_in(type) -> add(so_far, type)
+        ...            -> so_far
+    })
+    match open(1) {
+        second -> wrong(
+            second.span
+            "a type has one row for any other key at most"
+            "more of them aren't built"
+        )?
+
+        ? -> if written.len + open.len + taken.len == 0
+            then syntax.Product(labels)
+            else syntax.Rows(
+                .labels  = labels
+                .written = written
+                .open    = first_of(open)
+                .puts_in = taken
+            )
+    }
+}
+
+first_of = list -> match list(0) {
+    one -> Some(one)
+    ?   -> None
+}
+
+refuse_type = type -> match type.is {
+    syntax.Mapping(_) -> wrong(
+        type.span
+        "a row for any other key starts with `...`"
+        "write `...String -> Int ?`, for example"
+    )?
+
+    ... -> wrong(
+        type.span
+        "every part of a product has a label"
+        "write `.name -> String`, for example"
+    )?
+}
+
+refuse_brackets = (p, type) -> match type.is {
+    syntax.Mapping(_) -> {
+        inside = p.source.slice(
+            type.span.start + 1
+            type.span.stop - 1
+        )
+        wrong(
+            type.span
+            "a map or a function needs no brackets here"
+            "write `{inside}`"
+        )?
+    }
+
+    ... -> ()
+}
+
+# For a type that was just read: only those around all of it are
+# too many.
+no_brackets = (p, type) -> if closed_from!(p, type.span)
+    then refuse_brackets(p, type)?
+
+# Whether the last token closes a bracket that opened where this
+# place starts.
+closed_from = (p, span) -> {
+    last = Load!(p.last)
+    opener = p.layout.partners(last) or -1
+    if p.lexed.token(last).kind == lexer.Close_round
+        and p.lexed.token(opener).span.start == span.start
+        then ()
+        else ?
+}
+
+inner = p -> {
+    start = here!(p)
+    match is!(p, lexer.Dot) or is!(p, lexer.Private) {
+        _ -> labelled!(p)?
+
+        ? -> match at_literal!(p) {
+            _ -> Keyed(written_row!(p)?)
+
+            ? -> match eat!(p, lexer.Rest) {
+                _ -> after_rest!(p, start)?
+                ? -> only!(p, start)?
+            }
+        }
+    }
+}
+
+only = (p, start) -> {
+    match ahead!(p, 0) {
+        Of(lexer.Name(name)) ->
+            refuse_name!(p, start, name)?
+
+        ... -> ()
+    }
+    Only(type!(p)?)
+}
+
+refuse_name = (p, start, name) -> match ahead!(p, 1) {
+    Of(lexer.Is)
+        | Of(lexer.Gives)
+        | Of(lexer.Colon)
+        | Of(lexer.Open_round)
+        | Next ->
+            wrong(
+                start
+                "a label starts with a dot"
+                "write `.{name}`"
+            )?
+
+    Of(lexer.Dot) -> if not is_capital!(p, 2)
+        then wrong(
+            start
+            "nothing stands in front of the dot here"
+            "write `.sell = drink -> ..`, where `.name` and `this` are about the value itself"
+        )?
+
+    ... -> ()
+}
+
+# What stands after `...` in a type: a row for any other key, or
+# a type whose rows it takes in.
+after_rest = (p, start) -> {
+    if is_name!(p, 0) and is_at!(p, 1, lexer.Colon)
+        then wrong(
+            since!(p, start)
+            "a row for any other key has no name in a type"
+            "write `...String -> Int ?`, for example"
+        )?
+    match is!(p, lexer.Open_round) {
+        _ -> after_rest_round!(p, start)?
+
+        ? -> if is!(p, lexer.Open_curly)
+            and not gives_after_brackets!(p)
+            then Takes_in(choices!(p)?)
+            else after_rest_type!(p)?
+    }
+}
+
+after_rest_type = p -> {
+    first = here!(p)
+    type = simple!(p)?
+    if is!(p, lexer.Gives)
+        then Open_row(chain!(p, first, (0 = type))?)
+        else Takes_in(type)
+}
+
+after_rest_round = (p, start) -> {
+    first = here!(p)
+    takes = if gives_after_brackets!(p)
+        then inputs_of_type!(p)?
+        else (0 = simple!(p)?)
+    if is!(p, lexer.Gives)
+        then Open_row(chain!(p, first, takes)?)
+        else row_in_brackets!(p, start, takes)?
+}
+
+row_in_brackets = (p, start, takes) -> {
+    takes.each!((_, type) -> match type.is {
+        syntax.Mapping(_) -> refuse_brackets(p, type)?
+        ...               -> ()
+    })?
+    wrong(
+        since!(p, start)
+        "a type with a name stands after `...`"
+        "or a row, `...String -> Int ?`"
+    )?
+}
+
+# Whether a number or a text comes that is written out.
+at_literal = p -> match ahead!(p, 0) {
+    Of(lexer.Digits(_))
+        | Of(lexer.Text)
+        | Of(lexer.Minus) ->
+            ()
+
+    ... -> ?
+}
+
+written_row = p -> {
+    key = written_key!(p)?
+    gives_in_type!(p)?
+    gives = type!(p)?
+    no_brackets!(p, gives)?
+    if is!(p, lexer.Question)
+        then wrong(
+            here!(p)
+            "a key that is written out is always there, so asking for it can't fail"
+            "leave the `?` out, or the whole row if the key may be missing"
+        )?
+    if is!(p, lexer.Bang)
+        then unexpected!(p, "the next row")?
+    syntax.Row(.key = key, .type = gives)
+}
+
+gives_in_type = p -> {
+    if is!(p, lexer.Is)
+        then wrong(
+            here!(p)
+            "a type has `->` after a key"
+            "write `\"tea\" -> Int`; `=` stands in a value"
+        )?
+    _ = need!(p, lexer.Gives, "`->`")?
+    ()
+}
+
+# A number or a text in front of `->` or `=`.
+written_key = p -> {
+    start = here!(p)
+    match literal!(p, "a key")? {
+        Written_amount(n) ->
+            make!(p, start, syntax.Amount(n))
+
+        Written_text(text) -> make!(
+            p
+            start
+            syntax.Text(
+                if text == ""
+                    then ()
+                    else (0 = syntax.Plain(text))
+            )
+        )
+    }
+}
+
+# `.size -> Size = Small`, or `.price = ..`, which the type fills
+# in.
+labelled = p -> {
+    is_private = answer_if_eaten!(p, lexer.Private)
+    name = label_name!(p)?
+    match ahead!(p, 0) {
+        Of(lexer.Is) -> Filled(syntax.Fill(
+            .name       = name
+            .is_private = is_private
+            .value      = filled!(p, name)?
+        ))
+
+        Of(lexer.Gives) -> {
+            skip!(p)
+            Labelled(kept_label!(p, name, is_private)?)
+        }
+
+        Of(lexer.Open_round) | Of(lexer.Bang) -> wrong(
+            here!(p)
+            "a label that the type fills in has only `=` after its name"
+            "write `.{name.name} = ..`, or `.{name.name} = n -> ..` if it takes something"
+        )?
+
+        Of(lexer.Colon) -> wrong(
+            here!(p)
+            "a label has `->` before its type"
+            "write `.size -> Size`"
+        )?
+
+        ... -> unexpected!(
+            p
+            "`->` and a type, or `=` and a value"
+        )?
+    }
+}
+
+answer_if_eaten = (p, kind) -> if eat!(p, kind)
+    then Yes
+    else No
+
+kept_label = (p, name, is_private) -> {
+    type = type!(p)?
+    no_brackets!(p, type)?
+    if is!(p, lexer.Question)
+        then wrong(
+            here!(p)
+            "a label is always there, so asking for it can't fail"
+            "for a label that may hold nothing, make a type with that as a choice"
+        )?
+    default = if eat!(p, lexer.Is)
+        then Some(expression!(p)?)
+        else None
+    syntax.Label(
+        .name       = name
+        .type       = type
+        .default    = default
+        .is_private = is_private
+    )
+}
+
+# The value of `.price = ..`, as a function that gets `this`.
+filled = (p, name) -> {
+    at = here!(p)
+    skip!(p)
+    body = braces_or_expression!(p)?
+    whole = syntax.Name(.name = "this", .span = name.span)
+    takes = syntax.Pattern(
+        .span  = name.span
+        .takes = syntax.Named_as(whole)
+    )
+    function =
+        syntax.Function(.takes = (0 = takes), .body = body)
+    make!(p, at, function)
+}
+
+# A type without an arrow of its own.
+simple = p -> {
+    start = here!(p)
+    match ahead!(p, 0) {
+        Of(lexer.Open_round) -> {
+            all = bracketed!(p, lexer.Close_round, () ->
+                inner!(p)?
+            )?
+            in_brackets!(p, start, all)?
+        }
+
+        Of(lexer.Open_curly) -> either!(p, start)?
+        ...                  -> named_type!(p, start)?
+    }
+}
+
+either = (p, start) -> {
+    types = bracketed!(p, lexer.Close_curly, () ->
+        one_of!(p)?
+    )?
+    match types.len {
+        0 -> wrong(
+            since!(p, start)
+            "these braces say no type"
+            ""
+        )?
+
+        1 -> plain_type!(
+            p
+            start
+            types.fold(syntax.Whole, (_, _, one) -> one.is)
+        )
+
+        ... -> plain_type!(p, start, syntax.Either(types))
+    }
+}
+
+one_of = p -> {
+    if is!(p, lexer.Rest)
+        then wrong(
+            here!(p)
+            "`...` stands only where a type with a name is written"
+            "write it right after `Name:`"
+        )?
+    type!(p)?
+}
+
+named_type = (p, start) -> {
+    path = path!(p, "a type")?
+    inputs = if is!(p, lexer.Open_round)
+        then bracketed!(p, lexer.Close_round, () ->
+            type!(p)?
+        )?
+        else ()
+    if is!(p, lexer.Less) and not is_at!(p, 1, lexer.Minus)
+        then wrong(
+            here!(p)
+            "what a type is for stands in `( )`"
+            "write `Change(Item)`"
+        )?
+    is = match own_type(path) {
+        found -> if inputs.len > 0
+            then wrong(
+                since!(p, start)
+                "`{path.name.name}` takes no types"
+                ""
+            )?
+            else found
+
+        ? -> syntax.Named(.path = path, .inputs = inputs)
+    }
+    plain_type!(p, start, is)
+}
+
+# A type of the language itself.
+own_type = path -> if path.file == None
+    then of_language(path.name.name)?
+    else ?
+
+of_language = name -> match name {
+    "Int"    -> syntax.Whole
+    "Number" -> syntax.Exact
+    "String" -> syntax.Words
+    "Bytes"  -> syntax.Octets
+    ...      -> ?
+}
+
+# What comes after the inputs of a function: each arrow has what
+# it gives, and then its own `?` and `!`.
+chain = (p, start, takes) -> {
+    gives_in_type!(p)?
+    first = here!(p)
+    next = after_arrow!(p, first)?
+    fails = if is!(p, lexer.Question)
+        then Some(reason!(p)?)
+        else None
+    reaches = if eat!(p, lexer.Bang)
+        then effects!(p, ())?
+        else ()
+    if reaches.len > 0 and is!(p, lexer.Question)
+        then wrong(
+            here!(p)
+            "the `?` stands before the `!`"
+            "write `Int -> String ? No ! Ask`"
+        )?
+    gives = if is!(p, lexer.Gives)
+        then chain!(p, first, next)?
+        else only_one!(p, first, next)?
+    signature = syntax.Signature(
+        .takes   = takes
+        .gives   = gives
+        .fails   = fails
+        .reaches = reaches
+    )
+    plain_type!(p, start, syntax.Mapping(signature))
+}
+
+after_arrow = (p, first) -> if is!(p, lexer.Open_round)
+    then after_arrow_round!(p, first)?
+    else (0 = simple!(p)?)
+
+after_arrow_round =
+    (p, first) -> if gives_after_brackets!(p)
+        then inputs_of_type!(p)?
+        else several_or_one!(p, first)?
+
+several_or_one = (p, first) -> {
+    all =
+        bracketed!(p, lexer.Close_round, () -> inner!(p)?)?
+    if all.len > 1
+        and all
+        .pick((_, one) -> is_only(one)?)
+        .len == all.len
+        then all.change((_, one) -> only_type(one)?)?
+        else (0 = in_brackets!(p, first, all)?)
+}
+
+only_one = (p, first, next) -> match next(0) {
+    one -> if next.len == 1
+        then checked(p, one)?
+        else several!(p, first)?
+
+    ? -> several!(p, first)?
+}
+
+checked = (p, type) -> {
+    refuse_brackets(p, type)?
+    type
+}
+
+several = (p, first) -> wrong(
+    since!(p, first)
+    "an arrow gives one value"
+    "several have labels, `(.x -> Int, .y -> Int)`"
+)?
+
+has_reason = p -> (
+    is!(p, lexer.Open_round)
+        or is!(p, lexer.Open_curly)
+        or is_path!(p)
+)?
+
+reason = p -> {
+    mark = advance!(p)
+    if has_reason!(p)
+        then written_reason!(p)?
+        else syntax.Type(
+            .span = mark.span
+            .is   = syntax.Product(())
+        )
+}
+
+written_reason = p -> {
+    reason = simple!(p)?
+    if is!(p, lexer.Question)
+        then wrong(
+            here!(p)
+            "this arrow has its `?` already"
+            "several reasons are one type, `? {{ No, Late }}`"
+        )?
+    reason
+}
+
+effects = (p, found) -> {
+    all = add(found, path!(p, "an effect, such as `Read`")?)
+    if eat!(p, lexer.Ampersand)
+        then effects!(p, all)?
+        else all
+}
+
+One_choice: { Own(syntax.Choice), Taken(syntax.Type) }
+
+choice_of = p -> {
+    start = here!(p)
+    match eat!(p, lexer.Rest) {
+        _ -> Taken(taken_choices!(p, start)?)
+        ? -> Own(own_choice!(p)?)
+    }
+}
+
+taken_choices = (p, start) -> {
+    type = simple!(p)?
+    match type.is {
+        syntax.Named(_) -> type
+
+        syntax.Either(_) -> wrong(
+            since!(p, start)
+            "these choices need no `...` and braces"
+            "write them out"
+        )?
+
+        ... -> wrong(
+            since!(p, start)
+            "only a type with choices can stand after `...` here"
+            ""
+        )?
+    }
+}
+
+own_choice = p -> {
+    match ahead!(p, 0) {
+        Of(lexer.Capital(word)) -> match of_language(word) {
+            _ -> wrong(
+                here!(p)
+                "a choice is a new name, and this is a type"
+                "give it a name, as in `Text({word})`"
+            )?
+
+            ? -> ()
+        }
+
+        Of(lexer.Open_round) -> wrong(
+            here!(p)
+            "a choice is a new name"
+            "write `Name(.x -> Int)`, for example"
+        )?
+
+        ... -> ()
+    }
+    name = capital!(
+        p
+        "a choice, which starts with a capital"
+    )?
+    holds = if is!(p, lexer.Open_round)
+        then Some(held_by_choice!(p)?)
+        else None
+    syntax.Choice(.name = name, .holds = holds)
+}
+
+holds_nothing = type -> match type.is {
+    syntax.Product(labels) -> labels.len == 0?
+    ...                    -> ?
+}
+
+held_by_choice = p -> {
+    first = here!(p)
+    all =
+        bracketed!(p, lexer.Close_round, () -> inner!(p)?)?
+    holds = in_brackets!(p, first, all)?
+    if holds_nothing(holds)
+        then wrong(
+            holds.span
+            "a choice that holds nothing has no brackets"
+            ""
+        )?
+    holds
+}
+
+# `{ Small, Large }`, the choices of a new type.
+choices = p -> {
+    start = here!(p)
+    all = bracketed!(p, lexer.Close_curly, () ->
+        choice_of!(p)?
+    )?
+    if all.len == 0
+        then wrong(
+            since!(p, start)
+            "a type needs a choice"
+            ""
+        )?
+    own = all.fold((), (so_far, _, one) -> match one {
+        Own(choice) -> add(so_far, choice)
+        Taken(_)    -> so_far
+    })
+    taken = all.fold((), (so_far, _, one) -> match one {
+        Own(_)      -> so_far
+        Taken(type) -> add(so_far, type)
+    })
+    plain_type!(
+        p
+        start
+        syntax.Choices(.own = own, .puts_in = taken)
+    )
+}
+
+# --- numbers and texts that are written out
+
+Written: { Written_amount(String), Written_text(String) }
+
+literal = (p, wanted) -> match ahead!(p, 0) {
+    Of(lexer.Digits(n)) -> {
+        skip!(p)
+        Written_amount(short(n))
+    }
+
+    Of(lexer.Minus) -> {
+        skip!(p)
+        match ahead!(p, 0) {
+            Of(lexer.Digits(n)) -> {
+                skip!(p)
+                Written_amount(negated(short(n)))
+            }
+
+            ... -> unexpected!(p, "a number")?
+        }
+    }
+
+    Of(lexer.Text) -> {
+        span = here!(p)
+        skip!(p)
+        Written_text(plain_text!(p, span)?)
+    }
+
+    ... -> unexpected!(p, wanted)?
+}
+
+plain_text = (p, span) -> {
+    pieces = text_pieces!(p, span)?
+    refuse = () -> wrong(
+        span
+        "a pattern can't have values in a text"
+        "a real brace is written twice, `{{{{`"
+    )?
+    match pieces.len {
+        0 -> ""
+
+        1 -> match pieces(0) {
+            syntax.Plain(text) -> text
+            ...                -> refuse()?
+            ?                  -> ""
+        }
+
+        ... -> refuse()?
+    }
+}
+
+# A number without zeros that say nothing.
+short = digits -> match digits.cut(".") {
+    both -> {
+        whole = without_first(both.before.bytes, 0)
+        rest =
+            without_last(both.after.bytes, both.after.len)
+        if rest == "" then whole else "{whole}.{rest}"
+    }
+
+    ? -> without_first(digits.bytes, 0)
+}
+
+without_first = (digits, at) -> if digits(at) or 0 == 48
+    and at + 1 < digits.len
+    then without_first(digits, at + 1)
+    else between(digits, at, digits.len, "")
+
+without_last = (digits, count) -> match count {
+    0 -> ""
+
+    ... -> if digits(count - 1) or 0 == 48
+        then without_last(digits, count - 1)
+        else between(digits, 0, count, "")
+}
+
+between = (digits, at, stop, so_far) -> if at == stop
+    then so_far
+    else between(
+        digits
+        at + 1
+        stop
+        "{so_far}{digit(digits, at)}"
+    )
+
+digit = (digits, at) -> {
+    byte = digits(at) or 48
+    byte.char or ""
+}
+
+negated = n -> match n {
+    "0" -> "0"
+
+    ... -> match n.cut("-") {
+        both -> both.after
+        ?    -> "-{n}"
+    }
+}
+
+# The parts of a text, with the values in its braces.
+text_pieces = (p, span) ->
+    pieces!(p, span.start + 1, span.stop - 1, "", ())?
+
+pieces = (p, at, stop, before, found) -> {
+    end = plain_end(p.source, at, stop)
+    plain = "{before}{p.source.slice(at, end)}"
+    if end == stop
+        then flush(found, plain)
+        else special!(p, end, stop, plain, found)?
+}
+
+plain_end = (source, at, stop) -> if at >= stop
+    then stop
+    else match source.sign(at) {
+        "\\" | "{{" | "}}" -> at
+        ... -> plain_end(source, at + 1, stop)
+    }
+
+flush = (found, plain) -> if plain == ""
+    then found
+    else add(found, syntax.Plain(plain))
+
+# One of the signs that mean something in a text.
+special = (p, at, stop, plain, found) -> {
+    next = if at + 1 < stop
+        then p.source.sign(at + 1)
+        else ""
+    match p.source.sign(at) {
+        "\\" -> {
+            sign = escaped(p, at)?
+            pieces!(
+                p
+                at + 2
+                stop
+                "{plain}{sign}"
+                found
+            )?
+        }
+
+        "{{" -> if next == "{{"
+            then pieces!(
+                p
+                at + 2
+                stop
+                "{plain}{{"
+                found
+            )?
+            else hole!(p, at, stop, flush(found, plain))?
+
+        ... -> if next == "}}"
+            then pieces!(
+                p
+                at + 2
+                stop
+                "{plain}}}"
+                found
+            )?
+            else wrong(
+                p.source.span(at, at + 1)
+                "this `}}` closes nothing"
+                "a brace in a text is written twice, `}}}}`"
+            )?
+    }
+}
+
+escaped = (p, at) -> match p.source.sign(at + 1) {
+    "n"  -> "\n"
+    "t"  -> "\t"
+    "\"" -> "\""
+    "\\" -> "\\"
+
+    ... -> wrong(
+        p.source.span(at, at + 2)
+        "this sign has no meaning after `\\`"
+        "`\\n`, `\\t`, `\\\"` and `\\\\` have; `\\\\` writes a single `\\`"
+    )?
+}
+
+# The value in the braces that open at this place.
+hole = (p, at, stop, found) -> {
+    end = hole_end(p, at, at + 1, stop)?
+    piece = syntax.Hole(
+        .value   = hole_value!(p, at + 1, end.last)?
+        .as_data = end.as_data
+    )
+    pieces!(p, end.brace + 1, stop, "", add(found, piece))?
+}
+
+# Where the value ends, and whether it is written as data.
+hole_end = (p, open, at, stop) -> if at >= stop
+    then wrong(
+        p.source.span(open, open + 1)
+        "this `{{` is never closed"
+        "no text in quotes can stand inside `{{ }}`, so give the value a name first; a brace that is only a sign is written twice, `{{{{`"
+    )?
+    else hole_end_at(p, open, at, stop)?
+
+hole_end_at = (p, open, at, stop) -> {
+    sign = p.source.sign(at)
+    match sign {
+        "}}" -> (.last = at, .brace = at, .as_data = No)
+
+        ":" -> if p.source.slice(at, at + 3) == ":?}}"
+            and at + 2 < stop
+            then (
+                .last    = at
+                .brace   = at + 2
+                .as_data = Yes
+            )
+            else hole_end(p, open, at + 1, stop)?
+
+        "\"" | "{{" -> wrong(
+            p.source.span(at, at + 1)
+            "`{sign}` can't stand in the braces of a text"
+            "give the value a name first"
+        )?
+
+        ... -> hole_end(p, open, at + 1, stop)?
+    }
+}
+
+hole_value = (p, start, stop) -> {
+    source = Source(.stop = stop, ...p.source)
+    lexed = lexer.read_from(source, start)?
+    if lexed.tokens.len == 0
+        then wrong(
+            p.source.span(start - 1, stop + 1)
+            "nothing stands in these braces"
+            "a brace in a text is written twice, `{{{{`"
+        )?
+    layout = arrange(source, lexed)?
+    inside = start_of!(
+        source
+        lexed
+        layout
+        "there is `}}`"
+        p.ids
+    )
+    value = expression!(inside)?
+    if ahead!(inside, 0) == End
+        then value
+        else unexpected!(inside, "`}}`")?
+}
+
+# --- patterns
+
+pattern = p -> deeper!(p, () -> pattern_inside!(p)?)?
+
+made_pattern = (p, start, takes) ->
+    syntax.Pattern(.span = since!(p, start), .takes = takes)
+
+pattern_inside = p -> {
+    start = here!(p)
+    match is_path!(p) {
+        _ -> made_of!(p)?
+
+        ? -> match ahead!(p, 0) {
+            Of(lexer.Name(word)) -> {
+                name = name!(p, "a name")?
+                made_pattern!(p, start, if word == "_"
+                    then syntax.Any
+                    else syntax.Named_as(name))
+            }
+
+            Of(lexer.Open_round) -> {
+                takes = slots!(p)?
+                made_pattern!(p, start, takes)
+            }
+
+            ... -> {
+                takes = match literal!(p, "a pattern")? {
+                    Written_amount(n) -> syntax.Is_amount(n)
+
+                    Written_text(text) ->
+                        syntax.Is_text(text)
+                }
+                made_pattern!(p, start, takes)
+            }
+        }
+    }
+}
+
+# `Card(n)`, or `Drink(.size = Small, ...)`. Which of them is a
+# type and which a choice is found out later.
+made_of = p -> {
+    start = here!(p)
+    path = path!(p, "a type or a choice")?
+    holds = if is!(p, lexer.Open_round)
+        then Some(held_by_pattern!(p, start)?)
+        else None
+    choice = syntax.Choice_is(.path = path, .holds = holds)
+    made_pattern!(p, start, choice)
+}
+
+held_by_pattern = (p, start) ->
+    match at_slot!(p, 1)
+        or is_at!(p, 1, lexer.Close_round) {
+            _ -> {
+                first = here!(p)
+                takes = slots!(p)?
+                made_pattern!(p, first, takes)
+            }
+
+            ? -> {
+                all = bracketed!(p, lexer.Close_round, () ->
+                    pattern!(p)?
+                )?
+                only_value!(
+                    p
+                    start
+                    all
+                    "a choice holds one value"
+                    "several values have labels, as in `Point(.x = x, .y = y)`"
+                )?
+            }
+        }
+
+only_value = (p, start, all, says, help) -> match all(0) {
+    one -> if all.len == 1
+        then one
+        else wrong(since!(p, start), says, help)?
+
+    ? -> wrong(since!(p, start), says, help)?
+}
+
+is_sign = (p, steps) -> (
+    is_at!(p, steps, lexer.Is)
+        or is_at!(p, steps, lexer.Gives)
+)?
+
+# Whether a part of a pattern for a product or a map comes.
+at_slot = (p, steps) -> match ahead!(p, steps) {
+    Of(lexer.Rest) | Of(lexer.Dot) -> ()
+
+    Of(lexer.Minus) -> is_sign!(p, steps + 2)?
+
+    Of(lexer.Digits(_))
+        | Of(lexer.Text)
+        | Of(lexer.Name(_))
+        | Of(lexer.Capital(_)) ->
+            is_sign!(p, steps + 1)?
+
+    ... -> ?
+}
+
+# What stands in the brackets of a pattern.
+One_slot: { Slot(syntax.Slot), Others(syntax.Others) }
+
+slots = p -> {
+    ended = New!(No)
+    all = bracketed!(p, lexer.Close_round, () -> {
+        if Load!(ended) == Yes
+            then wrong(
+                here!(p)
+                "nothing can stand after `...` in a pattern"
+                "put the rest last"
+            )?
+        one = slot!(p)?
+        match one {
+            Others(_) -> Save!(ended, Yes)
+            Slot(_)   -> ()
+        }
+        one
+    })?
+    found = all.fold((), (so_far, _, one) -> match one {
+        Slot(slot) -> add(so_far, slot)
+        Others(_)  -> so_far
+    })
+    others = all.fold(syntax.None_left, (so_far, _, one) ->
+        match one {
+            Slot(_)        -> so_far
+            Others(others) -> others
+        }
+    )
+    syntax.Map_is(.slots = found, .others = others)
+}
+
+slot = p -> {
+    start = here!(p)
+    match eat!(p, lexer.Rest) {
+        _ -> slot_after_rest!(p, start)?
+        ? -> Slot(keyed_slot!(p)?)
+    }
+}
+
+not_built = span -> wrong(
+    span
+    "a type after `...` in a pattern isn't built"
+    "`...rest` takes all that is left"
+)?
+
+slot_after_rest = (p, start) -> match is_path!(p) {
+    _ -> core!(p, start, made_of!(p)?)?
+
+    ? -> match ahead!(p, 0) {
+        Of(lexer.Name(_)) -> if is_at!(p, 1, lexer.Colon)
+            then not_built(start)?
+            else Others(syntax.Kept(name!(p, "a name")?))
+
+        Of(lexer.Digits(_))
+            | Of(lexer.Text)
+            | Of(lexer.Minus) ->
+                core!(p, start, pattern!(p)?)?
+
+        Of(lexer.Open_round) | Of(lexer.Open_curly) ->
+            not_built(start)?
+
+        ... -> Others(syntax.Ignored)
+    }
+}
+
+core = (p, start, pattern) -> if is_sign!(p, 0)
+    then not_built(start)?
+    else Slot(syntax.Slot(
+        .key   = syntax.At_core
+        .takes = pattern
+    ))
+
+keyed_slot = p -> {
+    key = slot_key!(p)?
+    if is!(p, lexer.Gives)
+        then wrong(
+            here!(p)
+            "a part of a pattern has `=`"
+            "write `(.size = Small)`; `->` stands after the pattern"
+        )?
+    _ = need!(p, lexer.Is, "`=`")?
+    syntax.Slot(.key = key, .takes = pattern!(p)?)
+}
+
+slot_key = p -> match ahead!(p, 0) {
+    Of(lexer.Dot) -> syntax.At_field(label_name!(p)?)
+
+    Of(lexer.Name(word)) -> refuse_key!(p, word)?
+
+    Of(lexer.Capital(_)) | Of(lexer.Open_round) ->
+        no_key!(p)?
+
+    ... -> match literal!(p, "a key")? {
+        Written_amount(n)  -> syntax.At_amount(n)
+        Written_text(text) -> syntax.At_text(text)
+    }
+}
+
+refuse_key = (p, word) -> match word {
+    "_" -> wrong(
+        here!(p)
+        "patterns for the first row of a map are on pause"
+        "write `match map.take {{ row -> .. }}`, with `row.key`, `row.value` and `row.rest`"
+    )?
+
+    ... -> if is_at!(p, 1, lexer.Is)
+        then wrong(
+            here!(p)
+            "a pattern can't give a key a name"
+            "write `.{word} = ..` for a label, and ask `map.take` for the first row and its key"
+        )?
+        else no_key!(p)?
+}
+
+no_key = p -> wrong(
+    here!(p)
+    "every part of a map has a key"
+    "write `(.before = a)` for a label, and `(0 = first, ...)` for a key"
+)?
+
+# What a function takes in its brackets.
+inputs = p ->
+    bracketed!(p, lexer.Close_round, () -> input!(p)?)?
+
+input = p -> {
+    if at_slot!(p, 0)
+        then wrong(
+            here!(p)
+            "a function takes values without keys"
+            "to take a product or a map apart, write `((.x = x, .y = y)) -> ..`"
+        )?
+    if is_name!(p, 0) and is_at!(p, 1, lexer.Colon)
+        then wrong(
+            here!(p)
+            "an input has no type"
+            "write only its name; the type is worked out"
+        )?
+    pattern!(p)?
+}
+
+# --- expressions
+
+make = (p, start, it) -> {
+    id = Load!(p.ids)
+    Save!(p.ids, id + 1)
+    syntax.Expr(
+        .id   = id
+        .span = since!(p, start)
+        .it   = it
+    )
+}
+
+expression = p -> deeper!(p, () -> expression_inside!(p)?)?
+
+expression_inside = p -> match ahead!(p, 0) {
+    Of(lexer.Match) -> match_!(p)?
+    Of(lexer.If)    -> if_!(p)?
+
+    ... -> if at_function!(p)
+        then function!(p)?
+        else steps!(p)?
+}
+
+at_function = p -> match ahead!(p, 0) {
+    Of(lexer.Name(_))    -> is_at!(p, 1, lexer.Gives)?
+    Of(lexer.Open_round) -> gives_after_brackets!(p)?
+    ...                  -> ?
+}
+
+# Tests with `and` between them.
+steps = p -> {
+    start = here!(p)
+    more_steps!(p, start, test!(p)?)?
+}
+
+more_steps = (p, start, left) -> match eat!(p, lexer.And) {
+    _ -> {
+        both = syntax.And(.left = left, .right = test!(p)?)
+        more_steps!(p, start, make!(p, start, both))?
+    }
+
+    ? -> left
+}
+
+# Nothing can follow a `?`, also when it stands deeper in, as in
+# `a - b(c) or None?`.
+has_ended = p -> Load!(p.asked) == Load!(p.at)?
+
+goes_on = (p, kind) -> (is!(p, kind) and not has_ended!(p))?
+
+test = p -> {
+    start = here!(p)
+    more_tests!(p, start, one_test!(p)?)?
+}
+
+more_tests = (p, start, left) -> if goes_on!(p, lexer.Or)
+    then after_or!(p, start, left)?
+    else left
+
+after_or = (p, start, left) -> {
+    skip!(p)
+    either = syntax.Or(.left = left, .right = one_test!(p)?)
+    more_tests!(p, start, make!(p, start, either))?
+}
+
+one_test = p -> if is!(p, lexer.Question)
+    then fails_alone!(p)
+    else asked!(p, maybe!(p)?)?
+
+# With the `?` after it, if one comes.
+asked = (p, value) -> if goes_on!(p, lexer.Question)
+    then question!(p, value)?
+    else value
+
+# A `?` with nothing before it fails without a reason.
+fails_alone = p -> {
+    start = here!(p)
+    skip!(p)
+    Save!(p.asked, Load!(p.at))
+    nothing = make!(p, start, syntax.Record(()))
+    make!(p, start, syntax.Fail(nothing))
+}
+
+# Reads the `?` after a value. Data becomes the reason of a
+# failure, and anything else passes its own on.
+question = (p, value) -> {
+    _ = question_mark!(p)?
+    if is_nothing(value)
+        then wrong(
+            since!(p, value.span)
+            "a `?` alone fails without a reason"
+            "write `?` without the `()`"
+        )?
+    Save!(p.asked, Load!(p.at))
+    make!(p, value.span, if is_data(value)
+        then syntax.Fail(value)
+        else syntax.Pass(value))
+}
+
+is_nothing = value -> match value.it {
+    syntax.Record(parts) -> parts.len == 0?
+    ...                  -> ?
+}
+
+is_data = value -> match value.it {
+    syntax.Amount(_)
+        | syntax.Text(_)
+        | syntax.Variable(_) ->
+            ()
+
+    syntax.Make(_)
+        | syntax.Record(_)
+        | syntax.Function(_) ->
+            ()
+
+    ... -> ?
+}
+
+maybe = p -> {
+    start = here!(p)
+    match eat!(p, lexer.Not) {
+        _ -> {
+            value = compare!(p)?
+            make!(p, start, syntax.Not(value))
+        }
+
+        ? -> compare!(p)?
+    }
+}
+
+comparison = p -> match has_ended!(p) {
+    _ -> ?
+
+    ? -> match ahead!(p, 0) {
+        Of(lexer.Equal)            -> syntax.Same
+        Of(lexer.Not_equal)        -> syntax.Different
+        Of(lexer.Less)             -> syntax.Below
+        Of(lexer.Greater)          -> syntax.Above
+        Of(lexer.Less_or_equal)    -> syntax.At_most
+        Of(lexer.Greater_or_equal) -> syntax.At_least
+        ...                        -> ?
+    }
+}
+
+compare = p -> {
+    start = here!(p)
+    left = sum!(p)?
+    match comparison!(p) {
+        sign -> {
+            skip!(p)
+            right = sum!(p)?
+            if comparison!(p)
+                then wrong(
+                    here!(p)
+                    "a comparison has two sides"
+                    "write `a < b and b < c`"
+                )?
+            make!(p, start, syntax.Compare(
+                .sign  = sign
+                .left  = left
+                .right = right
+            ))
+        }
+
+        ? -> left
+    }
+}
+
+sum = p -> {
+    start = here!(p)
+    more_sums!(p, start, product!(p)?)?
+}
+
+more_sums = (p, start, left) -> match plus_or_minus!(p) {
+    sign -> {
+        skip!(p)
+        right = product!(p)?
+        sum = syntax.Calculate(
+            .sign  = sign
+            .left  = left
+            .right = right
+        )
+        more_sums!(p, start, make!(p, start, sum))?
+    }
+
+    ? -> left
+}
+
+plus_or_minus = p -> {
+    now = piece!(p)
+    if has_ended!(p) or old_mark(p, now.token)
+        then ?
+        else match now.shape {
+            Of(lexer.Plus)  -> syntax.Add
+            Of(lexer.Minus) -> syntax.Subtract
+            ...             -> ?
+        }
+}
+
+product = p -> {
+    start = here!(p)
+    more_products!(p, start, factor!(p, No)?)?
+}
+
+more_products = (p, start, left) -> match times_or_by!(p) {
+    sign -> {
+        skip!(p)
+        divides = if sign == syntax.Multiply
+            then No
+            else Yes
+        right = factor!(p, divides)?
+        product = syntax.Calculate(
+            .sign  = sign
+            .left  = left
+            .right = right
+        )
+        more_products!(p, start, make!(p, start, product))?
+    }
+
+    ? -> left
+}
+
+times_or_by = p -> match has_ended!(p) {
+    _ -> ?
+
+    ? -> match ahead!(p, 0) {
+        Of(lexer.Star)         -> syntax.Multiply
+        Of(lexer.Slash)        -> syntax.Divide
+        Of(lexer.Double_slash) -> syntax.Rounded
+        Of(lexer.Percent)      -> syntax.Remainder
+        ...                    -> ?
+    }
+}
+
+# A call or a label, and what stands in for it after an `or`.
+# That belongs to the call or label right before it. If something
+# is divided by that, the `or` is for all of the calculation:
+# `total / prices.len or 0`.
+factor = (p, divides) -> {
+    start = here!(p)
+    match eat!(p, lexer.Minus) {
+        _ -> {
+            value = factor!(p, divides)?
+            make!(p, start, match value.it {
+                syntax.Amount(n) ->
+                    syntax.Amount(negated(n))
+
+                ... -> syntax.Negate(value)
+            })
+        }
+
+        ? -> {
+            value = call!(p)?
+            if divides == No and may_have_or!(p, value)
+                then stand_ins!(p, start, value)?
+                else value
+        }
+    }
+}
+
+may_have_or = (p, value) -> match value.it {
+    syntax.Call(_) | syntax.Access(_) ->
+        not closed_from!(p, value.span)?
+
+    ... -> ?
+}
+
+stand_ins = (p, start, left) -> if goes_on!(p, lexer.Or)
+    then after_stand_in!(p, start, left)?
+    else left
+
+after_stand_in = (p, start, left) -> {
+    skip!(p)
+    right = match is!(p, lexer.Question) {
+        _ -> fails_alone!(p)
+        ? -> asked!(p, stand_in!(p)?)?
+    }
+    either = syntax.Or(.left = left, .right = right)
+    stand_ins!(p, start, make!(p, start, either))?
+}
+
+stand_in = p -> if is!(p, lexer.Minus)
+    then factor!(p, No)?
+    else call!(p)?
+
+call = p -> {
+    start = here!(p)
+    more_calls!(p, start, plain!(p)?)?
+}
+
+more_calls = (p, start, value) -> match has_ended!(p) {
+    _ -> value
+
+    ? -> match ahead!(p, 0) {
+        Of(lexer.Dot) -> {
+            check_dot!(p)?
+            name = label_name!(p)?
+            access =
+                syntax.Access(.value = value, .name = name)
+            more_calls!(p, start, make!(p, start, access))?
+        }
+
+        Of(lexer.Open_round) | Of(lexer.Bang) -> {
+            reaches = answer_if_eaten!(p, lexer.Bang)
+            if not is!(p, lexer.Open_round)
+                then unexpected!(p, "`(` after `!`")?
+            args = bracketed!(p, lexer.Close_round, () ->
+                argument!(p)?
+            )?
+            call = syntax.Call(
+                .f       = value
+                .reaches = reaches
+                .args    = args
+            )
+            more_calls!(p, start, make!(p, start, call))?
+        }
+
+        ... -> value
+    }
+}
+
+check_dot = p -> {
+    now = piece!(p)
+    before = p.lexed.token(now.token - 1)
+    if p.lexed.token(now.token).first == No
+        and before.span.stop < now.span.start
+        then wrong(
+            now.span
+            "a dot stands right after what it belongs to"
+            "`.name` with a space before it is a value of its own"
+        )?
+    if is_capital!(p, 1)
+        then wrong(
+            now.span
+            "only the name of a file can stand before a name with a capital"
+            ""
+        )?
+}
+
+argument = p -> {
+    if at_part!(p, 0)
+        then wrong(
+            here!(p)
+            "a function takes its values in order, without names"
+            "put a product or a map in `( )` of its own, `f((.name = 5))`"
+        )?
+    expression!(p)?
+}
+
+here_is = (p, it) -> {
+    start = here!(p)
+    skip!(p)
+    make!(p, start, it)
+}
+
+alone = (span, word) -> wrong(
+    span
+    "{word} can't stand here"
+    "put it in `( )`, or give it a name first"
+)?
+
+plain = p -> match is_path!(p) {
+    _ -> path_value!(p)?
+    ? -> plain_value!(p)?
+}
+
+plain_value = p -> {
+    start = here!(p)
+    match ahead!(p, 0) {
+        Of(lexer.Digits(n)) ->
+            here_is!(p, syntax.Amount(short(n)))
+
+        Of(lexer.Text) -> {
+            skip!(p)
+            pieces = text_pieces!(p, start)?
+            make!(p, start, syntax.Text(pieces))
+        }
+
+        Of(lexer.Name(name)) -> if name == "_"
+            then wrong(
+                start
+                "`_` has no value"
+                "it only stands in a pattern, and takes any value without naming it"
+            )?
+            else here_is!(p, syntax.Variable(name))
+
+        Of(lexer.This) ->
+            here_is!(p, syntax.Variable("this"))
+
+        Of(lexer.Dot)        -> label_of_this!(p, start)?
+        Of(lexer.Open_round) -> round!(p)?
+
+        Of(lexer.Open_curly) -> wrong(
+            start
+            "braces hold the arms of a match, or the lines of a function"
+            "write `x -> match x {{ .. }}`, or put a map in `( )`"
+        )?
+
+        Of(lexer.Match) -> alone(start, "a `match`")?
+        Of(lexer.If)    -> alone(start, "an `if`")?
+        ...             -> unexpected!(p, "a value")?
+    }
+}
+
+label_of_this = (p, start) -> {
+    name = label_name!(p)?
+    made = make!(p, start, syntax.Variable("this"))
+    span = Span(.stop = start.start, ...start)
+    whole = syntax.Expr(.span = span, ...made)
+    make!(
+        p
+        start
+        syntax.Access(.value = whole, .name = name)
+    )
+}
+
+path_value = p -> {
+    start = here!(p)
+    path = path!(p, "a type, a choice or an effect")?
+    if is!(p, lexer.Bang)
+        then effect_value!(p, start, path)?
+        else made_value!(p, start, path)?
+}
+
+effect_value = (p, start, path) -> {
+    value = make!(p, start, syntax.Effect_name(path))
+    if not is_at!(p, 1, lexer.Open_round)
+        then wrong(
+            value.span
+            "an effect is always asked"
+            "to send it to a function, write `x -> {path.name.name}!(x)`"
+        )?
+    value
+}
+
+made_value = (p, start, path) -> {
+    holds = if is!(p, lexer.Open_round)
+        then Some(held!(p)?)
+        else None
+    make!(
+        p
+        start
+        syntax.Make(.path = path, .holds = holds)
+    )
+}
+
+# Whether a part of a product or a map comes: a label, a key that
+# is known, or `...`.
+at_part = (p, steps) -> match ahead!(p, steps) {
+    Of(lexer.Rest) -> ()
+
+    Of(lexer.Dot) -> {
+        after = after_labels!(p, steps)
+        (after > steps and is_sign!(p, after))?
+    }
+
+    Of(lexer.Digits(_)) | Of(lexer.Text) ->
+        is_sign!(p, steps + 1)?
+
+    Of(lexer.Minus) -> is_sign!(p, steps + 2)?
+
+    ... -> {
+        length = path_length!(p, steps)
+        (length > 0 and is_sign!(p, steps + length))?
+    }
+}
+
+after_labels = (p, at) -> if is_at!(p, at, lexer.Dot)
+    and is_name!(p, at + 1)
+    then after_labels!(p, at + 2)
+    else at
+
+parts = (p, start) -> {
+    parts =
+        bracketed!(p, lexer.Close_round, () -> part!(p)?)?
+    make!(p, start, syntax.Record(parts))
+}
+
+starts_parts = p -> (
+    at_part!(p, 1) or is_at!(p, 1, lexer.Close_round)
+)?
+
+# What a type or a choice is made with, in its brackets.
+held = p -> {
+    start = here!(p)
+    match starts_parts!(p) {
+        _ -> parts!(p, start)?
+
+        ? -> {
+            all = bracketed!(p, lexer.Close_round, () ->
+                expression!(p)?
+            )?
+            only_value!(
+                p
+                start
+                all
+                "a type or a choice holds one value"
+                "several values have labels, as in `Point(.x = 1, .y = 2)`"
+            )?
+        }
+    }
+}
+
+# `(a + b)`, or a product such as `(.name = "nut", .count = 3)`.
+round = p -> {
+    start = here!(p)
+    match starts_parts!(p) {
+        _ -> parts!(p, start)?
+
+        ? -> {
+            all = bracketed!(p, lexer.Close_round, () ->
+                expression!(p)?
+            )?
+            value = only_value!(
+                p
+                start
+                all
+                no_label_says
+                no_label_help
+            )?
+            # With the brackets, so that an error about it shows
+            # all of it.
+            syntax.Expr(.span = since!(p, start), ...value)
+        }
+    }
+}
+
+no_label_says = "every part in `( )` needs a label or a key"
+
+no_label_help =
+    "write `(.x = 1, .y = 2)`, or `(\"tea\" = 1, \"nut\" = 2)`. A key that isn't written out goes in with `put`"
+
+part_value = p -> {
+    if is!(p, lexer.Gives)
+        then wrong(
+            here!(p)
+            "a value has `=` after a label or a key"
+            "write `(\"tea\" = 20)`; `->` stands in types, functions and arms"
+        )?
+    _ = need!(p, lexer.Is, "`=`")?
+    expression!(p)?
+}
+
+part = p -> match ahead!(p, 0) {
+    Of(lexer.Rest) -> {
+        skip!(p)
+        syntax.Spread(steps!(p)?)
+    }
+
+    Of(lexer.Dot) -> {
+        names = more_labels!(p, (0 = label_name!(p)?))?
+        value = part_value!(p)?
+        syntax.Field_is(.names = names, .value = value)
+    }
+
+    ... -> if at_part!(p, 0)
+        then keyed_part!(p)?
+        else not_a_part!(p)?
+}
+
+more_labels = (p, found) -> match eat!(p, lexer.Dot) {
+    _ -> more_labels!(p, add(found, name!(p, "a label")?))?
+    ? -> found
+}
+
+not_a_part = p -> {
+    value = expression!(p)?
+    wrong(value.span, no_label_says, no_label_help)?
+}
+
+keyed_part = p -> {
+    key = if is_path!(p)
+        then choice_key!(p)?
+        else written_key!(p)?
+    syntax.Key_is(.key = key, .value = part_value!(p)?)
+}
+
+choice_key = p -> {
+    start = here!(p)
+    path = path!(p, "a choice")?
+    make!(
+        p
+        start
+        syntax.Make(.path = path, .holds = None)
+    )
+}
+
+# --- `if` and `match`
+
+if_ = p -> {
+    start = here!(p)
+    skip!(p)
+    test = steps!(p)?
+    _ = need!(p, lexer.Then, "`then`")?
+    yes = branch!(p, "then")?
+    no = if eat!(p, lexer.Else)
+        then Some(branch!(p, "else")?)
+        else None
+    make!(
+        p
+        start
+        syntax.If(.test = test, .yes = yes, .no = no)
+    )
+}
+
+branch = (p, word) -> match ahead!(p, 0) {
+    Of(lexer.Match) -> match_!(p)?
+
+    Of(lexer.If) -> wrong(
+        here!(p)
+        "an `if` can't stand right after `{word}`"
+        "put it in `( )`, or use a `match`"
+    )?
+
+    Of(lexer.Open_curly) -> wrong(
+        here!(p)
+        "one expression stands after `{word}`, without braces"
+        "for several steps, call a function"
+    )?
+
+    ... -> steps!(p)?
+}
+
+One_arm: {
+    Answer_arm(syntax.Arm)
+    Failure_arm(syntax.Arm)
+    Asked_arm(syntax.Effect_arm)
+}
+
+match_ = p -> {
+    start = here!(p)
+    skip!(p)
+    ask = steps!(p)?
+    if not is!(p, lexer.Open_curly)
+        then unexpected!(p, "`{{` and the arms")?
+    arms = bracketed!(p, lexer.Close_curly, () -> arm!(p)?)?
+    if arms.len == 0
+        then wrong(
+            since!(p, start)
+            "this `match` has no arms"
+            ""
+        )?
+    answers = arms.fold((), (so_far, _, one) -> match one {
+        Answer_arm(arm) -> add(so_far, arm)
+        ...             -> so_far
+    })
+    failures = arms.fold((), (so_far, _, one) -> match one {
+        Failure_arm(arm) -> add(so_far, arm)
+        ...              -> so_far
+    })
+    effects = arms.fold((), (so_far, _, one) -> match one {
+        Asked_arm(arm) -> add(so_far, arm)
+        ...            -> so_far
+    })
+    value = make!(p, start, syntax.Match(
+        .ask      = ask
+        .answers  = answers
+        .failures = failures
+        .effects  = effects
+    ))
+    if is!(p, lexer.Question)
+        then question!(p, value)?
+        else value
+}
+
+# What one of the patterns of an arm takes.
+Head: {
+    # what is left
+    Any_answer
+    Any_failure
+    An_answer(syntax.Pattern)
+    A_failure(syntax.Pattern)
+    An_effect(
+        .path  -> syntax.Path
+        .takes -> Int -> syntax.Pattern ?
+    )
+}
+
+# One arm: what it takes, with `|` between several patterns, and
+# what it gives.
+arm = p -> {
+    start = here!(p)
+    heads = more_heads!(p, (0 = head!(p)?))?
+    check_heads!(p, start, heads)?
+    body = body!(p)?
+    first = heads(0) or Any_answer
+    if passes_on(first, body) and heads.len == 1
+        then wrong(
+            since!(p, start)
+            "this arm only passes the failure on"
+            "leave it out, and write `?` after the `match`, as in `match f(n) {{ No? -> 0 }}?`"
+        )?
+    arm_of!(p, start, heads, first, body)?
+}
+
+more_heads = (p, found) -> match eat!(p, lexer.Bar) {
+    _ -> more_heads!(p, add(found, head!(p)?))?
+    ? -> found
+}
+
+check_heads = (p, start, heads) -> if heads.len > 1
+    then heads.each!((_, head) ->
+        check_head!(p, start, head)?
+    )?
+
+check_head = (p, start, head) -> match head {
+    Any_failure -> wrong(
+        since!(p, start)
+        "a `?` that takes every failure stands alone in its arm"
+        "leave the other patterns out, since `?` takes those failures too"
+    )?
+
+    Any_answer -> wrong(
+        since!(p, start)
+        "a `...` that takes what is left stands alone in its arm"
+        "leave the other patterns out, since `...` takes those values too"
+    )?
+
+    ... -> ()
+}
+
+passes_on = (head, body) -> match body.it {
+    syntax.Fail(reason) -> match head {
+        Any_failure        -> is_nothing(reason)?
+        A_failure(pattern) -> is_same_name(pattern, reason)?
+        ...                -> ?
+    }
+
+    ... -> ?
+}
+
+is_same_name = (pattern, value) -> match pattern.takes {
+    syntax.Named_as(name) -> match value.it {
+        syntax.Variable(again) -> again == name.name?
+        ...                    -> ?
+    }
+
+    ... -> ?
+}
+
+arm_of = (p, start, heads, first, body) -> {
+    span = since!(p, start)
+    arm = choices -> syntax.Arm(
+        .span    = span
+        .choices = choices
+        .body    = body
+    )
+    match first {
+        Any_answer  -> Answer_arm(arm(()))
+        Any_failure -> Failure_arm(arm(()))
+
+        An_answer(_) ->
+            Answer_arm(arm(heads.change((_, head) ->
+                (0 = answer_in(head, span)?)
+            )?))
+
+        A_failure(_) ->
+            Failure_arm(arm(heads.change((_, head) ->
+                (0 = failure_in(head, span)?)
+            )?))
+
+        An_effect(asked) -> if heads.len == 1
+            then Asked_arm(syntax.Effect_arm(
+                .path = asked.path
+                .arm  = arm((0 = asked.takes))
+            ))
+            else mixed(span)?
+    }
+}
+
+answer_in = (head, span) -> match head {
+    An_answer(pattern) -> pattern
+    ...                -> mixed(span)?
+}
+
+failure_in = (head, span) -> match head {
+    A_failure(pattern) -> pattern
+    ...                -> mixed(span)?
+}
+
+mixed = span -> wrong(
+    span
+    "an arm takes answers, failures or one effect, and not several of these"
+    "each pattern for a failure has its own `?`, as in `NoPage? | Missing(_)? -> ..`"
+)?
+
+head = p -> {
+    first = here!(p)
+    if is_name!(p, 0)
+        and is_at!(p, 1, lexer.Dot)
+        and is_name!(p, 2)
+        then unexpected!(p, "a pattern")?
+    match eat!(p, lexer.Rest) {
+        _ -> head_after_rest!(p, first)?
+
+        ? -> match eat!(p, lexer.Question) {
+            _ -> Any_failure
+
+            ? -> if starts_effect!(p)
+                then effect_head!(p)?
+                else pattern_head!(p, first)?
+        }
+    }
+}
+
+all_failures = span -> wrong(
+    span
+    "a `?` alone takes every failure"
+    "write `? -> ..`"
+)?
+
+head_after_rest = (p, first) -> {
+    if eat!(p, lexer.Question)
+        then all_failures(since!(p, first))?
+    if is!(p, lexer.Gives) or is!(p, lexer.Bar)
+        then Any_answer
+        else wrong(
+            first
+            "arms that start with `...` and a pattern are on pause"
+            "`... -> ..` takes what is left; give the value a name before the `match` to use it there"
+        )?
+}
+
+starts_effect = p -> {
+    length = path_length!(p, 0)
+    (length > 0 and is_at!(p, length, lexer.Bang))?
+}
+
+effect_head = p -> {
+    path = path!(p, "an effect")?
+    bang!(p, "the effect")?
+    if not is!(p, lexer.Open_round)
+        then unexpected!(p, "`(` after `!`")?
+    takes = bracketed!(p, lexer.Close_round, () ->
+        pattern!(p)?
+    )?
+    An_effect(.path = path, .takes = takes)
+}
+
+pattern_head = (p, first) -> {
+    pattern = pattern!(p)?
+    match is!(p, lexer.Question) {
+        _ -> {
+            _ = question_mark!(p)?
+            if takes_anything(pattern)
+                then all_failures(since!(p, first))?
+            A_failure(pattern)
+        }
+
+        ? -> An_answer(pattern)
+    }
+}
+
+takes_anything = pattern -> match pattern.takes {
+    syntax.Any -> ()
+
+    syntax.Map_is(map) -> (
+        map.slots.len == 0
+            and map.others == syntax.None_left
+    )?
+
+    ... -> ?
+}
+
+# What stands after `->`: one expression, or lines in braces.
+body = p -> {
+    if is!(p, lexer.Is)
+        then wrong(
+            here!(p)
+            "`->` stands between what comes in and what it gives"
+            "write `Small -> 20`; `=` stands in values and patterns"
+        )?
+    _ = need!(p, lexer.Gives, "`->`")?
+    braces_or_expression!(p)?
+}
+
+function = p -> {
+    start = here!(p)
+    takes = if is!(p, lexer.Open_round)
+        then inputs!(p)?
+        else (0 = pattern!(p)?)
+    body = body!(p)?
+    make!(
+        p
+        start
+        syntax.Function(.takes = takes, .body = body)
+    )
+}
+
+braces_or_expression = p -> if is!(p, lexer.Open_curly)
+    then lines!(p)?
+    else expression!(p)?
+
+lines = p -> {
+    start = here!(p)
+    all = bracketed!(p, lexer.Close_curly, () -> step!(p)?)?
+    if all.len == 0
+        then wrong(
+            since!(p, start)
+            "a function has to give something"
+            "write `()` for nothing"
+        )?
+    match only_value_in(all) {
+        value -> value
+        ?     -> make!(p, start, syntax.Block(all))
+    }
+}
+
+only_value_in = steps -> match steps(0)? {
+    syntax.Do(value) -> if steps.len == 1 then value else ?
+    ...              -> ?
+}
+
+step = p -> if comes!(p, lexer.Is) and not at_function!(p)
+    then let!(p)?
+    else syntax.Do(expression!(p)?)
+
+let = p -> {
+    pattern = pattern!(p)?
+    _ = need!(p, lexer.Is, "`=`")?
+    value = expression!(p)?
+    syntax.Let(
+        .pattern = pattern
+
+        .value = if takes_all(pattern)
+            then value
+            else fitting!(p, pattern, value)
+    )
+}
+
+takes_all = pattern -> match pattern.takes {
+    syntax.Any | syntax.Named_as(_) -> ()
+    ...                             -> ?
+}
+
+# In `pattern = a or b?`, each attempt gives a value that may not
+# fit. Then the next one is tried.
+fitting = (p, pattern, value) -> match value.it {
+    syntax.Or(of) -> syntax.Expr(
+        .it = syntax.Or(
+            .left  = fitting!(p, pattern, of.left)
+            .right = fitting!(p, pattern, of.right)
+        )
+
+        ...value
+    )
+
+    syntax.And(of) -> syntax.Expr(
+        .it = syntax.And(
+            .left  = of.left
+            .right = fitting!(p, pattern, of.right)
+        )
+
+        ...value
+    )
+
+    syntax.Pass(inside) -> syntax.Expr(
+        .it = syntax.Pass(fitting!(p, pattern, inside))
+        ...value
+    )
+
+    syntax.Fail(_) -> value
+
+    ... -> {
+        id = Load!(p.ids)
+        Save!(p.ids, id + 1)
+        fits =
+            syntax.Fits(.pattern = pattern, .value = value)
+        syntax.Expr(
+            .id   = id
+            .span = value.span
+            .it   = fits
+        )
+    }
+}
+
+# --- the file
+
+# What a type is declared as, and what it fills in.
+declared = p -> {
+    start = here!(p)
+    match is!(p, lexer.Open_curly)
+        or is!(p, lexer.Open_round) {
+            _ -> if gives_after_brackets!(p)
+                then only_type_declared!(p)?
+                else declared_in_brackets!(p, start)?
+
+            ? -> only_type_declared!(p)?
+        }
+}
+
+only_type_declared = p -> (.holds = type!(p)?, .fills = ())
+
+declared_in_brackets =
+    (p, start) -> if is!(p, lexer.Open_curly)
+        then (.holds = choices!(p)?, .fills = ())
+        else rows_declared!(p, start)?
+
+rows_declared = (p, start) -> {
+    all =
+        bracketed!(p, lexer.Close_round, () -> inner!(p)?)?
+    in_all!(p, start, all)?
+}
+
+# `Item` in `Change(Item): ..`.
+type_inputs = p -> if is!(p, lexer.Open_round)
+    then written_inputs!(p)?
+    else ()
+
+written_inputs = p -> {
+    start = here!(p)
+    names = bracketed!(p, lexer.Close_round, () ->
+        capital!(
+            p
+            "a name for any type, which starts with a capital"
+        )?
+    )?
+    if names.len == 0
+        then wrong(
+            since!(p, start)
+            "no type stands in these brackets"
+            "leave them out"
+        )?
+    names
+}
+
+imported = p -> match is_capital!(p, 0) {
+    _ -> {
+        name = capital!(p, "a name")?
+        syntax.Imported(
+            .name      = name
+            .is_effect = answer_if_eaten!(p, lexer.Bang)
+        )
+    }
+
+    ? -> syntax.Imported(
+        .name      = name!(p, "a name from the file")?
+        .is_effect = No
+    )
+}
+
+import_from = p -> {
+    skip!(p)
+    file = name!(p, "the name of a file")?
+    _ = need!(p, lexer.Import, "`import`")?
+    names = more_imported!(p, (0 = imported!(p)?))?
+    syntax.Import_from(.file = file, .names = names)
+}
+
+at_comma = p -> (
+    ahead!(p, 0) == Next and not is_new_line(piece!(p))
+)?
+
+more_imported = (p, found) -> match at_comma!(p) {
+    _ -> {
+        skip!(p)
+        more_imported!(p, add(found, imported!(p)?))?
+    }
+
+    ? -> found
+}
+
+import_file = p -> {
+    skip!(p)
+    name = name!(p, "the name of a file")?
+    if is!(p, lexer.Dot) or is!(p, lexer.Bang)
+        then wrong(
+            here!(p)
+            "`import` takes a whole file"
+            "write `from {name.name} import ..` for a name in it"
+        )?
+    syntax.Import(name)
+}
+
+# What a type fills in, written outside of their type, as in the
+# older forms.
+refuse_outside = (p, start) -> {
+    whole = path_length!(p, 0)
+    help = "write `Drink: (.name -> String, .price = 20)`"
+    if is!(p, lexer.Dot)
+        then wrong(
+            start
+            "a label stands in the `( )` of a type"
+            help
+        )?
+    if whole > 0 and is_at!(p, whole, lexer.Dot)
+        then wrong(
+            start
+            "what a type fills in stands in its own `( )`"
+            help
+        )?
+    if whole > 0 and is_at!(p, whole, lexer.Name("with"))
+        then wrong(
+            start
+            "a type that is there already can't get more labels"
+            "make a type of your own, `Title: (...String, .loud = \"{{this}}!\")`"
+        )?
+}
+
+item = p -> {
+    start = here!(p)
+    if is!(p, lexer.Double_slash)
+        then wrong(
+            start
+            "a comment starts with `#`"
+            "`//` divides, and gives a whole number"
+        )?
+    refuse_outside!(p, start)?
+    if is!(p, lexer.Private)
+        then wrong(
+            start
+            "`private` stands before a label"
+            "without `export`, a name stays here"
+        )?
+    exported = answer_if_eaten!(p, lexer.Export)
+    is = match ahead!(p, 0) {
+        Of(lexer.Import) -> {
+            not_exported(start, exported)?
+            import_file!(p)?
+        }
+
+        Of(lexer.From) -> {
+            not_exported(start, exported)?
+            import_from!(p)?
+        }
+
+        Of(lexer.Capital(_)) -> capital_item!(p, start)?
+        Of(lexer.Name(_))    -> value_item!(p, start)?
+
+        ... ->
+            unexpected!(p, "a type, a value or an import")?
+    }
+    syntax.Item(
+        .span     = since!(p, start)
+        .exported = exported
+        .is       = is
+    )
+}
+
+not_exported = (start, exported) -> if exported == Yes
+    then wrong(start, "an import can't be exported", "")?
+
+capital_item = (p, start) -> match ahead!(p, 1) {
+    Of(lexer.Bang) -> effect_item!(p)?
+
+    Of(lexer.Is) -> wrong(
+        start
+        "only a type or an effect starts with a capital"
+        "write `:` after the name of a type, or start the name with a small letter"
+    )?
+
+    ... -> type_item!(p)?
+}
+
+effect_item = p -> {
+    name = capital!(p, "an effect")?
+    bang!(p, "the effect")?
+    inputs = type_inputs!(p)?
+    _ = need!(p, lexer.Colon, "`:`")?
+    type = type!(p)?
+    match type.is {
+        syntax.Mapping(signature) -> syntax.New_effect(
+            .name      = name
+            .inputs    = inputs
+            .signature = signature
+        )
+
+        ... -> wrong(
+            type.span
+            "an effect needs the type of a function"
+            "write it as `String -> Int`"
+        )?
+    }
+}
+
+type_item = p -> {
+    name = capital!(p, "a type")?
+    if is!(p, lexer.Less) and is_capital!(p, 1)
+        then wrong(
+            here!(p)
+            "what a type is for stands in `( )`"
+            "write `Change(Item): ..`"
+        )?
+    inputs = type_inputs!(p)?
+    _ = need!(p, lexer.Colon, "`:` after `{name.name}`")?
+    found = declared!(p)?
+    syntax.New_type(
+        .name   = name
+        .inputs = inputs
+        .holds  = found.holds
+        .fills  = found.fills
+    )
+}
+
+value_item = (p, start) -> {
+    if is_at!(p, 1, lexer.Bang)
+        then wrong(
+            start
+            "an effect starts with a capital"
+            "a function gets no `!` where it is written"
+        )?
+    if is_at!(p, 1, lexer.Colon)
+        then wrong(
+            here!(p)
+            "a value gets its name with `=`"
+            "only a type and an effect have `:`, and start with a capital"
+        )?
+    name = name!(p, "a name")?
+    _ = need!(p, lexer.Is, "`=` after the name")?
+    if is!(p, lexer.Open_curly)
+        then wrong(
+            here!(p)
+            "a value has no braces"
+            "write `name = x -> {{ .. }}` for a function, and a map in `( )`"
+        )?
+    syntax.Value(.name = name, .value = expression!(p)?)
+}
+
+# One item, and nothing else on its last line.
+whole_item = p -> {
+    item = item!(p)?
+    if at_comma!(p)
+        then wrong(
+            here!(p)
+            "a comma can only stand inside brackets"
+            "start a new line instead"
+        )?
+    if ahead!(p, 0) != Next and ahead!(p, 0) != End
+        then unexpected!(p, "a new line")?
+    item
+}
+
+export File: (
+    .items  -> Int -> syntax.Item ?
+    .errors -> Int -> Problem ?
+)
+
+export read = source -> {
+    match start!(source) {
+        p -> all_items!(p, File(.items = (), .errors = ()))
+        why? -> File(.items = (), .errors = (0 = why))
+    }
+}
+
+start = source -> {
+    lexed = lexer.read(source)?
+    layout = arrange(source, lexed)?
+    start_of!(
+        source
+        lexed
+        layout
+        "the file ends"
+        New!(0)
+    )
+}
+
+all_items = (p, so_far) -> match ahead!(p, 0) {
+    End -> so_far
+
+    ... -> {
+        found = match whole_item!(p) {
+            item -> File(
+                .items = add(so_far.items, item)
+                ...so_far
+            )
+
+            why? -> {
+                Save!(p.depth, 0)
+                skip_to_next_item!(p)
+                File(
+                    .errors = add(so_far.errors, why)
+                    ...so_far
+                )
+            }
+        }
+        if ahead!(p, 0) == Next then skip!(p)
+        all_items!(p, found)
+    }
+}
+
+# After a mistake, reading goes on where the next item starts.
+skip_to_next_item = p -> {
+    now = piece!(p)
+    if now.shape == End or starts_item(p, now)
+        then ()
+        else skip_one!(p)
+}
+
+skip_one = p -> {
+    Save!(p.at, Load!(p.at) + 1)
+    skip_to_next_item!(p)
+}
+
+starts_item = (p, now) -> (
+    is_new_line(now)
+        and p.lexed.token(now.token).column == 0
+)?

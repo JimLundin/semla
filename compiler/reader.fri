@@ -1,0 +1,422 @@
+# Moves through the pieces of a file, for the parser.
+import lexer
+from layout import End, Layout, Next, Of
+from lexer import Lexed
+from memory import Load!, New!, Place, Save!
+from source import None, Problem, Some, Source, upto
+from syntax import Name, Path
+
+export Reader: (
+    .source -> Source
+    .lexed  -> Lexed
+    .layout -> Layout
+    # what is said when more was expected at the end
+    .ending -> String
+    # the number of the next expression
+    .ids -> Place(Int)
+    .at  -> Place(Int)
+    # the token that was read last
+    .last  -> Place(Int)
+    .depth -> Place(Int)
+    # the place after the last `?`, where an expression ends
+    .asked -> Place(Int)
+)
+
+export start_of = (source, lexed, layout, ending, ids) ->
+    Reader(
+        .source = source
+        .lexed  = lexed
+        .layout = layout
+        .ending = ending
+        .ids    = ids
+        .at     = New!(0)
+        .last   = New!(0)
+        .depth  = New!(0)
+        .asked  = New!(-1)
+    )
+
+export wrong = (span, says, help) ->
+    Problem(.span = span, .says = says, .help = help)?
+
+# --- looking ahead
+
+export piece = p -> p.layout.piece(Load!(p.at))
+
+# The shape of a piece further on. After the end there are only
+# ends.
+export ahead = (p, steps) -> {
+    at = Load!(p.at) + steps
+    p.layout.piece(at).shape
+}
+
+export here = p -> {
+    now = piece!(p)
+    now.span
+}
+
+export is_at = (p, steps, kind) ->
+    ahead!(p, steps) == Of(kind)?
+export is = (p, kind) -> is_at!(p, 0, kind)?
+
+export is_new_line = piece -> (
+    piece.shape == Next
+        and piece.span.start == piece.span.stop
+)?
+
+export is_name = (p, steps) -> match ahead!(p, steps) {
+    Of(lexer.Name(_)) -> ()
+    ...               -> ?
+}
+
+export is_capital = (p, steps) -> match ahead!(p, steps) {
+    Of(lexer.Capital(_)) -> ()
+    ...                  -> ?
+}
+
+# How far it is to the bracket that closes the one that is
+# some steps further on.
+export partner = (p, steps) -> {
+    at = Load!(p.at)
+    opener = p.layout.piece(at + steps).token
+    closer = p.layout.partners(opener) or opener
+    find_token(p.layout, at + steps + 1, closer) - at
+}
+
+find_token = (layout, at, token) -> {
+    now = layout.piece(at)
+    if now.shape == End
+        or (now.token == token and now.shape != Next)
+        then at
+        else find_token(layout, at + 1, token)
+}
+
+export gives_after_brackets = p -> {
+    after = partner!(p, 0) + 1
+    is_at!(p, after, lexer.Gives)?
+}
+
+# Whether this kind of token comes from here on, outside of
+# brackets and before the part ends.
+export comes = (p, kind) -> comes_from!(p, kind, 0)?
+
+comes_from = (p, kind, steps) -> match ahead!(p, steps) {
+    Next | End -> ?
+
+    Of(found) -> match found == kind {
+        _ -> ()
+
+        ? -> match lexer.opens(found) {
+            _ -> comes_from!(
+                p
+                kind
+                partner!(p, steps) + 1
+            )?
+
+            ? -> if lexer.closes(found)
+                then ?
+                else comes_from!(p, kind, steps + 1)?
+        }
+    }
+}
+
+# Whether `Drink` or `stock.Item` comes, and how many pieces it
+# has.
+export path_length = (p, steps) -> if is_capital!(p, steps)
+    then 1
+    else if_from_file!(p, steps)
+
+if_from_file = (p, steps) -> if is_name!(p, steps)
+    and is_at!(p, steps + 1, lexer.Dot)
+    and is_capital!(p, steps + 2)
+    then 3
+    else 0
+
+export is_path = p -> path_length!(p, 0) > 0?
+
+# --- moving on
+
+export advance = p -> {
+    now = piece!(p)
+    if now.shape != End then Save!(p.at, Load!(p.at) + 1)
+    match now.shape {
+        Of(_)      -> Save!(p.last, now.token)
+        Next | End -> ()
+    }
+    now
+}
+
+export skip = p -> {
+    _ = advance!(p)
+    ()
+}
+
+export eat = (p, kind) -> if is!(p, kind)
+    then skip!(p)
+    else ?
+
+# From this place to the end of the token that was read last.
+export since = (p, start) ->
+    upto(start, p.lexed.token(Load!(p.last)).span)
+
+export last_token = p -> p.lexed.token(Load!(p.last))
+
+# --- errors
+
+export unexpected = (p, wanted) -> {
+    now = piece!(p)
+    found = match now.shape {
+        End -> p.ending
+
+        Next -> if is_new_line(now)
+            then "the line ends"
+            else "there is a comma"
+
+        Of(_) -> {
+            text = p.source.slice(
+                now.span.start
+                now.span.stop
+            )
+            "there is `{text}`"
+        }
+    }
+    wrong(
+        now.span
+        "expected {wanted}, but {found}"
+        help_for!(p, now) or ""
+    )?
+}
+
+help_for = (p, now) -> {
+    last = Load!(p.last)
+    asked = if Load!(p.asked) == Load!(p.at)
+        then "`?` ends an expression; give the value a name first, or put it in `( )`"
+        else ""
+    (
+        instead(word(p, last))
+            or for_token(p, now)
+            or for_kind(
+                now.shape
+                p.lexed.token(last).kind
+                asked
+            )
+    )?
+}
+
+word = (p, token) -> match p.lexed.tokens(token) {
+    found ->
+        p.source.slice(found.span.start, found.span.stop)
+
+    ? -> ""
+}
+
+for_token = (p, now) -> match now.shape {
+    Next | End -> ?
+
+    Of(_) -> (
+        old_mark(p, now.token)
+            or instead(word(p, now.token))
+    )?
+}
+
+# What to write instead of a word from the older forms of the
+# language, or from another one.
+instead = word -> match word {
+    "when" ->
+        "a test is written `if a > b then .. else ..`, and a value is taken apart with `match x {{ .. }}`"
+
+    "for" | "while" | "loop" ->
+        "a map has `each`, `change`, `pick` and `fold` to go through it"
+
+    "in" ->
+        "`names.contains(name)` asks if a value is there"
+
+    "impl" | "trait" ->
+        "a type fills in its labels itself, as in `Drink: (.name -> String, .price = 20)`"
+
+    "let" | "var" | "const" ->
+        "a name gets its value with `price = 5`"
+
+    "with" ->
+        "what a type fills in stands in its own `( )`, as in `Drink: (.name -> String, .price = 20)`"
+
+    "fn" | "def" -> "write `double = n -> n * 2`"
+
+    "return" ->
+        "a function gives the value on its last line"
+
+    ... -> ?
+}
+
+# Two marks that are one in the older forms.
+export old_mark = (p, at) -> {
+    first = p.lexed.tokens(at)?
+    second = p.lexed.token(at + 1).kind
+    match first.kind {
+        lexer.Old_arrow ->
+            "an arrow is written `->`, and a label or a key in a value has `=`, as in `(.name = \"tea\")`"
+
+        lexer.Less -> if second == lexer.Minus
+            then "the choices of a type stand in `{{ }}`, as in `Size: {{ Small, Large }}`"
+            else ?
+
+        lexer.Bar -> if second == lexer.Greater
+            then "a function is called with `double(n)`, and a label with `shelf.sell(drink)`"
+            else ?
+
+        ... -> ?
+    }
+}
+
+for_kind = (shape, last, asked) -> match shape {
+    Next | End -> ?
+
+    Of(kind) -> if asked != ""
+        then asked
+        else hint(kind, last)?
+}
+
+hint = (kind, last) -> match kind {
+    lexer.Is ->
+        "only a name at the start of a step gets a value; `==` compares two values"
+
+    lexer.Then | lexer.Else ->
+        "a test starts with `if`, as in `if count > 0 then .. else ..`"
+
+    lexer.Capital(_) -> match last {
+        lexer.Capital(_) ->
+            "the choices of a type stand in `{{ }}`, as in `Size: {{ Small, Large }}`"
+
+        ... -> ?
+    }
+
+    lexer.Gives ->
+        "arms stand in `{{ }}`, as in `match n {{ 0 -> \"none\", ... -> \"some\" }}`"
+
+    lexer.Bang -> match last {
+        lexer.Name(_) ->
+            "an effect starts with a capital, as in `Print!`"
+
+        ... -> ?
+    }
+
+    lexer.Colon -> match last {
+        lexer.Name(_) ->
+            "an input has no type, and a value gets its name with `=`"
+
+        ... -> ?
+    }
+
+    lexer.Bar ->
+        "one of several types is written `{{ Number, String }}`"
+
+    ... -> ?
+}
+
+# --- what must come
+
+export need = (p, kind, wanted) -> if is!(p, kind)
+    then advance!(p)
+    else unexpected!(p, wanted)?
+
+need_next = (p, wanted) -> if ahead!(p, 0) == Next
+    then advance!(p)
+    else unexpected!(p, wanted)?
+
+# Items between brackets, with a comma or a new line between
+# them.
+export bracketed = (p, close, item) -> {
+    skip!(p)
+    items!(p, close, item, ())?
+}
+
+items = (p, close, item, found) -> match eat!(p, close) {
+    _ -> found
+
+    ? -> {
+        if found.len > 0 then comma!(p, close)?
+        one = item!()?
+        items!(p, close, item, found.put(found.len, one))?
+    }
+}
+
+comma = (p, close) -> {
+    sign = if close == lexer.Close_round then ")" else "}}"
+    found =
+        need_next!(p, "a comma, a new line or `{sign}`")?
+    if is!(p, close)
+        then wrong(
+            found.span
+            "nothing stands after this comma"
+            "leave it out"
+        )?
+}
+
+# Goes one step deeper into what is nested.
+export deeper = (p, read) -> {
+    depth = Load!(p.depth)
+    if depth >= 200
+        then wrong(
+            here!(p)
+            "this is nested too deeply"
+            "give a part of it a name"
+        )?
+    Save!(p.depth, depth + 1)
+    found = read!()?
+    Save!(p.depth, depth)
+    found
+}
+
+# --- names
+
+export name = (p, wanted) -> match ahead!(p, 0) {
+    Of(lexer.Name(name)) -> named!(p, name)
+    ...                  -> unexpected!(p, wanted)?
+}
+
+export capital = (p, wanted) -> match ahead!(p, 0) {
+    Of(lexer.Capital(name)) -> named!(p, name)
+    ...                     -> unexpected!(p, wanted)?
+}
+
+named = (p, name) -> {
+    read = advance!(p)
+    Name(.name = name, .span = read.span)
+}
+
+# `Drink`, or `stock.Item`.
+export path = (p, wanted) -> if is_name!(p, 0)
+    and is_at!(p, 1, lexer.Dot)
+    then path_in_file!(p, wanted)?
+    else Path(.file = None, .name = capital!(p, wanted)?)
+
+path_in_file = (p, wanted) -> {
+    file = name!(p, wanted)?
+    skip!(p)
+    name = capital!(p, "a name that starts with a capital")?
+    Path(.file = Some(file), .name = name)
+}
+
+# The dot and the name of a label.
+export label_name = p -> {
+    _ = need!(p, lexer.Dot, "a label, such as `.count`")?
+    name!(p, "the name of a label")?
+}
+
+export bang = (p, after) -> {
+    _ = need!(p, lexer.Bang, "`!` after {after}")?
+    ()
+}
+
+# A `?` belongs to what it stands right after. With a space
+# between, it would be one of its own.
+export question_mark = p -> {
+    mark = advance!(p)
+    before = p.lexed.token(mark.token - 1)
+    if before.span.stop < mark.span.start and mark.token > 0
+        then wrong(
+            mark.span
+            "a `?` stands right after what it belongs to"
+            "write `f(n)?`, without a space"
+        )?
+    mark
+}

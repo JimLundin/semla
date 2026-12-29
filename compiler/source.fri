@@ -1,0 +1,96 @@
+# What the compiler works with: a file, a part of it, and what
+# can be wrong there.
+
+# From the first sign of something to the one after it, counted
+# in bytes, in the file with this number.
+export Span: (.file -> Int, .start -> Int, .stop -> Int)
+
+# The language has no yes and no of its own that can be kept.
+export Answer: { Yes, No }
+
+export Maybe(Item): { Some(Item), None }
+
+export Problem: (
+    .span -> Span
+    .says -> String
+    .help -> String = ""
+)
+
+export Source: (
+    .file  -> Int
+    .bytes -> Bytes
+    # where reading stops, for the value inside a text
+    .stop -> Int
+
+    # the byte at this place, or -1 after the end
+    .byte = at -> if at < .stop
+        then .bytes(at) or -1
+        else -1
+
+    # the same as a sign, or "" after the end
+    .sign = at -> .byte(at).char or ""
+
+    .span = (start, stop) ->
+        Span(.file = .file, .start = start, .stop = stop)
+
+    .slice = (start, stop) ->
+        part(.bytes, start, stop).to_text or ""
+
+    # the signs between two places. The later bytes of a sign
+    # don't count.
+    .signs = (start, stop) -> signs(.bytes, start, stop, 0)
+
+    # the start of the line that this place is on
+    .line_start = at -> line_start(.bytes, at)
+    .line       = at -> lines(.bytes, 0, at, 1)
+)
+
+export from_text = (file, text) -> {
+    bytes = text.bytes
+    Source(.file = file, .bytes = bytes, .stop = bytes.len)
+}
+
+export upto = (first, last) -> Span(
+    .stop = if first.stop > last.stop
+        then first.stop
+        else last.stop
+
+    ...first
+)
+
+# By halves, since `add` copies what it gets.
+part = (bytes, start, stop) -> match stop - start {
+    0 -> "".bytes
+    1 -> (bytes(start) or 0).byte or "".bytes
+
+    ... -> {
+        middle = (start + stop) // 2
+        first = part(bytes, start, middle)
+        first.add(part(bytes, middle, stop))
+    }
+}
+
+signs = (bytes, at, stop, count) -> if at >= stop
+    then count
+    else signs(
+        bytes
+        at + 1
+        stop
+        count + one(bytes(at) or 0)
+    )
+
+one = byte -> if byte >= 128 and byte < 192 then 0 else 1
+
+line_start = (bytes, at) -> if at == 0
+    or bytes(at - 1) or 0 == 10
+    then at
+    else line_start(bytes, at - 1)
+
+lines = (bytes, at, stop, count) -> if at >= stop
+    then count
+    else lines(
+        bytes
+        at + 1
+        stop
+        if bytes(at) or 0 == 10 then count + 1 else count
+    )

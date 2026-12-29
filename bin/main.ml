@@ -26,11 +26,11 @@ let read path =
   | _ -> Error "this is not a text"
   | exception Sys_error why -> Error (Outside.reason_of path why)
 
-let checked path =
+let checked ?only_main path =
   match Program.read ~read path with
   | files, Error errors -> mistakes files errors
   | files, Ok program ->
-      let checker, roots = Checker.everything program in
+      let checker, roots = Checker.everything ?only_main program in
       (files, program, checker, Report.all checker roots)
 
 let without_mistakes path =
@@ -107,7 +107,7 @@ let feature : Wasm.feature -> string = function
   | Texts -> "stringref"
 
 let wasm path =
-  let files, _, checker, errors = checked path in
+  let files, _, checker, errors = checked ~only_main:true path in
   if errors <> [] then mistakes files errors;
   match To_wasm.program checker with
   | Error error -> mistakes files [ error ]

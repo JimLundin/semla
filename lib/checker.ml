@@ -2193,14 +2193,14 @@ let new_checker program =
     widen;
   }
 
-let everything (program : Program.t) =
+let everything ?(only_main = false) (program : Program.t) =
   let c = new_checker program in
   collect c;
   let files = List.filter (fun file -> not program.files.(file).is_library) program.order in
   let keys = List.concat_map (own_keys c) files in
   let is_start (_, (item : item)) = match item.item with Value (name, _) -> Program.is_start name.name | _ -> false in
   let last, first = List.partition is_start keys in
-  let first = List.map fst first and last = List.map fst last in
+  let first = if only_main then [] else List.map fst first and last = List.map fst last in
   let rec go round =
     c.changed <- false;
     Hashtbl.reset c.finished;
@@ -2217,11 +2217,11 @@ let everything (program : Program.t) =
           Option.iter inner (inner_function c key))
     in
     work first;
-    List.iter (work_out_promises c) files;
+    if not only_main then List.iter (work_out_promises c) files;
     work last;
-    unused_functions c;
+    if not only_main then unused_functions c;
     if c.changed && round < rounds then go (round + 1)
   in
   go 1;
   let with_inner key = settled_key c key :: Option.to_list (inner_function c (settled_key c key)) in
-  (c, List.concat_map with_inner first @ List.map promises_key files @ List.map (settled_key c) last)
+  (c, List.concat_map with_inner first @ (if only_main then [] else List.map promises_key files) @ List.map (settled_key c) last)
