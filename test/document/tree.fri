@@ -27,8 +27,8 @@ add = (tree, new) -> match tree {
     Node(.low = low, .item = item, .high = high) -> {
         if new == item then Twice(new)?
         if new < item
-        then node(add(low, new)?, item, high)
-        else node(low, item, add(high, new)?)
+            then node(add(low, new)?, item, high)
+            else node(low, item, add(high, new)?)
     }
 }
 

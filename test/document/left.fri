@@ -27,7 +27,6 @@ five = n -> match order(n) {
     ?           -> 0
 }
 
-six = n ->
-    if n > 1
+six = n -> if n > 1
     then match order(n) { Closed? -> 1 }?
     else 2

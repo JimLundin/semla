@@ -17,7 +17,7 @@ Number: (
         rest = signs.skip(signs.len - places).join("")
         minus = if rounded < 0 then "-" else ""
         if places == 0
-        then "{minus}{whole}"
-        else "{minus}{whole}.{rest}"
+            then "{minus}{whole}"
+            else "{minus}{whole}.{rest}"
     }
 )

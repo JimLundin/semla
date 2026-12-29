@@ -116,8 +116,7 @@ State: (
                 .body   = problem.explain
             )
         }
-        trouble =
-            if reply.state != this
+        trouble = if reply.state != this
             then reply.state.save!()
             else ""
         if trouble != "" then Print!(trouble)

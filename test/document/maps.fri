@@ -37,18 +37,18 @@ pairs = (rows, columns) ->
         ().put(key, row * column)
     }))
 
-finish = (tasks, name) -> tasks.change((_, task) ->
-    if task.name == name
-    then Task(.state = Done, ...task)
-    else task
-)
+finish = (tasks, name) ->
+    tasks.change((_, task) -> if task.name == name
+        then Task(.state = Done, ...task)
+        else task
+    )
 
 # the first price over a limit
 over = (prices, limit) -> {
     row = prices.take or "none"?
     if row.value > limit
-    then row.key
-    else over(row.rest, limit)?
+        then row.key
+        else over(row.rest, limit)?
 }
 
 export main = () -> {

@@ -19,8 +19,7 @@ bills = orders -> orders.fold((), (bills, _, order) -> {
 # two values at once
 by_price = orders -> {
     start = (.dear = 0, .cheap = 0)
-    orders.fold(start, (n, _, order) ->
-        if order.price > 30
+    orders.fold(start, (n, _, order) -> if order.price > 30
         then (.dear = n.dear + 1, ...n)
         else (.cheap = n.cheap + 1, ...n)
     )

@@ -36,7 +36,7 @@ type t = {
   within : int array;  (** the bracket that a token stands in, or -1 *)
   after_comment : bool array;  (** the tokens right after a comment, which always start a line *)
   body_end : int option array;  (** for a token with a body after it, such as [->]: the first token after the body *)
-  if_of : int option array;  (** for a [then] and an [else]: its [if] *)
+  if_of : (int * int) option array;  (** for a [then] and an [else]: its [if], and where it ends *)
 }
 
 (** The dots of all calls that follow each other on one value, and of the labels after the first of them. *)
@@ -68,7 +68,9 @@ let prepare source (parsed : Parser.parsed) =
   let body_end = Array.make count None and if_of = Array.make count None in
   List.iter (fun ({ opener; stop } : Parser.body) -> body_end.(opener) <- Some stop) marks.bodies;
   List.iter
-    (fun ({ start; words; _ } : Parser.question) -> List.iter (fun word -> if_of.(word) <- Some start) words)
+    (fun ({ start; words; stop } : Parser.question) ->
+      let ends = List.drop 1 words @ [ stop ] in
+      List.iter2 (fun word stop -> if_of.(word) <- Some (start, stop)) words ends)
     marks.questions;
   let within = Array.make count (-1) in
   let enter around token =
@@ -116,7 +118,10 @@ let indent_of f frames indents ~current token =
   if closes (kind f token) then indents.(f.parsed.layout.partner.(token))
   else
     match f.if_of.(token) with
-    | Some start -> indents.(start)
+    | Some (start, stop) ->
+        let column = indents.(start) + step in
+        frames := { stop; column = Some column; written = f.tokens.(token).column; base = column } :: !frames;
+        column
     | None when token = 0 -> 0
     | None -> (
         let written = f.tokens.(token).column in
@@ -397,13 +402,17 @@ let last_function f opener =
       let is_arrow token = f.within.(token) = opener && kind f token = Gives && f.body_end.(token) = Some stop in
       if is_row then None else List.find_opt is_arrow (between part (stop - 1))
 
-(** A brace stands on the line of what it belongs to. *)
+(** Whether this comes right after the [->] of a function or an arm, or after the [=] of a name. *)
+let is_after_sign f token = token > 0 && List.mem (kind f (token - 1)) [ Gives; Is ]
+
+(** A brace stands on the line of what it belongs to, and so does an [if]. *)
 let never_first f =
   let is_wrong token =
     token > 0 && f.breaks.(token)
     &&
     match kind f token with
     | Open_curly -> not (f.items.(token) || List.mem (kind f (token - 1)) [ Comma; Open_round; Open_curly ])
+    | If -> is_after_sign f token && not f.after_comment.(token)
     | _ -> false
   in
   change f false (List.filter is_wrong (List.init (Array.length f.tokens) Fun.id))
@@ -421,12 +430,17 @@ let improve_bracket f opener =
     List.iter (fun token -> f.items.(token) <- true) new_lines;
     change f true [ opener + 1; stop ] || not are_known)
   else
-    let is_below = match last_function f opener with Some arrow -> starts_line f (arrow + 1) | None -> false in
+    let is_below =
+      match last_function f opener with
+      | Some arrow when kind f (arrow + 1) = If -> List.exists (starts_line f) (between arrow (stop - 1))
+      | Some arrow -> starts_line f (arrow + 1)
+      | None -> false
+    in
     if is_below then change f true [ stop ] else (not f.after_comment.(stop)) && change f false [ stop ]
 
-(** An [if] on several lines has its [then] and its [else] below it. *)
+(** An [if] on several lines has its [then] and its [else] below it, one step in. *)
 let improve_question f ({ start; words; stop } : Parser.question) =
-  let can_start = start = 0 || starts_line f start || List.mem (kind f (start - 1)) [ Gives; Is; Open_round ] in
+  let can_start = start = 0 || starts_line f start || kind f (start - 1) = Open_round in
   List.exists (starts_line f) (between start (stop - 1)) && change f true (if can_start then start :: words else words)
 
 (** Either every call has a line of its own or none has. If one goes on over several lines, the next can't follow it. *)
@@ -467,7 +481,9 @@ let shorten f line =
     (* Where the line would end if what comes after this token stood on the next one. *)
     let end_below token = line.indent + step + end_of_line - column_of line (word_of (token + 1)) in
     let break_after fits token =
-      let is_inside = token < last && not (starts_line f (token + 1) || kind f (token + 1) = Open_curly) in
+      let is_inside =
+        token < last && not (starts_line f (token + 1) || List.mem (kind f (token + 1)) [ Open_curly; If ])
+      in
       is_inside && fits (end_below token) && change f true [ token + 1 ]
     in
     let fits width = width <= widest and is_shorter width = width + step <= end_of_line in
@@ -507,8 +523,13 @@ let shorten f line =
       match last_function f opener with
       | Some arrow
         when match List.assoc_opt arrow words with Some word -> fits (column_of line word + 2) | None -> false ->
-          if kind f (arrow + 1) = Open_curly then spread f (arrow + 1)
-          else change f true [ arrow + 1; partner f opener ]
+          let starts_here ({ start; _ } : Parser.question) = start = arrow + 1 in
+          let below =
+            match List.find_opt starts_here f.questions with
+            | Some { words; _ } when kind f (arrow + 1) = If -> words
+            | _ -> [ arrow + 1 ]
+          in
+          if kind f (arrow + 1) = Open_curly then spread f (arrow + 1) else change f true (partner f opener :: below)
       | _ -> false
     in
     let brackets ?(of_pattern = false) ~of_call () =

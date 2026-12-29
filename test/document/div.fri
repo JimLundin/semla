@@ -8,13 +8,11 @@ one_more = (total, count) -> 1 + total / count or 0
 
 long = (a, b, c) -> a / b * c?
 
-compared = (total, count) ->
-    if total / count > 100
+compared = (total, count) -> if total / count > 100
     then "dear"
     else "cheap"
 
-is_not = (total, count) ->
-    if not total / count > 100
+is_not = (total, count) -> if not total / count > 100
     then "not dear"
     else "dear"
 

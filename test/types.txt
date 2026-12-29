@@ -153,8 +153,7 @@ again = n«: Number» -> match load(n)«: Number ? Problem» {
 some = n«: Number» -> match load(n)«: Number ? Problem» {
     Status(404)? -> 0
 
-    ...why«: Problem»? ->
-        if why == Down or why == Text("bad")
+    ...why«: Problem»? -> if why == Down or why == Text("bad")
         then -1
         else 1
 }
@@ -313,10 +312,10 @@ Order: (
     )«: Order»
 
     .send = (product«: String», sent«: Delivery») -> {
-        lines«: Int -> Line ?» = .lines«: Int -> Line ?».change((_, line«: Line») ->
-            if line.product«: String» == product
-            then Line(.delivery = sent, ...line)«: Line»
-            else line
+        lines«: Int -> Line ?» = .lines«: Int -> Line ?».change(
+            (_, line«: Line») -> if line.product«: String» == product
+                then Line(.delivery = sent, ...line)«: Line»
+                else line
         )
         Order(.lines = lines, ...this)«: Order»
     }
@@ -384,8 +383,7 @@ Delivery: (
     }
 
     .delay = (tracking«: String», days«: Number») -> match this {
-        Sent(parcel«: (.carrier -> String, .days -> Int, .tracking -> String)») ->
-            if parcel.tracking«: String» == tracking
+        Sent(parcel«: (.carrier -> String, .days -> Int, .tracking -> String)») -> if parcel.tracking«: String» == tracking
             then Sent(
                 .days = parcel.days«: Int» + days
                 ...parcel
@@ -642,15 +640,13 @@ Item: (
     .price -> Int
 )
 
-fetch = url«: String» ->
-    if url == "up"
+fetch = url«: String» -> if url == "up"
     then (.text = "hello from {url}")«: (.text -> String)»
     else "down"?
 «fetch: String -> (.text -> String) ? String»
 
 fetch_retry = (tries«: Number», url«: String») -> match fetch(url)«: (.text -> String) ? String» {
-    problem«: String»? ->
-        if tries > 1
+    problem«: String»? -> if tries > 1
         then fetch_retry(tries - 1, url)«: (.text -> String) ? String»?
         else problem?
 }
@@ -693,8 +689,7 @@ gcd = (a«: Number», b«: Number») -> match a % b {
 }
 «gcd: (Number, Number) -> Number»
 
-squares_from = n«: Number» ->
-    if n * n >= 50
+squares_from = n«: Number» -> if n * n >= 50
     then ()
     else squares_from(n + 1)«: (Number -> Number ?)».put(n, n * n)«: Number -> Number ?»
 «squares_from: Number -> Number -> Number ?»

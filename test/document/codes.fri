@@ -1,8 +1,7 @@
 from terminal import Print!
 
 # ten is 1010 when it is written with only 0 and 1
-in_twos = n ->
-    if n < 2
+in_twos = n -> if n < 2
     then "{n}"
     else "{in_twos(n // 2)}{n % 2}"
 
@@ -11,8 +10,8 @@ moved_letter = (sign, steps) -> {
     code = sign.code or 0
     place = (code - 97 + steps) % 26
     if code < 97 or code > 122
-    then sign
-    else (place + 97).char or sign
+        then sign
+        else (place + 97).char or sign
 }
 
 moved = (text, steps) -> text

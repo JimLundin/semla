@@ -37,7 +37,7 @@ export main = () -> {
     say!(() -> save!("out.bin")?)
     Print!(
         if "a".bytes.add("b".bytes) == "ab".bytes
-        then "same"
-        else "other"
+            then "same"
+            else "other"
     )
 }

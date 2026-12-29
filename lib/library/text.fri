@@ -5,10 +5,10 @@ String: (
     .cut = mark -> {
         parts = this.split(mark)
         if parts.len > 1
-        then (
-            .before = parts.first or ""
-            .after  = parts.skip(1).join(mark)
-        )
-        else "there is no {mark}"?
+            then (
+                .before = parts.first or ""
+                .after  = parts.skip(1).join(mark)
+            )
+            else "there is no {mark}"?
     }
 )

@@ -48,8 +48,7 @@ Board: (
         match winners.first {
             winner -> Won(winner)
 
-            ? ->
-                if .free.len == 0
+            ? -> if .free.len == 0
                 then Draw
                 else Going
         }
@@ -74,8 +73,7 @@ Board: (
     # goes through the spots until it finds one that wins
     .best_of = (player, spots, found) -> spots.fold(
         found
-        (best, _, spot) ->
-            if best.score == 1
+        (best, _, spot) -> if best.score == 1
             then best
             else .better(player, spot, best)
     )
@@ -85,8 +83,8 @@ Board: (
             .place(spot, player)
             .score(player.other)
         if mine > found.score
-        then (.spot = spot, .score = mine)
-        else found
+            then (.spot = spot, .score = mine)
+            else found
     }
 
     .draw = {
@@ -113,8 +111,7 @@ Board: (
             .lost  = 0
         )
 
-        Going ->
-            if turn == computer
+        Going -> if turn == computer
             then this
                 .place(
                     .best(turn).spot

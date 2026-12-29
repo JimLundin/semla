@@ -158,7 +158,7 @@ cheap = items«: K -> A ?» -> items.pick((_, item«: A») -> item.price«: Numb
 
 ## What the formatter does
 
-It decides spaces and indentation, four spaces for each step in. What stands in `{ }` is on one line or has a line for each part, and so do the `then` and `else` of an `if`. In rows of one line next to each other in the same block, the same sign stands in a column. A row over several lines has an empty line around it. Brackets around one plain input go, `(line) -> ..`. Other line breaks, comments and single empty lines stay where they are.
+It decides spaces and indentation, four spaces for each step in. What stands in `{ }` is on one line or has a line for each part, and so do the `then` and `else` of an `if`, one step in. The `if` itself stays on the line of its `->` or `=`. In rows of one line next to each other in the same block, the same sign stands in a column. A row over several lines has an empty line around it. Brackets around one plain input go, `(line) -> ..`. Other line breaks, comments and single empty lines stay where they are.
 
 A line that is longer than 60 signs is broken, first at the outermost place: `then` and `else`, after `->` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer. Both numbers are one line each in `format.ml`, `widest` and `step`.
 

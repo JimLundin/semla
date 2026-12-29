@@ -5,8 +5,7 @@ Change(Item): (
     .before -> Item
     .after  -> Item
 
-    .raised =
-        if .before < .after
+    .raised = if .before < .after
         then .after
         else "{.after} is not above {.before}"?
 

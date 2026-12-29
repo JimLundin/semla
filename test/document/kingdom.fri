@@ -79,15 +79,15 @@ Work: (
         Building(project) -> {
             left = project.left - project.crew
             if left <= 0
-            then Idle
-            else Building(.left = left, ...project)
+                then Idle
+                else Building(.left = left, ...project)
         }
 
         Training(course) -> {
             left = course.left - 1
             if left <= 0
-            then Idle
-            else Training(.left = left, ...course)
+                then Idle
+                else Training(.left = left, ...course)
         }
     }
 )

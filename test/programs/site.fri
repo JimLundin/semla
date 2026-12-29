@@ -148,8 +148,7 @@ marked = (rest, mark, tag) -> match cut(rest, mark) {
 
 outside = target -> target.contains("://")?
 
-address = target ->
-    if outside(target)
+address = target -> if outside(target)
     then target
     else "{target}.html"
 

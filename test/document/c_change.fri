@@ -1,0 +1,18 @@
+from terminal import Print!
+
+Change(Item): (
+    .before -> Item
+    .after  -> Item
+
+    .swapped = Change(
+        .before = .after
+        .after  = .before
+    )
+)
+
+export main = () -> {
+    price = Change(.before = 30, .after = 35)
+    name = Change(.before = "tea", .after = "chai")
+    Print!("{price.swapped:?}")
+    Print!("{name.swapped:?}")
+}
