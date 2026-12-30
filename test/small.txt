@@ -824,3 +824,23 @@ export main = () -> {
 >>>
 zero
 one
+
+--- answer a zero-input request and resume with its answer
+Ask!: () -> Int
+Tell!: Int -> ()
+work = () -> {
+    n = Ask!()
+    Tell!(n)
+    n + 1
+}
+export main = () -> {
+    answer = match work!() {
+        result -> result * 2
+        Ask! -> 10
+        Tell!(n) -> Print!(n)
+    }
+    Print!(answer)
+}
+>>>
+10
+22

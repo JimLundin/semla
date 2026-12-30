@@ -17,7 +17,7 @@ morning = () -> {
 on_disk = (work, path) -> match work!() {
     text -> text
 
-    Ticket!() -> {
+    Ticket! -> {
         text = Read!(path)?
         number = text.to_int?
         Write!(path, "{number + 1}")?

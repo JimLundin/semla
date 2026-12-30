@@ -1904,3 +1904,15 @@ export main = () -> Print!(choose("add")("bad"))
 >>>
 2: each side of `+` has to be `Number`, but this is `String`
    5: because of this call
+
+--- a bare effect arm has no inputs
+Ask!: Int -> Int
+export main = () -> match Ask!(1) { Ask! -> 10 }
+>>>
+2: `Ask` sends 1 value, but this takes 0 values
+
+--- a bare effect in an expression does not call it
+Ask!: () -> Int
+export main = () -> Ask!
+>>>
+2: an effect is always asked

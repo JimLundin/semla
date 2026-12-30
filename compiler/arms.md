@@ -169,6 +169,26 @@ fee = size -> { Small -> "none"?, Large -> 27 }(size)?
 
 Both let `fee(Small) or 0` give `0`. Removing the final `?` in the second version was a type error. The shorter `fee = { Small -> "none"?, Large -> 27 }` worked directly.
 
+## The direction for handlers
+
+The proposed function receives a computation. Its arms can answer requests while that computation runs, recover from a failure or transform the final result.
+
+```text
+# Proposed
+handler = {
+    result     -> result * 2
+    why?       -> 0
+    Ask!       -> 10
+    Tell!(msg) -> Print!(msg)
+}
+
+run = n -> work!(n) |> handler
+```
+
+The handler must be in scope before `work!(n)` starts. Answering `Ask!` resumes the work with `10`. The result arm runs once the work completes. A failure goes to `why?` instead. This is the behavior to preserve when replacing `match`. The experimental pipe above only passes an evaluated argument, so it cannot run this example yet.
+
+The effect arm spelling works today. In a pattern, parentheses describe the inputs to bind. In an expression, `Ask!()` performs the request. See [the ticket example](../test/document/queue.fri) for a handler that supplies a different number on each request.
+
 ## Could we still remove the keyword?
 
 The second experiment used **`expression { arms }`** to evaluate an expression under its arms. This spelling keeps the input first and reserves `->` for binding. It retains the existing rules for answers, failures and effects.
@@ -223,4 +243,4 @@ This saves a closing line and makes indentation carry the scope. The layout read
 - The first two experiments each reproduced the original interpreter's output on all 45 programs. Focused tests also checked closures, an inline callback, a missing arm, overlapping arms and a type error. Neither of those builds updated the standard formatter, interpreter, editor support or all diagnostic suggestions. Passing this sample does not establish compatibility for every program.
 - The [checked call graph](graph.md) for a small `price` example had one edge from `main` to `price(Drink)`. Replacing the local dispatch with `{ Small -> 20, Large -> 27 }(drink.size)` added a call from `price(Drink)` to an anonymous function taking `Size`. That is an observable difference in checking. We did not measure execution speed.
 
-**What remains open.** Evaluate standalone arms and reverse application together. Keep `match` for running computations under handlers. Test evaluation order and the notation for effects before adopting a pipe. In the definition graph a remainder must stay distinct from an ordinary binding. Renaming the binding can preserve identity. A function returning a function must keep both bindings. The [identity prototype](definitions.fri) does not yet represent patterns, so these are proposed rules to test.
+**What remains open.** Specify when the computation starts, how to type a reusable handler and how effects raised inside an arm propagate. In the definition graph a remainder must stay distinct from an ordinary binding. Renaming the binding can preserve identity. A function returning a function must keep both bindings. The [identity prototype](definitions.fri) does not yet represent patterns, so these are proposed rules to test.

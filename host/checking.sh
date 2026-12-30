@@ -61,6 +61,10 @@ EOF
 Ask!: () -> String
 export main = () -> Ask!()
 EOF
+  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:37 <<'EOF'
+Ask!: Int -> Int
+export main = () -> match Ask!(1) { Ask! -> 10 }
+EOF
   refuse "can't have \`? String\`" wrong.fri:1:8 <<'EOF'
 export main = () -> "no"?
 EOF
@@ -160,7 +164,7 @@ EOF
 refuse 'this arm is never used' wrong.fri:3:43 <<'EOF_HANDLER'
 Ask!: () -> Int
 get = () -> 3
-export main = () -> match get() { n -> n, Ask!() -> 2 }
+export main = () -> match get() { n -> n, Ask! -> 2 }
 EOF_HANDLER
 
 # A test needs the fallback. A second application of use supplies an effectful function.

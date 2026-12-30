@@ -55,7 +55,7 @@ draw = (left, sum) -> if left == 0
 
 game = start -> match draw!(5, start) {
     sum -> match sum { 0 -> "nothing", ... -> "sum {sum}" }
-    Pick!() -> 3
+    Pick! -> 3
 }
 
 loud = () -> {
@@ -73,7 +73,7 @@ guard = n -> match game_of!(n) {
     sum       -> "ok {sum}"
     Low(by)?  -> "low {by}"
     Named(_)? -> "high"
-    Pick!()   -> n * 4
+    Pick!     -> n * 4
 }
 
 game_of = _ -> {

@@ -55,6 +55,22 @@ A remainder arm runs only if every ordinary value arm misses, wherever it appear
 
 The checker can narrow the binding. If `size` is `Small` or `Large`, then in `match size { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
 
+## Answering an effect
+
+Write `Ask!()` to perform a request with no arguments. In an arm, parentheses hold the patterns for the arguments. With no arguments to bind, write `Ask! ->`.
+
+```text
+Ask!: () -> Int
+work = () -> Ask!() + 1
+
+run = () -> match work!() {
+    result -> result * 2
+    Ask!   -> 10
+}
+```
+
+`run()` gives `22`. The arm supplies `10`, `work` resumes and returns `11`, and the result arm doubles it. An effect with an argument still takes a pattern, as in `Tell!(msg) -> Print!(msg)`. Both compilers accept older `Ask!() ->` arms. The formatter removes the empty parentheses only in the arm.
+
 ## Building it
 
 It is written with the development version of OCaml, 5.7, and also works with 5.5. It needs [opam](https://opam.ocaml.org), and GMP for the exact numbers:

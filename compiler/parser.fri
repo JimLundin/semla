@@ -2081,11 +2081,11 @@ starts_effect = p -> {
 effect_head = p -> {
     path = path!(p, "an effect")?
     bang!(p, "the effect")?
-    if not is!(p, lexer.Open_round)
-        then unexpected!(p, "`(` after `!`")?
-    takes = bracketed!(p, lexer.Close_round, () ->
-        pattern!(p)?
-    )?
+    takes = if is!(p, lexer.Open_round)
+        then bracketed!(p, lexer.Close_round, () ->
+            pattern!(p)?
+        )?
+        else ()
     An_effect(.path = path, .takes = takes)
 }
 

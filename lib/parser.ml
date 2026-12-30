@@ -1144,13 +1144,22 @@ and rest_arm p first =
     Diagnostic.error first "only a name can follow `...` in a value arm"
       ~help:"write `...rest -> ..` to bind the remaining value, or `... -> ..` to ignore it"
 
-(** The start of an arm that answers an effect. *)
+(** An effect arm only needs brackets when it takes inputs. Accept the old empty pair and format it away. *)
 and asked_arm p =
   let path = path p "an effect" in
   bang p "the effect";
-  if not (is p Open_round) then unexpected p "`(` after `!`";
-  tight_before p (piece p);
-  `Asked (path, bracketed p Close_round (fun () -> pattern p))
+  let takes =
+    if not (is p Open_round) then []
+    else
+      let opener = piece p in
+      tight_before p opener;
+      let takes = bracketed p Close_round (fun () -> pattern p) in
+      if takes = [] then (
+        p.marks.spare.(opener.token) <- true;
+        p.marks.spare.(p.last) <- true);
+      takes
+  in
+  `Asked (path, takes)
 
 (** The start of an arm for an answer or, with [?], for a failure. *)
 and pattern_arm p first =
