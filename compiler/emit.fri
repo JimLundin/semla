@@ -1723,8 +1723,8 @@ arms = (env, all, slot, miss, otherwise) -> {
 
 all_fit = patterns -> {
     some = patterns.pick((_, one) -> one.takes {
-        syntax.Any | syntax.Named_as -> ?
-        ...                          -> ()
+        { syntax.Any, syntax.Named_as } -> ?
+        ...                             -> ()
     })
     some.len == 0?
 }
@@ -1923,7 +1923,7 @@ tag = (env, key) -> key {
 
 table = (env, all, slot) -> all.first {
     first -> first.key {
-        Choice_key | Type_key -> pieces.three(
+        { Choice_key, Type_key } -> pieces.three(
             pieces.get(slot)
             helper(field(first.key))
             pieces.By_tag(all.change((_, branch) ->

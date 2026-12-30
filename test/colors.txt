@@ -31,7 +31,7 @@ f = file.<fun Read><key !>(n)
 
 --- the words of a match and a test
 f = n -> g!(n) {
-    0 | 1 -> "few"
+    { 0, 1 } -> "few"
     ... -> n
     Down? -> "none"
     ? -> 5
@@ -40,7 +40,7 @@ f = n -> g!(n) {
 g = n -> if n > 0 and not n > 5 or 1 == n? then n else 0
 >>>
 <fun f> = n -> <fun g><key !>(n) {
-    <num 0> | <num 1> -> <txt "few">
+    { <num 0>, <num 1> } -> <txt "few">
     ... -> n
     <typ Down><key ?> -> <txt "none">
     <key ?> -> <num 5>

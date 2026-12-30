@@ -325,7 +325,7 @@ next = (light, count) -> (.light = light, .n = count) {
     ... -> "green {count}"
 }
 few = n -> n {
-    0 | 1 -> "few"
+    { 0, 1 } -> "few"
     ... -> "many"
 }
 export main = () ->

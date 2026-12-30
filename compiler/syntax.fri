@@ -158,7 +158,7 @@ export Arm: (
     .span -> Span
     # A remainder takes what the other arms leave, even if first.
     .is_rest -> Answer
-    # One pattern per value. `1 | 2` has two alternatives, `...`
+    # One pattern per value. `{ 1, 2 }` has two alternatives, `...`
     # has none and `...name` binds one name.
     .choices -> Int -> Int ? -> Pattern ?
     .body    -> Expr

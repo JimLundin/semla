@@ -38,14 +38,14 @@ explain = n -> check(n) {
 both = (a, b) -> (check(a) and check(b))?
 
 any = n -> n {
-    1 | 2 | 3 -> "few"
-    ...       -> "many"
+    { 1, 2, 3 } -> "few"
+    ...         -> "many"
 }
 
 word = text -> text {
-    "one"            -> 1
-    "two" | "a pair" -> 2
-    ...              -> ?
+    "one"               -> 1
+    { "two", "a pair" } -> 2
+    ...                 -> ?
 }
 
 # an effect in a loop, and a failure through the answers

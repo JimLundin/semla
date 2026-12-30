@@ -621,47 +621,62 @@ and literal p wanted : key_pattern =
   | _ -> unexpected p wanted
 
 and pattern p : pattern =
+  let start = here p in
+  match alternatives p with
+  | [ one ] -> one
+  | _ -> Diagnostic.error (since p start) "a union of patterns belongs in an arm"
+
+(** Braces take one of their members. A product takes one pattern for every slot. *)
+and alternatives p : pattern list =
   deeper p @@ fun () ->
   let start = here p in
   let made takes = { from = since p start; takes } in
   match ahead p 0 with
+  | Token Open_curly -> (
+      let member () =
+        if is p Rest then Diagnostic.error (here p) "a `...` that takes what is left stands alone in its arm";
+        if is p Question then Diagnostic.error (here p) "a `?` that takes every failure stands alone in its arm";
+        alternatives p
+      in
+      match bracketed p Close_curly member with
+      | [] -> Diagnostic.error (since p start) "a union of patterns needs a member"
+      | members -> List.concat members)
   | Token (Name word) when path_length p 0 = 0 ->
       let name = name p "a name" in
-      made (if word = "_" then Any else Named_as name)
+      [ made (if word = "_" then Any else Named_as name) ]
   | Token (Name _ | Capital _) -> made_of p
-  | Token Open_round -> made (slots p)
+  | Token Open_round -> List.map made (slots p)
   | _ -> (
       match literal p "a pattern" with
-      | At_number n -> made (Is_number n)
-      | At_text text -> made (Is_text text)
+      | At_number n -> [ made (Is_number n) ]
+      | At_text text -> [ made (Is_text text) ]
       | At_field _ -> unexpected p "a pattern")
 
-(** [Card(n)], or [Drink(.size = Small, ...)]. Which of them is a type and which a choice is found out later. *)
-and made_of p : pattern =
+and made_of p =
   let start = here p in
   let path = path p "a type or a choice" in
   let inside =
-    if not (is p Open_round) then None
+    if not (is p Open_round) then [ None ]
     else (
       tight_before p (piece p);
       if at_slot p 1 || ahead p 1 = Token Close_round then
         let start = here p in
-        let takes = slots p in
-        Some { from = since p start; takes }
+        let all = slots p in
+        List.map (fun takes -> Some { from = since p start; takes }) all
       else
         let opener = (piece p).token in
-        match bracketed p Close_round (fun () -> pattern p) with
-        | [ { takes = Any; _ } ] ->
+        match bracketed p Close_round (fun () -> alternatives p) with
+        | [ [ { takes = Any; _ } ] ] ->
             for at = opener to p.last do
               p.marks.spare.(at) <- true
             done;
-            None
-        | [ inside ] -> Some inside
+            [ None ]
+        | [ all ] -> List.map Option.some all
         | _ ->
             Diagnostic.error (since p start) "a choice holds one value"
               ~help:"several values have labels, as in `Point(.x = x, .y = y)`")
   in
-  { from = since p start; takes = Choice_is (path, inside) }
+  List.map (fun one -> { from = since p start; takes = Choice_is (path, one) }) inside
 
 (** Whether a part of a pattern for a product or a map comes. *)
 and at_slot p steps =
@@ -688,7 +703,7 @@ and slots p =
         others := Kept (name p "a name");
         None
     | Token (Name _ | Capital _) -> core (made_of p)
-    | Token (Number _ | Text | Minus) -> core (pattern p)
+    | Token (Number _ | Text | Minus) -> core (alternatives p)
     | Token (Open_round | Open_curly) -> unbuilt ()
     | _ ->
         others := Ignored;
@@ -715,14 +730,25 @@ and slots p =
               ~help:"write `(.before = a)` for a label, and `(0 = first, ...)` for a key"
         | _ -> literal p "a key"
       in
-      if is p Gives then
-        Diagnostic.error (here p) "a part of a pattern has `=`"
-          ~help:"write `(.size = Small)`; `->` stands after the pattern";
-      need p Is "`=`";
-      Some (key, pattern p)
+      let narrows = eat p (Token Gives) in
+      if not narrows then need p Is "`=`";
+      let all = alternatives p in
+      if narrows then
+        List.iter
+          (fun (one : pattern) ->
+            match one.takes with
+            | Choice_is _ -> ()
+            | _ ->
+                Diagnostic.error one.from "a narrowing arrow needs a type or choice"
+                  ~help:"write `.value -> Price` to test a type or `.value = v` to bind a name")
+          all;
+      Some (key, all)
   in
   let slots = List.filter_map Fun.id (bracketed p Close_round slot) in
-  Map_is { slots; others = !others }
+  let add (key, patterns) rest =
+    List.concat_map (fun one -> List.map (fun slots -> (key, one) :: slots) rest) patterns
+  in
+  List.map (fun slots -> Map_is { slots; others = !others }) (List.fold_right add slots [ [] ])
 
 (** What a function takes in its brackets. *)
 and inputs p =
@@ -1138,11 +1164,9 @@ and with_arms p start ask =
   let value = make p start (Match { ask; answers; failures; effects }) in
   if is p Question then question p value else value
 
-(** The start of an arm that takes what is left, after its [...]. *)
 and rest_arm p first =
-  if is p Gives || is p Bar then `Rest []
-  else if is_name p 0 && (not (is p (Name "_"))) && (ahead p 1 = Token Gives || ahead p 1 = Token Bar) then
-    `Rest [ [ pattern p ] ]
+  if is p Gives then `Rest []
+  else if is_name p 0 && (not (is p (Name "_"))) && ahead p 1 = Token Gives then `Rest [ [ pattern p ] ]
   else
     Diagnostic.error first "only a name can follow `...` in a value arm"
       ~help:"write `...rest -> ..` to bind the remaining value, or `... -> ..` to ignore it"
@@ -1156,76 +1180,53 @@ and asked_arm p =
     else
       let opener = piece p in
       tight_before p opener;
-      let takes = bracketed p Close_round (fun () -> pattern p) in
+      let takes = bracketed p Close_round (fun () -> alternatives p) in
       if takes = [] then (
         p.marks.spare.(opener.token) <- true;
         p.marks.spare.(p.last) <- true);
       takes
   in
-  `Asked (path, takes)
+  let add patterns rest = List.concat_map (fun p -> List.map (List.cons p) rest) patterns in
+  `Asked (path, List.fold_right add takes [ [] ])
 
-(** The start of an arm for an answer or, with [?], for a failure. *)
-and pattern_arm p first =
-  let pattern = pattern p in
-  if is p Question then (
-    question_mark p;
-    (match pattern.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p first | _ -> ());
-    `Failure [ [ pattern ] ])
-  else `Answer [ [ pattern ] ]
-
-(** One arm: what it takes, with [|] between several patterns, and what it gives. *)
 and match_arm p =
   let start = here p in
-  let head () =
-    let first = here p in
-    if is_name p 0 && ahead p 1 = Token Dot && is_name p 2 then unexpected p "a pattern";
-    let rest = eat p (Token Rest) in
-    let library = is_name p 0 && ahead p 1 = Token Dot in
-    if is p Question then (
-      skip p;
-      if rest then all_failures p first;
-      `Failure [])
-    else if rest then rest_arm p first
-    else if (library && is_capital p 2 && ahead p 3 = Token Bang) || (is_capital p 0 && ahead p 1 = Token Bang) then
-      asked_arm p
-    else pattern_arm p first
-  in
-  let rec more found = if eat p (Token Bar) then more (head () :: found) else List.rev found in
-  let heads =
-    if is p Gives then [ `Answer [ [ { from = start; takes = Any } ] ] ]
+  let head =
+    if is p Gives then `Answer [ [ { from = start; takes = Any } ] ]
+    else if eat p (Token Rest) then (
+      if is p Question then all_failures p start;
+      rest_arm p start)
+    else if eat p (Token Question) then `Failure []
+    else if path_length p 0 > 0 && ahead p (path_length p 0) = Token Bang then asked_arm p
     else (
+      if is_name p 0 && ahead p 1 = Token Dot && is_name p 2 then unexpected p "a pattern";
       if is p (Name "_") && ahead p 1 = Token Gives then p.marks.spare.((piece p).token) <- true;
-      more [ head () ])
+      let patterns = alternatives p in
+      let lines = List.map (fun p -> [ p ]) patterns in
+      if is p Question then (
+        question_mark p;
+        List.iter
+          (fun (patt : pattern) ->
+            match patt.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p start | _ -> ())
+          patterns;
+        `Failure lines)
+      else `Answer lines)
   in
-  if List.length heads > 1 && List.mem (`Failure []) heads then
-    Diagnostic.error (since p start) "a `?` that takes every failure stands alone in its arm"
-      ~help:"leave the other patterns out, since `?` takes those failures too";
-  if List.length heads > 1 && List.exists (function `Rest _ -> true | _ -> false) heads then
-    Diagnostic.error (since p start) "a `...` that takes what is left stands alone in its arm"
-      ~help:"leave the other patterns out, since `...` takes those values too";
+  if is p Bar then
+    Diagnostic.error (here p) "put alternative patterns in braces"
+      ~help:"write `{ Small, Medium } -> ..` or `{ Down, Full }? -> ..`";
   let body = body p in
-  (match (heads, body.it) with
-  | [ `Failure [] ], Fail { it = Record []; _ } -> only_passes_on p start
-  | [ `Failure [ [ { takes = Named_as name; _ } ] ] ], Fail { it = Name again; _ } when again = name.name ->
+  (match (head, body.it) with
+  | `Failure [], Fail { it = Record []; _ } -> only_passes_on p start
+  | `Failure [ [ { takes = Named_as name; _ } ] ], Fail { it = Name again; _ } when again = name.name ->
       only_passes_on p start
   | _ -> ());
   let arm ?(is_rest = false) choices = { at = since p start; is_rest; choices; body } in
-  let mixed () =
-    Diagnostic.error (since p start) "an arm takes answers, failures or one effect, and not several of these"
-      ~help:"each pattern for a failure has its own `?`, as in `NoPage? | Missing? -> ..`"
-  in
-  match Must.first heads ~why:"an arm starts with a pattern" with
+  match head with
   | `Rest choices -> Answer (arm ~is_rest:true choices)
-  | `Answer _ -> Answer (arm (List.concat_map (function `Answer all -> all | _ -> mixed ()) heads))
-  | `Failure _ ->
-      let choices = List.concat_map (function `Failure all -> all | _ -> mixed ()) heads in
-      Failure (arm ~is_rest:(choices = []) choices)
-  | `Asked (effect_, _) ->
-      let takes = function
-        | `Asked (other, takes) when other = effect_ || List.length heads = 1 -> takes
-        | _ -> mixed ()
-      in
-      Asked { effect_; arm = arm (List.map takes heads) }
+  | `Answer choices -> Answer (arm choices)
+  | `Failure choices -> Failure (arm ~is_rest:(choices = []) choices)
+  | `Asked (effect_, choices) -> Asked { effect_; arm = arm choices }
 
 and only_passes_on p start =
   Diagnostic.error (since p start) "this arm only passes the failure on"

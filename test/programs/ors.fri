@@ -15,19 +15,19 @@ load = n -> {
 }
 
 day = name -> name {
-    "sat" | "sun" -> "weekend"
-    ...           -> "weekday"
+    { "sat", "sun" } -> "weekend"
+    ...              -> "weekday"
 }
 
 small = n -> n {
-    0 | 1 | 2 -> ()
-    ...       -> ?
+    { 0, 1, 2 } -> ()
+    ...         -> ?
 }
 
 show = n -> load(n) {
-    page          -> Print!(page)
-    Down? | Full? -> Print!("try later")
-    ?             -> Print!("broken")
+    page            -> Print!(page)
+    { Down, Full }? -> Print!("try later")
+    ?               -> Print!("broken")
 }
 
 export main = () -> {

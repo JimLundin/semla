@@ -50,7 +50,7 @@ a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
 Ask!() { Ask! -> 10 }
 Ask!() { Ask!() -> 10 }
 input.Line!() { input.Line! -> "yes" }
-a { 1 | 2 -> c, ... -> d }
+a { { 1, 2 } -> c, ... -> d }
 a { ...other -> other, 1 -> 0 }
 a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
 a {}
@@ -187,7 +187,7 @@ Ask!() { Ask!() -> 10 }
     (match (call! Ask!) (effects (Ask! (arm () -> 10))))
 input.Line!() { input.Line! -> "yes" }
     (match (call! input.Line!) (effects (input.Line! (arm () -> "yes"))))
-a { 1 | 2 -> c, ... -> d }
+a { { 1, 2 } -> c, ... -> d }
     (match a (answers (arm 1 2 -> c) (arm ... -> d)))
 a { ...other -> other, 1 -> 0 }
     (match a (answers (arm ...other -> other) (arm 1 -> 0)))

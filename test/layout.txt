@@ -30,7 +30,7 @@ q = (.a = 1, "b" = 2, ...c)
 --- arms on lines
 f = n -> n {
   0 -> "none"
-  1 | 2 -> "few"
+  { 1, 2 } -> "few"
   ... -> "many"
 }
 g = n -> n {
@@ -46,9 +46,9 @@ h = n -> n {
 }
 >>>
 f = n -> n {
-    0     -> "none"
-    1 | 2 -> "few"
-    ...   -> "many"
+    0        -> "none"
+    { 1, 2 } -> "few"
+    ...      -> "many"
 }
 g = n -> n {
     0 -> "none"
@@ -68,7 +68,7 @@ h = n -> n {
 --- columns that somebody made stay
 f = n -> n {
   0      -> "none"
-  1 | 2  -> "few"
+  { 1, 2 }  -> "few"
   ...    -> "many"
 }
 a = Item(
@@ -77,9 +77,9 @@ a = Item(
 )
 >>>
 f = n -> n {
-    0     -> "none"
-    1 | 2 -> "few"
-    ...   -> "many"
+    0        -> "none"
+    { 1, 2 } -> "few"
+    ...      -> "many"
 }
 a = Item(
     .name  = "nut"

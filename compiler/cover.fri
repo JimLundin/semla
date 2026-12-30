@@ -1200,7 +1200,7 @@ has_room = (mine, theirs) ->
 # Keep the whole value in scope. Use the same cases as coverage,
 # preserving the outer type when a pattern tests only its core.
 export narrow = (here, pattern, type) -> pattern.takes {
-    syntax.Any | syntax.Named_as | syntax.Map_is -> type
+    { syntax.Any, syntax.Named_as, syntax.Map_is } -> type
 
     ... -> {
         asked = Some(pattern)
@@ -1249,7 +1249,7 @@ selected = (here, pattern, one) -> one.test {
     }
 
     Written_out -> one.part.is {
-        types.Exact | types.Whole | types.Words ->
+        { types.Exact, types.Whole, types.Words } ->
             literal(here, pattern) {
                 value -> types.only(value)
                 ?     -> one.part
@@ -1281,7 +1281,7 @@ left_of = (here, lines, type) -> type.is {
         of.choices
     ))
 
-    types.Only | types.Written ->
+    { types.Only, types.Written } ->
         types.each_of(whole_left!(here, lines, type))
 
     types.Several(all) -> if some_is(all, fit.is_some_of)

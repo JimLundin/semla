@@ -74,8 +74,15 @@ EOF
   refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
 export main = () -> 1 { ...why? -> 0 }
 EOF
-  refuse 'stands alone in its arm' wrong.fri:1:25 <<'EOF'
-export main = () -> 1 { ...x | 2 -> x }
+  refuse 'put alternative patterns in braces' wrong.fri:1:27 <<'EOF'
+export main = () -> 1 { 1 | 2 -> 3, ... -> 0 }
+EOF
+  refuse 'a narrowing arrow needs a type or choice' wrong.fri:1:25 <<'EOF'
+f = n -> n { (.value -> x) -> x }
+export main = () -> ()
+EOF
+  refuse 'stands alone in its arm' wrong.fri:1:27 <<'EOF'
+export main = () -> 1 { { ...x, 2 } -> x }
 EOF
   refuse 'this arm takes a value that another arm takes too' wrong.fri:1:36 <<'EOF'
 export main = () -> 1 { ...x -> x, ... -> 0 }
@@ -97,7 +104,7 @@ export main = () -> 1 { -> 3, 1 -> 5 }
 EOF
   refuse 'two alternatives in this arm take the same value' wrong.fri:2:14 <<'EOF'
 Pair: (.left -> Int, .right -> Int)
-f = p -> p { Pair(.left = x, ...) | Pair(.right = x, ...) -> x }
+f = p -> p { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
 export main = () -> f(Pair(.left = 1, .right = 2))
 EOF
   refuse 'has no label `twice`' wrong.fri:4:42 <<'EOF'

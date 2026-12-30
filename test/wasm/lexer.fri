@@ -44,22 +44,22 @@ is_letter = c -> (
 in_word = c -> (is_letter(c) or is_digit(c) or (c == "_"))?
 
 is_keyword = word -> word {
-    "import" | "export" | "private" | "from" -> word
-    "with" | "if" | "then"                   -> word
-    "else" | "and" | "or" | "not"            -> word
-    ...                                      -> ""?
+    { "import", "export", "private", "from" } -> word
+    { "with", "if", "then" }                  -> word
+    { "else", "and", "or", "not" }            -> word
+    ...                                       -> ""?
 }
 
 is_long_mark = mark -> mark {
-    ".." | "=>" | "==" | "!=" | "<=" | ">=" -> mark
-    ...                                     -> ""?
+    { "..", "=>", "==", "!=", "<=", ">=" } -> mark
+    ...                                    -> ""?
 }
 
 is_mark = mark -> mark {
-    "(" | ")" | "{{" | "}}" | "," | ":" | "=" -> mark
-    "&" | "|" | "?" | "!" | "." | "+" | "-"   -> mark
-    "*" | "/" | "%" | "<" | ">"               -> mark
-    ...                                       -> ""?
+    { "(", ")", "{{", "}}", ",", ":", "=" } -> mark
+    { "&", "|", "?", "!", ".", "+", "-" }   -> mark
+    { "*", "/", "%", "<", ">" }             -> mark
+    ...                                     -> ""?
 }
 
 # the next sign, or "" at the end

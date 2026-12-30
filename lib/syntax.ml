@@ -88,7 +88,7 @@ and arm = {
   at : place;
   is_rest : bool;  (** [ ... ], [ ...name ] or [?] takes what the other arms leave, wherever it is written. *)
   choices : pattern list list;
-      (** One pattern per value. [1 | 2] has two alternatives, [...] has none and [...name] binds one name. *)
+      (** One pattern per value. [{ 1, 2 }] has two alternatives, [...] has none and [...name] binds one name. *)
   body : expr;
 }
 

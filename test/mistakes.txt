@@ -1247,7 +1247,7 @@ f = x -> x { Ask!(_)? -> 1 }
 --- old: every failure, with more than a question mark
 f = n -> g(n) { x -> x, ...? -> 0 }
 f = n -> g(n) { x -> x, _? -> 0 }
-f = n -> g(n) { x -> x, Down? | ? -> 0 }
+f = n -> g(n) { x -> x, { Down, ? }? -> 0 }
 h = _
 >>>
 1: a `?` alone takes every failure
@@ -1824,7 +1824,7 @@ main = () -> f(1)
 3: only a name can follow `...` in a value arm
 
 --- what is left, beside other patterns in one arm
-f = n -> n { 1 | ... -> 0 }
+f = n -> n { { 1, ... } -> 0 }
 main = () -> f(1)
 >>>
 1: a `...` that takes what is left stands alone in its arm
@@ -1840,13 +1840,13 @@ main = () -> f(1)
 4: this arm takes a value that another arm takes too
 
 --- named remainder with another alternative
-f = n -> n { ...x | 1 -> x }
+f = n -> n { { ...x, 1 } -> x }
 main = () -> f(2)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- named remainder after another alternative
-f = n -> n { 1 | ...x -> x }
+f = n -> n { { 1, ...x } -> x }
 main = () -> f(2)
 >>>
 1: a `...` that takes what is left stands alone in its arm
@@ -1918,7 +1918,7 @@ export main = () -> Ask!
 
 --- alternatives may not bind different parts of the same input
 Pair: (.left -> Int, .right -> Int)
-f = p -> p { Pair(.left = x, ...) | Pair(.right = x, ...) -> x }
+f = p -> p { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
 main = () -> f(Pair(.left = 1, .right = 2))
 >>>
 2: two alternatives in this arm take the same value
@@ -1954,3 +1954,18 @@ f = value -> {
 main = () -> f(Box(.value = Price(.amount = 7)).value)
 >>>
 6: `Note` has no label `twice`
+
+--- a union of patterns uses braces
+f = n -> n { 1 | 2 -> 3, ... -> 0 }
+>>>
+1: put alternative patterns in braces
+
+--- an empty union is no pattern
+f = n -> n { {} -> 3, ... -> 0 }
+>>>
+1: a union of patterns needs a member
+
+--- a field name binds with equals
+f = n -> n { (.value -> x) -> x }
+>>>
+1: a narrowing arrow needs a type or choice

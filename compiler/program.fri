@@ -65,13 +65,15 @@ export Program: (
 # The library writes its effects down, and the world outside does
 # them.
 export is_library = name -> name {
-    "file"
-        | "input"
-        | "memory"
-        | "net"
-        | "server"
-        | "terminal" ->
-            ()
+    {
+        "file"
+        "input"
+        "memory"
+        "net"
+        "server"
+        "terminal"
+    } ->
+        ()
 
     ... -> ?
 }

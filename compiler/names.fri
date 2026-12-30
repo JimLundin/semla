@@ -162,8 +162,8 @@ choices_at_top = (file, all, item) -> item {
 }
 
 is_built_in = name -> name {
-    "Int" | "Number" | "String" | "Bytes" -> ()
-    ...                                   -> ?
+    { "Int", "Number", "String", "Bytes" } -> ()
+    ...                                    -> ?
 }
 
 # Gives a name from another file its meaning here.

@@ -232,7 +232,7 @@ find = (state, at) -> state.order(at) {
 }
 
 noted = (state, code) -> code {
-    All(parts) | pieces.By_tag(parts) ->
+    { All(parts), pieces.By_tag(parts) } ->
         parts.fold(state, (so_far, _, part) ->
             noted(so_far, part)
         )
@@ -1036,7 +1036,7 @@ finished_helper = (state, symbol, name, written) ->
             (is_besides(one) and one.labels.len == 1)?
         )
 
-        "which" | "held" | "text" | "unbox" ->
+        { "which", "held", "text", "unbox" } ->
             through_core(state, written)
 
         ... -> written

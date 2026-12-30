@@ -188,12 +188,12 @@ is_told = (here, look, typed, others, all) -> look {
 # Test the tag before inspecting a payload. A bare record or map
 # pattern still needs that shape.
 can_test = (here, pattern) -> pattern.takes {
-    syntax.Is_amount | syntax.Is_text -> ()
+    { syntax.Is_amount, syntax.Is_text } -> ()
 
     syntax.Choice_is(choice) ->
         fit.meaning_at(here, choice.path)? {
-            program.A_choice | program.A_type -> ()
-            ...                               -> ?
+            { program.A_choice, program.A_type } -> ()
+            ...                                  -> ?
         }
 
     ... -> ?

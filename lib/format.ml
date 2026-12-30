@@ -565,8 +565,7 @@ let shorten f line =
       bodies is_shorter
       || brackets ~of_pattern:true ~of_call:false ()
       || List.exists (break_after is_shorter) values
-      || List.exists joined
-           [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Bar ]; [ Ampersand ] ]
+      || List.exists joined [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Ampersand ] ]
       || names ()
     in
     if is_last_resort then last_resort ()
@@ -575,7 +574,7 @@ let shorten f line =
       || brackets ~of_call:false ()
       || List.exists (break_after fits) values
       || calls () || brackets ~of_call:true ()
-      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Bar ] ]
+      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ] ]
   in
   let all = List.init (deepest + 1) Fun.id in
   List.exists (at ~is_last_resort:false) all || List.exists (at ~is_last_resort:true) all

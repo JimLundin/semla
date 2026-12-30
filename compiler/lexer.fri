@@ -223,12 +223,12 @@ text = (source, so_far, at) -> {
 
 # The place after the last quote.
 text_end = (source, at) -> source.sign(at) {
-    "\""      -> at + 1
-    "" | "\n" -> ?
+    "\""         -> at + 1
+    { "", "\n" } -> ?
 
     "\\" -> source.sign(at + 1) {
-        "" | "\n" -> ?
-        ...       -> text_end(source, at + 2)?
+        { "", "\n" } -> ?
+        ...          -> text_end(source, at + 2)?
     }
 
     ... -> text_end(source, at + 1)?
@@ -375,7 +375,7 @@ meaningless = (source, sign, at) -> Problem(
     .help = sign {
         ";" -> "start a new line instead"
 
-        "[" | "]" ->
+        { "[", "]" } ->
             "a map is written with `( )`, and asked with `prices(\"tea\")`"
 
         ... -> ""

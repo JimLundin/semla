@@ -100,7 +100,7 @@ export gives_after_brackets = p -> {
 export comes = (p, kind) -> comes_from!(p, kind, 0)?
 
 comes_from = (p, kind, steps) -> ahead!(p, steps) {
-    Next | End -> ?
+    { Next, End } -> ?
 
     Of(found) -> found == kind {
         -> ()
@@ -139,8 +139,8 @@ export advance = p -> {
     now = piece!(p)
     if now.shape != End then Save!(p.at, Load!(p.at) + 1)
     now.shape {
-        Of         -> Save!(p.last, now.token)
-        Next | End -> ()
+        Of            -> Save!(p.last, now.token)
+        { Next, End } -> ()
     }
     now
 }
@@ -210,7 +210,7 @@ word = (p, token) -> p.lexed.tokens(token) {
 }
 
 for_token = (p, now) -> now.shape {
-    Next | End -> ?
+    { Next, End } -> ?
 
     Of -> (
         old_mark(p, now.token)
@@ -227,22 +227,22 @@ instead = word -> word {
     "when" ->
         "a test is written `if a > b then .. else ..`, and a value is taken apart with `x {{ .. }}`"
 
-    "for" | "while" | "loop" ->
+    { "for", "while", "loop" } ->
         "a map has `each`, `change`, `pick` and `fold` to go through it"
 
     "in" ->
         "`names.contains(name)` asks if a value is there"
 
-    "impl" | "trait" ->
+    { "impl", "trait" } ->
         "a type fills in its labels itself, as in `Drink: (.name -> String, .price = 20)`"
 
-    "let" | "var" | "const" ->
+    { "let", "var", "const" } ->
         "a name gets its value with `price = 5`"
 
     "with" ->
         "what a type fills in stands in its own `( )`, as in `Drink: (.name -> String, .price = 20)`"
 
-    "fn" | "def" -> "write `double = n -> n * 2`"
+    { "fn", "def" } -> "write `double = n -> n * 2`"
 
     "return" ->
         "a function gives the value on its last line"
@@ -271,7 +271,7 @@ export old_mark = (p, at) -> {
 }
 
 for_kind = (shape, last, asked) -> shape {
-    Next | End -> ?
+    { Next, End } -> ?
 
     Of(kind) -> if asked != ""
         then asked
@@ -282,7 +282,7 @@ hint = (kind, last) -> kind {
     lexer.Is ->
         "only a name at the start of a step gets a value; `==` compares two values"
 
-    lexer.Then | lexer.Else ->
+    { lexer.Then, lexer.Else } ->
         "a test starts with `if`, as in `if count > 0 then .. else ..`"
 
     lexer.Capital -> last {

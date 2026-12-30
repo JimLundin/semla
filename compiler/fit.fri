@@ -1952,25 +1952,27 @@ library_type = kind -> kind {
 }
 
 is_built_in = (kind, name) -> "{kind}.{name}" {
-    "map.take"
-        | "map.put"
-        | "map.remove"
-        | "map.len"
-        | "text.len"
-        | "text.split"
-        | "text.chars"
-        | "text.contains"
-        | "text.to_int"
-        | "text.to_number"
-        | "text.code"
-        | "text.bytes"
-        | "number.round"
-        | "number.abs"
-        | "number.char"
-        | "number.byte"
-        | "bytes.len"
-        | "bytes.add"
-        | "bytes.to_text" -> ()
+    {
+        "map.take"
+        "map.put"
+        "map.remove"
+        "map.len"
+        "text.len"
+        "text.split"
+        "text.chars"
+        "text.contains"
+        "text.to_int"
+        "text.to_number"
+        "text.code"
+        "text.bytes"
+        "number.round"
+        "number.abs"
+        "number.char"
+        "number.byte"
+        "bytes.len"
+        "bytes.add"
+        "bytes.to_text"
+    } -> ()
 
     ... -> ?
 }

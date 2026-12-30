@@ -58,9 +58,9 @@ show = tree -> tree {
 }
 
 paint = shape -> shape {
-    Box(box)        -> box.color.name
-    Dot | Square(1) -> "tiny"
-    ...             -> "plain"
+    Box(box)           -> box.color.name
+    { Dot, Square(1) } -> "tiny"
+    ...                -> "plain"
 }
 
 export main = () -> {
