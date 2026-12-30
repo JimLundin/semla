@@ -11,10 +11,23 @@ exception Left of Value.t
 type _ Effect.t +=
   | Reach : { effect_ : Program.effect_ Program.named; args : Value.t list; from : place } -> Value.t Effect.t
 
+(* One bucket per resolved head. Rows in a bucket can still differ inside a payload. *)
+type head = Nominal of int | Tag of int * int | Amount of string | Words of string | Structural
+
+module Heads = Map.Make (struct
+  type t = head
+
+  let compare = Stdlib.compare
+end)
+
+type row = pattern list * expr
+type table = { branches : row list Heads.t; remainder : arm option }
+
 type t = {
   program : Program.t;
   tops : (place, Value.t Lazy.t) Hashtbl.t;  (** the values at the top of all files, by the place of their name *)
   fills : (Program.owner * string, Program.fill option) Hashtbl.t;  (** the labels looked up so far *)
+  dispatch : (place, table) Hashtbl.t;
   wait : wait;
 }
 
@@ -41,19 +54,20 @@ let rec bind run env (pattern : pattern) (value : Value.t) =
   match (pattern.takes, value) with
   | Any, _ -> Some env
   | Named_as name, _ -> Some (Names.add name.name value env)
-  | Choice_is (path, inside), Of (_, plain) -> (
-      match (Program.find run.program path, inside) with
-      | Some (Type { is = { id; _ }; _ }), Some inside -> Option.bind (made_with id value) (bind env inside)
-      | Some (Type { is = { id; _ }; _ }), None -> only_if (made_with id value <> None)
+  | Choice_is (path, inside), Of (actual, plain) -> (
+      match Program.find run.program path with
+      | Some (Type { is = { id; _ }; _ }) when id = actual ->
+          Option.fold inside ~none:(Some env) ~some:(fun p -> bind env p plain)
+      | Some (Type _) -> None
       | _ -> bind env pattern plain)
   | _, Of (_, inside) -> bind env pattern inside
   | Is_number n, Number other -> only_if (Q.equal n other)
   | Is_text t, Text other -> only_if (t = other)
   | Choice_is (path, inside), Choice { of_type; number; holds } -> (
       match (Program.find run.program path, inside, holds) with
-      | Some (Choice { is; _ }), _, _ when is.of_type <> of_type || is.number <> number -> None
-      | _, Some inside, Some value -> bind env inside value
-      | _ -> Some env)
+      | Some (Choice { is; _ }), _, _ when is.of_type = of_type && is.number = number -> (
+          match (inside, holds) with None, _ -> Some env | Some p, Some v -> bind env p v | Some _, None -> None)
+      | _ -> None)
   | (Is_number _ | Is_text _ | Choice_is _), Map { fields; _ } when Names.mem core fields ->
       Option.bind (Names.find_opt core fields) (bind env pattern)
   | Map_is { slots; others }, Map { fields; rows } -> (
@@ -84,17 +98,70 @@ let bind_all run env patterns values =
     (fun env pattern value -> Option.bind env (fun env -> bind run env pattern value))
     (Some env) patterns values
 
-(** A remainder arm only gets what the others leave, even if it comes first. *)
-let find_arm run env (arms : arm list) values =
-  let fits (arm : arm) =
-    let bound =
-      if arm.choices = [] then Some env else List.find_map (fun all -> bind_all run env all values) arm.choices
-    in
-    Option.map (fun env -> (env, arm.body)) bound
+let head run = function
+  | { takes = Choice_is (path, _); _ } :: _ -> (
+      match Program.find run.program path with
+      | Some (Choice { is = { of_type; number; _ }; _ }) -> Tag (of_type, number)
+      | Some (Type { is = { id; _ }; _ }) -> Nominal id
+      | _ -> Value.impossible "an unresolved pattern")
+  | { takes = Is_number n; _ } :: _ -> Amount (Q.to_string n)
+  | { takes = Is_text text; _ } :: _ -> Words text
+  | _ -> Structural
+
+let table run arms =
+  let add table (arm : arm) =
+    if arm.is_rest then
+      match table.remainder with
+      | Some _ -> Value.impossible "two remainders"
+      | None -> { table with remainder = Some arm }
+    else
+      let insert branches patterns =
+        let row = (patterns, arm.body) in
+        Heads.update (head run patterns) (fun rows -> Some (row :: Option.value rows ~default:[])) branches
+      in
+      { table with branches = List.fold_left insert table.branches arm.choices }
   in
-  match List.find_map (fun arm -> if arm.is_rest then None else fits arm) arms with
-  | Some found -> Some found
-  | None -> Option.bind (List.find_opt (fun arm -> arm.is_rest) arms) fits
+  List.fold_left add { branches = Heads.empty; remainder = None } arms
+
+(** A nominal value can also be inspected through its core. All applicable buckets contribute to one
+    selection. A second complete row is a broken check, even if both rows have the same body. *)
+let find_arm run env (arms : arm list) values =
+  let lookup (first : arm) =
+    let table =
+      match Hashtbl.find_opt run.dispatch first.at with
+      | Some table -> table
+      | None ->
+          let found = table run arms in
+          Hashtbl.replace run.dispatch first.at found;
+          found
+    in
+    let consider found (patterns, body) =
+      match (found, bind_all run env patterns values) with
+      | _, None -> found
+      | None, Some local -> Some (local, body)
+      | Some _, Some _ -> Value.impossible "a value accepted by two patterns"
+    in
+    let bucket found key =
+      match Heads.find_opt key table.branches with None -> found | Some rows -> List.fold_left consider found rows
+    in
+    let rec core found value =
+      match (Value.plain value : Value.t) with
+      | Number n -> bucket found (Amount (Q.to_string n))
+      | Text text -> bucket found (Words text)
+      | Choice { of_type; number; _ } -> bucket found (Tag (of_type, number))
+      | Map { fields; _ } -> Option.fold (Names.find_opt Syntax.core fields) ~none:found ~some:(core found)
+      | _ -> found
+    in
+    let found = bucket None Structural in
+    let found = match values with Value.Of (id, _) :: _ -> bucket found (Nominal id) | _ -> found in
+    let found = match values with [] -> found | value :: _ -> core found value in
+    match (found, table.remainder) with
+    | None, Some { choices = []; body; _ } -> Some (env, body)
+    | None, Some { choices = [ patterns ]; body; _ } -> consider None (patterns, body)
+    | None, Some _ -> Value.impossible "alternatives in a remainder"
+    | _ -> found
+  in
+  match arms with [] -> None | first :: _ -> lookup first
 
 let choose run env arms values =
   match find_arm run env arms values with Some found -> found | None -> Value.impossible "a value that no arm takes"
@@ -315,7 +382,7 @@ and convert run id (value : Value.t) : Value.t =
 
 (** The choice, text or number in a value with labels. *)
 and core_of (value : Value.t) : Value.t =
-  match Value.plain value with
+  match (Value.plain value : Value.t) with
   | Map { fields; _ } as whole -> Option.fold (Names.find_opt core fields) ~none:whole ~some:core_of
   | value -> value
 
@@ -481,7 +548,7 @@ type outcome = (unit, Diagnostic.t) result
 let start ?(wait : wait = fun go -> go ()) (program : Program.t) =
   (* A stack without end takes a long time to fill, since the garbage collector goes through all of it. *)
   Gc.set { (Gc.get ()) with stack_limit = 10_000_000; minor_heap_size = 1_000_000 };
-  let run = { program; tops = Hashtbl.create 64; fills = Hashtbl.create 64; wait } in
+  let run = { program; tops = Hashtbl.create 64; fills = Hashtbl.create 64; dispatch = Hashtbl.create 64; wait } in
   let items = List.concat_map (fun file -> program.files.(file).items) program.order in
   let add (item : item) =
     match item.item with Value (name, e) -> Hashtbl.replace run.tops name.at (lazy (eval run Names.empty e)) | _ -> ()

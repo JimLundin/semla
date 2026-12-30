@@ -92,6 +92,21 @@ EOF
   refuse 'no pattern here is for `String`' wrong.fri:1:27 <<'EOF'
 export main = () -> "x" { (.name = n, ...) -> n, ...v -> v }
 EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:31 <<'EOF'
+export main = () -> 1 { -> 3, 1 -> 5 }
+EOF
+  refuse 'two alternatives in this arm take the same value' wrong.fri:2:14 <<'EOF'
+Pair: (.left -> Int, .right -> Int)
+f = p -> p { Pair(.left = x, ...) | Pair(.right = x, ...) -> x }
+export main = () -> f(Pair(.left = 1, .right = 2))
+EOF
+  refuse 'has no label `twice`' wrong.fri:4:42 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Box: (.value -> { Price, Note })
+f = value -> value { Price(data) -> data.twice, Note -> 0 }
+export main = () -> f(Box(.value = Price(.amount = 7)).value)
+EOF
   echo "$compiler refused invalid programs without writing wasm"
 
   # Check both paths through the arms, including the captured remainder.

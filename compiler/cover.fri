@@ -1197,6 +1197,70 @@ has_room = (mine, theirs) ->
         ? -> ()
     }
 
+# Keep the whole value in scope. Use the same cases as coverage,
+# preserving the outer type when a pattern tests only its core.
+export narrow = (here, pattern, type) -> pattern.takes {
+    syntax.Any | syntax.Named_as | syntax.Map_is -> type
+
+    ... -> {
+        asked = Some(pattern)
+        all = kinds!(here, Line((0 = asked)), type)
+        possible = all.pick!((_, one) -> {
+            fit.is_any(one.part) {
+                -> ()
+
+                ? -> {
+                    _ = inside!(here, asked, one)?
+                    ()
+                }
+            }
+        })
+        fit.join!(here, possible.change((_, one) ->
+            selected(here, pattern, one)
+        ))
+    }
+}
+
+selected = (here, pattern, one) -> one.test {
+    Choice_number(number) -> one.part.is {
+        types.Named(of) -> {
+            choices = fit.choices_of(here, of.whose)
+            choices(number) {
+                item -> {
+                    choice = types.Choice(
+                        .number = number
+                        .name   = item.name.name
+                    )
+                    types.some_of(
+                        of.whose
+                        of.inputs
+                        types.with_choice(
+                            types.Chosen(())
+                            choice
+                        )
+                    )
+                }
+
+                ? -> one.part
+            }
+        }
+
+        ... -> one.part
+    }
+
+    Written_out -> one.part.is {
+        types.Exact | types.Whole | types.Words ->
+            literal(here, pattern) {
+                value -> types.only(value)
+                ?     -> one.part
+            }
+
+        ... -> one.part
+    }
+
+    ... -> one.part
+}
+
 # --- what arms leave
 
 # The part of a type that these lines don't take.

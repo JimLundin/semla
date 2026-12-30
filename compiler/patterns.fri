@@ -180,20 +180,20 @@ is_told = (here, look, typed, others, all) -> look {
     All       -> ()
 
     All_but_rest ->
-        others == all or not all_are(typed, one ->
+        not all_are(typed, one ->
             can_test(here, one)?
         )?
 }
 
-# Literals and choices can be tested on a different type.
-# Looking up a field or key requires that shape.
+# Test the tag before inspecting a payload. A bare record or map
+# pattern still needs that shape.
 can_test = (here, pattern) -> pattern.takes {
     syntax.Is_amount | syntax.Is_text -> ()
 
     syntax.Choice_is(choice) ->
         fit.meaning_at(here, choice.path)? {
-            program.A_choice -> ()
-            ...              -> ?
+            program.A_choice | program.A_type -> ()
+            ...                               -> ?
         }
 
     ... -> ?

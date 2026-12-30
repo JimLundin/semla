@@ -97,6 +97,8 @@ export Code: {
         .name -> String
     )
     Layout_at(.is -> Layout, .labels -> Int -> String ?)
+    # A branch table indexed by a choice or a layout number.
+    By_tag(Int -> Code ?)
     # A function of the world outside. `Function_at` is the one
     # that asks the program first.
     World_at(Symbol)
@@ -185,6 +187,18 @@ export two = (a, b) -> All((0 = a, 1 = b))
 export three = (a, b, c) -> All((0 = a, 1 = b, 2 = c))
 export four = (a, b, c, d) ->
     All((0 = a, 1 = b, 2 = c, 3 = d))
+
+export branch_table = (depths, absent) -> octet(14)
+    .add(count(depths.len))
+    .add(together(depths.change((_, depth) ->
+        count(depth)
+    )))
+    .add(count(absent))
+
+export by_index = size -> Raw(branch_table(
+    times(size, 0).change((at, _) -> at)
+    size
+))
 
 export op = n -> Raw(octet(n))
 export get = at -> Raw(octet(32).add(count(at)))

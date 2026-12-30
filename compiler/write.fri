@@ -163,6 +163,8 @@ code = (state, piece) -> piece {
             ?      -> 0
         })
 
+    pieces.By_tag(keys) -> by_tag(state, keys)
+
     pieces.World_at(symbol) ->
         count(state.outside(symbol) or 0)
 
@@ -173,6 +175,48 @@ code = (state, piece) -> piece {
         }
 
     pieces.Refused -> octet(0)
+}
+
+# Only the linker knows the final tag numbers. Offset by the
+# lowest tag so the table needs no entries for earlier types.
+by_tag = (state, keys) -> {
+    keys.fold((), (all, depth, key) -> {
+        number = key {
+            pieces.Choice_at(of) ->
+                state.choices(choice_key(
+                    of.file
+                    of.type
+                    of.name
+                ))?
+
+            pieces.Layout_at(of) -> {
+                layout = state.layouts(of.is)?
+                layout.number
+            }
+
+            ... -> ?
+        }
+        if has(all, number) then ?
+        all.put(number, depth)
+    }) {
+        ? -> octet(0)
+
+        all -> {
+            first = all.take {
+                row -> row.key
+                ?   -> 0
+            }
+            last = all.fold(first, (_, n, _) -> n)
+            depths = pieces
+                .times(last - first + 1, 0)
+                .change((at, _) ->
+                    all(first + at) or keys.len
+                )
+            small(first)
+                .add(octet(107))
+                .add(pieces.branch_table(depths, keys.len))
+        }
+    }
 }
 
 small = n -> octet(65).add(pieces.signed(n))

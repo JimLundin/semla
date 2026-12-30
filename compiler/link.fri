@@ -232,9 +232,10 @@ find = (state, at) -> state.order(at) {
 }
 
 noted = (state, code) -> code {
-    All(parts) -> parts.fold(state, (so_far, _, part) ->
-        noted(so_far, part)
-    )
+    All(parts) | pieces.By_tag(parts) ->
+        parts.fold(state, (so_far, _, part) ->
+            noted(so_far, part)
+        )
 
     pieces.Function_at(symbol) -> needs(state, symbol)
 

@@ -1147,6 +1147,14 @@ match_ = (here, env, of) -> {
                 .span = ask.span
                 .all  = of.answers
 
+                .subject = ask.it {
+                    syntax.Variable(name) -> if has(env, name)
+                        then Some(name)
+                        else None
+
+                    ... -> None
+                }
+
                 .kind = if is_input(here, env, ask)
                     then For_input
                     else For_answers
@@ -1587,7 +1595,12 @@ one_step = (here, env, step) -> step {
 
 # --- arms
 
-Arms: (.span -> Span, .all -> Int -> Arm ?, .kind -> Kind)
+Arms: (
+    .span    -> Span
+    .all     -> Int -> Arm ?
+    .kind    -> Kind
+    .subject -> Maybe(String) = None
+)
 
 Kind: {
     # Of a function. A failure in the last line of an arm has
@@ -1630,7 +1643,7 @@ arms = (here, env, takes, of) -> {
     ))
     covered!(here, of, all, lines, seen)
     found = of.all.fold!(Founds(()), (so_far, _, arm) ->
-        in_arm!(here, env, takes, of.kind, arm, all) {
+        in_arm!(here, env, takes, of, arm, all) {
             one -> Founds(so_far.put(so_far.len, one))
             ?   -> so_far
         }
@@ -1677,33 +1690,62 @@ looked_at = (here, column_there, type, look) -> {
     }
 }
 
-# A named remainder gets the original input with the choices
-# handled by the other arms ruled out.
-remaining = (here, all, takes) -> {
+# Both the subject and a named remainder exclude the cases
+# handled by the other arms. Keep checking a bare fallback's
+# failures and effects even for calls that cannot reach it.
+remaining = (here, all, takes, arm) -> {
     type = takes(0)?
     left = cover.left!(here, ordinary_lines(all), type)
-    if is_never(left) then ? else Types((0 = left))
+    if is_never(left) and arm.choices.len > 0
+        then ?
+        else Types((0 = left))
 }
 
-in_arm = (here, env, inputs, kind, arm, group) -> {
-    takes = if arm.is_rest == Yes and arm.choices.len > 0
-        then remaining!(here, group, inputs)?
+# Only a directly tested local has a binding to refine. Calls and
+# field accesses can compute a different value the next time.
+refine = (here, env, subject, takes, line) -> subject {
+    None -> env
+
+    Some(name) -> {
+        slot = env(name) or patterns.slot(types.any, No)
+        type = takes(0) or slot.type
+        narrowed = line(0) {
+            pattern -> cover.narrow!(here, pattern, type)
+            ?       -> type
+        }
+        Slots(env.put(
+            name
+            Slot(.type = narrowed, ...slot)
+        ))
+    }
+}
+
+in_arm = (here, env, inputs, of, arm, group) -> {
+    kind = of.kind
+    needs_rest = of.subject {
+        Some -> Yes
+        None -> if arm.choices.len > 0 then Yes else No
+    }
+    takes = if arm.is_rest == Yes and needs_rest == Yes
+        then remaining!(here, group, inputs, arm)?
         else inputs
     is_sent = if kind == Whole_function then Yes else No
     bound = if arm.choices.len == 0
-        then Envs((0 = env))
-        else arm.choices.fold!(Envs(()), (all, _, line) ->
-            bind_line!(
-                here
-                env
-                line
-                takes
-                is_sent
-            ) {
+        then Envs((0 = refine!(
+            here
+            env
+            of.subject
+            takes
+            Patterns(())
+        )))
+        else arm.choices.fold!(Envs(()), (all, _, line) -> {
+            local =
+                refine!(here, env, of.subject, takes, line)
+            bind_line!(here, local, line, takes, is_sent) {
                 one -> Envs(all.put(all.len, one))
                 ?   -> all
             }
-        )
+        })
     # For failures and remainders, `covered` knows what is left.
     if kind == For_failures or arm.is_rest == Yes
         then ()
@@ -1845,21 +1887,35 @@ apart = (here, kind, all, seen, before, at, one) -> {
     }
     arm.is_rest == No {
         -> {
-            twice = one.lines.pick!((_, line) -> {
-                same = before.pick!((_, other) ->
-                    cover.both_take!(
-                        here
-                        other
+            one.lines.fold!(
+                before
+                (seen_lines, _, line) -> {
+                    same = seen_lines.pick!((_, other) ->
+                        cover.both_take!(
+                            here
+                            other
+                            line
+                            seen
+                        )?
+                    )
+                    same.take {
+                        ? -> ()
+
+                        row -> if row.key < before.len
+                            then takes_too!(here, arm)
+                            else fault!(
+                                here
+                                arm.span
+                                "two alternatives in this arm take the same value"
+                                ""
+                            )
+                    }
+                    Lines(seen_lines.put(
+                        seen_lines.len
                         line
-                        seen
-                    )?
-                )
-                same.len > 0?
-            })
-            if twice.len > 0
-                then takes_too!(here, arm)
-                else ()
-            Lines(cover.after(before, one.lines))
+                    ))
+                }
+            )
         }
 
         ? -> {

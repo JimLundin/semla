@@ -79,6 +79,7 @@ type instruction =
   | Try of { gives : type_ list; catch : tag; goes_to : target; body : instruction list }
   | Break of target
   | Break_if of target
+  | Branch_table of target list * target
   | Throw of tag
   | Return
   | Call of string

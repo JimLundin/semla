@@ -1,0 +1,80 @@
+from terminal import Print!
+
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+
+double = p -> p.twice
+
+measure = value -> value {
+    Price -> double(value)
+    Note  -> value.text.len
+}
+
+unpack = value -> value {
+    ...         -> () -> value.text.len
+    Price(data) -> () -> value.twice + data.amount
+}
+
+show = value -> {
+    by_name = value {
+        Note     -> value.text.len
+        ...price -> price.twice
+    }
+    Print!("{measure(value)} {unpack(value)()} {by_name}")
+}
+
+# The tag is part of the lookup key even for identical data.
+A: Int
+B: Int
+Box: (.value -> { A, B })
+
+forward = v -> v { A -> 1, B -> 2 }
+reverse = v -> v { B -> 2, A -> 1 }
+remaining = v -> v { ... -> 2, A -> 1 }
+
+which = v -> {
+    Print!("{forward(v)} {reverse(v)} {remaining(v)}")
+}
+
+Problem: { Down, Status(Int), Text(String) }
+
+explain = p -> p {
+    Status(404) -> "missing"
+    Down        -> "down"
+    Status(500) -> "server"
+    ...         -> "other"
+}
+
+backwards = p -> p {
+    ...         -> "other"
+    Status(500) -> "server"
+    Down        -> "down"
+    Status(404) -> "missing"
+}
+
+report = p -> Print!("{explain(p)} {backwards(p)}")
+
+# Missing the inner key leaves the whole input for the outer arm.
+change = groups -> groups {
+    (0 = (0 = "say", ...words), ...more) -> {
+        text = words.join(" ")
+        "{text} {more.len}"
+    }
+
+    ...whole -> "unchanged {whole.len}"
+}
+
+export main = () -> {
+    show!(Item(.value = Price(.amount = 7)).value)
+    show!(Item(.value = Note(.text = "tea")).value)
+    which!(Box(.value = A(1)).value)
+    which!(Box(.value = B(1)).value)
+    report!(Status(404))
+    report!(Status(403))
+    report!(Status(500))
+    report!(Down)
+    report!(Text("no"))
+    Print!(change((0 = "say tea now".split(" "), 1 = ())))
+    Print!(change((0 = "keep this".split(" "))))
+}

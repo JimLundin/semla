@@ -1670,15 +1670,17 @@ and match_ c env (ask : expr) (answers : arm list) failures effects =
         needless c first.at
           (t = Never && not (Reasons.is_empty fails))
           "this always fails, so the arms for an answer are never used";
-        (* A function that takes its input apart in a `match` only takes what this has arms for. *)
-        let is_input =
+        (* Missing cases on a parameter restrict the calls the function accepts. *)
+        let subject, is_input =
           match ask.it with
-          | Name name ->
-              Option.fold (Names.find_opt name env) ~none:false ~some:(fun (slot : slot) -> slot.sent)
-              && not (List.mem_assoc name (frame c).key.code.around || name = "this")
-          | _ -> false
+          | Name name -> (
+              match Names.find_opt name env with
+              | Some (slot : slot) ->
+                  (Some name, slot.sent && not (List.mem_assoc name (frame c).key.code.around || name = "this"))
+              | None -> (None, false))
+          | _ -> (None, false)
         in
-        arms c ask.place answers env [ t ] ~is_input
+        arms c ask.place answers env [ t ] ?subject ~is_input
   in
   if failures <> [] then Hashtbl.replace (frame c).work.reasons ask.id (reason_type c fails);
   let other, more = otherwise c env ask.place fails failures in
@@ -1812,7 +1814,7 @@ and steps c env = function
 
 (** Works out arms for the values that come in. For a [whole] function, a failure in the last line of an arm has
     nothing left to take care of it. *)
-and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) env types =
+and arms c place all ?subject ?(is_failure = false) ?(whole = false) ?(is_input = whole) env types =
   let lines_of (arm : arm) : Cover.line list =
     if arm.choices = [] then [ List.map (fun _ -> None) types ] else List.map (List.map Option.some) arm.choices
   in
@@ -1846,7 +1848,15 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
   in
   covered c place ~is_failure ~is_input with_lines ordinary (List.mapi learn types);
   let one (arm : arm) =
+    let refine env types patterns =
+      match (subject, types) with
+      | Some name, [ t ] ->
+          let ty = match patterns with [ p ] -> Cover.narrow c p t | _ -> t in
+          Names.update name (Option.map (fun (slot : slot) -> { slot with ty })) env
+      | _ -> env
+    in
     let bind_all types patterns =
+      let env = refine env types patterns in
       let one (env, fits) (pattern, t) =
         let env, fits' = Patterns.bind c env pattern t ~sent:whole in
         (env, fits && fits')
@@ -1861,11 +1871,12 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
     in
     let bound =
       match (arm.choices, types) with
-      | [], _ -> [ env ]
-      | choices, [ t ] when arm.is_rest -> (
+      | choices, [ t ] when arm.is_rest && (choices <> [] || subject <> None) -> (
           match Cover.left c (Lazy.force ordinary) t with
+          | left when choices = [] -> [ refine env [ left ] [] ]
           | Never -> []
           | left -> List.filter_map (bind_all [ left ]) choices)
+      | [], _ -> [ env ]
       | choices, _ -> List.filter_map (bind_all types) choices
     in
     (* For failures and remainders, {!covered} knows which choices are left. *)
@@ -1894,12 +1905,17 @@ and covered c place ~is_failure ~is_input all ordinary types =
   | None -> ());
   if not (List.exists (has_any c) types) then
     let one before ((arm : arm), own) =
-      let overlap line = List.exists (fun other -> Cover.both_take c other line types) before in
+      let rec overlap seen = function
+        | [] -> false
+        | line :: rest ->
+            List.exists (fun other -> Cover.both_take c other line types) seen || overlap (line :: seen) rest
+      in
       let takes_some line = Cover.both_take c line line types in
       if is_failure then
         needless c arm.at (own <> [] && not (List.exists takes_some own)) "nothing that comes here fits this arm";
       if not arm.is_rest then (
-        if List.exists overlap own then fault_ c arm.at "this arm takes a value that another arm takes too";
+        if overlap [] own then fault_ c arm.at "two alternatives in this arm take the same value"
+        else if overlap before own then fault_ c arm.at "this arm takes a value that another arm takes too";
         before @ own)
       else
         let others = Lazy.force ordinary in

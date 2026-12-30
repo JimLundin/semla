@@ -422,6 +422,26 @@ and from_first slots others =
   in
   if others = None_left && List.for_all is_written slots then Some (List.map slot (List.sort in_order slots)) else None
 
+(** Keep the whole value in scope. Coverage already distinguishes nominal types, choice numbers and literals.
+    A pattern on the core of a product must leave the enclosing product intact. *)
+let narrow c (p : pattern) t =
+  let one kind =
+    if is_open kind.part then Some kind.part
+    else
+      match inside c (Some p) kind with
+      | None -> None
+      | Some _ -> (
+          match (kind.test, kind.part) with
+          | Choice_number number, Named (id, inputs) when Program.choices_of (type_named c id).is.definition <> [] ->
+              Some (Some_of (id, inputs, [ number ]))
+          | Written_out _, (Number | Some_number | Int | Text) ->
+              Some (Option.fold (literal c (Some p)) ~none:kind.part ~some:(fun value -> Literal value))
+          | _ -> Some kind.part)
+  in
+  match p.takes with
+  | Any | Named_as _ | Map_is _ -> t
+  | Choice_is _ | Is_number _ | Is_text _ -> join c (List.filter_map one (kinds c [ Some p ] t))
+
 let left c lines t =
   let is_left t = missing c lines [ t ] <> None in
   let of_type id inputs numbers =
