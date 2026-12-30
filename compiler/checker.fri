@@ -134,7 +134,12 @@ is_whole = (file, home, id) -> {
 }
 
 only_arm = (span, takes, body) ->
-    Arm(.span = span, .choices = (0 = takes), .body = body)
+    Arm(
+        .span    = span
+        .is_rest = No
+        .choices = (0 = takes)
+        .body    = body
+    )
 
 # What a function does with places that nobody can reach any more
 # after it, nobody can see.
@@ -327,6 +332,7 @@ of_expr = (here, env, e) -> {
             needless!(
                 here
                 of.left.span
+                known.Unused_or
                 never_fails(first.fails)
                 "this never fails, so the `or` is never used"
                 ""
@@ -862,6 +868,7 @@ pass = (here, env, value) -> {
                 needless!(
                     here
                     value.span
+                    known.Unused_pass
                     is_so
                     "`{name}` is a label that can't fail, so there is nothing to pass on"
                     "name it first: `why = {front}.{name}`, then `why?`"
@@ -882,6 +889,7 @@ pass = (here, env, value) -> {
 no_question = (here, value, is_so) -> needless!(
     here
     value.span
+    known.Unused_pass
     is_so
     "this never fails, so it needs no `?`"
     ""
@@ -890,6 +898,7 @@ no_question = (here, value, is_so) -> needless!(
 no_number = (here, value, is_so) -> needless!(
     here
     value.span
+    known.Unused_pass
     is_so
     "this can't fail, so there is nothing to pass on"
     "to fail with this number, name it first"
@@ -938,6 +947,7 @@ call = (here, env, e, of) ->
                         then needless!(
                             here
                             e.span
+                            known.Unused_bang
                             Yes
                             "a map does nothing outside the program, so it needs no `!`"
                             ""
@@ -1016,9 +1026,7 @@ called = (here, env, e, of, outcome) -> {
         ... -> No
     }
     reaches = outcome.reaches
-    if is_sent == No
-        then marks!(here, e, of.reaches, reaches)
-        else ()
+    marks!(here, e, of.reaches, reaches, is_sent)
     reaching!(here, reaches)
     Found(
         .type  = outcome.gives
@@ -1026,24 +1034,30 @@ called = (here, env, e, of, outcome) -> {
     )
 }
 
-marks = (here, e, marked, reaches) -> if marked == Yes
-    then needless!(
-        here
-        e.span
-        if reaches.len == 0 then Yes else No
-        "this never reaches outside the program, so it needs no `!`"
-        ""
-    )
-    else (
-        if reaches.len > 0
-            then fault!(
-                here
-                e.span
-                "this call has `! {shown.show_reaches(reaches)}`, so it needs a `!`"
-                "write a `!` before the `(`"
-            )
-            else ()
-    )
+# Keep the mark on a function argument, even if another
+# call supplies a map at the same place.
+marks =
+    (here, e, marked, reaches, is_sent) -> if marked == Yes
+        then needless!(
+            here
+            e.span
+            known.Unused_bang
+            if reaches.len == 0 and is_sent == No
+                then Yes
+                else No
+            "this never reaches outside the program, so it needs no `!`"
+            ""
+        )
+        else (
+            if reaches.len > 0 and is_sent == No
+                then fault!(
+                    here
+                    e.span
+                    "this call has `! {shown.show_reaches(reaches)}`, so it needs a `!`"
+                    "write a `!` before the `(`"
+                )
+                else ()
+        )
 
 # --- choosing
 
@@ -1053,6 +1067,7 @@ tested = (here, env, e) -> {
     needless!(
         here
         e.span
+        known.Always_succeeds
         never_fails(found.fails)
         "this always succeeds, so it is no test"
         ""
@@ -1075,6 +1090,7 @@ if_ = (here, env, of) -> {
     needless!(
         here
         of.test.span
+        known.Unused_then
         only_fails(test)
         "this always fails, so its `then` is never used"
         ""
@@ -1122,6 +1138,7 @@ match_ = (here, env, of) -> {
             needless!(
                 here
                 first.span
+                known.Unused_answers
                 only_fails(found)
                 "this always fails, so the arms for an answer are never used"
                 ""
@@ -1178,6 +1195,7 @@ otherwise = (here, env, span, fails, failures) ->
             needless!(
                 here
                 first.span
+                known.Unused_failures
                 never_fails(fails)
                 "this never fails, so the arms for a failure are never used"
                 ""
@@ -1201,6 +1219,7 @@ for_failures =
             pattern -> needless!(
                 here
                 pattern.span
+                known.Empty_reason
                 if only_plain(fails) then Yes else No
                 "the reason is always empty here, so there is nothing to take"
                 ""
@@ -1355,6 +1374,7 @@ answer = (here, env, used, one) -> {
     needless!(
         here
         one.span
+        known.Unused_handler
         is_unused
         "nothing here has `! {name}`, so this arm is never used"
         ""
@@ -1414,8 +1434,8 @@ wrong_count = (all, wanted) -> {
 
 answered_by = (here, env, one, signature, inputs) -> {
     name = one.effect.name
-    takes = Types(signature.takes.change!((_, type) ->
-        fit.written!(here, inputs, type)
+    takes = Types(signature.takes.change((_, type) ->
+        fit.written(here, inputs, type)
     ))
     outer = Load!(here.leaves)
     Save!(here.leaves, types.no_reasons)
@@ -1434,12 +1454,12 @@ answered_by = (here, env, one, signature, inputs) -> {
             here
             last_of(arm.body)
             found.type
-            fit.held!(here, inputs, signature.gives)
+            fit.held(here, inputs, signature.gives)
             "the answer to `{name}`"
         )
     }
     allowed = match signature.fails {
-        Some(type) -> Some(fit.written!(here, inputs, type))
+        Some(type) -> Some(fit.written(here, inputs, type))
         None       -> None
     }
     more = inside.pick!(
@@ -1596,21 +1616,21 @@ arms = (here, env, takes, of) -> {
     lines = all.fold(Lines(()), (so_far, _, one) ->
         Lines(cover.after(so_far, one.lines))
     )
-    look = if some_is(lines, line ->
-        fit.all_are(line, cover.is_all)?
-    )
-        then patterns.All_but_rest
-        else (
-            if of.kind == For_failures
-                then patterns.Failures
-                else patterns.All
+    look = match of.kind {
+        For_failures -> patterns.Failures
+
+        ... -> if some_is(of.all, arm ->
+            arm.is_rest == Yes?
         )
+            then patterns.All_but_rest
+            else patterns.All
+    }
     seen = Types(takes.change!((at, type) ->
         looked_at!(here, column(lines, at), type, look)
     ))
     covered!(here, of, all, lines, seen)
     found = of.all.fold!(Founds(()), (so_far, _, arm) ->
-        match in_arm!(here, env, takes, of.kind, arm) {
+        match in_arm!(here, env, takes, of.kind, arm, all) {
             one -> Founds(so_far.put(so_far.len, one))
             ?   -> so_far
         }
@@ -1657,7 +1677,18 @@ looked_at = (here, column_there, type, look) -> {
     }
 }
 
-in_arm = (here, env, takes, kind, arm) -> {
+# A named remainder gets the original input with the choices
+# handled by the other arms ruled out.
+remaining = (here, all, takes) -> {
+    type = takes(0)?
+    left = cover.left!(here, ordinary_lines(all), type)
+    if is_never(left) then ? else Types((0 = left))
+}
+
+in_arm = (here, env, inputs, kind, arm, group) -> {
+    takes = if arm.is_rest == Yes and arm.choices.len > 0
+        then remaining!(here, group, inputs)?
+        else inputs
     is_sent = if kind == Whole_function then Yes else No
     bound = if arm.choices.len == 0
         then Envs((0 = env))
@@ -1673,13 +1704,13 @@ in_arm = (here, env, takes, kind, arm) -> {
                 ?   -> all
             }
         )
-    # For failures, `covered` says it, since it knows which
-    # choices of a type are left.
-    if kind == For_failures
+    # For failures and remainders, `covered` knows what is left.
+    if kind == For_failures or arm.is_rest == Yes
         then ()
         else needless!(
             here
             arm.span
+            known.Unused_arm
             if bound.len == 0 then Yes else No
             "nothing that comes here fits this arm"
             ""
@@ -1801,6 +1832,7 @@ apart = (here, kind, all, seen, before, at, one) -> {
             needless!(
                 here
                 arm.span
+                known.Unused_arm
                 if one.lines.len > 0 and some.len == 0
                     then Yes
                     else No
@@ -1811,7 +1843,7 @@ apart = (here, kind, all, seen, before, at, one) -> {
 
         ? -> ()
     }
-    match arm.choices.len > 0 {
+    match arm.is_rest == No {
         _ -> {
             twice = one.lines.pick!((_, line) -> {
                 same = before.pick!((_, other) ->
@@ -1844,16 +1876,18 @@ takes_too = (here, arm) -> fault!(
     ""
 )
 
+ordinary_lines = all -> all.fold(
+    Lines(())
+    (so_far, _, other) -> if other.arm.is_rest == Yes
+        then so_far
+        else Lines(cover.after(so_far, other.lines))
+)
+
 # An arm for all that is left.
 rest = (here, kind, all, seen, at, arm) -> {
-    others = all.fold(
-        Lines(())
-        (so_far, _, other) -> if other.arm.choices.len == 0
-            then so_far
-            else Lines(cover.after(so_far, other.lines))
-    )
+    others = ordinary_lines(all)
     earlier = all.pick((place, other) -> if place < at
-        then other.arm.choices.len == 0?
+        then other.arm.is_rest == Yes?
         else ?
     )
     if earlier.len > 0 then takes_too!(here, arm) else ()
@@ -1866,6 +1900,7 @@ rest = (here, kind, all, seen, at, arm) -> {
     needless!(
         here
         arm.span
+        known.Unused_rest
         is_so
         if kind == For_failures
             then "the other arms leave nothing for `?`"

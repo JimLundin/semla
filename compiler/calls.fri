@@ -210,13 +210,13 @@ or_text = type ->
 
 # What a written type of a function says about a call.
 promised = (here, inputs, signature) -> Outcome(
-    .gives = fit.held!(here, inputs, signature.gives)
+    .gives = fit.held(here, inputs, signature.gives)
 
     .fails = match signature.fails {
         None -> types.no_reasons
 
         Some(why) -> {
-            type = fit.written!(here, inputs, why)
+            type = fit.written(here, inputs, why)
             types.one_reason(
                 if type.key == types.nothing.key
                     then types.Plain
@@ -625,7 +625,7 @@ apply_code = (here, code, args) -> match code {
                 call_at!(here)
                 type
                 match of.signature.takes(at) {
-                    wanted -> fit.written!(
+                    wanted -> fit.written(
                         here
                         of.inputs
                         wanted
@@ -637,7 +637,7 @@ apply_code = (here, code, args) -> match code {
             ))
             Outcome(
                 .reaches = effects_of(here, of.signature)
-                ...promised!(here, of.inputs, of.signature)
+                ...promised(here, of.inputs, of.signature)
             )
         }
     }
@@ -1162,14 +1162,14 @@ asks_outside = (here, effect, declared, args) -> {
                 type
                 match signature.takes(at) {
                     wanted ->
-                        fit.written!(here, inputs, wanted)
+                        fit.written(here, inputs, wanted)
 
                     ? -> types.any
                 }
                 "what this takes"
             )
     })
-    says = promised!(here, inputs, signature)
+    says = promised(here, inputs, signature)
     Outcome(
         .gives = if is_made(says.gives)
             then fit.settled!(here, says.gives)
@@ -1349,7 +1349,7 @@ look_into = (here, all, declared, type) ->
                 taken = closed.pick!((_, one) -> fit.fits!(
                     here
                     part
-                    fit.written!(here, (), one)
+                    fit.written(here, (), one)
                 )?)
                 taken.len == 0?
             }))

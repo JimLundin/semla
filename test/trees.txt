@@ -48,6 +48,7 @@ match a { b -> c }
 match a { b? -> c, ? -> d, ... -> e }
 match a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
 match a { 1 | 2 -> c, ... -> d }
+match a { ...other -> other, 1 -> 0 }
 match a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
 match a {}
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
@@ -172,6 +173,8 @@ match a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
     (match (call! a) (effects (Ask! (arm ( 1 _) -> c)) (file.Read! (arm x -> d))))
 match a { 1 | 2 -> c, ... -> d }
     (match a (answers (arm 1 2 -> c) (arm ... -> d)))
+match a { ...other -> other, 1 -> 0 }
+    (match a (answers (arm ...other -> other) (arm 1 -> 0)))
 match a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
     (match a (answers (arm (Card 5) -> c) (arm (Drink (map (size Small) ...)) -> d) (arm (map (a x) ...rest) -> e)))
 match a {}

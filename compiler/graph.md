@@ -1,22 +1,66 @@
-# The graph of a checked program
+# A codebase of definitions
 
-The question this graph answers is “what did the checker need to know for this call?” A definition can give different answers for different inputs. For example, in `test/wasm/effects.fri`, `work(1)` gives an `Int` and asks for `Ask` and `Tell`. Its caller `run(1, 10)` answers both, so only `Print` leaves that call.
+A definition is a value, type or effect together with its resolved references. A namespace gives it a name. A source document lets someone read, edit and share a set of definitions. One definition can have several names, several occurrences in source and many checked calls.
 
-- `known.fri` records each request for another definition as a `Called` with the key of the requested work and the source span of the call.
-- `whole.fri` works out an `Entry` for each definition, its captured types and its argument types. Keeping the key separate from the answer lets recursive calls refer back to a node while its answer is still being worked out.
-- `report.fri` follows the final calls from the entry points. An earlier round may have asked about types that no longer occur. Only the entries still reachable are kept in `checked.Checked`.
-- `graph.fri` gives those entries short numbers for one drawing. Different calls can have the same printed label. In particular, a nested function is shown under its enclosing definition and may capture different values.
+Today Rostfri loads documents into memory and rebuilds its indexes on each run. The checker and linker already follow graphs. [The definition experiment](definitions.fri) builds a third graph for a subset of values. There is no persistent database or reuse between builds yet.
 
-The linker has a separate job. A call through a label may need a dispatch function, and the runtime provides helpers that have no call in the source. The linker follows the symbols in `pieces.fri` from `main`. Using the checker's edges alone would miss those dependencies and could include tests in the executable.
+## The data model
 
-One [embedding experiment](embedding.md) would start the graph at an exported function with argument types supplied by its host.
+Suppose `double = n -> n + n` is published as `prices.double`. A second namespace could bind `twice` to the same definition. A rename changes a binding. Changing the body creates a new definition and a new version of each definition that refers to it. A history of edits can connect these versions.
 
-## What would survive an edit?
+| Record | What it relates | How long it matters |
+| --- | --- | --- |
+| Definition | A kind and a body with ordered references to other definitions. Local uses point to binders. | As long as the body and its resolved dependencies agree |
+| Namespace binding | A namespace revision, name and visibility to a definition | Until a rename, move, export change or edit |
+| Source occurrence | A document revision and span to a definition and a position in its body | Until that document changes |
+| Entry point | A role such as `main` or a test, a definition and input types | For the requested check or build |
+| Checked call | A definition with captured and argument types to a result type, failures and effects | Within a check today |
+| Call edge | A caller, call site and callee, each call with its own types | Within the final reachable calls |
+| Lint finding | A rule and an occurrence, with evidence from the checked calls | For these entry points and rules |
+| Wasm piece | A generated function and the symbols, layouts and imports it needs | For the selected backend and runtime |
 
-[Unison identifies definitions by their contents](https://www.unison-lang.org/docs/language-reference/hashes/) and keeps names separately. Rostfri's work keys include file names and parser-assigned expression numbers. Inserting a definition earlier in a file can change the keys. Persisting the current keys would also let an edit to a body keep the same key and return a stale answer.
+These are the relationships a store would need to preserve. The current importer still uses module names derived from paths. The current checker uses them in type and call keys too. A move is safe for identity only when name resolution still finds the same definitions.
 
-A first experiment would give **resolved definitions** an identity before checking calls. Keep the source text, locations and display names separately for diagnostics. Represent local variables by their binding positions and external references by the identities they resolve to. Include semantic names such as record labels and external effect names. Keep distinct named types distinct even when their layouts agree. For mutually recursive definitions, identify the group together and address each member within it.
+## Inspect a definition
 
-Start with pure functions and compare every reused answer with a clean check. A comment, a changed local variable name or an unrelated definition inserted above a function should preserve its identity. Changing an operator or the definition it calls should change it. Also test a pair of functions that call each other.
+[Unison keeps names separate from content](https://www.unison-lang.org/docs/language-reference/hashes/). Rostfri's first experiment compares rooted, ordered graphs. It runs after name validation, before any call needs a type. It can inspect a function that nobody calls, even in a namespace without a `main`.
 
-A cache of checked answers needs more than the definition identity. It needs the captured and argument types, the language and library version, and dependencies on type declarations, effects and label lookup. The current graph records calls only. Answers involving mutable places also depend on the contents inferred in `known.All`. Recompute those until those reads and writes can be tracked. No answers are reused between builds today.
+After [building the tools](../README.md#bootstrapping), run this from the project root.
+
+```sh
+cd compiler
+printf '../test/wasm/fib\nfib\n' | "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref \
+  ../host/run.mjs ../_build/bootstrap/identity.wasm
+```
+
+The first line selects a source to import. The second selects a definition, defaulting to `main`. Here is the result for `fib = n -> if n < 2 then n else fib(n - 1) + fib(n - 2)`.
+
+```text
+rostfri-terms-v1
+@0 = (fn 1 (if (< $0 2) $0 (+ (call @0 (- $0 1)) (call @0 (- $0 2)))))
+```
+
+- `$0` is the first binding in scope. Renaming `n` leaves it alone. Changing which variable a closure captures can change the binding number.
+- `@0` is the selected definition. Each target gets a number the first time a reference mentions it, before its body is visited. Both recursive calls point back to the same node. This also allows two functions to refer to each other.
+- The identity under test is the entire graph rooted at `@0`. Numbers are local to this view. Node sharing matters, so splitting one helper into two identical copies can change the graph. This experiment makes no claim that two programs with the same behavior have the same identity.
+
+[The tests](../host/identity.sh) compare edits within the current model. Layout, comments, unrelated declarations, import spelling, moves and consistent renames preserve the graph. Changing an operator in a dependency changes it. Formatting and linting govern how we write and review code. Neither formatted text, diagnostic wording nor Wasm bytes supply identity.
+
+[The reader](definitions.fri) handles literals, simple parameters and local bindings, closures, calls, arithmetic, comparisons and `if` with `else`. It refuses unsupported dependencies, including effects, record labels and pattern matching. A successful inspection says nothing about whether the definition type checks. The versioned text is for inspecting the model. Keep it out of persistent caches until the encoding, treatment of sharing and version transitions are settled.
+
+## Check a call and build a program
+
+In [the effects example](../test/wasm/effects.fri), `work(1)` gives an `Int` and asks for `Ask` and `Tell`. Its caller `run(1, 10)` answers both, so only `Print` leaves that call. The same definition of `work` has another checked call with input `2`.
+
+1. [The checker](known.fri) records a request as a `Called` with a work key and source span. [The whole-program check](whole.fri) works out an `Entry` for that key. Recursive calls can refer back to an entry while its answer is being worked out.
+2. [Reporting](report.fri) follows the final calls from the roots. Earlier rounds can leave entries for types nobody asks about any more. Only the reachable entries remain in [the checked program](checked.fri).
+3. [The graph drawing](graph.fri) gives these entries short numbers for one drawing. [The linter](lint.fri) groups observations by rule and source occurrence. For example, a fallback can be needed for one set of arguments even when another call always succeeds.
+4. [The linker](link.fri) starts at the checked `main` and follows [Wasm symbols](pieces.fri). It includes dispatch functions and runtime helpers that have no source call. A test alone cannot pull code into the executable.
+
+[Typed host calls](embedding.md) could add other roots. A persistent store would also need to distinguish nominal types with the same layout and preserve semantic names such as labels and external effects.
+
+## Before reusing a check
+
+A work key includes module names and parser-assigned expression numbers. Inserting another definition can change the key. Editing a body can also leave the key unchanged. Reusing an answer under that key could silently accept a type error.
+
+A reusable answer needs the definition identity, captured and argument types, language and library versions, and dependencies on type declarations, effects and label lookup. The current call edges alone cannot establish those dependencies. Recompute answers involving mutable places until reads and writes in `known.All` can be tracked. Compare proposed reuse with a clean check on the same inputs, including failures, effects and diagnostics.

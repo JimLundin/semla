@@ -745,3 +745,82 @@ Black: 15 kr, 30
 Green: 1 kr
 Cola: 20 kr
 8
+
+--- the named remainder gets the original value once, even when written first
+read = text -> {
+    Print!("reading {text}")
+    text
+}
+escape = text -> match read!(text) {
+    ...other -> () -> other
+    "<" -> () -> "&lt;"
+}
+export main = () -> {
+    Print!(escape!("<")())
+    Print!(escape!("x")())
+}
+>>>
+reading <
+&lt;
+reading x
+x
+
+--- a named remainder excludes choices taken elsewhere
+Size: { Small, Large }
+Drink: (.size -> Size)
+large_price = (Large) -> 27
+price = drink -> match drink.size {
+    ...size -> large_price(size)
+    Small -> 20
+}
+export main = () -> {
+    Print!(price(Drink(.size = Small)))
+    Print!(price(Drink(.size = Large)))
+}
+>>>
+20
+27
+
+--- collect the other entries, or collect the whole input
+change = words -> match words {
+    (0 = "say", ...rest) -> (0 = "tell", ...rest)
+    ...other -> other
+}
+export main = () -> {
+    Print!(change("say tea now".split(" ")).join(" "))
+    Print!(change("keep this".split(" ")).join(" "))
+}
+>>>
+tell tea now
+keep this
+
+--- the named remainder collects only successful answers
+read = word -> if word == "" then ? else word
+send = word -> match read(word) {
+    ...value -> value
+    "x" -> "x!"
+    ? -> "no"
+}
+export main = () -> {
+    Print!(send("x"))
+    Print!(send("tea"))
+    Print!(send(""))
+}
+>>>
+x!
+tea
+no
+
+--- the named remainder can keep a known literal
+one = (1) -> "one"
+name = n -> match (if n == 0 then 0 else 1) {
+    ...x -> one(x)
+    0 -> "zero"
+}
+export main = () -> {
+    Print!(name(0))
+    Print!(name(1))
+}
+>>>
+zero
+one

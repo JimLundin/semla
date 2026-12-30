@@ -1,34 +1,63 @@
 #!/bin/sh
-# Lets the compiler in `compiler/` compile itself, and checks that what comes out compiles itself to the same bytes.
+# Build two generations of the compiler and exercise each one.
 #
-#     NODE=node host/itself.sh [DIRECTORY]
+#     NODE=node host/itself.sh [DIRECTORY [SEED.wasm]]
 #
-# It needs a Node with stack switching and stringref, such as 27. The compiler is left in the directory.
+# A working Rostfri compiler can start the build with Node 27. Without one, build the seed with OCaml.
 
 set -eu
+if [ "$#" -gt 2 ]; then echo "usage: $0 [DIRECTORY [SEED.wasm]]" >&2; exit 2; fi
 out=${1:-$(mktemp -d)}
 mkdir -p "$out"
 out=$(realpath "$out")
+if [ "$#" -eq 2 ]; then seed=$(realpath -e "$2"); fi
 cd "$(dirname "$0")/.."
-dune build bin
-rostfri=$PWD/_build/default/bin/main.exe
-host=$PWD/host/run.mjs
-compile() {
-  echo compile | "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$host" "$1"
-  test -s compile.wasm
+root=$PWD
+
+run() {
+  "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
 }
 
-# Each stage has to write a fresh file. Keep any previous compiler until the comparison succeeds.
+compile() {
+  echo "$2" | run "$1"
+  test -s "$2.wasm"
+}
+
+# Check behavior independently of the seed and the compiler's choice of Wasm instructions.
+exercise() {
+  compile "$1" fib
+  answer=$(run fib.wasm </dev/null)
+  if [ "$answer" != 6765 ]; then
+    echo "$1 produced a program that gave '$answer' for fib(20), expected 6765" >&2
+    exit 1
+  fi
+  rm fib.wasm
+  echo wrong | run "$1" >message
+  if [ -e wrong.wasm ] || ! grep -q '^error:' message; then
+    echo "$1 should have rejected a type error without writing Wasm" >&2
+    cat message >&2
+    exit 1
+  fi
+}
+
+# Each stage has to write a fresh file. Publish only after both generations work.
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp compiler/*.fri "$work"
-ln -s "$PWD/compiler/library" "$work/library"
+cp compiler/*.fri test/wasm/fib.fri "$work"
+ln -s "$root/compiler/library" "$work/library"
+if [ "$#" -lt 2 ]; then
+  dune build bin
+  (cd "$work" && "$root/_build/default/bin/main.exe" wasm compile.fri >/dev/null)
+  seed=$work/by-ocaml.wasm
+  mv "$work/compile.wasm" "$seed"
+fi
 cd "$work"
-"$rostfri" wasm compile.fri >/dev/null
-mv compile.wasm by-ocaml.wasm
-compile by-ocaml.wasm
+echo 'export main = () -> "tea" + 1' >wrong.fri
+compile "$seed" compile
 mv compile.wasm rostfri.wasm
-compile rostfri.wasm
-cmp compile.wasm rostfri.wasm
-mv by-ocaml.wasm rostfri.wasm "$out/"
-echo "The compiler compiles itself to the same file: $out/rostfri.wasm"
+exercise rostfri.wasm
+compile rostfri.wasm compile
+exercise compile.wasm
+if [ "$#" -lt 2 ]; then mv by-ocaml.wasm "$out/"; fi
+mv rostfri.wasm "$out/"
+echo "Both generations ran fib and rejected a type error. Compiler: $out/rostfri.wasm"

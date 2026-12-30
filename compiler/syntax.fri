@@ -61,7 +61,7 @@ export Signature: (
 
 # --- expressions
 
-# No other expression in the program has the same `.id`.
+# The parser numbers expressions within one source.
 export Expr: (.id -> Int, .span -> Span, .it -> Expr_is)
 
 export Expr_is: {
@@ -156,8 +156,10 @@ export Effect_arm: (.path -> Path, .arm -> Arm)
 
 export Arm: (
     .span -> Span
-    # What it takes, one pattern for each value. `1 | 2` has two,
-    # and an arm for all that is left has none.
+    # A remainder takes what the other arms leave, even if first.
+    .is_rest -> Answer
+    # One pattern per value. `1 | 2` has two alternatives, `...`
+    # has none and `...name` binds one name.
     .choices -> Int -> Int ? -> Pattern ?
     .body    -> Expr
 )

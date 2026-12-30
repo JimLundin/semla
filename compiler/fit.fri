@@ -167,28 +167,28 @@ export written = (here, inputs, type) -> match type.is {
     syntax.Exact       -> types.exact
     syntax.Words       -> types.words
     syntax.Octets      -> types.octets
-    syntax.Named(of)   -> written_name!(here, inputs, of)
+    syntax.Named(of)   -> written_name(here, inputs, of)
     syntax.Choices(_)  -> types.any
-    syntax.Either(all) -> joined(each!(here, inputs, all))
+    syntax.Either(all) -> joined(each(here, inputs, all))
 
     syntax.Product(all) -> types.of_rows(Rows(
-        .labels = labels!(here, inputs, all, _ -> ())
+        .labels = labels(here, inputs, all, _ -> ())
         ...types.no_rows
     ))
 
     syntax.Rows(rows) -> {
         with_labels = Rows(
             .labels =
-                labels!(here, inputs, rows.labels, _ -> ())
+                labels(here, inputs, rows.labels, _ -> ())
 
-            .keys = keys!(here, inputs, rows.written)
+            .keys = keys(here, inputs, rows.written)
             ...types.no_rows
         )
         types.of_rows(match rows.open {
             Some(open) -> with_open(
                 here
                 with_labels
-                held!(here, inputs, open)
+                held(here, inputs, open)
             )
 
             None -> with_labels
@@ -204,18 +204,18 @@ export written = (here, inputs, type) -> match type.is {
 }
 
 written_name = (here, inputs, of) -> match of.path.file {
-    Some(_) -> found_name!(here, inputs, of)
+    Some(_) -> found_name(here, inputs, of)
 
     None -> match inputs(of.path.name.name) {
         input -> input
-        ?     -> found_name!(here, inputs, of)
+        ?     -> found_name(here, inputs, of)
     }
 }
 
 found_name = (here, inputs, of) ->
     match meaning_at(here, of.path) {
         program.A_type(found) -> {
-            all = each_held!(here, inputs, of.inputs)
+            all = each_held(here, inputs, of.inputs)
             if found.file == "library/memory"
                 then types.cell(all(0) or types.any)
                 else named(outer(found), all)
@@ -225,30 +225,30 @@ found_name = (here, inputs, of) ->
         ?   -> types.any
     }
 
-each = (here, inputs, all) -> Types(all.change!((_, one) ->
-    written!(here, inputs, one)
+each = (here, inputs, all) -> Types(all.change((_, one) ->
+    written(here, inputs, one)
 ))
 
 each_held = (here, inputs, all) ->
-    Types(all.change!((_, one) -> held!(here, inputs, one)))
+    Types(all.change((_, one) -> held(here, inputs, one)))
 
 labels = (here, inputs, all, is_kept) ->
-    all.fold!(
+    all.fold(
         Union(())
         (so_far, _, one) -> if is_kept(one.name.name)
             then Union(so_far.put(
                 one.name.name
-                held!(here, inputs, one.type)
+                held(here, inputs, one.type)
             ))
             else so_far
     )
 
 keys = (here, inputs, all) ->
-    all.fold!(Items(()), (so_far, _, one) ->
+    all.fold(Items(()), (so_far, _, one) ->
         Items(types.with_item(
             so_far
             written_key(one.key)
-            held!(here, inputs, one.type)
+            held(here, inputs, one.type)
         ))
     )
 
@@ -288,29 +288,29 @@ with_open = (here, rows, open) -> match open.is {
 # for every color.
 export held = (here, inputs, type) -> match type.is {
     syntax.Mapping(of) ->
-        match map_held!(here, inputs, of) {
+        match map_held(here, inputs, of) {
             map -> map
-            ?   -> written!(here, inputs, type)
+            ?   -> written(here, inputs, type)
         }
 
-    ... -> written!(here, inputs, type)
+    ... -> written(here, inputs, type)
 }
 
 map_held = (here, inputs, of) -> {
     key = of.takes(0)?
     if of.takes.len > 1 or of.reaches.len > 0 then ? else ()
-    own = written!(here, inputs, key)
+    own = written(here, inputs, key)
     match of.fails {
         Some(why) -> if is_empty(why)
             then types.mapping(
                 own
-                held!(here, inputs, of.gives)
+                held(here, inputs, of.gives)
             )
             else ?
 
         None -> {
             all_values(here, own)?
-            types.total(own, held!(here, inputs, of.gives))
+            types.total(own, held(here, inputs, of.gives))
         }
     }
 }
@@ -359,7 +359,7 @@ shape_of = (here, whose, all, declared) -> {
     is_kept = name -> has(kept.labels, name)?
     match declared.holds.is {
         syntax.Choices(choices) -> {
-            others = each!(here, inputs, choices.puts_in)
+            others = each(here, inputs, choices.puts_in)
             if choices.own.len == 0
                 then joined(others)
                 else joined(others.put(
@@ -369,21 +369,21 @@ shape_of = (here, whose, all, declared) -> {
         }
 
         syntax.Product(own) -> types.of_rows(Rows(
-            .labels = labels!(here, inputs, own, is_kept)
+            .labels = labels(here, inputs, own, is_kept)
             ...types.no_rows
         ))
 
         syntax.Rows(rows) -> {
             own = Rows(
                 .labels =
-                    labels!(
+                    labels(
                         here
                         inputs
                         rows.labels
                         is_kept
                     )
 
-                .keys = keys!(here, inputs, rows.written)
+                .keys = keys(here, inputs, rows.written)
                 ...types.no_rows
             )
             with_own = match rows.open {
@@ -391,7 +391,7 @@ shape_of = (here, whose, all, declared) -> {
                     with_open(
                         here
                         own
-                        held!(here, inputs, open)
+                        held(here, inputs, open)
                     )
 
                 None -> own
@@ -401,7 +401,7 @@ shape_of = (here, whose, all, declared) -> {
                 (so_far, _, one) -> taking_in!(
                     here
                     so_far
-                    held!(here, inputs, one)
+                    held(here, inputs, one)
                     one
                     named(inner(whose), all)
                     is_kept
@@ -409,7 +409,7 @@ shape_of = (here, whose, all, declared) -> {
             ))
         }
 
-        ... -> held!(here, inputs, declared.holds)
+        ... -> held(here, inputs, declared.holds)
     }
 }
 
@@ -431,7 +431,7 @@ taking_in =
         match written_type.is {
             syntax.Choices(choices) -> {
                 more =
-                    each!(here, no_inputs, choices.puts_in)
+                    each(here, no_inputs, choices.puts_in)
                 with_core(rows, if choices.own.len == 0
                     then joined(more)
                     else joined(more.put(more.len, own)))
@@ -712,7 +712,7 @@ export exists = (here, type, test) -> {
                             in_pair!(here, of, test)?
 
                         None -> ?
-                    })?
+                    })
             }
 
             types.Cell(inside) -> match inside.is {
@@ -1053,7 +1053,7 @@ name_fits = (here, of, a, b) -> {
                             fits!(here, made, b)?
 
                         ... -> ?
-                    })?
+                    })
             )
 
         ... -> fits!(here, made, b)?
@@ -1275,12 +1275,12 @@ export write_to = (here, place, type) -> match place.is {
 # A function fits a written type if it works for what that type
 # takes.
 function_fits = (here, f, of) -> {
-    takes = each!(here, of.inputs, of.signature.takes)
+    takes = each(here, of.inputs, of.signature.takes)
     found = Applied!(here, f, takes)
-    gives = held!(here, of.inputs, of.signature.gives)
+    gives = held(here, of.inputs, of.signature.gives)
     fits!(here, found.gives, gives)?
     allowed = match of.signature.fails {
-        Some(why) -> Some(written!(here, of.inputs, why))
+        Some(why) -> Some(written(here, of.inputs, why))
         None      -> None
     }
     wrong = found.fails.pick!((_, reason) ->
@@ -2061,5 +2061,5 @@ export held_with = (here, whose, all, type) -> {
         found -> found.inputs
         ?     -> ()
     }
-    held!(here, inputs_as(names, all), type)
+    held(here, inputs_as(names, all), type)
 }

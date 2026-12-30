@@ -405,7 +405,7 @@ export of_type = (here, e, whose, given_first) ->
 # `Card(5)`.
 export of_choice = (here, e, whose, name, type, given) -> {
     inputs = inputs_for!(here, whose, type, given)
-    held = fit.held_with!(here, whose, inputs, type)
+    held = fit.held_with(here, whose, inputs, type)
     made_from!(here, Making(
         .e       = e
         .name    = name

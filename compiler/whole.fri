@@ -281,7 +281,7 @@ export starts_of = (all, name) -> {
     file = all.program.files(name)?
     tests = file.values.pick((value, _) -> is_test(value)?)
     start = calls.top_value(here, name, "main")?
-    tests.fold!(Starts((0 = start)), (so_far, test, _) ->
+    tests.fold(Starts((0 = start)), (so_far, test, _) ->
         match calls.top_value(here, name, test) {
             found -> Starts(so_far.put(so_far.len, found))
             ?     -> so_far

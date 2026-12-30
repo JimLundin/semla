@@ -161,17 +161,42 @@ export look_at = (here, patterns, type, look) -> {
                         fitting.len == 0?
                     }
                 })
-            if is_told(look, others.len, all.len)
+            if is_told(
+                here
+                look
+                typed
+                others.len
+                all.len
+            )
                 then told!(here, first.span, others)
                 else Union(())
         }
     }
 }
 
-is_told = (look, others, all) -> match look {
+is_told = (here, look, typed, others, all) -> match look {
     Failures  -> ?
     Only_some -> others == all?
-    ...       -> ()
+    All       -> ()
+
+    All_but_rest ->
+        others == all or not all_are(typed, one ->
+            can_test(here, one)?
+        )?
+}
+
+# Literals and choices can be tested on a different type.
+# Looking up a field or key requires that shape.
+can_test = (here, pattern) -> match pattern.takes {
+    syntax.Is_amount(_) | syntax.Is_text(_) -> ()
+
+    syntax.Choice_is(choice) ->
+        match fit.meaning_at(here, choice.path)? {
+            program.A_choice(_) -> ()
+            ...                 -> ?
+        }
+
+    ... -> ?
 }
 
 told = (here, span, others) -> {
@@ -294,7 +319,7 @@ bind_choice = (here, env, holds, type, whose, name) -> {
             type_held -> {
                 inputs = inputs_in!(here, whose, type)
                 held =
-                    fit.held_with!(
+                    fit.held_with(
                         here
                         whose
                         inputs

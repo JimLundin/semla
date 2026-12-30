@@ -84,14 +84,17 @@ let bind_all run env patterns values =
     (fun env pattern value -> Option.bind env (fun env -> bind run env pattern value))
     (Some env) patterns values
 
-(** The arm that takes these values. One without a pattern, [...] or [?], only gets what the others leave. *)
+(** A remainder arm only gets what the others leave, even if it comes first. *)
 let find_arm run env (arms : arm list) values =
   let fits (arm : arm) =
-    Option.map (fun env -> (env, arm.body)) (List.find_map (fun all -> bind_all run env all values) arm.choices)
+    let bound =
+      if arm.choices = [] then Some env else List.find_map (fun all -> bind_all run env all values) arm.choices
+    in
+    Option.map (fun env -> (env, arm.body)) bound
   in
-  match List.find_map fits arms with
+  match List.find_map (fun arm -> if arm.is_rest then None else fits arm) arms with
   | Some found -> Some found
-  | None -> Option.map (fun (arm : arm) -> (env, arm.body)) (List.find_opt (fun (arm : arm) -> arm.choices = []) arms)
+  | None -> Option.bind (List.find_opt (fun arm -> arm.is_rest) arms) fits
 
 let choose run env arms values =
   match find_arm run env arms values with Some found -> found | None -> Value.impossible "a value that no arm takes"

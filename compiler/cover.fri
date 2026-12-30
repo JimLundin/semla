@@ -415,7 +415,7 @@ kinds_of =
             ))
         base = fit.base!(here, part)
         match longest(patterns) {
-            ? -> other_kinds!(here, patterns, part, base)
+            ? -> other_kinds(here, patterns, part, base)
 
             most -> match base.is {
                 types.Product(rows) -> if types.only_labels(rows)
@@ -431,7 +431,7 @@ kinds_of =
                                 .holds =
                                     Types(listed(rows.labels))
                             )))
-                            else other_kinds!(
+                            else other_kinds(
                                 here
                                 patterns
                                 part
@@ -447,7 +447,7 @@ kinds_of =
                     lengths(part, pair, most, writes_keys)
 
                 ... ->
-                    other_kinds!(here, patterns, part, base)
+                    other_kinds(here, patterns, part, base)
             }
         }
     }
@@ -589,7 +589,7 @@ other_kinds = (here, patterns, part, base) ->
             all = fit.choices_of(here, of.whose)
             if all.len == 0
                 then Kinds((0 = kind(part, Other(No))))
-                else Kinds(all.change!((number, one) ->
+                else Kinds(all.change((number, one) ->
                     Kind(
                         .part = part
                         .test = Choice_number(number)
@@ -598,7 +598,7 @@ other_kinds = (here, patterns, part, base) ->
                             None -> Types(())
 
                             Some(held) ->
-                                Types((0 = fit.held_with!(
+                                Types((0 = fit.held_with(
                                     here
                                     of.whose
                                     of.inputs
@@ -1197,12 +1197,13 @@ has_room = (mine, theirs) ->
 # --- what arms leave
 
 # The part of a type that these lines don't take.
-export left = (here, lines, type) -> if some_is(
-    lines
-    line -> all_are(line, is_all)?
-)
-    then types.never
-    else fit.join!(here, left_of!(here, lines, type))
+export left = (here, lines, type) -> match lines.len == 0 {
+    _ -> type
+
+    ? -> if some_is(lines, line -> all_are(line, is_all)?)
+        then types.never
+        else fit.join!(here, left_of!(here, lines, type))
+}
 
 left_of = (here, lines, type) -> match type.is {
     types.Some_of(of) -> types.each_of(choices_left!(
@@ -1213,7 +1214,11 @@ left_of = (here, lines, type) -> match type.is {
         of.choices
     ))
 
+    types.Only(_) | types.Written(_) ->
+        types.each_of(whole_left!(here, lines, type))
+
     types.Several(all) -> if some_is(all, fit.is_some_of)
+        or all_are(all, fit.is_literal)
         then all.fold!(Union(()), (so_far, _, one) -> {
             more = left_of!(here, lines, one)
             Union((...so_far, ...more))

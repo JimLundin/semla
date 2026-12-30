@@ -80,13 +80,28 @@ export Fault: (
 
 export Faults: (Int -> Fault ?)
 
-# Something that isn't needed. That is only a mistake if no call
-# ever needs it.
+# A rule keeps its identity when the wording changes. A call
+# can be a map lookup for some inputs and a function for others.
+export Rule: {
+    Unused_or
+    Unused_pass
+    Unused_bang
+    Always_succeeds
+    Unused_then
+    Unused_answers
+    Unused_failures
+    Empty_reason
+    Unused_handler
+    Unused_arm
+    Unused_rest
+}
+
 export Note: (
-    .span  -> Span
-    .says  -> String
-    .help  -> String
-    .is_so -> Answer
+    .span        -> Span
+    .rule        -> Rule
+    .says        -> String
+    .help        -> String
+    .is_needless -> Answer
 )
 
 export Notes: (Int -> Note ?)
@@ -139,13 +154,14 @@ export fault = (here, span, says, help) -> {
     Save!(here.faults, Faults(before.put(before.len, one)))
 }
 
-export needless = (here, span, is_so, says, help) -> {
+export needless = (here, span, rule, is_so, says, help) -> {
     before = Load!(here.notes)
     one = Note(
-        .span  = span
-        .says  = says
-        .help  = help
-        .is_so = is_so
+        .rule        = rule
+        .span        = span
+        .says        = says
+        .help        = help
+        .is_needless = is_so
     )
     Save!(here.notes, Notes(before.put(before.len, one)))
 }

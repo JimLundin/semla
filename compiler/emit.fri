@@ -1666,8 +1666,10 @@ export Asked: (
 # left comes last, wherever it is written.
 arms = (env, all, slot, miss, otherwise) -> {
     in_ = under(env)
-    others = all.pick((_, arm) -> not takes_rest(arm)?)
-    last = all.pick((_, arm) -> takes_rest(arm)?)
+    # A single irrefutable binding also needs no test.
+    last = all.pick((_, arm) -> arm.is_rest == Yes
+        or (all.len == 1 and all_fit(arm.choices(0)?))?)
+    others = all.pick((at, _) -> not has(last, at)?)
     first = others.fold(pieces.empty, (so_far, _, arm) ->
         pieces.two(so_far, one_arm(in_, arm, slot, miss))
     )
@@ -1679,11 +1681,6 @@ arms = (env, all, slot, miss, otherwise) -> {
             last_arm(in_, last, slot, miss, otherwise)
             pieces.end
         )
-}
-
-takes_rest = arm -> match arm.choices(0) {
-    first -> all_fit(first)?
-    ?     -> ()
 }
 
 all_fit = patterns -> {

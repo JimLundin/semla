@@ -40,6 +40,9 @@
 --- wasm/mixed.fri
 2207 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
+--- wasm/remainder.fri
+3023 bytes, garbage collection, tail calls, texts
+
 --- wasm/shapes.fri
 1198 bytes, garbage collection, tail calls, texts
 

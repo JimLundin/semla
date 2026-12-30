@@ -1,6 +1,6 @@
 # Rostfri
 
-The Rostfri language, in OCaml: a parser, a formatter, a type checker and an interpreter.
+Rostfri has a [self-hosted compiler](#the-compiler-in-rostfri) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
 
 This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
 
@@ -37,6 +37,23 @@ rostfri format [--check] FILES  put files in the standard layout, or only name t
 rostfri tree FILES              show how a file is read
 rostfri wasm FILE               make a wasm file of a program, and say what is in it
 ```
+
+## Collecting and spreading with `...`
+
+In a pattern, `...name` collects what remains. When building a value, `...name` spreads those entries back out.
+
+```text
+change = words -> match words {
+    (0 = "say", ...rest) -> (0 = "tell", ...rest)
+    ...other             -> other
+}
+```
+
+For `"say tea now".split(" ")`, the first pattern takes key `0`. It collects keys `1` and `2` in `rest`, then spreads them beside the new key `0`. The result joins to `"tell tea now"`. For `"keep this".split(" ")`, the first pattern takes nothing. The remainder arm receives the entire original map as `other`.
+
+A remainder arm runs only if every ordinary value arm misses, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
+
+The checker can narrow the binding. If `size` is `Small` or `Large`, then in `match size { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
 
 ## Building it
 
@@ -105,29 +122,36 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 ### The compiler in Rostfri
 
-`compiler/` is the same compiler again, written in Rostfri: it reads a program and writes its wasm file. It compiles itself, and what comes out compiles itself to the same bytes. The one in OCaml is only needed to start with.
+A program starts with definitions and a choice of entry points. The compiler reads `.fri` documents to populate namespaces. It then follows two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. See [the data model](compiler/graph.md) for the distinction and an experiment with definition identity.
 
-- It takes one definition at a time, and only that definition and the types and effects it names decide what comes out: `emit.fri` needs no worked out types and no numbers from the rest of the program. `link.fri` finds what `main` needs and gives out the numbers at the end. So what comes out for a definition could be kept until one of those changes.
-- Every value has the same form in wasm, whatever its type, so a whole number is a struct of its own.
-- No program becomes wasm without its check, the compiler itself included. `names.fri` and `rows.fri` check names and the rows of types. Then `whole.fri` works out the types, failures and effects from `main` and the tests. Write these entry points as functions with no inputs, as in `export main = () -> ..`.
-- `checked.fri` gives the linker the checked program and its graph of calls. The linker starts at the checked `main`. The tests are checked too, but only what the program needs goes into its wasm file.
-- It doesn't look at functions that nobody calls, and doesn't say yet when a `?` or an `or` isn't needed. `rostfri check` does.
+1. [Load](compiler/program.fri) parses the source, resolves imports and builds name tables. [Check](compiler/checked.fri) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
+2. [Type checking](compiler/whole.fri) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
+3. [Link](compiler/link.fri) starts from the checked `main`. [Emit](compiler/emit.fri) produces symbolic pieces one definition at a time. The linker assigns numbers and [the writer](compiler/write.fri) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
 
 #### Bootstrapping
 
-After installing the OCaml dependencies, run these from the project root with Node 27 on the path. Set `NODE` to the executable if it has another name. CI uses `27.0.0-alpha.0.5.0`.
+A seed is a working version of the compiler. With one available, the following builds and checks the current compiler using Node 27 alone. Set `NODE` if the executable has a different name. CI uses `27.0.0-alpha.0.5.0`.
 
 ```sh
-opam exec -- host/itself.sh _build/bootstrap
+host/itself.sh _build/bootstrap /path/to/rostfri.wasm
 host/checking.sh _build/bootstrap
-host/programs.sh _build/bootstrap/rostfri.wasm
 ```
 
-The first command uses OCaml to make `by-ocaml.wasm`. That compiler makes `rostfri.wasm`, which compiles the same sources again. The last two files must agree byte for byte. The second command checks that both compilers refuse bad programs without writing wasm, then builds `check.wasm` and `graph.wasm` with `rostfri.wasm`. The third compares what the compiled programs print with what `rostfri run` prints.
+Without a seed, install the OCaml dependencies and run `opam exec -- host/itself.sh _build/bootstrap` for the first command. This asks OCaml to compile today's Rostfri sources. [CI](.github/workflows/test.yml) instead asks OCaml to compile a pinned, known working revision and uses that Wasm seed to compile today's sources. To introduce syntax, teach the compiler to read it, build a new seed and then use the syntax in the compiler itself.
+
+The seed builds `rostfri.wasm`, which compiles the compiler again. Both new generations must produce a program that computes `fib(20) = 6765` and reject a type error without writing Wasm. The compiler can change instruction selection, layout and metadata freely. A failed rebuild leaves the previous compiler in place.
+
+`host/checking.sh` exercises the error cases and builds the checker, graph viewer, linter and identity tool with the new compiler. With the OCaml tools also built, `host/programs.sh _build/bootstrap/rostfri.wasm` compares the observable output of a shared set of programs with the interpreter. A disagreement calls for checking the language rule and both implementations.
+
+#### Formatting and linting Rostfri
+
+- `opam exec -- dune test` checks the layout of the compiler and its library with the standard OCaml formatter for Rostfri. Run `opam exec -- dune exec rostfri -- format compiler/*.fri compiler/library/*.fri` to apply it. The formatter still needs to understand any new syntax.
+- [The self-hosted linter](compiler/lint.fri) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
+- The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `rostfri check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
 
 #### Inspecting the checked calls
 
-Run the tools from `compiler/` so they can read `library/`. Give the path without `.fri` on one line. The graph is in Graphviz's DOT format. Only the last command needs Graphviz.
+Run the tools from `compiler/` so they can read `library/`. Give the path without `.fri` on one line. Only the last command needs Graphviz.
 
 ```sh
 cd compiler
@@ -136,17 +160,21 @@ run_tool() {
   "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref ../host/run.mjs "$out/$1.wasm"
 }
 echo compile | run_tool check
+echo compile | run_tool lint
+printf '../test/wasm/fib\nfib\n' | run_tool identity
 echo ../test/wasm/effects | run_tool graph > "$out/effects.dot"
 dot -Tsvg "$out/effects.dot" -o "$out/effects.svg"
 ```
 
-Boxes mark the entry points. Each arrow is a call the checker followed. In this example, `deep(3)` leads to `deep(Int)`, which calls itself. Each node shows what comes back, how it can fail and which effects still need answers. See [the graph and definition identity](compiler/graph.md) for what can be reused across builds.
+Boxes mark the entry points. Each arrow is a call the checker followed. In this example, `deep(3)` leads to `deep(Int)`, which calls itself. Each node shows what comes back, how it can fail and which effects still need answers.
 
 An open research question is [how a host could call exported Rostfri functions with typed arguments](compiler/embedding.md) while keeping `main()` as the standalone default.
 
-## How it is built
+[Functions with several arms](compiler/arms.md) compares standalone arm functions, reverse application and a spelling without `match`. It covers returning a function, handling a computation and what would change if `match` went away.
 
-A program goes through these files in `lib/`, from top to bottom:
+## How the OCaml tools are built
+
+The OCaml implementation in `lib/` has these parts.
 
 | File | What it does |
 | --- | --- |
@@ -250,11 +278,11 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 
 | Answer | Where |
 | --- | --- |
-| Two arms with `...` that can take the same value are an error | `cover.ml` |
+| A match has at most one value remainder arm, named or bare | `checker.ml` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed | `different_open_calls` in `checker.ml` |
 | Calls that wait for each other end with an error when they fill 80 MB. A call on the last line takes no memory | `start` in `interpreter.ml` |
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |
 
 Not built: more than one open row in a type, as in `(...String -> Int ?, ...Int -> Int ?)`, and a type after `...` in a pattern. Both are refused, and the error says so.
 
-On pause, and refused with a word about what to write instead: ranges, `1..4`; texts where `\` and `{` are plain, `r"C:\new"`; the first row in a pattern, `(_ = x, ...rest) ->`; and arms that may overlap others, `...x ->`. They worked, and one commit took them out, "Four forms on pause", so that they are easy to bring back.
+Ranges such as `1..4`, raw text such as `r"C:\new"` and first-row patterns such as `(_ = x, ...rest)` remain on pause. General overlapping patterns such as `...Status(code) ->`, named failure remainders such as `...why? ->`, pipes and standalone arm functions remain experimental.

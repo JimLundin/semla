@@ -487,3 +487,14 @@ Long: (
     "tea"     -> Int
     ...String -> Int ?
 )
+
+--- collecting and spreading the remainder
+change=words->match words{
+ (0="say",... rest)->(0="tell",... rest)
+ ... other->other
+}
+>>>
+change = words -> match words {
+    (0 = "say", ...rest) -> (0 = "tell", ...rest)
+    ...other             -> other
+}

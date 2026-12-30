@@ -23,9 +23,7 @@ export Checked: (
 
 # Fails with all that is wrong, ready to be shown.
 export check = (all, folder, name) -> {
-    in_names = names_in!(all)
-    if in_names.len > 0
-        then fail(shown(all, folder, in_names))?
+    check_names(all, folder)?
     checked = known.start!(all)
     starts = whole.starts_of!(checked, name)
         or "error: `{name}` has no `main`"?
@@ -69,6 +67,13 @@ entry_point =
         )))
 
 fail = why -> why?
+
+# Resolving a definition doesn't require a call to main.
+export check_names = (all, folder) -> {
+    problems = names_in(all)
+    if problems.len > 0
+        then fail(shown(all, folder, problems))?
+}
 
 names_in = all -> {
     found = New!(Problems(()))

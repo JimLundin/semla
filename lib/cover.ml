@@ -444,9 +444,10 @@ let left c lines t =
   let rec go t =
     match exact c t with
     | Some_of (id, inputs, numbers) -> [ of_type id inputs numbers ]
-    | Joined all when List.exists is_some_of all -> List.concat_map go all
+    | Literal _ | Written_map _ -> [ of_part t ]
+    | Joined all when List.exists is_some_of all || List.for_all is_literal all -> List.concat_map go all
     | t -> List.map of_part (parts c t)
   in
-  if List.exists (List.for_all is_all) lines then Never else join c (go t)
+  if lines = [] then t else if List.exists (List.for_all is_all) lines then Never else join c (go t)
 
 let always_fits c p t = missing c [ [ Some p ] ] [ t ] = None

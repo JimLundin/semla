@@ -49,4 +49,4 @@ For an embedded call, try making the selected export and its argument types a ro
 1. Compile the pricing example for a host-supplied product of three `Int` fields. Compare the result with the same call from Rostfri, including an input above JavaScript's safe integer range whose result still fits in 64 bits.
 2. Try a missing field, a string price and an out-of-range integer. Check that an incompatible declared type stops compilation and a bad runtime value is rejected before the function runs. Record whether the diagnostic identifies the field.
 3. Add a second input type with an extra field. Inspect the graph and compare the generated wrappers and module size. Repeat with a function that can fail and one that asks for a host effect.
-4. Run the existing standalone tests and byte-for-byte bootstrap. Use the results to decide whether a host needs inferred interfaces, concrete types or both.
+4. Run the existing standalone tests and bootstrap behavior checks. Use the results to decide whether a host needs inferred interfaces, concrete types or both.

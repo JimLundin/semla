@@ -1,0 +1,85 @@
+#!/bin/sh
+# Test which edits preserve a definition within one version of the model.
+#     NODE=node host/identity.sh PATH/TO/identity.wasm
+set -eu
+tool=$(realpath "$1")
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ln -s "$root/compiler/library" "$work/library"
+cd "$work"
+
+inspect() {
+  printf '%s\n%s\n' "$1" "$2" | "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$tool"
+}
+
+identity() {
+  inspect "$1" "$2" >result
+  if ! grep -q '^@0 = ' result; then
+    cat result >&2
+    exit 1
+  fi
+  cat result
+}
+
+# The root, its dependency and their bindings all move and change names.
+cat >first.fri <<'EOF_FIRST'
+add = x -> x + 1
+total = n -> {
+    cost = add(n)
+    cost * 2
+}
+EOF_FIRST
+original=$(identity first total)
+echo 'export bump = (value) -> value+1' >prices.fri
+cat >moved.fri <<'EOF_MOVED'
+import prices
+# Outside the selected graph
+unused = 10
+export price = amount -> {
+    more = prices.bump(amount)
+    more * 2
+}
+EOF_MOVED
+moved=$(identity moved price)
+test "$original" = "$moved"
+sed -i 's/import prices/from prices import bump/;s/prices.bump/bump/' moved.fri
+direct=$(identity moved price)
+test "$original" = "$direct"
+sed -i 's/value+1/value-1/' prices.fri
+edited=$(identity moved price)
+test "$original" != "$edited"
+
+# The position a name refers to matters, including inside a closure.
+echo 'a = x -> y -> x
+b = x -> y -> y' >captures.fri
+outer=$(identity captures a)
+inner=$(identity captures b)
+test "$outer" != "$inner"
+
+# Follow both members of a cycle once, regardless of declaration order.
+cat >cycle.fri <<'EOF_CYCLE'
+even = x -> if x == 0 then 1 else odd(x - 1)
+odd = x -> if x == 0 then 0 else even(x - 1)
+EOF_CYCLE
+cycle=$(identity cycle even)
+test "$(grep -c '^@' result)" = 2
+cat >other.fri <<'EOF_OTHER'
+b = n -> if n == 0 then 0 else a(n - 1)
+a = n -> if n == 0 then 1 else b(n - 1)
+EOF_OTHER
+renamed=$(identity other a)
+test "$cycle" = "$renamed"
+sed -i '1s/then 0/then 2/' other.fri
+changed=$(identity other a)
+test "$cycle" != "$changed"
+
+# Never give a partial answer when a dependency cannot be represented.
+echo 'from terminal import Print!
+log = n -> Print!(n)
+show = n -> log(n)' >outside.fri
+inspect outside show >message
+grep -Fq 'no definition identity yet' message
+if grep -q '^@' message; then exit 1; fi
+echo "Definition identity follows references, bindings and recursion"

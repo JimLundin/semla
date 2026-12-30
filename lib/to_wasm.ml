@@ -1077,7 +1077,7 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
 (** The arms for these values, each in the form [want]. [otherwise] is what happens if none takes them, and [None] if the
     checker has found that one always does. *)
 and arms m around want (values : named list) (all : arm list) otherwise =
-  let rest, others = List.partition (fun (arm : arm) -> arm.choices = []) all in
+  let rest, others = List.partition (fun (arm : arm) -> arm.is_rest) all in
   let done_ = new_label () in
   let one ~sure (arm : arm) =
     let fits missed ~sure patterns names =

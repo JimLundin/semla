@@ -262,7 +262,7 @@ with_capital = (file, name) -> {
     signs = name.chars
     first = signs(0)?
     rest = signs.skip(1).join("")
-    big = "{capital(first)?}{rest}"
+    big = "{capital(first)}{rest}"
     match file.names(big)? {
         program.An_effect(_) -> big
         ...                  -> ?
@@ -955,6 +955,7 @@ in_expr = (around, scope, e) -> match e.it {
 
     syntax.Function(of) -> in_arm!(around, scope, Arm(
         .span    = e.span
+        .is_rest = No
         .choices = (0 = of.takes)
         .body    = of.body
     ))

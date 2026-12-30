@@ -3,9 +3,8 @@
 from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Expr, Signature
 
-# Every type has a text that no other type has. So two types are
-# the same if their texts are, and a text can stand for a type in
-# a map, also in one that is kept for the next time.
+# Within one check a key stands for a type in a map. Keys can
+# contain expression numbers and names from this reading.
 export Type: (.is -> Is, .key -> String)
 
 export Is: {

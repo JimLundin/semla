@@ -21,7 +21,7 @@ word_if = (answer, word) -> match answer {
     No  -> ""
 }
 
-quoted = text -> {
+export quoted = text -> {
     inside = escaped(text.bytes, 0, "")
     "\"{inside}\""
 }
@@ -154,7 +154,7 @@ slot = one -> {
     group(key, " {pattern(one.takes)}")
 }
 
-operator = sign -> match sign {
+export operator = sign -> match sign {
     syntax.Add       -> "+"
     syntax.Subtract  -> "-"
     syntax.Multiply  -> "*"
@@ -163,7 +163,7 @@ operator = sign -> match sign {
     syntax.Remainder -> "%"
 }
 
-comparison = sign -> match sign {
+export comparison = sign -> match sign {
     syntax.Same      -> "=="
     syntax.Different -> "!="
     syntax.Below     -> "<"
@@ -297,8 +297,11 @@ effect_arm = one ->
     group("{path(one.path)}!", " {arm(one.arm)}")
 
 arm = one -> {
-    choices = if one.choices.len == 0
-        then " ..."
+    choices = if one.is_rest == Yes
+        then match one.choices(0) {
+            line -> " ...{alternative(line)}"
+            ?    -> " ..."
+        }
         else parts(one.choices, alternative)
     group("arm", "{choices} -> {expr(one.body)}")
 }

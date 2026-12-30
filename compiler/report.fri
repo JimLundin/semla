@@ -210,7 +210,7 @@ with_one = (found, problem) -> Found(
 
 number = n -> "{n + 1000000}"
 
-at_place = span ->
+export at_place = span ->
     "{number(span.file)} {number(span.start)} {number(span.stop)}"
 
 call_text = (here, book, key) -> match book.reached(key) {
@@ -248,7 +248,7 @@ is_in_library = (book, key) -> {
     is_library(entry.work.of.file)?
 }
 
-is_library = file -> file.contains("library/")?
+export is_library = file -> file.contains("library/")?
 
 works = (book, key) -> {
     entry = book.reached(key)?
