@@ -15,6 +15,8 @@ Suppose `double = n -> n + n` is published as `prices.double`. A second namespac
 | Source occurrence | A document revision and span to a definition and a position in its body | Until that document changes |
 | Entry point | A role such as `main` or a test, a definition and input types | For the requested check or build |
 | Checked call | A definition with captured and argument types to a result type, failures and effects | Within a check today |
+| Pattern and body | A subject, a result channel, disjoint tests, bindings and a body | Part of the semantic definition, proposed for the identity model |
+| Dispatch plan | Checked patterns and input types to tests, projections and targets | Derived for a particular backend |
 | Call edge | A caller, call site and callee, each call with its own types | Within the final reachable calls |
 | Lint finding | A rule and an occurrence, with evidence from the checked calls | For these entry points and rules |
 | Wasm piece | A generated function and the symbols, layouts and imports it needs | For the selected backend and runtime |
@@ -47,6 +49,14 @@ rostfri-terms-v1
 [The tests](../host/identity.sh) compare edits within the current model. Layout, comments, unrelated declarations, import spelling, moves and consistent renames preserve the graph. Changing an operator in a dependency changes it. Formatting and linting govern how we write and review code. Neither formatted text, diagnostic wording nor Wasm bytes supply identity.
 
 [The reader](definitions.fri) handles literals, simple parameters and local bindings, closures, calls, arithmetic, comparisons and `if` with `else`. It refuses unsupported dependencies, including effects, record labels and pattern matching. A successful inspection says nothing about whether the definition type checks. The versioned text is for inspecting the model. Keep it out of persistent caches until the encoding, treatment of sharing and version transitions are settled.
+
+## Where the arm lookup belongs
+
+Consider `item { Item(.value -> Price) -> item.value.twice, Item(.value -> Note) -> 0 }`. The semantic definition needs the subject, the nominal references to `Item`, `Price` and `Note`, the label `value`, and a body for each disjoint case. Field order, source positions and the layout numbers chosen by a linker are incidental. A named remainder binds the complement of the explicit cases at its node. Dropping a binding or changing a field projection can change the body that a value reaches.
+
+The [checker](checker.fri) and [coverage analysis](cover.fri) use those patterns to narrow stored fields and reject overlaps. Each shared body gets only facts that hold for all alternatives. The [emitter](emit.fri) derives a lookup for this build. Dense tags use a branch table, sparse literals use balanced comparisons, and a selected choice can dispatch on its payload. For structural cases the emitter checks for a unique complete row before entering a body. A second hit is an error. A missing hit goes to the remainder if there is one.
+
+A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. The current identity experiment still declines definitions with arms. Canonicalizing these will require resolved nominal references, ordering disjoint alternatives independently of their source order and preserving which binders each body uses.
 
 ## Check a call and build a program
 

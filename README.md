@@ -14,7 +14,7 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .price = match .size {
+    .price = .size {
         Small -> 20
         Large -> 27.5
     }
@@ -38,12 +38,33 @@ rostfri tree FILES              show how a file is read
 rostfri wasm FILE               make a wasm file of a program, and say what is in it
 ```
 
+## Testing a stored field
+
+A type says what can be stored. A pattern can ask for a smaller set of those values. Write the arms after the expression they inspect.
+
+```text
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note }, .fee = 1)
+
+measure = item -> item {
+    Item(.value -> Price) -> item.value.twice + item.fee
+    Item(.value -> Note)  -> item.value.text.len + item.fee
+}
+```
+
+The first arm keeps the whole `Item` and knows that `item.value` is a `Price`. Its computed label `.twice` is available there. The second arm can read `.text`. In a construction, `Item(.value = v)` puts `v` into the item. In a pattern it binds the stored value to `v`. The formatter writes a named field test with `->`, including when it reads the older `.value = Price` spelling.
+
+For a single field, `item.value { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the [runnable program](test/programs/narrowing.fri).
+
+Braces group alternatives, as in `{ Small, Medium } -> 20` or `{ Down, Full }? -> 0`. Parentheses put requirements together. Every ordinary pattern must be disjoint, including alternatives sharing a body. Swapping arms preserves the result. A bare `->` accepts any answer and ignores it. A bare constructor such as `Price` ignores its payload.
+
 ## Collecting and spreading with `...`
 
 In a pattern, `...name` collects what remains. When building a value, `...name` spreads those entries back out.
 
 ```text
-change = words -> match words {
+change = words -> words {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other             -> other
 }
@@ -51,9 +72,9 @@ change = words -> match words {
 
 For `"say tea now".split(" ")`, the first pattern takes key `0`. It collects keys `1` and `2` in `rest`, then spreads them beside the new key `0`. The result joins to `"tell tea now"`. For `"keep this".split(" ")`, the first pattern takes nothing. The remainder arm receives the entire original map as `other`.
 
-A remainder arm runs only if every ordinary value arm misses, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
+A remainder arm covers the complement of all ordinary value patterns, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
 
-The checker can narrow the binding. If `size` is `Small` or `Large`, then in `match size { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
+The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
 
 ## Answering an effect
 
@@ -63,7 +84,7 @@ Write `Ask!()` to perform a request with no arguments. In an arm, parentheses ho
 Ask!: () -> Int
 work = () -> Ask!() + 1
 
-run = () -> match work!() {
+run = () -> work!() {
     result -> result * 2
     Ask!   -> 10
 }
@@ -114,7 +135,7 @@ A page has no network, no server and only the files that it shows. A call that o
 | In Rostfri | In wasm |
 | --- | --- |
 | a failure that leaves a function | an exception. Inside a function it is only a jump |
-| `match` with arms for effects | the call runs on a stack of its own, and waits there for each answer |
+| an expression with effect arms | the call runs on a stack of its own, and waits there for each answer |
 | an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
 | a call on the last line | a tail call, so it takes no room |
 | choices and products | structs, which the garbage collector of the engine takes care of |
@@ -125,12 +146,12 @@ A page has no network, no server and only the files that it shows. A call that o
 | `Bytes` | an array of bytes. A program that gives them to an effect also exports `bytes.len` and `bytes.at`, to read them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
 
-Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. A `?` can only stand inside the call that a `match` answers effects for if the `match` has no arms for failures.
+Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the [narrowing program](test/programs/narrowing.fri).
 
 What a program needs is said when it is made. Two parts are still experiments:
 
 - Texts need `stringref`, a proposal that only V8 has, behind `--wasm-stringref`. That is the engine of Chrome and Node.
-- Stack switching is only needed for a `match` that answers effects, and is behind `--wasm-wasmfx`.
+- Stack switching is only needed for an expression with effect arms, and is behind `--wasm-wasmfx`.
 
 Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, and so do the first versions of Node 27 with both settings. Node 26 calls the first one `--experimental-wasm-stringref`, but stops with an error of its own when a program switches stacks.
 
@@ -161,7 +182,7 @@ The seed builds `rostfri.wasm`, which compiles the compiler again. Both new gene
 
 #### Formatting and linting Rostfri
 
-- `opam exec -- dune test` checks the layout of the compiler and its library with the standard OCaml formatter for Rostfri. Run `opam exec -- dune exec rostfri -- format compiler/*.fri compiler/library/*.fri` to apply it. The formatter still needs to understand any new syntax.
+- `opam exec -- dune test` checks the layout of the compiler and its library with the standard OCaml formatter for Rostfri. Run `opam exec -- dune exec rostfri -- format compiler/*.fri compiler/library/*.fri` to apply it. It also normalizes field tests, ignored payloads and zero-input effect arms.
 - [The self-hosted linter](compiler/lint.fri) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
 - The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `rostfri check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
 
@@ -186,7 +207,7 @@ Boxes mark the entry points. Each arrow is a call the checker followed. In this 
 
 An open research question is [how a host could call exported Rostfri functions with typed arguments](compiler/embedding.md) while keeping `main()` as the standalone default.
 
-[Functions with several arms](compiler/arms.md) compares standalone arm functions, reverse application and a spelling without `match`. It covers returning a function, handling a computation and what would change if `match` went away.
+[Functions with several arms](compiler/arms.md) explains the current syntax and compares it with the experiments in standalone arm functions and reverse application.
 
 ## How the OCaml tools are built
 
@@ -221,7 +242,7 @@ The OCaml implementation in `lib/` has these parts.
 | `diagnostic.ml`, `color.ml` | errors as they are shown, and the colors in a terminal, the same as in VS Code |
 | `tree.ml` | the tree as text |
 
-A failure in a program is an exception in OCaml, and what it does outside is an OCaml effect. So a `match` with arms for values, failures and effects is one `match` in `interpreter.ml`.
+A failure in a program is an exception in OCaml, and what it does outside is an OCaml effect. The interpreter handles values, failures and effects in separate groups of arms.
 
 ## The tests
 
@@ -294,7 +315,8 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 
 | Answer | Where |
 | --- | --- |
-| A match has at most one value remainder arm, named or bare | `checker.ml` |
+| An expression has at most one value remainder arm, named or bare | `checker.ml` |
+| At most 4,096 combinations from independent unions within one product or effect pattern | `parser.ml`, `parser.fri` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed | `different_open_calls` in `checker.ml` |
 | Calls that wait for each other end with an error when they fill 80 MB. A call on the last line takes no memory | `start` in `interpreter.ml` |
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |
