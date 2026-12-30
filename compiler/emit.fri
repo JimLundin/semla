@@ -590,9 +590,13 @@ to_top =
         )
         else to_value(env, of, miss)
 
-to_value = (env, of, miss) -> pieces.three(
-    value(inner(env), of.f, miss)
-    arguments(inner(env), of.args, miss)
+to_value = (env, of, miss) -> pieces.two(
+    if of.piped == Yes
+        then pipe_values(inner(env), of, miss)
+        else pieces.two(
+            value(inner(env), of.f, miss)
+            arguments(inner(env), of.args, miss)
+        )
     calls(
         env
         miss
@@ -600,6 +604,19 @@ to_value = (env, of, miss) -> pieces.three(
         of.args.len + 1
     )
 )
+
+pipe_values = (env, of, miss) -> {
+    saved = of.args.change((at, one) -> pieces.two(
+        value(Env(.next = env.next + at, ...env), one, miss)
+        Keep(env.next + at)
+    ))
+    after = Env(.next = env.next + of.args.len, ...env)
+    pieces.three(
+        pieces.All(saved)
+        value(after, of.f, miss)
+        locals(env.next, of.args.len)
+    )
+}
 
 assertion = (env, e, name, args) -> if name == "assert"
     then asserted(env, args)

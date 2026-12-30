@@ -1,0 +1,104 @@
+# Export the resolved terms in preorder. One Print! is one host
+# value, even when a text literal contains newlines. The number
+# of children determines the ordered edges of each node.
+import definitions
+from show_tree import comparison, operator
+from source import Yes
+from terminal import Print!
+
+export send = graph -> {
+    Print!("rostfri-graph-1")
+    Print!(graph.len)
+    graph.each!((_, body) -> term!(body))
+}
+
+node = (tag, value, count) -> {
+    Print!(tag)
+    Print!(value)
+    Print!(count)
+}
+
+unary = (tag, body) -> {
+    node!(tag, "", 1)
+    term!(body)
+}
+
+binary = (tag, left, right) -> {
+    node!(tag, "", 2)
+    term!(left)
+    term!(right)
+}
+
+term = body -> body {
+    definitions.Local(at)     -> node!("local", at, 0)
+    definitions.Reference(at) -> node!("ref", at, 0)
+    definitions.Text(s)       -> node!("text", s, 0)
+    definitions.Amount(n)     -> node!("amount", n, 0)
+    definitions.Nothing       -> node!("unit", "", 0)
+
+    definitions.External(of) ->
+        node!("external", "{of.module}.{of.name}", 0)
+
+    definitions.Rows(rows) -> {
+        node!("rows", "", rows.len)
+        rows.each!((_, row) ->
+            binary!("row", row.key, row.value)
+        )
+    }
+
+    definitions.Function(f) -> {
+        node!("fn", f.arity, 1)
+        term!(f.body)
+    }
+
+    definitions.Call(call) -> {
+        tag = if call.inputs_first == Yes then "pipe" else "call"
+        mark = if call.reaches == Yes then "!" else ""
+        node!(tag, mark, call.args.len + 1)
+        term!(call.f)
+        call.args.each!((_, arg) -> term!(arg))
+    }
+
+    definitions.Negate(e) -> unary!("negate", e)
+    definitions.Fail(e)   -> unary!("fail", e)
+    definitions.Pass(e)   -> unary!("pass", e)
+    definitions.Or(e)     -> binary!("or", e.left, e.right)
+    definitions.Do(e)     -> binary!("do", e.value, e.body)
+    definitions.Bind(e)   -> binary!("let", e.value, e.body)
+
+    definitions.Calculate(e) ->
+        binary!(operator(e.sign), e.left, e.right)
+
+    definitions.Compare(e) ->
+        binary!(comparison(e.sign), e.left, e.right)
+
+    definitions.If(e) -> {
+        node!("if", "", 3)
+        term!(e.test)
+        term!(e.yes)
+        term!(e.no)
+    }
+
+    definitions.Match(e) -> {
+        node!("match", "", 3)
+        term!(e.subject)
+        arms!("answers", e.answers)
+        arms!("failures", e.failures)
+    }
+}
+
+arms = (tag, group) -> {
+    node!(tag, "", group.len)
+    group.each!((_, arm) -> {
+        mark = if arm.rest == Yes then "rest" else "case"
+        node!(mark, "", arm.patterns.len + 1)
+        arm.patterns.each!((_, head) -> head {
+            definitions.Any          -> node!("any", "", 0)
+            definitions.Bound        -> node!("bound", "", 0)
+            definitions.Unit         -> node!("unit", "", 0)
+            definitions.Is_amount(n) -> node!("amount", n, 0)
+            definitions.Is_text(s)   -> node!("text", s, 0)
+        })
+        term!(arm.body)
+    })
+}

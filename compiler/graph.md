@@ -4,7 +4,37 @@ The design is a database of definitions. Its graph is the codebase. A definition
 
 Text is an editable view. An editor can ask for a function, its callers and the types they use, then display those definitions together. The same definition can appear in another view. The formatter chooses a spelling and records how each range maps back to the definition. A reader can also navigate directly from a call to its target without opening a document.
 
-Today Rostfri loads documents into memory and rebuilds its indexes on each run. The checker and linker already follow graphs. [The definition experiment](definitions.fri) builds a third graph for a subset of values. There is no persistent database or reuse between builds yet.
+The [SQLite store](../host/codebase.sql) now saves a resolved graph for a subset of Rostfri. The [self-hosted reader](restore.fri) can build from those nodes after the originating documents have disappeared. Both the document importer and the graph reader feed the same name checker, type checker, linker and Wasm writer. The standard library still comes from the installed compiler sources. The ordinary source build and the compiler's own bootstrap still work from documents.
+
+## Try a stored definition
+
+After [building the tools](bootstrap.md), run these commands from the project root with Node 27. Set `NODE` to the executable name if needed. The example uses a temporary database. Put a real codebase somewhere you keep and back up, outside disposable build output.
+
+```sh
+work=$(mktemp -d)
+db="$work/definitions.db"
+host/codebase "$db" import demo.fib test/wasm/fib.fri
+host/codebase "$db" show demo.fib
+host/codebase "$db" rename demo.fib examples.fibonacci
+host/codebase "$db" list
+host/codebase "$db" build examples.fibonacci "$work/fib.wasm"
+host/codebase "$db" calls examples.fibonacci
+host/codebase "$db" build demo.fib "$work/old.wasm" 1
+"${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref host/run.mjs "$work/old.wasm"
+```
+
+Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The rename in revision 2 changes only the namespace binding. `list`, `show`, `calls` and `build` accept a final revision number, defaulting to the latest. Each build needs a fresh output path. Set `ROSTFRI_CODEBASE` to use a tool built outside `_build/bootstrap/codebase.wasm`.
+
+`import` selects `main` by default. A final definition name selects a different root, even in a module without a main. The store captures that root and the definitions it references, including recursive references and imported helpers. Unrelated definitions, tests, comments and local names stay outside that snapshot. Import checks names and refuses unsupported terms before publishing a revision. A selected definition can be inspected without being executable. Building requires a zero-input root and checks its reachable calls anew. A type error in a stored graph points to the term's position. The [integration test](../host/codebase-test.sh) exercises this after deleting the source.
+
+### What is persisted
+
+- `graph` identifies a rooted group of definitions. `member` assigns each definition a slot, starting with the selected root at zero. `term` holds one operation and its data. `child` records ordered operands, patterns and branches. A reference points to a member slot, so recursion needs no expansion.
+- The [exporter](archive.fri) emits the format version, member count and preorder triples of operation, scalar value and child count. The [host](../host/codebase.mjs) computes the graph ID as SHA-256 over the UTF-8 JSON array of those strings. It checks that ID when reconstructing the graph from rows. The database stores the rows independently of the text printed by `show`. Distinct roots can share a graph ID when their entire resolved closures agree. Sharing of individual dependencies across different graphs is future work.
+- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library.
+- `checked_call` and `call_edge` store the most recent successful check for that graph. Each call has its own number, a link to the relevant term when local, and separate displays of inputs, result, failures and effects. A call edge also records its site. The rows are disposable. They support inspection and are never used to skip checking. The store has no compiler-versioned type cache yet.
+
+This first format is experimental. It can store recursive functions, captured bindings, sequences, literal-key entries, operators, simple value and failure arms, remainders and external library effects. Nominal types and constructors, record labels, spreads, interpolated text, user effects and effect handlers still need representations. Keep the original source when importing a project that needs these features or its presentation metadata.
 
 ## The data model
 
@@ -21,15 +51,15 @@ Keep the information needed to recreate a view, including names, comments and do
 | Namespace binding | A namespace revision, name and visibility to a definition | Until a rename, move, export change or edit |
 | Source occurrence | A document revision and span to a definition and a position in its body | Until that document changes |
 | Entry point | A role such as `main` or a test, a definition and input types | For the requested check or build |
-| Checked call | A definition with captured and argument types to a result type, failures and effects | Within a check today |
-| Pattern and body | A subject, a result channel, disjoint tests, bindings and a body | Part of the semantic definition, proposed for the identity model |
+| Checked call | A definition with captured and argument types to a result type, failures and effects | Full types within a check, display fields retained per stored graph |
+| Pattern and body | A subject, a result channel, disjoint tests, bindings and a body | Part of the semantic definition, with simple patterns in the identity experiment |
 | Coverage check | A checked call and arm group, the alternatives tested and any missing case | While the patterns and the possible inputs agree |
 | Dispatch plan | Checked patterns and input types to tests, projections and targets | Derived for a particular backend |
-| Call edge | A caller, call site and callee, each call with its own types | Within the final reachable calls |
+| Call edge | A caller, call site and callee, each call with its own types | Retained for stored graphs until the next build |
 | Lint finding | A rule and an occurrence, with evidence from the checked calls | For these entry points and rules |
 | Wasm piece | A generated function and the symbols, layouts and imports it needs | For the selected backend and runtime |
 
-These are the relationships a store would need to preserve. The current importer still uses module names derived from paths. The current checker uses them in type and call keys too. A move is safe for identity only when name resolution still finds the same definitions.
+This table includes the intended model beyond the current SQLite schema. The current importer still uses module names derived from paths. The current checker uses them in type and call keys too. A move is safe for identity only when name resolution still finds the same definitions.
 
 ## Inspect a definition
 
@@ -46,7 +76,7 @@ printf '../test/wasm/fib\nfib\n' | "${NODE:-node}" --stack-size=30000 --wasm-was
 The first line selects a source to import. The second selects a definition, defaulting to `main`. Here is the result for `fib = n -> if n < 2 then n else fib(n - 1) + fib(n - 2)`.
 
 ```text
-rostfri-terms-v1
+rostfri-terms-v2
 @0 = (fn 1 (if (< $0 2) $0 (+ (call @0 (- $0 1)) (call @0 (- $0 2)))))
 ```
 
@@ -56,7 +86,9 @@ rostfri-terms-v1
 
 [The tests](../host/identity.sh) compare edits within the current model. Layout, comments, unrelated declarations, import spelling, moves and consistent renames preserve the graph. Changing an operator in a dependency changes it. Formatting and linting govern how we write and review code. Neither formatted text, diagnostic wording nor Wasm bytes supply identity.
 
-[The reader](definitions.fri) handles literals, simple parameters and local bindings, closures, calls, arithmetic, comparisons and `if` with `else`. It refuses unsupported dependencies, including effects, record labels and pattern matching. A successful inspection says nothing about whether the definition type checks. The versioned text is for inspecting the model. Keep it out of persistent caches until the encoding, treatment of sharing and version transitions are settled.
+The definition reader handles literals, simple parameters and local bindings, closures, calls, arithmetic, comparisons and `if` with `else`. A simple input piped to a known function and a direct call can share an identity. The graph keeps a pipe when its target is computed or its input might forward a failure. A sequence records each step and its bindings in order. [Definition reader](definitions.fri)
+
+The identity experiment records simple result and failure arms, including literal tests, bindings and remainders. A standalone value arm group has the same term as a function that takes one input and immediately dispatches on it. External effects retain their library and operation names. The graph distinguishes calls that carry `!`. Inspection happens before type checking.
 
 ## What the checker adds to the graph
 
@@ -69,23 +101,25 @@ Note: (.text -> String)
 Item: (.value -> { Price, Note })
 
 double = value -> value.twice
-measure = item -> item {
-    Item(.value -> Price) -> double(item.value)
+measure = item -> item |> {
+    Item(.value -> Price) -> item.value |> double
     Item(.value -> Note)  -> item.value.text.len
 }
 ```
 
 The body of `double` requires a readable `.twice`. Its caller may add requirements on the result, the failures it handles and the effects it answers. The current checker follows concrete calls from the entry points. Calling `measure` with an `Item` and also calling `double(Count(.twice = 9))` produces these entries in [the checked graph](graph.fri).
 
-| Checked call | Inferred result | Where the result comes from |
-| --- | --- | --- |
-| `measure(Item)` | `Int` | Both arms give an integer. Only the price arm calls `double`. |
-| `double(Price)` | `Int` | A call to `Price.twice(Price)` computes the result. |
-| `double(Count)` | `Int` | Reading the stored field requires no call. |
+| Inferred signature | Where the result comes from |
+| --- | --- |
+| `measure: Item -> Int` | Both arms give an integer. Only the price arm calls `double`. |
+| `double: Price -> Int` | The computed label has signature `Price.twice: Price -> Int`. |
+| `double: Count -> Int` | Reading the stored field requires no call. |
 
 A separate, more general signature could express the requirement on `.twice` and relate the result to that label's type. Inferring one such signature for every definition is still a design question. In `measure`, the requirement on `.twice` belongs to the price arm alone. Combining all label uses into one list of requirements on the input would incorrectly require a note to have that label too.
 
 [Each entry](whole.fri) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the [checker's environment](checker.fri) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
+
+The [subunion example](../test/selfhost/subunion.fri) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Ok, Created } -> String`. With the map argument the [checker](calls.fri) looks up the two keys and joins the types of just those rows. A stored check would need to record which keys and row types it used. The definition can keep a single application in both cases.
 
 For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. If its checked contract and the other facts used by `double` are unchanged, a future compiler could reuse the caller's type check. An optimizer that inlines the arithmetic would also depend on the body. Today each invocation checks from scratch.
 
@@ -93,17 +127,19 @@ For incremental compilation, record the facts a check relied on, including store
 
 Widening `Item.value` to `{ Price, Note, Count }` is a valid edit. The arm group inside `measure` now leaves one possibility uncovered. Its coverage check depends on the alternatives of `Item.value`. That dependency explains why the error appeared. The group identifies where to fix it.
 
-In the self-hosted compiler, both `item { … }` and `item.value { … }` point at the opening brace. Two calls with an `Item` produce one gap. The repair for the first form is `Item(.value -> Count) -> double(item.value)`. A specific input that falls entirely outside the accepted domain, such as `large_price(Small)` for `large_price = (Large) -> 27`, remains a call error.
+In the self-hosted compiler, both `item |> { … }` and `item.value |> { … }` point at the opening brace. Two calls with an `Item` produce one gap. Add `Item(.value -> Count) -> item.value |> double` to the first group to cover `Count`. A specific input that falls entirely outside the accepted domain, such as `Small |> large_price` for `large_price = (Large) -> 27`, remains a call error.
 
 In the database the diagnostic should refer to the checked call and the group within its definition. A view maps that group to the brace or highlights the group itself. A change of layout only changes this mapping.
 
 ## Where the arm lookup belongs
 
-Consider `item { Item(.value -> Price) -> item.value.twice, Item(.value -> Note) -> 0 }`. The semantic definition needs the subject, the nominal references to `Item`, `Price` and `Note`, the label `value`, and a body for each disjoint case. Field order, source positions and the layout numbers chosen by a linker are incidental. A named remainder binds the complement of the explicit cases at its node. Dropping a binding or changing a field projection can change the body that a value reaches.
+Consider `item |> { Item(.value -> Price) -> item.value.twice, Item(.value -> Note) -> 0 }`. The semantic definition needs the subject, the nominal references to `Item`, `Price` and `Note`, the label `value`, and a body for each disjoint case. Field order, source positions and the layout numbers chosen by a linker are incidental. A named remainder binds the complement of the explicit cases at its node. Dropping a binding or changing a field projection can change the body that a value reaches.
 
 The [checker](checker.fri) and [coverage analysis](cover.fri) use those patterns to narrow stored fields and reject overlaps. Each shared body gets only facts that hold for all alternatives. The [emitter](emit.fri) derives a lookup for this build. Dense tags use a branch table, sparse literals use balanced comparisons, and a selected choice can dispatch on its payload. For structural cases the emitter checks for a unique complete row before entering a body. A second hit is an error. A missing hit goes to the remainder if there is one.
 
-A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. The current identity experiment still declines definitions with arms. Canonicalizing these will require resolved nominal references, ordering disjoint alternatives independently of their source order and preserving which binders each body uses.
+An inline group evaluates its subject once. Failure arms receive the failures the subject returns, and an effect arm supplies an answer before the subject continues. An explicit `?` still passes the failure out of the enclosing function. Applying the group inline adds no call to a function for the dispatch itself. Applying a standalone arm group through a variable adds a call to that function.
+
+A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. The identity experiment preserves written arm order and would need resolved nominal references and canonical ordering to identify equivalent disjoint lookups after their rows move.
 
 ## Check a call and build a program
 
@@ -115,6 +151,12 @@ In [the effects example](../test/wasm/effects.fri), `work(1)` gives an `Int` and
 4. [The linker](link.fri) starts at the checked `main` and follows [Wasm symbols](pieces.fri). It includes dispatch functions and runtime helpers that have no source call. A test alone cannot pull code into the executable.
 
 [Typed host calls](embedding.md) could add other roots. A persistent store would also need to distinguish nominal types with the same layout and preserve semantic names such as labels and external effects.
+
+## Where optimization belongs
+
+A later pass can specialize a checked graph for given inputs and fold expressions whose results are known. The residual graph contains the work that still depends on runtime inputs, failure paths, effects or other facts the pass cannot establish. Recursive computations can be left in place. A compiler needs a stopping rule even for pure programs. There is no requirement to find a unique smallest representation.
+
+For example, a finite function may have a known domain. Listing those keys can be possible before the result of any arm is known. Precomputing all the answers requires additional evidence about evaluation, termination, failures and effects. The original definition, its identity and the history of edits remain available regardless of which optimization a particular backend chooses. No folding pass runs in the store today.
 
 ## Before reusing a check
 

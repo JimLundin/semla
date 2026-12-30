@@ -443,7 +443,7 @@ kept_label = (p, name, is_private) -> {
 filled = (p, name) -> {
     at = here!(p)
     skip!(p)
-    body = braces_or_expression!(p)?
+    body = body_value!(p)?
     whole = syntax.Name(.name = "this", .span = name.span)
     takes = syntax.Pattern(
         .span  = name.span
@@ -1659,6 +1659,7 @@ more_calls = (p, start, value) -> has_ended!(p) {
             call = syntax.Call(
                 .f       = value
                 .reaches = reaches
+                .piped   = No
                 .args    = args
             )
             more_calls!(p, start, make!(p, start, call))?
@@ -1739,11 +1740,10 @@ plain_value = p -> {
         Of(lexer.Dot)        -> label_of_this!(p, start)?
         Of(lexer.Open_round) -> round!(p)?
 
-        Of(lexer.Open_curly) -> wrong(
-            start
-            "braces hold arms after a value, or steps after an arrow"
-            "write `x -> x {{ .. }}`, or put a map in `( )`"
-        )?
+        Of(lexer.Open_curly) -> arm_function!(p, start)?
+
+        Of(lexer.Open_square) ->
+            lines!(p, lexer.Close_square)?
 
         Of(lexer.If) -> alone(start, "an `if`")?
         ...          -> unexpected!(p, "a value")?
@@ -1938,7 +1938,7 @@ choice_key = p -> {
 if_ = p -> {
     start = here!(p)
     skip!(p)
-    test = steps!(p)?
+    test = applied_arms!(p)?
     _ = need!(p, lexer.Then, "`then`")?
     yes = branch!(p, "then")?
     no = if eat!(p, lexer.Else)
@@ -1958,12 +1958,6 @@ branch = (p, word) -> ahead!(p, 0) {
         "put it in `( )`, or use arms"
     )?
 
-    Of(lexer.Open_curly) -> wrong(
-        here!(p)
-        "one expression stands after `{word}`, without braces"
-        "for several steps, call a function"
-    )?
-
     ... -> applied_arms!(p)?
 }
 
@@ -1976,18 +1970,159 @@ One_arm: {
 # An arm group applies to the whole expression before it.
 applied_arms = p -> {
     start = here!(p)
-    ask = steps!(p)?
-    if is!(p, lexer.Open_curly)
-        then with_arms!(p, start, ask)?
-        else ask
+    left = if starts_pipe_inputs!(p)
+        then from_inputs!(p, start)?
+        else steps!(p)?
+    more_pipes!(p, start, left)?
 }
 
-with_arms = (p, start, ask) -> {
-    arms_at = here!(p)
+starts_pipe_inputs = p -> (
+    is!(p, lexer.Open_round)
+        and is_at!(p, partner!(p, 0) + 1, lexer.Pipe)
+        and not at_part!(p, 1)
+)?
+
+from_inputs = (p, start) -> {
+    args = bracketed!(p, lexer.Close_round, () ->
+        argument!(p)?
+    )?
+    span = since!(p, start)
+    skip!(p)
+    if is!(p, lexer.Open_curly)
+        then with_arms!(p, start, args.len {
+            0 -> syntax.Expr(
+                .span = span
+                ...make!(p, start, syntax.Record(()))
+            )
+
+            1 -> syntax.Expr(
+                .span = span
+                ...first_subject!(p, args)?
+            )
+
+            ... -> wrong(
+                span
+                "inline arms take one subject"
+                "put several parts in a product with labels"
+            )?
+        })?
+        else send!(p, start, args)?
+}
+
+first_subject = (p, args) ->
+    args(0) or unexpected!(p, "one subject")?
+
+more_pipes = (p, start, left) -> goes_on!(p, lexer.Pipe) {
+    -> {
+        skip!(p)
+        next = if is!(p, lexer.Open_curly)
+            then with_arms!(p, start, left)?
+            else send!(p, start, (0 = left))?
+        more_pipes!(p, start, next)?
+    }
+
+    ? -> ahead!(p, 0) {
+        Of(lexer.Open_curly) -> with_arms!(p, start, left)?
+
+        Of(lexer.Or) -> if not has_ended!(p)
+            then pipe_fallback!(p, start, left)?
+            else left
+
+        ... -> left
+    }
+}
+
+pipe_fallback = (p, start, left) -> {
+    skip!(p)
+    right = expression!(p)?
+    make!(p, start, syntax.Or(.left = left, .right = right))
+}
+
+send = (p, start, args) -> {
+    f = pipe_target!(p)?
+    reaches = answer_if_eaten!(p, lexer.Bang)
+    if is_effect_value(f) and reaches == No
+        then wrong(
+            here!(p)
+            "an effect needs a `!`"
+            "write `() |> Ticket!`"
+        )?
+    if is!(p, lexer.Open_round)
+        then wrong(
+            here!(p)
+            "the inputs to a pipe go on its left"
+            "write `(a, b) |> f`"
+        )?
+    call = make!(p, start, syntax.Call(
+        .f       = f
+        .reaches = reaches
+        .piped   = Yes
+        .args    = args
+    ))
+    asked!(p, call)?
+}
+
+is_effect_value = f -> f.it {
+    syntax.Effect_name -> ()
+    ...                -> ?
+}
+
+pipe_target = p -> {
+    start = here!(p)
+    ahead!(p, 0) {
+        Of(lexer.Dot) -> wrong(
+            start
+            "a pipe can't select a receiver method"
+            "write `value.method(...)`"
+        )?
+
+        Of(lexer.Open_round) -> round!(p)?
+
+        ... -> is_path!(p) {
+            -> {
+                path = path!(p, "an effect")?
+                make!(p, start, syntax.Effect_name(path))
+            }
+            ? -> pipe_name!(p, start)?
+        }
+    }
+}
+
+pipe_name = (p, start) -> {
+    first = name!(
+        p
+        "a function, effect or arm group after `|>`"
+    )?
+    if first.name == "_"
+        then wrong(start, "`_` has no value", "")?
+    value = make!(p, start, syntax.Variable(first.name))
+    is!(p, lexer.Dot) {
+        -> {
+            check_dot!(p)?
+            label = label_name!(p)?
+            make!(
+                p
+                start
+                syntax.Access(.value = value, .name = label)
+            )
+        }
+        ? -> value
+    }
+}
+
+Arm_group: (
+    .at       -> Span
+    .answers  -> Int -> syntax.Arm ?
+    .failures -> Int -> syntax.Arm ?
+    .effects  -> Int -> syntax.Effect_arm ?
+)
+
+arm_group = p -> {
+    at = here!(p)
     arms = bracketed!(p, lexer.Close_curly, () -> arm!(p)?)?
     if arms.len == 0
         then wrong(
-            since!(p, start)
+            since!(p, at)
             "there are no arms here"
             ""
         )?
@@ -2003,16 +2138,52 @@ with_arms = (p, start, ask) -> {
         Asked_arm(arm) -> add(so_far, arm)
         ...            -> so_far
     })
-    value = make!(p, start, syntax.Match(
-        .ask      = ask
-        .arms_at  = arms_at
+    Arm_group(
+        .at       = at
         .answers  = answers
         .failures = failures
         .effects  = effects
+    )
+}
+
+arm_match = (p, start, ask, group) ->
+    make!(p, start, syntax.Match(
+        .ask      = ask
+        .arms_at  = group.at
+        .answers  = group.answers
+        .failures = group.failures
+        .effects  = group.effects
     ))
-    if is!(p, lexer.Question)
-        then question!(p, value)?
-        else value
+
+with_arms = (p, start, ask) -> {
+    group = arm_group!(p)?
+    asked!(p, arm_match!(p, start, ask, group))?
+}
+
+arm_function = (p, start) -> {
+    group = arm_group!(p)?
+    if group.effects.len > 0 or group.failures.len > 0
+        then wrong(
+            start
+            "a standalone arm group takes a value"
+            "write `subject |> {{ .. }}` to handle failures or effects"
+        )?
+    name = "$subject{Load!(p.ids)}"
+    takes = syntax.Pattern(
+        .span = start
+
+        .takes = syntax.Named_as(syntax.Name(
+            .name = name
+            .span = start
+        ))
+    )
+    subject = make!(p, start, syntax.Variable(name))
+    body = arm_match!(p, start, subject, group)
+    make!(
+        p
+        start
+        syntax.Function(.takes = (0 = takes), .body = body)
+    )
 }
 
 Head: {
@@ -2193,7 +2364,7 @@ takes_anything = pattern -> pattern.takes {
     ... -> ?
 }
 
-# What stands after `->`: one expression, or lines in braces.
+# What stands after `->`.
 body = p -> {
     if is!(p, lexer.Is)
         then wrong(
@@ -2202,7 +2373,7 @@ body = p -> {
             "write `Small -> 20`; `=` stands in values and patterns"
         )?
     _ = need!(p, lexer.Gives, "`->`")?
-    braces_or_expression!(p)?
+    body_value!(p)?
 }
 
 function = p -> {
@@ -2218,13 +2389,32 @@ function = p -> {
     )
 }
 
-braces_or_expression = p -> if is!(p, lexer.Open_curly)
-    then lines!(p)?
+body_value = p -> if is!(p, lexer.Open_curly)
+    and not is_at!(p, 1, lexer.Close_curly)
+    and not begins_arm!(p, 1)
+    then lines!(p, lexer.Close_curly)?
     else expression!(p)?
 
-lines = p -> {
+begins_arm = (p, at) -> ahead!(p, at) {
+    Of(kind) -> kind {
+        lexer.Is    -> ?
+        lexer.Gives -> ()
+
+        ... -> lexer.opens(kind) {
+            -> begins_arm!(p, partner!(p, at) + 1)?
+
+            ? -> if lexer.closes(kind)
+                then ?
+                else begins_arm!(p, at + 1)?
+        }
+    }
+
+    ... -> ?
+}
+
+lines = (p, close) -> {
     start = here!(p)
-    all = bracketed!(p, lexer.Close_curly, () -> step!(p)?)?
+    all = bracketed!(p, close, () -> step!(p)?)?
     if all.len == 0
         then wrong(
             since!(p, start)
@@ -2538,12 +2728,6 @@ value_item = (p, start) -> {
         )?
     name = name!(p, "a name")?
     _ = need!(p, lexer.Is, "`=` after the name")?
-    if is!(p, lexer.Open_curly)
-        then wrong(
-            here!(p)
-            "a value has no braces"
-            "write `name = x -> {{ .. }}` for a function, and a map in `( )`"
-        )?
     syntax.Value(.name = name, .value = expression!(p)?)
 }
 

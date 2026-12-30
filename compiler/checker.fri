@@ -991,47 +991,136 @@ call = (here, env, e, of) ->
         }
 
         ? -> {
-            type = called_type!(here, env, of.f)
-            one_key!(here, of, type) {
-                key -> {
-                    key_type = data!(here, env, key)
-                    calling!(here, e, of.args)
-                    found = calls.asked!(
-                        here
-                        of.f
-                        type
-                        key
-                        key_type
-                    )
-                    if of.reaches == Yes
-                        then needless!(
-                            here
-                            e.span
-                            known.Unused_bang
-                            Yes
-                            "a map does nothing outside the program, so it needs no `!`"
-                            ""
-                        )
-                        else ()
-                    found_in(found)
-                }
-
-                ? -> {
-                    args = of.args.change!((_, one) ->
-                        sure!(here, env, one)
-                    )
-                    calling!(here, e, of.args)
-                    called!(
-                        here
-                        env
-                        e
-                        of
-                        calls.apply!(here, type, args)
-                    )
-                }
-            }
+            if of.piped == Yes
+                then piped_call!(here, env, e, of)
+                else ordinary_call!(here, env, e, of)
         }
     }
+
+ordinary_call = (here, env, e, of) -> {
+    type = called_type!(here, env, of.f)
+    one_key!(here, of, type) {
+        key -> asked_key!(
+            here
+            e
+            of
+            type
+            key
+            sure!(here, env, key)
+        )
+
+        ? -> {
+            args = of.args.change!((_, one) ->
+                sure!(here, env, one)
+            )
+            apply!(here, env, e, of, type, args)
+        }
+    }
+}
+
+piped_call = (here, env, e, of) -> {
+    sent = of.args.fold!(
+        Sent(.types = (), .fails = types.no_reasons)
+        (before, at, one) -> (before.types.len < at) {
+            -> before
+
+            ? -> {
+                found = expr!(here, env, one)
+                Sent(
+                    .types = if only_fails(found) == Yes
+                        then before.types
+                        else before.types.put(at, found.type)
+
+                    .fails = types.both(
+                        before.fails
+                        found.fails
+                    )
+                )
+            }
+        }
+    )
+    (sent.types.len < of.args.len) {
+        -> Found(.type = types.never, .fails = sent.fails)
+
+        ? -> {
+            target = expr!(here, env, of.f)
+            found = piped_apply!(
+                here
+                env
+                e
+                of
+                sent.types
+                target
+            )
+            Found(
+                .fails = types.both(sent.fails, found.fails)
+                ...found
+            )
+        }
+    }
+}
+
+Sent: (.types -> Int -> Type ?, .fails -> Reasons)
+
+piped_apply = (here, env, e, of, args, target) ->
+    (only_fails(target) == Yes) {
+        -> target
+
+        ? -> {
+            result = one_key!(here, of, target.type) {
+                key -> asked_key!(
+                    here
+                    e
+                    of
+                    target.type
+                    key
+                    args(0) or types.never
+                )
+
+                ? -> apply!(
+                    here
+                    env
+                    e
+                    of
+                    target.type
+                    args
+                )
+            }
+            Found(
+                .fails =
+                    types.both(target.fails, result.fails)
+
+                ...result
+            )
+        }
+    }
+
+apply = (here, env, e, of, type, args) -> {
+    calling!(here, e, of.args)
+    called!(
+        here
+        env
+        e
+        of
+        calls.apply!(here, type, args)
+    )
+}
+
+asked_key = (here, e, of, type, key, key_type) -> {
+    calls.is_data!(here, key, key_type)
+    calling!(here, e, of.args)
+    found = calls.asked!(here, of.f, type, key, key_type)
+    if of.reaches == Yes
+        then needless!(
+            here
+            e.span
+            known.Unused_bang
+            Yes
+            "a map does nothing outside the program, so it needs no `!`"
+            ""
+        )
+    found_in(found)
+}
 
 one_test = (here, e) ->
     fault!(here, e.span, "`assert` takes one test", "")
@@ -1086,7 +1175,7 @@ called = (here, env, e, of, outcome) -> {
         ... -> No
     }
     reaches = outcome.reaches
-    marks!(here, e, of.reaches, reaches, is_sent)
+    marks!(here, e, of, reaches, is_sent)
     reaching!(here, reaches)
     Found(
         .type  = outcome.gives
@@ -1097,7 +1186,7 @@ called = (here, env, e, of, outcome) -> {
 # Keep the mark on a function argument, even if another
 # call supplies a map at the same place.
 marks =
-    (here, e, marked, reaches, is_sent) -> if marked == Yes
+    (here, e, of, reaches, is_sent) -> if of.reaches == Yes
         then needless!(
             here
             e.span
@@ -1114,7 +1203,9 @@ marks =
                     here
                     e.span
                     "this call has `! {shown.show_reaches(reaches)}`, so it needs a `!`"
-                    "write a `!` before the `(`"
+                    if of.piped == Yes
+                        then "write `!` after the function or effect"
+                        else "write a `!` before the `(`"
                 )
                 else ()
         )

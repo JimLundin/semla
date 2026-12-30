@@ -196,15 +196,25 @@ function = (here, codes) -> codes.first {
     }
 }
 
-# As it is written, which starts before the first input.
+# A function in the only input position needs parentheses to
+# distinguish taking a function from returning one.
+export inputs = (here, takes) -> input_list(
+    takes.change!((_, type) -> if takes.len == 1
+        then show_simple!(here, type)
+        else show!(here, type)
+    )
+)
+
+input_list = takes -> if takes.len == 1
+    then takes.first or ""
+    else "({listed(takes)})"
+
 signature = (here, of) -> {
     signature_of = of.signature
     takes = signature_of.takes.change((_, one) ->
         slice(here, one.span)
     )
-    front = if takes.len == 1
-        then takes.first or ""
-        else "({listed(takes)})"
+    front = input_list(takes)
     fails = signature_of.fails {
         None -> ""
 

@@ -1,13 +1,11 @@
 #!/bin/sh
-# Compiles the test programs with the compiler that is written in Rostfri, and compares what they print with
-# `rostfri run`.
-#
-#     NODE=node host/programs.sh COMPILER.wasm
-#
-# `host/itself.sh` makes the compiler. It needs the same Node.
-
 set -eu
-compiler=$(realpath "$1")
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 COMPILER.wasm" >&2
+  exit 2
+fi
+export LC_ALL=C
+compiler=$(realpath -e "$1")
 cd "$(dirname "$0")/.."
 root=$PWD
 run() {
@@ -32,17 +30,21 @@ wrong=0
 for file in *.fri; do
   grep -q "^export main" "$file" || continue
   name=${file%.fri}
-  if "$root/_build/default/bin/main.exe" run "$file" >"$name.want" 2>&1 &&
-    echo "$name" | run "$compiler" >"$name.made" 2>&1 &&
+  if printf '%s\n' "$name" | run "$compiler" >"$name.made" 2>&1 &&
     test -s "$name.wasm" &&
-    run "$name.wasm" >"$name.got" 2>&1 &&
-    diff -u "$name.want" "$name.got"; then
+    run "$name.wasm" </dev/null >"$name.got" 2>&1; then
+    if [ "$right" -gt 0 ]; then printf '\n'; fi
+    printf '%s\n' "--- $file"
+    cat "$name.got"
     right=$((right + 1))
   else
     wrong=$((wrong + 1))
-    echo "$name failed or differs, see $work"
+    echo "$file failed to compile or run. See $work." >&2
   fi
-done
-echo "$right the same, $wrong not"
-test "$right" -gt 0 && test "$wrong" = 0 || exit 1
+done >output
+if ! diff -u "$root/test/wasm-output.txt" output || [ "$right" -eq 0 ] || [ "$wrong" -ne 0 ]; then
+  echo "Program checks failed. See $work." >&2
+  exit 1
+fi
+echo "$right programs matched their expected output"
 rm -rf "$work"

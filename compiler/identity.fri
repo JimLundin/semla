@@ -5,6 +5,7 @@ import definitions
 from input import Line!
 from program import at_path, load
 from show_tree import comparison, operator, quoted
+from source import Yes
 from terminal import Print!
 
 export main = () -> go!() {
@@ -15,17 +16,25 @@ export main = () -> go!() {
 go = () -> {
     path = at_path(Line!()?)
     name = Line!() or "main"
+    graph = resolve!(path, name)?
+    render(graph)
+}
+
+export resolve = (path, name) -> {
     all = load!(path.folder, path.name)?
     check_names(all, path.folder)?
-    graph = definitions.graph!(all, path.name, name) {
+    definitions.graph!(all, path.name, name) {
         nodes -> nodes
         why?  -> "error: {why}"?
     }
+}
+
+export render = graph -> {
     nodes = graph.change((at, body) ->
         "@{at} = {show(body)}"
     )
     lines = nodes.join("\n")
-    "rostfri-terms-v1\n{lines}"
+    "rostfri-terms-v2\n{lines}"
 }
 
 show = term -> term {
@@ -35,20 +44,48 @@ show = term -> term {
     definitions.Text(value)   -> quoted(value)
     definitions.Nothing       -> "()"
 
+    definitions.External(one) -> "(external {one.module} {one.name})"
+
+    definitions.Rows(rows) -> {
+        pairs = rows.fold("", (s, _, row) ->
+            "{s} ({show(row.key)} {show(row.value)})"
+        )
+        "(rows{pairs})"
+    }
+
     definitions.Function(f) ->
         "(fn {f.arity} {show(f.body)})"
 
     definitions.Bind(one) ->
         "(let {show(one.value)} {show(one.body)})"
 
+    definitions.Do(one) ->
+        "(do {show(one.value)} {show(one.body)})"
+
     definitions.Call(one) -> {
         args = one.args.fold("", (s, _, arg) ->
             "{s} {show(arg)}"
         )
-        "(call {show(one.f)}{args})"
+        word = if one.inputs_first == Yes
+            then "pipe"
+            else "call"
+        mark = if one.reaches == Yes then "!" else ""
+        "({word}{mark} {show(one.f)}{args})"
     }
 
     definitions.Negate(one) -> "(negate {show(one)})"
+
+    definitions.Match(one) -> {
+        answers = show_arms("answers", one.answers)
+        failures = show_arms("failures", one.failures)
+        "(match {show(one.subject)}{answers}{failures})"
+    }
+
+    definitions.Fail(one) -> "(fail {show(one)})"
+    definitions.Pass(one) -> "(pass {show(one)})"
+
+    definitions.Or(one) ->
+        "(or {show(one.left)} {show(one.right)})"
 
     definitions.Calculate(one) ->
         "({operator(one.sign)} {show(one.left)} {show(one.right)})"
@@ -58,4 +95,27 @@ show = term -> term {
 
     definitions.If(one) ->
         "(if {show(one.test)} {show(one.yes)} {show(one.no)})"
+}
+
+show_arms = (channel, arms) -> {
+    written = arms.fold("", (all, _, one) ->
+        "{all} {show_arm(one)}"
+    )
+    if arms.len == 0 then "" else " ({channel}{written})"
+}
+
+show_arm = arm -> {
+    mark = if arm.rest == Yes then "rest" else "case"
+    choices = arm.patterns.fold("", (all, _, head) ->
+        "{all} {show_head(head)}"
+    )
+    "({mark} ({choices}) {show(arm.body)})"
+}
+
+show_head = head -> head {
+    definitions.Any          -> "_"
+    definitions.Bound        -> "$"
+    definitions.Unit         -> "()"
+    definitions.Is_amount(n) -> n
+    definitions.Is_text(s)   -> quoted(s)
 }

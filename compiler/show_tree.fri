@@ -189,12 +189,12 @@ expr = one -> one.it {
     syntax.Access(of)  -> "{expr(of.value)}.{of.name.name}"
 
     syntax.Call(call) -> {
-        word = call.reaches {
-            Yes -> "call!"
-            No  -> "call"
-        }
+        word = if call.piped == Yes then "pipe" else "call"
+        name = if call.reaches == Yes
+            then "{word}!"
+            else word
         group(
-            word
+            name
             " {expr(call.f)}{parts(call.args, expr)}"
         )
     }

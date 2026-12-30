@@ -2,6 +2,8 @@
 
 Rostfri has a [self-hosted compiler](#the-compiler-in-rostfri) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
 
+Most examples here use syntax shared with the OCaml tools. The [self-hosted compiler](compiler/arms.md#agreed-syntax-direction) also accepts pipes for application, standalone value arms and square brackets for sequences. See [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
+
 This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
 
 ```text
@@ -159,7 +161,7 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 ### The compiler in Rostfri
 
-The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. Today the compiler reads `.fri` documents to populate namespaces. It then follows two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition identity experiment](compiler/definitions.fri) covers a subset of the language.
+The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [SQLite prototype](compiler/graph.md#try-a-stored-definition) can import a supported definition and compile it by name or revision without its original documents. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.fri) currently covers a subset of the language.
 
 1. [Load](compiler/program.fri) parses the source, resolves imports and builds name tables. [Check](compiler/checked.fri) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
 2. [Type checking](compiler/whole.fri) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
@@ -176,15 +178,15 @@ host/checking.sh _build/bootstrap
 
 For later builds, `host/itself.sh _build/bootstrap` reuses the working compiler in that directory. An explicit seed takes precedence. Run `host/checking.sh _build/bootstrap --programs-only` for the diagnostic and runtime tests without rebuilding the tools. New cases can live in `test/selfhost/` and run directly through this suite.
 
-For an empty directory without a seed, install the OCaml dependencies and run `opam exec -- host/itself.sh _build/bootstrap` for the first command. This asks OCaml to compile today's Rostfri sources. [CI](.github/workflows/test.yml) instead asks OCaml to compile a pinned, known working revision and uses that Wasm seed to compile today's sources. To introduce syntax, teach the compiler to read it, build a new seed and then use the syntax in the compiler itself.
+For an empty directory without a seed, follow the [recovery guide](compiler/bootstrap.md#recover-a-seed). Local recovery and [CI](.github/workflows/test.yml) build the seed from the same pinned revision. The resulting Wasm compiler reads today's sources.
 
 The seed builds `rostfri.wasm`, which compiles the compiler again. Both new generations must produce a program that computes `fib(20) = 6765` and reject a type error without writing Wasm. The compiler can change instruction selection, layout and metadata freely. A failed rebuild leaves the previous compiler in place.
 
-`host/checking.sh` exercises the error cases and builds the checker, graph viewer, linter and identity tool with the new compiler. With the OCaml tools also built, `host/programs.sh _build/bootstrap/rostfri.wasm` compares the observable output of a shared set of programs with the interpreter. A disagreement calls for checking the language rule and both implementations.
+`host/checking.sh` exercises the error cases and builds the checker, graph viewer, linter, identity tool and codebase tool with the new compiler. `host/programs.sh _build/bootstrap/rostfri.wasm` runs the programs in Node and compares their output with [the recorded expectations](test/wasm-output.txt).
 
 #### Formatting and linting Rostfri
 
-- `opam exec -- dune test` checks the layout of the compiler and its library with the standard OCaml formatter for Rostfri. Run `opam exec -- dune exec rostfri -- format compiler/*.fri compiler/library/*.fri` to apply it. It also normalizes field tests, ignored payloads and zero-input effect arms.
+- The OCaml formatter normalizes field tests, ignored payloads and zero-input effect arms for the older syntax. CI checks it against a pinned snapshot of the compiler. A self-hosted formatter for the new syntax is still needed.
 - [The self-hosted linter](compiler/lint.fri) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
 - The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `rostfri check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
 
@@ -327,4 +329,4 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 
 Not built: more than one open row in a type, as in `(...String -> Int ?, ...Int -> Int ?)`, and a type after `...` in a pattern. Both are refused, and the error says so.
 
-Ranges such as `1..4`, raw text such as `r"C:\new"` and first-row patterns such as `(_ = x, ...rest)` remain on pause. General overlapping patterns such as `...Status(code) ->`, named failure remainders such as `...why? ->`, pipes and standalone arm functions remain experimental.
+Ranges such as `1..4`, raw text such as `r"C:\new"` and first-row patterns such as `(_ = x, ...rest)` remain on pause. General overlapping patterns such as `...Status(code) ->` and named failure remainders such as `...why? ->` remain experimental.

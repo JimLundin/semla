@@ -6,7 +6,7 @@ from memory import Load!, New!, Save!
 import names
 from program import no_file
 import report
-from source import Problem
+from source import Problem, Yes
 from told import Wrong!, show
 import whole
 
@@ -94,7 +94,9 @@ export shown = (all, folder, found) -> {
     lines = found.change((_, one) -> {
         name = all.numbers(one.span.file) or "?"
         file = all.files(name) or no_file
-        show("{folder}{name}.fri", file.text, one)
+        if file.stored == Yes
+            then "error: {one.says}\n  --> graph node {one.span.start}"
+            else show("{folder}{name}.fri", file.text, one)
     })
     lines.join("\n\n")
 }

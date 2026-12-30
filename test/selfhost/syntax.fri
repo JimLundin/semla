@@ -1,0 +1,85 @@
+from terminal import Print!
+
+Ticket!: () -> Int
+Label: (
+    .text -> String
+    .id -> Int
+    .caption = [
+        slug = .text.split(" ").join("-")
+        "{.id} {slug}"
+    ]
+)
+Size: { Small, Large }
+Box: (.value -> { Size, Label })
+
+register = text -> [
+    id = () |> Ticket!
+    Label(.text = text, .id = id)
+]
+
+example = () -> "green tea" |> register! |> {
+    Label(.text = text, .id = id) -> [
+        "label {id}" |> Print!
+        Label(.text = text, .id = id).caption
+    ]
+    Ticket! -> [
+        "ticket" |> Print!
+        7
+    ]
+}
+
+with_fee = fee -> {
+    Small -> "small {20 + fee}"
+    Large -> "large {27 + fee}"
+}
+
+size_name = { Small -> "small", Large -> "large" }
+
+measure = box -> box |> {
+    Box(.value -> { Small, Large }) -> [
+        price = 3 |> with_fee
+        box.value |> price
+    ]
+    Box(.value -> Label) -> box.value.caption
+}
+
+sum = (first, second) -> first + second
+unit = value -> value.len
+
+read = n -> [
+    "read {n}" |> Print!
+    n
+]
+
+choose = () -> [
+    "choose" |> Print!
+    sum
+]
+
+risky = n -> if n == 0 then "stopped"? else n
+fallback = n -> n |> risky or 5
+record = text -> text |> {
+    "tea" -> "tea"
+    ...name -> name.split(" ").join("_")
+}
+
+recover = n -> n |> risky |> read! |> {
+    number -> "number {number}"
+    why? -> "failure {why}"
+}
+
+export main = () -> [
+    () |> example! |> Print!
+    Small |> size_name |> Print!
+    Box(.value = Large) |> measure |> Print!
+    Box(.value = Label(.text = "with milk", .id = 9)) |> measure |> Print!
+    (2 + 3, 4) |> sum
+        |> Print!
+    (()) |> unit |> Print!
+    () |> { () -> "unit" } |> Print!
+    (1 |> read!, 2 |> read!) |> (() |> choose!) |> Print!
+    0 |> recover! |> Print!
+    2 |> recover! |> Print!
+    0 |> fallback |> Print!
+    "green tea" |> record |> Print!
+]

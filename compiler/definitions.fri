@@ -3,7 +3,7 @@
 # a Local to a binding in this body, counted from the outside.
 from memory import Load!, New!, Place, Save!
 import program
-from source import No, None, Some
+from source import Answer, No, None, Some, Yes
 import syntax
 
 export Graph: (Int -> Term ?)
@@ -11,12 +11,28 @@ export Graph: (Int -> Term ?)
 export Term: {
     Local(Int)
     Reference(Int)
+    External(.module -> String, .name -> String)
     Amount(String)
     Text(String)
     Nothing
+    Rows(Int -> Row ?)
     Function(.arity -> Int, .body -> Term)
     Bind(.value -> Term, .body -> Term)
-    Call(.f -> Term, .args -> Int -> Term ?)
+    Do(.value -> Term, .body -> Term)
+    Call(
+        .f            -> Term
+        .args         -> Int -> Term ?
+        .inputs_first -> Answer
+        .reaches      -> Answer
+    )
+    Match(
+        .subject  -> Term
+        .answers  -> Int -> Arm ?
+        .failures -> Int -> Arm ?
+    )
+    Fail(Term)
+    Pass(Term)
+    Or(.left -> Term, .right -> Term)
     Negate(Term)
     Calculate(
         .sign  -> syntax.Operator
@@ -29,6 +45,22 @@ export Term: {
         .right -> Term
     )
     If(.test -> Term, .yes -> Term, .no -> Term)
+}
+
+export Row: (.key -> Term, .value -> Term)
+
+export Arm: (
+    .rest     -> Answer
+    .patterns -> Int -> Head ?
+    .body     -> Term
+)
+
+export Head: {
+    Any
+    Bound
+    Unit
+    Is_amount(String)
+    Is_text(String)
 }
 
 # Only the import from source needs names. Number a target
@@ -141,6 +173,55 @@ target = (scope, meaning) -> meaning {
     ...                 -> unsupported("this reference")?
 }
 
+fixed_target = (scope, f) -> f {
+    { Local, Function, External } -> ()
+
+    Reference(at) -> {
+        where = Load!(scope.index).order(at)?
+        file = scope.program.files(where.file)?
+        value = file.values(where.name)?
+        value.it { syntax.Function -> (), ... -> ? }
+    }
+
+    ... -> ?
+}
+
+# A pipe can forward a failure from an input. Erase the spelling
+# only when the input cannot fail and the callee is already known.
+simple = term -> term {
+    { Local, Amount, Text, Function, Nothing } -> ()
+    Calculate(op) -> op.sign {
+        { syntax.Add, syntax.Subtract, syntax.Multiply } ->
+            (simple(op.left) and simple(op.right))?
+
+        ... -> ?
+    }
+    Negate(one) -> simple(one)?
+    ... -> ?
+}
+
+pipe_order = (scope, piped, f, args) -> piped {
+    No -> No
+    Yes -> {
+        other = args.pick((_, arg) -> not simple(arg)?)
+        if other.len == 0 and fixed_target!(scope, f)
+            then No
+            else Yes
+    }
+}
+
+external = (scope, path) ->
+    program.meaning_of(scope.program, scope.file, path) {
+        program.An_effect(of) -> {
+            name = program.at_path(of.file).name
+            if program.is_library(name) and of.file == "library/{name}"
+                then External(.module = name, .name = of.name)
+                else unsupported("a user effect")?
+        }
+        ... -> unsupported("this effect")?
+        ? -> unsupported("this effect")?
+    }
+
 term = (scope, e) -> e.it {
     syntax.Amount(n) -> Amount(n)
 
@@ -158,7 +239,15 @@ term = (scope, e) -> e.it {
 
     syntax.Record(parts) -> if parts.len == 0
         then Nothing
-        else unsupported("a record")?
+        else Rows(parts.change!((_, part) -> part {
+            syntax.Key_is(row) -> Row(
+                .key   = term!(scope, row.key)?
+                .value = term!(scope, row.value)?
+            )
+            ... -> unsupported("a label or spread")?
+        })?)
+
+    syntax.Effect_name(path) -> external(scope, path)?
 
     syntax.Variable(name) -> scope.locals(name) {
         at -> Local(at)
@@ -186,16 +275,29 @@ term = (scope, e) -> e.it {
 
     syntax.Block(steps) -> block!(scope, steps, 0)?
 
-    syntax.Call(call) -> call.reaches {
-        No -> {
-            f = term!(scope, call.f)?
-            args = call.args.change!((_, one) ->
-                term!(scope, one)?
-            )?
-            Call(.f = f, .args = args)
-        }
+    syntax.Match(of) -> if of.effects.len > 0
+        then unsupported("an effect handler")?
+        else match!(scope, of)?
 
-        ... -> unsupported("an effectful call")?
+    syntax.Fail(one) -> Fail(term!(scope, one)?)
+    syntax.Pass(one) -> Pass(term!(scope, one)?)
+
+    syntax.Or(of) -> Or(
+        .left  = term!(scope, of.left)?
+        .right = term!(scope, of.right)?
+    )
+
+    syntax.Call(call) -> {
+        f = term!(scope, call.f)?
+        args = call.args.change!((_, one) ->
+            term!(scope, one)?
+        )?
+        Call(
+            .f            = f
+            .args         = args
+            .reaches      = call.reaches
+            .inputs_first = pipe_order!(scope, call.piped, f, args)
+        )
     }
 
     syntax.Negate(one) -> Negate(term!(scope, one)?)
@@ -225,6 +327,57 @@ term = (scope, e) -> e.it {
     ... -> unsupported("this expression")?
 }
 
+match = (scope, of) -> Match(
+    .subject = term!(scope, of.ask)?
+
+    .answers = of.answers.change!((_, arm) ->
+        arm_term!(scope, arm)?
+    )?
+
+    .failures = of.failures.change!((_, arm) ->
+        arm_term!(scope, arm)?
+    )?
+)
+
+arm_term = (scope, arm) -> {
+    heads = arm.choices.change((_, line) ->
+        sole_pattern(line)?
+    )?
+    patterns = heads.change((_, pattern) -> head(pattern)?)?
+    inside = heads.fold(scope, (before, _, pattern) ->
+        pattern.takes {
+            syntax.Named_as -> if heads.len == 1
+                then bind(before, pattern)?
+                else unsupported("bindings in alternative patterns")?
+
+            ... -> before
+        }
+    )?
+    Arm(
+        .rest     = arm.is_rest
+        .patterns = patterns
+        .body     = term!(inside, arm.body)?
+    )
+}
+
+sole_pattern = line -> if line.len == 1
+    then line(0) or unsupported("an arm without a pattern")?
+    else unsupported("an arm with several inputs")?
+
+head = pattern -> pattern.takes {
+    syntax.Any          -> Any
+    syntax.Named_as     -> Bound
+    syntax.Is_amount(n) -> Is_amount(n)
+    syntax.Is_text(s)   -> Is_text(s)
+
+    syntax.Map_is(of) -> if of.slots.len == 0
+        and of.others == syntax.None_left
+        then Unit
+        else unsupported("a map pattern")?
+
+    ... -> unsupported("a nominal pattern")?
+}
+
 block = (scope, steps, at) -> steps(at) {
     syntax.Let(one) -> {
         value = term!(scope, one.value)?
@@ -235,9 +388,15 @@ block = (scope, steps, at) -> steps(at) {
         )
     }
 
-    syntax.Do(one) -> if at == steps.len - 1
-        then term!(scope, one)?
-        else unsupported("a statement")?
+    syntax.Do(one) -> {
+        value = term!(scope, one)?
+        if at == steps.len - 1
+            then value
+            else Do(
+                .value = value
+                .body  = block!(scope, steps, at + 1)?
+            )
+    }
 
     ? -> Nothing
 }

@@ -879,7 +879,9 @@ in_expr = (around, scope, e) -> e.it {
         }
 
     syntax.Call(of) -> {
-        in_expr!(around, scope, of.f)
+        if of.piped == Yes
+            then pipe_target!(around, scope, of.f)
+            else in_expr!(around, scope, of.f)
         in_all!(around, scope, of.args)
     }
 
@@ -953,6 +955,21 @@ in_expr = (around, scope, e) -> e.it {
     ))
 
     syntax.Block(all) -> steps!(around, scope, all)
+}
+
+pipe_target = (around, scope, f) -> f.it {
+    syntax.Access(of) ->
+        file_before(around, scope, of.value) {
+            other -> from_other!(other, of.name)
+
+            ? -> wrong!(
+                f.span
+                "a pipe can't select a receiver method"
+                "write `value.method(...)`"
+            )
+        }
+
+    ... -> in_expr!(around, scope, f)
 }
 
 only_effect = (around, path) ->

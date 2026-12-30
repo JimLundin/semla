@@ -9,8 +9,40 @@ permissions:
   contents: read
 
 jobs:
-  # Today's development version of OCaml, and the newest release of everything else.
   test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SEED_OCAML: "5.5.2"
+      SEED_DUNE: "3.24.2"
+      SEED_ZARITH: "1.14"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: seed
+        uses: actions/cache@v5
+        with:
+          path: _build/seed/rostfri.wasm
+          key: rostfri-seed-${{ runner.os }}-${{ runner.arch }}-${{ env.SEED_OCAML }}-${{ env.SEED_DUNE }}-${{ env.SEED_ZARITH }}-${{ hashFiles('host/seed.sh') }}
+      - if: steps.seed.outputs.cache-hit != 'true'
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ env.SEED_OCAML }}
+          opam-pin: false
+      - if: steps.seed.outputs.cache-hit != 'true'
+        run: |
+          opam install "dune.$SEED_DUNE" "zarith.$SEED_ZARITH"
+          opam exec -- host/seed.sh _build/seed/rostfri.wasm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "27.0.0-alpha.0.5.0"
+      - run: host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
+      - run: host/checking.sh _build/bootstrap
+      - run: host/programs.sh _build/bootstrap/rostfri.wasm
+
+  ocaml:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -26,23 +58,6 @@ jobs:
       - run: opam exec -- ocamlc -version
       - run: opam exec -- dune build
       - run: opam exec -- dune test
-      # This V8 has both stringref and stack switching.
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "27.0.0-alpha.0.5.0"
-      # OCaml only needs to compile this known seed. The current compiler can evolve independently.
-      - uses: actions/checkout@v7
-        with:
-          ref: f5344b8b421e38c10885330f015ea94256a5578f
-          path: _build/seed
-          sparse-checkout: |
-            compiler
-            lib/library
-          persist-credentials: false
-      - run: opam exec -- dune exec rostfri -- wasm _build/seed/compiler/compile.fri
-      - run: host/itself.sh _build/bootstrap _build/seed/compiler/compile.wasm
-      - run: host/checking.sh _build/bootstrap
-      - run: host/programs.sh _build/bootstrap/rostfri.wasm
 
   # The linters read what a compiler writes down about the code, and only know released compilers.
   lint:
@@ -60,3 +75,14 @@ jobs:
       # What it can do has to work with a released compiler too.
       - run: opam exec -- dune build
       - run: opam exec -- dune test
+      - uses: actions/checkout@v7
+        with:
+          ref: 5a16dc22f313fe11c417ac62b9b3ee6a88d25ff2
+          path: _build/legacy-format
+          sparse-checkout: |
+            compiler
+            lib/library
+          persist-credentials: false
+      - run: >
+          opam exec -- dune exec rostfri -- format --check
+          _build/legacy-format/compiler/*.fri _build/legacy-format/compiler/library/*.fri

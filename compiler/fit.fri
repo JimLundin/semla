@@ -806,6 +806,44 @@ export literals = type -> type.is {
     ... -> Items(())
 }
 
+# A narrowed choice without a payload identifies one key, even
+# when other choices of the same type carry data. Every possible
+# key must be known before a lookup can rely on this set.
+export key_literals = (here, type) -> type.is {
+    types.Some_of(of) -> {
+        all = choices_of(here, of.whose)
+        of.choices.fold(Items(()), (items, _, choice) -> {
+            one = all(choice.number)?
+            one.holds {
+                Some -> ?
+                None -> {
+                    key = types.Of_choice(
+                        .whose  = of.whose
+                        .choice = choice
+                        .count  = of.inputs.len
+                    )
+                    Items(types.with_item(
+                        items
+                        key
+                        types.only(key)
+                    ))
+                }
+            }
+        }) or Items(())
+    }
+
+    types.Several(all) -> all.fold(
+        Items(())
+        (items, _, one) -> {
+            keys = key_literals(here, one)
+            if keys.len == 0 then ?
+            Items((...items, ...keys))
+        }
+    ) or Items(())
+
+    ... -> literals(type)
+}
+
 # --- with nothing written out inside
 
 # The general type, also inside maps, products and so on.
@@ -1728,6 +1766,9 @@ export has_every_key = (here, items) -> items.first? {
                 named(of.whose, Types(()))
             )?
             all.len == items.len?
+            all_are(all, key ->
+                has(items, types.literal_key(key))?
+            )?
         }
 
         ... -> ?

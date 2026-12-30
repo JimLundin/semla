@@ -41,6 +41,7 @@ export File: (
     .name    -> String
     .number  -> Int
     .text    -> String
+    .stored  -> Answer = No
     .names   -> String -> Meaning ?
     .values  -> String -> Expr ?
     .types   -> String -> Declared ?
@@ -100,11 +101,15 @@ export at_path = path -> {
 # The program that starts in this file, or what is wrong in it,
 # ready to be shown.
 export load = (folder, name) -> {
+    known = library!()?
+    file!(folder, known, name, why -> "error: {why}")?
+}
+
+export library = () -> {
     start = Program(.files = (), .order = (), .numbers = ())
-    known = always.fold!(start, (so_far, _, one) ->
+    always.fold!(start, (so_far, _, one) ->
         file!("", so_far, "library/{one}", why -> why)?
     )?
-    file!(folder, known, name, why -> "error: {why}")?
 }
 
 # `.blame` says where a file is imported that has no text.
@@ -144,7 +149,23 @@ new_file = (folder, known, name, path, text) -> {
     read = parser.read!(from_text(number, text))
     if read.errors.len > 0
         then fail(all_wrong(path, text, read.errors))?
-    imports = imported(read.items)
+    with_items!(folder, known, File(
+        .name = name
+        .text = text
+        .number = number
+        .items = read.items
+        ...no_file
+    ))?
+}
+
+# Both source and a resolved graph supply declarations here.
+export with_items = (folder, known, start) -> {
+    name = start.name
+    number = start.number
+    items = start.items
+    text = start.text
+    path = path_of(folder, name)
+    imports = imported(items)
     with_this = Program(
         .numbers = known.numbers.put(number, name)
         ...known
@@ -157,24 +178,11 @@ new_file = (folder, known, name, path, text) -> {
             ))
         )?
     )?
-    empty = File(
-        .name    = name
-        .number  = number
-        .text    = text
-        .names   = ()
-        .values  = ()
-        .types   = ()
-        .effects = ()
-        .places  = ()
-        .exports = ()
-        .items   = ()
-    )
-    start = File(.items = read.items, ...empty)
-    with_items = read.items.fold(start, (so_far, _, item) ->
+    declared = items.fold(start, (so_far, _, item) ->
         with_item(with_all, so_far, item)
     )
     # The names of types win over those of their choices.
-    whole = read.items.fold(with_items, (so_far, _, item) ->
+    whole = items.fold(declared, (so_far, _, item) ->
         with_choices(so_far, item)
     )
     Program(

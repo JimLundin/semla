@@ -231,33 +231,170 @@ result 20
 request
 failure stopped
 EOF
+
+  run "$compiler" "$root/test/selfhost/syntax"
+  test -s syntax.wasm
+  run syntax.wasm '' >result
+  diff -u - result <<'EOF'
+ticket
+label 7
+7 green-tea
+small
+large 30
+9 with-milk
+9
+0
+unit
+read 1
+read 2
+choose
+3
+failure stopped
+read 2
+number 2
+5
+green_tea
+EOF
+
+  # The same narrowed field can be sent to a map or a function.
+  run "$compiler" "$root/test/selfhost/subunion"
+  test -s subunion.wasm
+  run subunion.wasm '' >result
+  diff -u - result <<'EOF'
+ok
+ok
+2
+created
+created
+7
+missing
+missing
+404
+EOF
+  refuse '`names` has no `Created`' wrong.fri:5:42 <<'EOF'
+Code: { Ok, Created, Missing }
+Response: (.code -> Code)
+names = (Ok = "ok")
+label = response -> response |> {
+    Response(.code = { Ok, Created }) -> response.code |> names
+    Response(.code = Missing) -> "missing"
+}
+export main = () -> Response(.code = Ok) |> label
+EOF
+  # The number of rows alone cannot establish coverage of Code.
+  refuse 'but this can be any `Code`' wrong.fri:5:21 <<'EOF'
+Code: { Ok, Created, Missing }
+Other: { Start, Stop, Pause }
+Response: (.code -> Code)
+names = (Ok = "ok", Missing = "missing", Start = "start")
+export main = () -> Response(.code = Created).code |> names
+EOF
+  refuse 'but this can be any `{ Ok, Created(Int) }`' wrong.fri:5:42 <<'EOF'
+Code: { Ok, Created(Int), Missing }
+Response: (.code -> Code)
+names = (Ok = "ok")
+label = response -> response |> {
+    Response(.code = { Ok, Created }) -> response.code |> names
+    Response(.code = Missing) -> "missing"
+}
+export main = () -> Response(.code = Ok) |> label
+EOF
+
+  refuse "a pipe can't select a receiver method" wrong.fri:1:30 <<'EOF'
+export main = () -> "tea" |> .split(" ")
+EOF
+  refuse 'the inputs to a pipe go on its left' wrong.fri:2:30 <<'EOF'
+keep = x -> x
+export main = () -> 1 |> keep()
+EOF
+  refuse 'inline arms take one subject' wrong.fri:1:21 <<'EOF'
+export main = () -> (1, 2) |> { n -> n }
+EOF
+  refuse 'a `]` is missing before it' wrong.fri:3:1 <<'EOF'
+export main = () -> [
+    ()
+}
+EOF
+  refuse 'there is nothing called `x`' wrong.fri:4:5 <<'EOF'
+export main = () -> [
+    n = 1 |> { x -> x }
+    n |> { _ -> () }
+    x
+]
+EOF
+  refuse 'no arm takes `Count`' wrong.fri:5:33 <<'EOF'
+Price: (.amount -> Int)
+Note: (.text -> String)
+Count: (.twice -> Int)
+Item: (.value -> { Price, Note, Count })
+measure = item -> item.value |> {
+    Price -> item.value.amount
+    Note -> item.value.text.len
+}
+export main = () -> Item(.value = Price(.amount = 7)) |> measure
+EOF
 }
 check_programs
 if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
-for tool in check graph lint identity; do
+for tool in check graph lint identity codebase; do
   run "$out/rostfri.wasm" "$root/compiler/$tool"
   test -s "$tool.wasm"
 done
 cat >calls.fri <<'EOF'
 from terminal import Print!
 keep = x -> x
-down = n -> if n > 0 then down(n - 1) else n
-test_word = () -> keep("tea")
+down = n -> if n > 0 then n - 1 |> down else n
+test_word = () -> "tea" |> keep
 unused = () -> 0
-export main = () -> Print!(keep(down(2)))
+export main = () -> 2 |> down |> keep |> Print!
 EOF
 run check.wasm calls >result
 run graph.wasm calls >calls.dot
 nodes=$(grep -c 'shape=' calls.dot)
 grep -Fx "calls: nothing wrong, $nodes pieces of work" result
-grep -Fq 'calls.main() -> () ! Print", shape=box' calls.dot
-grep -Fq 'calls.test_word() -> String", shape=box' calls.dot
-grep -Fq 'calls.keep(\"tea\") -> String' calls.dot
-grep -Fq 'calls.keep(Int) -> Int' calls.dot
+grep -Fq 'calls.main: () -> () ! Print", shape=box' calls.dot
+grep -Fq 'calls.test_word: () -> String", shape=box' calls.dot
+grep -Fq 'calls.keep: \"tea\" -> String' calls.dot
+grep -Fq 'calls.keep: Int -> Int' calls.dot
 grep -Eq '^  (n[0-9]+) -> \1;$' calls.dot
 if grep -q 'unused' calls.dot; then exit 1; fi
+run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
+grep -Fq 'subunion.label: (Response, { Ok, Created } -> String) -> String' subunion.dot
+grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
+cat >arm_calls.fri <<'EOF'
+Ticket!: () -> Int
+work = () -> () |> Ticket!
+add = (fee, n) -> fee + n
+with_fee = fee -> { n -> (fee, n) |> add }
+export main = () -> [
+    fee = () |> work! |> { Ticket! -> 7 }
+    price = fee |> with_fee
+    fee |> price
+]
+EOF
+run graph.wasm arm_calls >arm_calls.dot
+grep -Fq 'arm_calls.main: () -> Int", shape=box' arm_calls.dot
+grep -Fq 'arm_calls.work: () -> Int ! Ticket' arm_calls.dot
+grep -Fq 'arm_calls.with_fee: Int -> a function' arm_calls.dot
+main=$(sed -n '/arm_calls.main: /s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
+work_node=$(sed -n '/arm_calls.work: /s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
+applied=$(sed -n '/arm_calls.with_fee: Int -> Int/s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
+add_node=$(sed -n '/arm_calls.add: (Int, Int)/s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
+grep -Fxq "  $main -> $work_node;" arm_calls.dot
+grep -Fxq "  $main -> $applied;" arm_calls.dot
+grep -Fxq "  $applied -> $add_node;" arm_calls.dot
+if grep -Fxq "  $main -> $add_node;" arm_calls.dot; then exit 1; fi
+cat >stopped.fri <<'EOF'
+stop = n -> "stopped"?
+unreachable = n -> n + 1
+export main = () -> 1 |> stop |> unreachable |> { why? -> why }
+EOF
+run graph.wasm stopped >stopped.dot
+grep -Fq 'stopped.main: () -> String' stopped.dot
+grep -Fq 'stopped.stop: ' stopped.dot
+if grep -q 'unreachable' stopped.dot; then exit 1; fi
 for compiler in check.wasm graph.wasm lint.wasm; do
   refuse 'each side of `+` has to be `Number`' wrong.fri:1:21 <<'EOF'
 export main = () -> "tea" + 1
@@ -313,9 +450,12 @@ lint() {
   grep -Fxq "${1##*/}: lint passed" message
 }
 lint needed
+lint "$root/test/selfhost/subunion"
 lint "$root/test/wasm/remainder"
-for tool in compile check graph identity lint tokens tree; do
+for tool in compile check graph identity lint tokens tree codebase; do
   lint "$root/compiler/$tool"
 done
 "$root/host/identity.sh" "$work/identity.wasm"
-mv check.wasm graph.wasm lint.wasm identity.wasm "$out/"
+ROSTFRI_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
+mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm "$out/"
+echo "Diagnostics, runtime, call graph, lint and definition identity passed"

@@ -222,10 +222,10 @@ for_token = (p, now) -> now.shape {
 # language, or from another one.
 instead = word -> word {
     "match" ->
-        "put the arms right after the value, as in `x {{ Small -> 20, Large -> 27 }}`"
+        "pipe the value into the arms, as in `x |> {{ Small -> 20, Large -> 27 }}`"
 
     "when" ->
-        "a test is written `if a > b then .. else ..`, and a value is taken apart with `x {{ .. }}`"
+        "a test is written `if a > b then .. else ..`, and a value is taken apart with `x |> {{ .. }}`"
 
     { "for", "while", "loop" } ->
         "a map has `each`, `change`, `pick` and `fold` to go through it"
@@ -262,10 +262,6 @@ export old_mark = (p, at) -> {
             then "the choices of a type stand in `{{ }}`, as in `Size: {{ Small, Large }}`"
             else ?
 
-        lexer.Bar -> if second == lexer.Greater
-            then "a function is called with `double(n)`, and a label with `shelf.sell(drink)`"
-            else ?
-
         ... -> ?
     }
 }
@@ -293,7 +289,7 @@ hint = (kind, last) -> kind {
     }
 
     lexer.Gives ->
-        "arms stand in `{{ }}`, as in `n {{ 0 -> \"none\", ... -> \"some\" }}`"
+        "arms stand in `{{ }}`, as in `n |> {{ 0 -> \"none\", ... -> \"some\" }}`"
 
     lexer.Bang -> last {
         lexer.Name ->
@@ -343,7 +339,11 @@ items = (p, close, item, found) -> eat!(p, close) {
 }
 
 comma = (p, close) -> {
-    sign = if close == lexer.Close_round then ")" else "}}"
+    sign = close {
+        lexer.Close_round  -> ")"
+        lexer.Close_square -> "]"
+        ...                -> "}}"
+    }
     found =
         need_next!(p, "a comma, a new line or `{sign}`")?
     if is!(p, close)

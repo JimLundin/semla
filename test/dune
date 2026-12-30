@@ -1,14 +1,5 @@
 (executables
- (names
-  cases
-  formatting
-  running
-  types
-  changes
-  requests
-  interfaces
-  compiling
-  itself)
+ (names cases formatting running types changes requests interfaces compiling)
  (libraries rostfri strict unix))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
@@ -77,16 +68,6 @@
  (action
   (run ./formatting.exe %{deps})))
 
-; The compiler and its runtime follow the same layout as programs.
-
-(rule
- (alias runtest)
- (deps
-  (glob_files ../compiler/*.fri)
-  (glob_files ../compiler/library/*.fri))
- (action
-  (run %{exe:../bin/main.exe} format --check %{deps})))
-
 ; What the programs print, in a world that is made up.
 
 (rule
@@ -124,7 +105,7 @@
  (action
   (diff types.txt types.out)))
 
-; How large the wasm of some programs is, and what can't be made into wasm yet. `host/check.sh` runs them.
+; How large the wasm of some programs is, and what can't be made into wasm yet.
 
 (rule
  (deps

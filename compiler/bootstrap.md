@@ -1,0 +1,60 @@
+# Bootstrapping Rostfri
+
+The normal build runs in Node 27. CI uses `27.0.0-alpha.0.5.0`. This version provides the Wasm stack switching and stringref flags used by the compiler. Set `NODE` if the executable is named something other than `node`. Run these commands from the project root.
+
+```sh
+host/itself.sh _build/bootstrap /path/to/rostfri.wasm
+host/checking.sh _build/bootstrap
+host/programs.sh _build/bootstrap/rostfri.wasm
+```
+
+Run `host/itself.sh _build/bootstrap` again to use the compiler in that directory as its own seed. An explicit seed takes precedence. The seed builds the compiler, which then builds itself. Both new compilers must produce a program that prints `6765` for `fib(20)` and refuse a type error without writing Wasm. The first of the two becomes `_build/bootstrap/rostfri.wasm` after both pass. A failed rebuild leaves the previous compiler in place.
+
+`host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
+
+## Recover a seed
+
+A clean checkout can recover a seed from a pinned Git revision. `host/seed.sh` builds the OCaml compiler from that revision and compiles the Rostfri sources from the same revision. It fetches the commit if it is missing in a shallow clone.
+
+```sh
+opam switch create rostfri-recovery 5.5.2
+opam install --switch=rostfri-recovery dune.3.24.2 zarith.1.14
+opam exec --switch=rostfri-recovery -- host/seed.sh _build/seed/rostfri.wasm
+host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
+```
+
+If the output directory is empty and no seed was supplied, `host/itself.sh` uses the same recovery script. Run it in the opam switch in that case. CI caches the recovered seed and installs the recovery tools on a cache miss.
+
+Before adopting new syntax in the compiler's source, preserve a revision that the recovery seed can build and that accepts the new syntax. Use that compiler as an intermediate seed or publish a verified seed for the new syntax. A fresh checkout must still be able to reach the current compiler through the documented seed path.
+
+## Inspect source
+
+The compiler can build token and tree inspection tools. They print their view of a file named `source.txt` in the current directory. To inspect `test/wasm/fib.fri` in a scratch directory under the build output, run these commands from the project root.
+
+```sh
+root=$PWD
+work=$(mktemp -d "$root/_build/bootstrap/inspect.XXXXXX")
+(
+    cd "$work"
+    ln -s "$root/compiler/library" library
+    cp "$root/test/wasm/fib.fri" source.txt
+    run() {
+        "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
+    }
+    for tool in tokens tree; do
+        printf '%s\n' "$root/compiler/$tool" | run "$root/_build/bootstrap/rostfri.wasm"
+        run "$tool.wasm"
+    done
+)
+rm -rf "$work"
+```
+
+## Remaining OCaml callers
+
+- The CLI and web worker use the OCaml formatter. A self-hosted formatter needs to preserve program meaning and comments, produce stable layout on repeated runs, and support the new syntax. CI checks the legacy formatter against the last compiler sources it was required to format.
+- The CLI interpreter provides exact rational arithmetic, runs named tests, and supports input, files, HTTP clients and servers. The Wasm runner covers a subset of those operations today. Replace the interpreter and its tests once the supported commands and world operations have equivalent behavior.
+- The OCaml checker infers functions that have no concrete caller. Its diagnostics, colored source and type display are used by the CLI and web worker. The self-hosted checker and graph currently describe reachable calls. Remove the OCaml checker when those users have an equivalent way to inspect their programs.
+- The OCaml Wasm command, its snapshots and `host/check.sh` cover the legacy backend. Keep them while the published CLI uses that backend. A self-hosted replacement needs a CLI contract for output files and diagnostics, with runtime checks for the supported targets.
+- The page builds both native-effects and CPS workers with `wasm_of_ocaml`. The workers provide diagnostics, highlighting, formatting, interactive input and virtual files. Replace them when those behaviors and the supported browser range have a working replacement. The web build also needs a replacement for the example packer in `web/pack.ml`.
+- The standard library sources in `lib/library/` are shared with the self-hosted compiler through links in `compiler/library/`. Keep the sources available when removing the OCaml library.
+- A cache miss still needs the pinned OCaml recovery toolchain. Retire that toolchain from the build once CI can bootstrap an empty checkout from a versioned, verified seed without it.

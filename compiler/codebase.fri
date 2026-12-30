@@ -1,0 +1,61 @@
+# Boundary between the definition store and the compiler.
+import archive
+from checked import check
+from compile import build
+import definitions
+from graph import visit
+from identity import render, resolve
+from input import Line!
+import program
+import restore
+from terminal import Print!
+
+export main = () -> go!() {
+    -> ()
+    why? -> Print!(why)
+}
+
+go = () -> Line!()? {
+    "import" -> {
+        path = program.at_path(Line!()?)
+        graph = resolve!(path, Line!()?)?
+        archive.send!(graph)
+    }
+
+    "show" -> {
+        all = restore.read!()?
+        graph = definitions.graph!(all, "graph", "main")?
+        Print!(render(graph))
+    }
+
+    "build" -> {
+        all = restore.read!()?
+        checked = check!(all, "", "graph")?
+        _ = build!(checked, "", "graph")?
+        Print!("rostfri-check-1")
+        visit!(checked, node, edge)?
+    }
+    ... -> "unknown codebase operation"?
+}
+
+# Checked calls are observations. Keep their local numbers and
+# rendered types out of definition identity.
+node = (id, root, of, sig) -> {
+    Print!("call")
+    Print!(id)
+    Print!(root)
+    Print!(of.file)
+    Print!(of.home)
+    Print!(of.value.span.start)
+    Print!(sig.inputs)
+    Print!(sig.result)
+    Print!(sig.fails)
+    Print!(sig.effects)
+}
+
+edge = (caller, callee, span) -> {
+    Print!("edge")
+    Print!(caller)
+    Print!(callee)
+    Print!(span.start)
+}

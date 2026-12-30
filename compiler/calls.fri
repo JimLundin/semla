@@ -586,6 +586,7 @@ not_called = (here, plain, count) -> {
 label_called = (e, count) -> e.it {
     syntax.Call(of) -> of.f.it {
         syntax.Access(label) -> if count == 0
+            and of.piped == No
             then label.name.name
             else ?
 
@@ -740,17 +741,17 @@ is_total = (here, part, key_type) -> {
     base = fit.base!(here, part)
     base.is {
         types.Total         -> ()
-        types.Product(rows) -> is_sure(rows, key_type)?
+        types.Product(rows) -> is_sure(here, rows, key_type)?
         ...                 -> ?
     }
 }
 
 # Whether every key that this can be is always there.
-is_sure = (rows, key_type) -> rows.others {
+is_sure = (here, rows, key_type) -> rows.others {
     None -> ()
 
     Some -> {
-        all = fit.literals(key_type)
+        all = fit.key_literals(here, key_type)
         missing = all.pick((key, _) ->
             not program.has(rows.keys, key)?
         )
@@ -829,7 +830,7 @@ asked_rows = (here, map, rows, key, key_type) ->
             )
 
         Some(pair) -> {
-            one = fit.literals(key_type)
+            one = fit.key_literals(here, key_type)
             all = if one.len == 0
                 then types.each_of(key_type)
                 else one.change((_, item) -> item.type)
@@ -891,67 +892,55 @@ asked_written = (here, map, rows, key, key_type) -> {
                 whole
             }
 
-            -> if fit.has_every_key(here, rows)
-                then item_of!(here, rows, key_type, whole)
-                else asked_literals!(
-                    here
-                    map
-                    rows
-                    key
-                    key_type
-                    whole
-                )
-        }
-}
-
-item_of = (here, rows, key_type, whole) -> {
-    all = fit.literals(key_type)
-    if all.len == 0
-        then whole
-        else fit.join!(
-            here
-            all.fold(Union(()), (so_far, at, _) ->
-                rows(at) {
-                    one -> types.with_type(so_far, one.type)
-                    ?   -> so_far
-                }
+            -> asked_literals!(
+                here
+                map
+                rows
+                key
+                key_type
+                whole
             )
-        )
+        }
 }
 
 asked_literals =
     (here, map, rows, key, key_type, whole) -> {
-        all = fit.literals(key_type)
+        all = fit.key_literals(here, key_type)
         called = map.it {
             syntax.Variable(name) -> "`{name}`"
             ...                   -> "this map"
         }
-        missing =
-            all.pick((at, _) -> not program.has(rows, at)?)
         all.len == 0 {
-            -> {
-                text = shown.quoted!(here, key_type)
-                fault!(
-                    here
-                    key.span
-                    "{called} only has {some_keys(rows)}, but this can be any {text}"
-                    "give the map a type that says that asking may fail, as in `Prices: String -> Int ?`"
-                )
-                whole
-            }
+            -> fit.has_every_key(here, rows) {
+                -> whole
 
-            ? -> missing.first {
-                one -> {
+                ? -> {
+                    text = shown.show!(here, key_type)
                     fault!(
                         here
                         key.span
-                        "{called} has no `{shown.literal(one.key)}`"
+                        "{called} only has {some_keys(rows)}, but this can be any `{text}`"
+                        "give the map a type that says that asking may fail, as in `Prices: String -> Int ?`"
+                    )
+                    whole
+                }
+            }
+
+            ? -> all.change((at, one) -> rows(at) {
+                item -> item.type
+                ?    -> one?
+            }) {
+                items -> fit.join!(here, items)
+
+                missing? -> {
+                    fault!(
+                        here
+                        key.span
+                        "{called} has no `{shown.literal(missing.key)}`"
                         "it has {some_keys(rows)}"
                     )
                     types.never
                 }
-
-                ? -> item_of!(here, rows, key_type, whole)
             }
         }
     }
