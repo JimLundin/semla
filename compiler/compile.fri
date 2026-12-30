@@ -19,14 +19,14 @@ compiled = () -> {
     name = from_here.name
     all = load!(from_here.folder, name)?
     checked = check!(all, from_here.folder, name)?
-    state = link(all, name)
+    state = link(checked)
     if state.problems.len > 0
         then fail(shown(
             all
             from_here.folder
             state.problems
         ))?
-    bytes = file(state, name)
+    bytes = file(state)
     match Write_bytes!("{name}.wasm", bytes) {
         _ -> "{name}.wasm: {bytes.len} bytes"
 

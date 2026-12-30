@@ -20,7 +20,8 @@ Broken: (String -> () ?)
 
 export Problems: (Int -> Problem ?)
 
-# Everything that is wrong, in the order of the files.
+# Keep only what the final calls reach. Earlier rounds can leave
+# entries for types that nobody asks for any more.
 export report = (all, starts, entries) ->
     match reported!(all, starts, entries) {
         # Everything is worked out by now.
@@ -53,7 +54,7 @@ reported = (all, starts, entries) -> {
                 )
             )
         })
-    in_order(said)
+    (.entries = reached, .problems = in_order(said))
 }
 
 nothing_yet = Found(.all = Ones(()), .said = Said(()))

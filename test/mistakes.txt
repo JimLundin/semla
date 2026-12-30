@@ -481,6 +481,20 @@ main = () -> Print!("{"a"}")
 >>>
 1: this `{` is never closed
 
+--- the host calls main and tests without arguments
+main = n -> n + 1
+test_price = "tea"
+test_more = main
+>>>
+1: `main` has to be a function that takes no input
+2: `test_price` has to be a function that takes no input
+3: `test_more` has to be a function that takes no input
+
+--- a value that names a function without arguments
+hello = () -> Print!("hello")
+main = hello
+>>>
+
 --- main fails
 main = () -> {
     n = "a".to_int?

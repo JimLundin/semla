@@ -29,6 +29,7 @@ export tag_key = (file, name) -> "{file} {name}"
 
 export State: (
     .program -> Program
+    .main    -> String
     # every function in the order that it was found in
     .order   -> Int -> Symbol ?
     .numbers -> Symbol -> Int ?
@@ -49,9 +50,12 @@ export State: (
 
 # --- what is needed
 
-export link = (all, main) -> {
+export link = checked -> {
+    all = checked.known.program
+    main = checked.main.work.of.file
     start = State(
         .program  = all
+        .main     = main
         .order    = ()
         .numbers  = ()
         .funcs    = ()

@@ -1882,6 +1882,8 @@ let program (c : State.checker) =
       let m = start_with c starts ~for_maps ~is_for_maps:false ~next_choice:2 in
       try Ok (module_of m value (Must.first starts ~why:"the checker has worked out `main`"))
       with Diagnostic.Error error -> Error error)
+  | Some (Value { at; _ }) ->
+      Error (Diagnostic.make at "wasm needs `main` written as a function" ~help:"write `main = () -> ..`")
   | _ ->
       let place : place = { file = Must.last c.program.order ~why:"a program has a file"; start = 0; stop = 0 } in
-      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () => { .. }`")
+      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () -> { .. }`")

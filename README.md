@@ -109,11 +109,38 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 - It takes one definition at a time, and only that definition and the types and effects it names decide what comes out: `emit.fri` needs no worked out types and no numbers from the rest of the program. `link.fri` finds what `main` needs and gives out the numbers at the end. So what comes out for a definition could be kept until one of those changes.
 - Every value has the same form in wasm, whatever its type, so a whole number is a struct of its own.
-- No program becomes wasm without its check, the compiler itself included. `checked.fri` is that step: `names.fri` and `rows.fri` find what is wrong with names and with the rows of types, and then `whole.fri` works out what every definition gives, starting from `main` and the tests. `check.fri` is only the check.
-- What a definition gives is worked out for each set of types it gets. A function learns about others only by asking `Worked!`, so it is known what each result depends on, and the results could be kept too.
+- No program becomes wasm without its check, the compiler itself included. `names.fri` and `rows.fri` check names and the rows of types. Then `whole.fri` works out the types, failures and effects from `main` and the tests. Write these entry points as functions with no inputs, as in `export main = () -> ..`.
+- `checked.fri` gives the linker the checked program and its graph of calls. The linker starts at the checked `main`. The tests are checked too, but only what the program needs goes into its wasm file.
 - It doesn't look at functions that nobody calls, and doesn't say yet when a `?` or an `or` isn't needed. `rostfri check` does.
 
-`host/itself.sh` lets it compile itself and compares the bytes. `host/programs.sh` compiles the test programs with it and compares what they print with what `rostfri run` prints. Both need Node 27.
+#### Bootstrapping
+
+After installing the OCaml dependencies, run these from the project root with Node 27 on the path. Set `NODE` to the executable if it has another name. CI uses `27.0.0-alpha.0.5.0`.
+
+```sh
+opam exec -- host/itself.sh _build/bootstrap
+host/checking.sh _build/bootstrap
+host/programs.sh _build/bootstrap/rostfri.wasm
+```
+
+The first command uses OCaml to make `by-ocaml.wasm`. That compiler makes `rostfri.wasm`, which compiles the same sources again. The last two files must agree byte for byte. The second command checks that both compilers refuse bad programs without writing wasm, then builds `check.wasm` and `graph.wasm` with `rostfri.wasm`. The third compares what the compiled programs print with what `rostfri run` prints.
+
+#### Inspecting the checked calls
+
+Run the tools from `compiler/` so they can read `library/`. Give the path without `.fri` on one line. The graph is in Graphviz's DOT format. Only the last command needs Graphviz.
+
+```sh
+cd compiler
+out=../_build/bootstrap
+run_tool() {
+  "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref ../host/run.mjs "$out/$1.wasm"
+}
+echo compile | run_tool check
+echo ../test/wasm/effects | run_tool graph > "$out/effects.dot"
+dot -Tsvg "$out/effects.dot" -o "$out/effects.svg"
+```
+
+Boxes mark the entry points. Each arrow is a call the checker followed. In this example, `deep(3)` leads to `deep(Int)`, which calls itself. Each node shows what comes back, how it can fail and which effects still need answers. See [the graph and definition identity](compiler/graph.md) for what can be reused across builds.
 
 ## How it is built
 

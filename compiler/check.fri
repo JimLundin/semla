@@ -14,6 +14,6 @@ go = () -> {
     from_here = at_path(Line!()?)
     name = from_here.name
     all = load!(from_here.folder, name)?
-    entries = check!(all, from_here.folder, name)?
-    "{name}: nothing wrong, {entries.len} pieces of work"
+    checked = check!(all, from_here.folder, name)?
+    "{name}: nothing wrong, {checked.entries.len} pieces of work"
 }
