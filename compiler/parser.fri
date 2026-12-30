@@ -312,7 +312,7 @@ after_rest_round = (p, start) -> {
 }
 
 row_in_brackets = (p, start, takes) -> {
-    takes.each!((_, type) -> match type.is {
+    takes.each((_, type) -> match type.is {
         syntax.Mapping(_) -> refuse_brackets(p, type)?
         ...               -> ()
     })?
@@ -1904,6 +1904,7 @@ match_ = p -> {
 Head: {
     # what is left
     Any_answer
+    Named_rest(syntax.Pattern)
     Any_failure
     An_answer(syntax.Pattern)
     A_failure(syntax.Pattern)
@@ -1947,7 +1948,7 @@ check_head = (p, start, head) -> match head {
         "leave the other patterns out, since `?` takes those failures too"
     )?
 
-    Any_answer -> wrong(
+    Any_answer | Named_rest(_) -> wrong(
         since!(p, start)
         "a `...` that takes what is left stands alone in its arm"
         "leave the other patterns out, since `...` takes those values too"
@@ -1978,13 +1979,20 @@ is_same_name = (pattern, value) -> match pattern.takes {
 arm_of = (p, start, heads, first, body) -> {
     span = since!(p, start)
     arm = choices -> syntax.Arm(
-        .span    = span
+        .span = span
+
+        .is_rest = match first {
+            Any_answer | Named_rest(_) | Any_failure -> Yes
+            ...                                      -> No
+        }
+
         .choices = choices
         .body    = body
     )
     match first {
-        Any_answer  -> Answer_arm(arm(()))
-        Any_failure -> Failure_arm(arm(()))
+        Any_answer      -> Answer_arm(arm(()))
+        Named_rest(one) -> Answer_arm(arm((0 = (0 = one))))
+        Any_failure     -> Failure_arm(arm(()))
 
         An_answer(_) ->
             Answer_arm(arm(heads.change((_, head) ->
@@ -2049,13 +2057,20 @@ all_failures = span -> wrong(
 head_after_rest = (p, first) -> {
     if eat!(p, lexer.Question)
         then all_failures(since!(p, first))?
-    if is!(p, lexer.Gives) or is!(p, lexer.Bar)
-        then Any_answer
-        else wrong(
-            first
-            "arms that start with `...` and a pattern are on pause"
-            "`... -> ..` takes what is left; give the value a name before the `match` to use it there"
-        )?
+    match is!(p, lexer.Gives) or is!(p, lexer.Bar) {
+        _ -> Any_answer
+
+        ? -> if is_name!(p, 0)
+            and not is!(p, lexer.Name("_"))
+            and (is_at!(p, 1, lexer.Gives)
+                or is_at!(p, 1, lexer.Bar))
+            then Named_rest(pattern!(p)?)
+            else wrong(
+                first
+                "only a name can follow `...` in a value arm"
+                "write `...rest -> ..` to bind the remaining value, or `... -> ..` to ignore it"
+            )?
+    }
 }
 
 starts_effect = p -> {
@@ -2066,11 +2081,11 @@ starts_effect = p -> {
 effect_head = p -> {
     path = path!(p, "an effect")?
     bang!(p, "the effect")?
-    if not is!(p, lexer.Open_round)
-        then unexpected!(p, "`(` after `!`")?
-    takes = bracketed!(p, lexer.Close_round, () ->
-        pattern!(p)?
-    )?
+    takes = if is!(p, lexer.Open_round)
+        then bracketed!(p, lexer.Close_round, () ->
+            pattern!(p)?
+        )?
+        else ()
     An_effect(.path = path, .takes = takes)
 }
 

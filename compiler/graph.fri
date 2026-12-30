@@ -1,0 +1,71 @@
+# The calls the checker followed, as a Graphviz file.
+from checked import check
+from input import Line!
+import known
+from program import at_path, has, load
+import shown
+from terminal import Print!
+import types
+import whole
+
+export main = () -> match go!() {
+    _    -> ()
+    why? -> Print!(why)
+}
+
+go = () -> {
+    path = at_path(Line!()?)
+    all = load!(path.folder, path.name)?
+    checked = check!(all, path.folder, path.name)?
+    match draw!(checked) {
+        # As in report, all the types have been worked out.
+        known.Applied!(_, _, _) -> types.broken
+    }?
+}
+
+Ids: (String -> Int ?)
+
+draw = checked -> {
+    here = known.here!(checked.known, whole.no_function)
+    ids = checked.entries.fold(Ids(()), (all, key, _) ->
+        all.put(key, all.len)
+    )
+    Print!("digraph calls {{")
+    checked.entries.each!((key, entry) -> {
+        from_id = ids(key) or "missing node"?
+        label = quoted(title!(here, entry))
+        shape = if has(checked.roots, key)
+            then "box"
+            else "ellipse"
+        Print!("  n{from_id} [label={label}, shape={shape}];")
+        entry.calls.each!((_, call) -> {
+            to_id = ids(call.key) or "missing call"?
+            Print!("  n{from_id} -> n{to_id};")
+        })?
+    })?
+    Print!("}}")
+}
+
+title = (here, entry) -> {
+    work = entry.work
+    of = work.of
+    takes = work.takes.change!((_, type) ->
+        shown.show!(here, type)
+    )
+    inputs = takes.join(", ")
+    outcome = entry.outcome
+    gives = shown.show!(here, outcome.gives)
+    fails = shown.show_fails!(here, outcome.fails)
+    why = if fails == "" then "" else " {fails}"
+    effects = if outcome.reaches.len == 0
+        then ""
+        else " ! {shown.show_reaches(outcome.reaches)}"
+    "{of.file}.{of.home}({inputs}) -> {gives}{why}{effects}"
+}
+
+quoted = text -> {
+    a = text.split("\\").join("\\\\")
+    b = a.split("\"").join("\\\"")
+    c = b.split("\n").join("\\n")
+    "\"{c}\""
+}

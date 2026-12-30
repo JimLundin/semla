@@ -154,9 +154,27 @@ let starts c roots =
     && Checker.arms_of (Checker.code c key.code.id).value = None
     && not (Hashtbl.mem c.owners key.code.id)
   in
+  let is_start key (place : Source.place) =
+    place.file = last_file && Program.is_start (word place) && not (Hashtbl.mem c.owners key.code.id)
+  in
+  (* The host calls the entry points with no arguments. A top-level value can also name a function. *)
+  let takes_nothing key outcome =
+    let callable = function
+      | Written f -> ( match (Checker.code c f.id).value.it with Function { takes; _ } -> takes = [] | _ -> false)
+      | Signature (at, _) -> (Fit.signature_of c at).takes = []
+      | Outside at -> (Must.find c.effects at ~why:"every effect is kept").is.signature.takes = []
+      (* A built-in without further inputs already gave its value on access. *)
+      | Built_in _ -> false
+    in
+    if is_top_value key then
+      match outcome.gives with Function all -> List.for_all callable all | Never | Any -> true | _ -> false
+    else key.takes = []
+  in
   let of_root key =
     match (Hashtbl.find_opt c.table key, Hashtbl.find_opt c.names key.code.id) with
-    | Some outcome, Some place when is_top_value key || (Program.is_start (word place) && place.file = last_file) ->
+    | Some outcome, Some place when is_start key place && not (takes_nothing key outcome) ->
+        [ Diagnostic.make place (Printf.sprintf "`%s` has to be a function that takes no input" (word place)) ]
+    | Some outcome, Some place when is_top_value key || is_start key place ->
         let is_main = (not (is_top_value key)) && word place = "main" in
         let unanswered = function
           | Known { shown; at; _ } when not (is_library c at.file) ->

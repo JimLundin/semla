@@ -1,0 +1,1226 @@
+# Finds names that mean nothing, or two things, before anything
+# is worked out.
+import program
+from program import File, Meaning, Program, has
+import rows
+from source import No, None, Some, Yes
+import syntax
+from syntax import Arm
+from told import wrong
+
+# Where the names are looked up. `.inputs` are the names that
+# stand for any type.
+Around: (
+    .program -> Program
+    .file    -> File
+    .inputs  -> Names
+)
+
+Names: (String -> () ?)
+
+# The names inside a function that can be used.
+Scope: (String -> () ?)
+
+export check = all -> all.order.each!(
+    (_, name) -> if name.contains("library/")
+        then ()
+        else match all.files(name) {
+            file -> check_file!(all, file)
+            ?    -> ()
+        }
+)
+
+check_file = (all, file) -> {
+    around = Around(
+        .program = all
+        .file    = file
+        .inputs  = Names(())
+    )
+    top = file.items.fold!(Tops(()), (so_far, _, item) ->
+        at_top!(around, so_far, item.is)
+    )
+    rows.check!(all, file)
+    file.items
+        .fold!(top, (so_far, _, item) ->
+            choices_at_top!(file, so_far, item.is)
+        )
+        .each((_, _) -> ())
+    file.items.each!((_, item) -> in_item!(around, item.is))
+}
+
+# --- the names at the top of a file
+
+Tops: (String -> Meaning ?)
+
+taken = name -> wrong!(
+    name.span
+    "`{name.name}` already has a meaning in this file"
+    ""
+)
+
+add_top = (all, name, meaning) -> match all(name.name) {
+    ? -> Tops(all.put(name.name, meaning))
+
+    before -> match with_choice(before, meaning) {
+        both -> Tops(all.put(name.name, both))
+
+        ? -> {
+            taken!(name)
+            all
+        }
+    }
+}
+
+with_choice = (before, meaning) -> {
+    both = program.next_to(before, meaning)
+    match both {
+        program.Several(_) -> both
+        ...                -> ?
+    }
+}
+
+at_top = (around, all, item) -> {
+    file = around.file.name
+    match item {
+        syntax.Import(name) -> match all(name.name) {
+            program.A_file(_) -> {
+                wrong!(
+                    name.span
+                    "`{name.name}` is imported twice"
+                    ""
+                )
+                all
+            }
+
+            ... -> add_top!(
+                all
+                name
+                program.A_file(name.name)
+            )
+
+            ? -> add_top!(
+                all
+                name
+                program.A_file(name.name)
+            )
+        }
+
+        syntax.Import_from(some) ->
+            some.names.fold!(all, (so_far, _, one) ->
+                imported!(around, so_far, some.file, one)
+            )
+
+        syntax.New_type(type) -> {
+            name = type.name
+            if is_built_in(name.name)
+                then wrong!(
+                    name.span
+                    "`{name.name}` comes with the language"
+                    "make a type of your own, `Title: (...{name.name}, .loud = ..)`"
+                )
+                else ()
+            add_top!(all, name, program.A_type(
+                .file = file
+                .name = name.name
+            ))
+        }
+
+        syntax.New_effect(effect) -> {
+            name = effect.name
+            add_top!(all, name, program.An_effect(
+                .file = file
+                .name = name.name
+            ))
+        }
+
+        syntax.Value(value) -> {
+            name = value.name
+            add_top!(all, name, program.A_value(
+                .file  = file
+                .name  = name.name
+                .takes = 0
+            ))
+        }
+    }
+}
+
+choices_at_top = (file, all, item) -> match item {
+    syntax.New_type(type) -> {
+        choices = program.choices_of(type.holds)
+        type_name = type.name
+        choices.fold!(all, (so_far, _, choice) -> {
+            name = choice.name
+            add_top!(so_far, name, program.A_choice(
+                .file = file.name
+                .type = type_name.name
+                .name = name.name
+            ))
+        })
+    }
+
+    ... -> all
+}
+
+is_built_in = name -> match name {
+    "Int" | "Number" | "String" | "Bytes" -> ()
+    ...                                   -> ?
+}
+
+# Gives a name from another file its meaning here.
+imported = (around, all, from_file, one) -> {
+    name = one.name
+    where = program.full_name(from_file.name)
+    other = around.program.files(where) or program.no_file
+    is_there = match of_other(other, name.name) {
+        _ -> Yes
+        ? -> No
+    }
+    match other.names(name.name) or program.A_file("") {
+        program.An_effect(_) -> if is_there == No
+            then not_there!(other, from_file, name, all)
+            else (match one.is_effect == Yes {
+                _ -> new_import!(all, from_file, one, other)
+
+                ? -> {
+                    wrong!(
+                        name.span
+                        "`{name.name}` is an effect"
+                        "write `{name.name}!`"
+                    )
+                    all
+                }
+            })
+
+        ... -> if is_there == No or one.is_effect == Yes
+            then not_there!(other, from_file, name, all)
+            else new_import!(all, from_file, one, other)
+    }
+}
+
+of_other = (other, name) -> if has(other.exports, name)
+    then other.names(name)?
+    else ?
+
+not_there = (other, from_file, name, all) -> {
+    match with_capital(other, name.name) {
+        effect -> wrong!(
+            name.span
+            "an effect starts with a capital"
+            "write `{effect}!`"
+        )
+
+        ? -> wrong!(
+            name.span
+            "`{from_file.name}` exports no `{name.name}`"
+            ""
+        )
+    }
+    all
+}
+
+new_import = (all, from_file, one, other) -> {
+    name = one.name
+    match all(name.name) {
+        ? -> match other.names(name.name) {
+            meaning -> Tops(all.put(name.name, meaning))
+            ?       -> all
+        }
+
+        before -> {
+            first = match file_of(before) {
+                file ->
+                    ", from `{file}` and `{from_file.name}`"
+
+                ? -> ""
+            }
+            mark = if one.is_effect == Yes then "!" else ""
+            wrong!(
+                name.span
+                "`{name.name}` is imported twice{first}"
+                "write `import {from_file.name}`, and then `{from_file.name}.{name.name}{mark}`"
+            )
+            all
+        }
+    }
+}
+
+file_of = meaning -> match meaning {
+    program.A_value(of)   -> short(of.file)
+    program.A_type(of)    -> short(of.file)
+    program.A_choice(of)  -> short(of.file)
+    program.An_effect(of) -> short(of.file)
+    ...                   -> ?
+}
+
+short = file -> {
+    parts = file.split("library/")
+    parts(parts.len - 1) or file
+}
+
+# An effect that has this name if its first letter is a capital.
+with_capital = (file, name) -> {
+    signs = name.chars
+    first = signs(0)?
+    rest = signs.skip(1).join("")
+    big = "{capital(first)}{rest}"
+    match file.names(big)? {
+        program.An_effect(_) -> big
+        ...                  -> ?
+    }
+}
+
+capital = sign -> {
+    code = sign.code or 0
+    if 97 <= code and code <= 122
+        then number_sign(code) or sign
+        else sign
+}
+
+number_sign = code -> {
+    small = code - 32
+    small.char?
+}
+
+# --- looking up
+
+# `name` or `file.name`.
+find = (around, path) -> match path.file {
+    None -> {
+        name = path.name
+        around.file.names(name.name)?
+    }
+
+    Some(from_file) -> {
+        name = path.name
+        other = file_called(around, from_file.name)?
+        of_other(other, name.name)?
+    }
+}
+
+# A file that is imported as a whole.
+file_called = (around, name) ->
+    match around.file.names(name)? {
+        program.A_file(whole) ->
+            around.program.files(whole)?
+
+        ... -> ?
+    }
+
+not_imported = name -> wrong!(
+    name.span
+    "`{name.name}` isn't imported"
+    "write `import {name.name}` at the top of the file"
+)
+
+# Finds a type or a choice, or says why it isn't there.
+look_up = (around, path) -> {
+    name = path.name
+    match find(around, path) {
+        ? -> {
+            nowhere!(around, path)
+            ?
+        }
+
+        found -> match found {
+            program.A_type(_)   -> found
+            program.A_choice(_) -> found
+
+            program.Several(all) -> {
+                owners = all.change((_, one) -> match one {
+                    program.A_choice(of) -> "`{of.type}`"
+                    ...                  -> ""
+                })
+                wrong!(
+                    name.span
+                    "`{name.name}` is a choice of {all_of(owners)}"
+                    "give one of them another name"
+                )
+                ?
+            }
+
+            program.An_effect(_) -> {
+                match path.file {
+                    None -> wrong!(
+                        name.span
+                        "`{name.name}` is an effect"
+                        "write `{name.name}!`, with a `!`"
+                    )
+
+                    Some(other) -> wrong!(
+                        name.span
+                        "`{other.name}` exports no `{name.name}`"
+                        "write `{other.name}.{name.name}!`, with a `!`"
+                    )
+                }
+                ?
+            }
+
+            ... -> {
+                nowhere!(around, path)
+                ?
+            }
+        }
+    }
+}
+
+all_of = texts -> texts.join(" and ")
+
+nowhere = (around, path) -> {
+    name = path.name
+    match path.file {
+        None -> wrong!(
+            name.span
+            "there is no type or choice called `{name.name}`"
+            ""
+        )
+
+        Some(other) ->
+            match file_called(around, other.name) {
+                _ -> wrong!(
+                    name.span
+                    "`{other.name}` exports no `{name.name}`"
+                    ""
+                )
+
+                ? -> not_imported!(other)
+            }
+    }
+}
+
+# The library's effects, for the help.
+where_is = name -> match name {
+    "Print" -> "terminal"
+    "Line"  -> "input"
+    "Read"  -> "file"
+    "Write" -> "file"
+    "Get"   -> "net"
+    "New"   -> "memory"
+    "Load"  -> "memory"
+    "Save"  -> "memory"
+    ...     -> ?
+}
+
+effect_of = (around, path) -> {
+    name = path.name
+    match find(around, path) or program.A_file("") {
+        program.An_effect(of) -> of
+
+        ... -> {
+            match path.file {
+                Some(other) ->
+                    match file_called(around, other.name) {
+                        _ -> wrong!(
+                            name.span
+                            "`{other.name}` exports no effect `{name.name}!`"
+                            ""
+                        )
+
+                        ? -> not_imported!(other)
+                    }
+
+                None -> wrong!(
+                    name.span
+                    "there is no effect `{name.name}!` here"
+                    match where_is(name.name) {
+                        file ->
+                            "write `from {file} import {name.name}!` at the top of the file"
+
+                        ? -> ""
+                    }
+                )
+            }
+            ?
+        }
+    }
+}
+
+# --- what stands at the top
+
+in_item = (around, item) -> match item {
+    syntax.New_type(type) -> {
+        there = with_inputs(around, type.inputs)
+        in_type!(there, type.holds)
+        type.fills.each!((_, fill) ->
+            in_expr!(around, Scope(()), fill.value)
+        )
+        check_inputs!(around, type.inputs, input -> {
+            own = type.name
+            if rows.is_used(input.name, type)
+                then ()
+                else wrong!(
+                    input.span
+                    "`{own.name}` never uses `{input.name}`"
+                    "leave it out"
+                )
+        })
+    }
+
+    syntax.New_effect(effect) -> {
+        there = with_inputs(around, effect.inputs)
+        in_signature!(there, effect.signature)
+        takes = effect.signature.takes
+        check_inputs!(around, effect.inputs, input -> {
+            own = effect.name
+            used = takes.pick((_, one) ->
+                rows.stands_in(input.name, one)?
+            )
+            if used.len > 0
+                then ()
+                else wrong!(
+                    input.span
+                    "nothing says what `{input.name}` is when `{own.name}!` is asked"
+                    "it has to stand in what the effect takes too"
+                )
+        })
+    }
+
+    syntax.Value(value) ->
+        in_expr!(around, Scope(()), value.value)
+
+    ... -> ()
+}
+
+with_inputs = (around, names) -> Around(
+    .inputs = names.fold(Names(()), (all, _, name) ->
+        Names(all.put(name.name, ()))
+    )
+
+    ...around
+)
+
+# The names that stand for any type are new, and each of them is
+# needed.
+check_inputs = (around, names, is_needed) ->
+    names
+        .fold!(Names(()), (seen, _, name) -> {
+            if is_built_in(name.name)
+                or has(around.file.names, name.name)
+                then wrong!(
+                    name.span
+                    "`{name.name}` has a meaning already, so it can't stand for any type"
+                    "take a new name, such as `Item`"
+                )
+                else (
+                    if has(seen, name.name)
+                        then wrong!(
+                            name.span
+                            "`{name.name}` is written twice"
+                            ""
+                        )
+                        else is_needed!(name)
+                )
+            Names(seen.put(name.name, ()))
+        })
+        .each((_, _) -> ())
+
+# --- types
+
+in_types = (around, all) ->
+    all.each!((_, one) -> in_type!(around, one))
+
+in_labels = (around, labels) ->
+    labels
+        .fold!(Names(()), (seen, _, label) -> {
+            name = label.name
+            if has(seen, name.name)
+                then wrong!(
+                    name.span
+                    "there are two labels called `{name.name}`"
+                    ""
+                )
+                else ()
+            in_type!(around, label.type)
+            match label.default {
+                Some(e) -> in_expr!(around, Scope(()), e)
+                None    -> ()
+            }
+            Names(seen.put(name.name, ()))
+        })
+        .each((_, _) -> ())
+
+key_text = key -> match key.it {
+    syntax.Amount(text) -> "n{text}"
+
+    syntax.Text(all) -> if all.len == 0
+        then "t"
+        else (if all.len == 1 then plain(all(0)?)? else ?)
+
+    ... -> ?
+}
+
+plain = piece -> match piece {
+    syntax.Plain(text) -> "t{text}"
+    ...                -> ?
+}
+
+twice = (seen, text, span) -> {
+    if has(seen, text)
+        then wrong!(span, "this key is written twice", "")
+        else ()
+    Names(seen.put(text, ()))
+}
+
+in_choices = (around, choices) ->
+    choices.each!((_, choice) -> match choice.holds {
+        Some(type) -> in_type!(around, type)
+        None       -> ()
+    })
+
+in_type = (around, type) -> match type.is {
+    syntax.Whole  -> ()
+    syntax.Exact  -> ()
+    syntax.Words  -> ()
+    syntax.Octets -> ()
+
+    syntax.Named(of) -> named_type!(around, type, of)
+
+    syntax.Product(labels) -> in_labels!(around, labels)
+
+    syntax.Rows(of) -> {
+        in_labels!(around, of.labels)
+        of.written
+            .fold!(Names(()), (seen, _, row) -> {
+                key = row.key
+                now = match key_text(key) {
+                    text -> twice!(seen, text, key.span)
+                    ?    -> seen
+                }
+                in_type!(around, row.type)
+                now
+            })
+            .each((_, _) -> ())
+        match of.open {
+            Some(one) -> in_type!(around, one)
+            None      -> ()
+        }
+        in_types!(around, of.puts_in)
+    }
+
+    syntax.Choices(of) -> {
+        in_choices!(around, of.own)
+        in_types!(around, of.puts_in)
+    }
+
+    syntax.Either(all) -> {
+        exact = all.pick((_, one) -> match one.is {
+            syntax.Exact -> ()
+            ...          -> ?
+        })
+        whole = all.pick((_, one) -> match one.is {
+            syntax.Whole -> ()
+            ...          -> ?
+        })
+        match whole.first {
+            one -> if exact.len > 0
+                then wrong!(
+                    one.span
+                    "`Number` takes every `Int` already"
+                    ""
+                )
+                else ()
+
+            ? -> ()
+        }
+        in_types!(around, all)
+    }
+
+    syntax.Mapping(signature) ->
+        in_signature!(around, signature)
+}
+
+is_input = (around, path) -> match path.file {
+    Some(_) -> ?
+
+    None -> {
+        name = path.name
+        has(around.inputs, name.name)?
+    }
+}
+
+named_type = (around, type, of) ->
+    match is_input(around, of.path) {
+        _ -> (match of.inputs.len > 0 {
+            _ -> {
+                name = of.path.name
+                wrong!(
+                    type.span
+                    "`{name.name}` stands for any type, so it takes no types itself"
+                    ""
+                )
+            }
+
+            ? -> ()
+        })
+
+        ? -> {
+            in_types!(around, of.inputs)
+            match look_up!(around, of.path) {
+                ? -> ()
+
+                found -> match found {
+                    program.A_choice(one) -> wrong!(
+                        type.span
+                        "`{one.name}` is a choice, not a type"
+                        "new choices only stand right after the name of a type, `Name: {{ .. }}`"
+                    )
+
+                    program.A_type(one) ->
+                        right_inputs!(
+                            around
+                            type
+                            of.inputs.len
+                            one
+                        )
+
+                    ... -> ()
+                }
+            }
+        }
+    }
+
+right_inputs = (around, type, count, one) -> {
+    declared = declared_as(around, one)
+    names = declared.inputs.change((_, name) -> name.name)
+    if names.len == count
+        then ()
+        else (match names.len == 0 {
+            _ -> wrong!(
+                type.span
+                "`{one.name}` takes no types"
+                ""
+            )
+
+            ? -> {
+                many = if names.len == 1
+                    then "one type"
+                    else "{names.len} types"
+                listed = names.join(", ")
+                wrong!(
+                    type.span
+                    "`{one.name}` needs {many}"
+                    "it is declared as `{one.name}({listed})`"
+                )
+            }
+        })
+}
+
+in_signature = (around, of) -> {
+    in_types!(around, of.takes)
+    in_type!(around, of.gives)
+    match of.fails {
+        Some(type) -> in_type!(around, type)
+        None       -> ()
+    }
+    of.reaches.each!((_, path) ->
+        only_effect!(around, path)
+    )
+}
+
+declared_as = (around, of) -> {
+    file = around.program.files(of.file) or program.no_file
+    file.types(of.name) or program.no_type
+}
+
+# --- patterns
+
+bind = (scope, name) -> {
+    if has(scope, name.name)
+        then wrong!(
+            name.span
+            "`{name.name}` already has a value here"
+            "a name gets its value once, so give this one another name"
+        )
+        else ()
+    Scope(scope.put(name.name, ()))
+}
+
+in_pattern = (around, scope, pattern) ->
+    match pattern.takes {
+        syntax.Named_as(name) -> bind!(scope, name)
+
+        syntax.Choice_is(of) -> {
+            choice_pattern!(around, pattern, of)
+            match of.holds {
+                Some(inside) ->
+                    in_pattern!(around, scope, inside)
+
+                None -> scope
+            }
+        }
+
+        syntax.Map_is(of) -> {
+            slots_apart!(pattern, of.slots)
+            inside =
+                of.slots.fold!(scope, (so_far, _, slot) ->
+                    in_pattern!(around, so_far, slot.takes)
+                )
+            match of.others {
+                syntax.Kept(name) -> bind!(inside, name)
+                ...               -> inside
+            }
+        }
+
+        ... -> scope
+    }
+
+slots_apart = (pattern, slots) ->
+    slots
+        .fold!(Names(()), (seen, _, slot) ->
+            match slot.key {
+                syntax.At_field(name) -> {
+                    if has(seen, ".{name.name}")
+                        then wrong!(
+                            name.span
+                            "`{name.name}` is written twice"
+                            ""
+                        )
+                        else ()
+                    Names(seen.put(".{name.name}", ()))
+                }
+
+                syntax.At_amount(text) ->
+                    twice_in!(seen, "n{text}", pattern)
+
+                syntax.At_text(text) ->
+                    twice_in!(seen, "t{text}", pattern)
+
+                syntax.At_core -> seen
+            }
+        )
+        .each((_, _) -> ())
+
+twice_in = (seen, text, pattern) -> {
+    if has(seen, text)
+        then wrong!(
+            pattern.span
+            "a key is written twice"
+            ""
+        )
+        else ()
+    Names(seen.put(text, ()))
+}
+
+holds_of = (around, of) ->
+    match program.held_by(around.program, of) or None {
+        Some(_) -> Yes
+        None    -> No
+    }
+
+choice_pattern = (around, pattern, of) -> {
+    name = of.path.name
+    is_given = match of.holds {
+        Some(_) -> Yes
+        None    -> No
+    }
+    match look_up!(around, of.path) {
+        ? -> ()
+
+        found -> match found {
+            program.A_choice(one) -> {
+                holds = holds_of(around, one)
+                if holds == Yes and is_given == No
+                    then wrong!(
+                        pattern.span
+                        "`{name.name}` holds a value"
+                        "write `{name.name}(_)` if you don't need it"
+                    )
+                    else (
+                        if holds == No and is_given == Yes
+                            then wrong!(
+                                pattern.span
+                                "`{name.name}` holds nothing"
+                                ""
+                            )
+                            else ()
+                    )
+            }
+
+            program.A_type(one) -> {
+                declared = declared_as(around, one)
+                some = program.choices_of(declared.holds)
+                if is_given == No or some.len > 0
+                    then wrong!(
+                        pattern.span
+                        "`{name.name}` is a type, not a choice"
+                        ""
+                    )
+                    else ()
+            }
+
+            ... -> ()
+        }
+    }
+}
+
+# --- expressions
+
+in_all = (around, scope, all) ->
+    all.each!((_, one) -> in_expr!(around, scope, one))
+
+in_expr = (around, scope, e) -> match e.it {
+    syntax.Amount(_) -> ()
+
+    syntax.Text(all) -> all.each!((_, one) -> match one {
+        syntax.Plain(_) -> ()
+        syntax.Hole(of) -> in_expr!(around, scope, of.value)
+    })
+
+    syntax.Variable(name) ->
+        variable!(around, scope, e, name)
+
+    syntax.Effect_name(path) -> only_effect!(around, path)
+
+    syntax.Make(of) -> {
+        make!(around, e, of)
+        match of.holds {
+            Some(inside) -> in_expr!(around, scope, inside)
+            None         -> ()
+        }
+    }
+
+    syntax.Record(parts) -> in_parts!(around, scope, parts)
+
+    syntax.Access(of) ->
+        match file_before(around, scope, of.value) {
+            other -> from_other!(other, of.name)
+            ?     -> in_expr!(around, scope, of.value)
+        }
+
+    syntax.Call(of) -> {
+        in_expr!(around, scope, of.f)
+        in_all!(around, scope, of.args)
+    }
+
+    syntax.Negate(one) -> in_expr!(around, scope, one)
+
+    syntax.Calculate(of) -> {
+        in_expr!(around, scope, of.left)
+        in_expr!(around, scope, of.right)
+        match divides(of.sign) and is_zero(of.right) {
+            _ -> {
+                right = of.right
+                wrong!(
+                    right.span
+                    "nothing can be divided by 0"
+                    ""
+                )
+            }
+
+            ? -> ()
+        }
+    }
+
+    syntax.Compare(of) -> {
+        in_expr!(around, scope, of.left)
+        in_expr!(around, scope, of.right)
+    }
+
+    syntax.And(of) -> {
+        in_expr!(around, scope, of.left)
+        in_expr!(around, scope, of.right)
+    }
+
+    syntax.Or(of) -> {
+        in_expr!(around, scope, of.left)
+        in_expr!(around, scope, of.right)
+    }
+
+    syntax.Not(one)  -> in_expr!(around, scope, one)
+    syntax.Fail(one) -> in_expr!(around, scope, one)
+    syntax.Pass(one) -> in_expr!(around, scope, one)
+    syntax.Fits(of)  -> in_expr!(around, scope, of.value)
+
+    syntax.If(of) -> {
+        in_expr!(around, scope, of.test)
+        in_expr!(around, scope, of.yes)
+        match of.no {
+            Some(one) -> in_expr!(around, scope, one)
+            None      -> ()
+        }
+    }
+
+    syntax.Match(of) -> {
+        in_expr!(around, scope, of.ask)
+        of.answers.each!((_, one) ->
+            in_arm!(around, scope, one)
+        )
+        of.failures.each!((_, one) ->
+            in_arm!(around, scope, one)
+        )
+        of.effects.each!((_, one) -> {
+            effect_arm!(around, one.path)
+            in_arm!(around, scope, one.arm)
+        })
+    }
+
+    syntax.Function(of) -> in_arm!(around, scope, Arm(
+        .span    = e.span
+        .is_rest = No
+        .choices = (0 = of.takes)
+        .body    = of.body
+    ))
+
+    syntax.Block(all) -> steps!(around, scope, all)
+}
+
+only_effect = (around, path) ->
+    match effect_of!(around, path) {
+        _ -> ()
+        ? -> ()
+    }
+
+effect_arm = (around, path) ->
+    match effect_of!(around, path) {
+        ? -> ()
+
+        of -> match of.file == "library/memory" {
+            _ -> {
+                name = path.name
+                wrong!(
+                    name.span
+                    "only the world outside answers `{of.name}!`"
+                    "an effect of your own can be answered here"
+                )
+            }
+
+            ? -> ()
+        }
+    }
+
+divides = operator -> match operator {
+    syntax.Divide    -> ()
+    syntax.Rounded   -> ()
+    syntax.Remainder -> ()
+    ...              -> ?
+}
+
+is_zero = e -> match e.it {
+    syntax.Amount(text) -> text == "0"?
+    syntax.Negate(one)  -> is_zero(one)?
+    ...                 -> ?
+}
+
+variable = (around, scope, e, name) -> if has(scope, name)
+    then ()
+    else (
+        if name == "this"
+            then wrong!(
+                e.span
+                "there is no value here that `this` or a label without one in front could be about"
+                "both only work in what a type fills in, `.price = .each * 2`"
+            )
+            else match around.file.names(name) {
+                ? -> if name == "assert"
+                    then ()
+                    else wrong!(
+                        e.span
+                        "there is nothing called `{name}` here"
+                        help_for(name)
+                    )
+
+                found -> match found {
+                    program.A_file(_) -> wrong!(
+                        e.span
+                        "`{name}` is a file, not a value"
+                        "name something in it, as in `{name}.first`"
+                    )
+
+                    ... -> ()
+                }
+            }
+    )
+
+help_for = name -> match name {
+    "true"  -> "a test succeeds or fails; it gives no value"
+    "false" -> "a test succeeds or fails; it gives no value"
+
+    ... -> if program.is_library(name)
+        then "write `import {name}` at the top of the file"
+        else ""
+}
+
+# The file in `stock.total`.
+file_before = (around, scope, value) -> match value.it {
+    syntax.Variable(name) -> if has(scope, name)
+        then ?
+        else file_called(around, name)?
+
+    ... -> ?
+}
+
+from_other = (other, name) -> {
+    called = short(other.name)
+    match of_other(other, name.name) or program.A_file("") {
+        program.A_value(_) -> ()
+
+        ... -> match with_capital(other, name.name) {
+            effect -> wrong!(
+                name.span
+                "an effect starts with a capital"
+                "write `{called}.{effect}!(..)`"
+            )
+
+            ? -> wrong!(
+                name.span
+                "`{called}` exports no `{name.name}`"
+                ""
+            )
+        }
+    }
+}
+
+make = (around, e, of) -> {
+    name = of.path.name
+    is_given = match of.holds {
+        Some(_) -> Yes
+        None    -> No
+    }
+    match look_up!(around, of.path) {
+        ? -> ()
+
+        found -> match found {
+            program.A_choice(one) -> {
+                holds = holds_of(around, one)
+                if holds == No and is_given == Yes
+                    then wrong!(
+                        e.span
+                        "`{name.name}` holds nothing, so it has no brackets"
+                        ""
+                    )
+                    else (
+                        if holds == Yes and is_given == No
+                            then wrong!(
+                                e.span
+                                "`{name.name}` holds a value, so write `{name.name}(..)`"
+                                ""
+                            )
+                            else ()
+                    )
+            }
+
+            program.A_type(_) -> if is_given == No
+                then wrong!(
+                    e.span
+                    "`{name.name}` is a type, not a value"
+                    ""
+                )
+                else ()
+
+            ... -> ()
+        }
+    }
+}
+
+in_parts = (around, scope, parts) ->
+    parts
+        .fold!(Names(()), (seen, _, part) -> match part {
+            syntax.Spread(value) -> {
+                in_expr!(around, scope, value)
+                seen
+            }
+
+            syntax.Field_is(of) -> {
+                path = of.names
+                    .change((_, name) -> name.name)
+                    .join(".")
+                match of.names(0) {
+                    name -> if has(seen, ".{path}")
+                        then wrong!(
+                            name.span
+                            "`{path}` is written twice"
+                            ""
+                        )
+                        else ()
+
+                    ? -> ()
+                }
+                in_expr!(around, scope, of.value)
+                Names(seen.put(".{path}", ()))
+            }
+
+            syntax.Key_is(of) -> {
+                key = of.key
+                in_expr!(around, scope, key)
+                in_expr!(around, scope, of.value)
+                match written_key(key) {
+                    text -> twice!(seen, text, key.span)
+                    ?    -> seen
+                }
+            }
+        })
+        .each((_, _) -> ())
+
+written_key = key -> match key.it {
+    syntax.Make(of) -> match of.holds {
+        Some(_) -> ?
+
+        None -> {
+            name = of.path.name
+            match of.path.file {
+                Some(other) -> "c{other.name}.{name.name}"
+                None        -> "c{name.name}"
+            }
+        }
+    }
+
+    ... -> key_text(key)?
+}
+
+# --- arms and lines
+
+in_arm = (around, scope, arm) -> {
+    all = arm.choices.change!((_, line) ->
+        line.fold!(scope, (so_far, _, pattern) ->
+            in_pattern!(around, so_far, pattern)
+        )
+    )
+    match all.first {
+        ? -> in_expr!(around, scope, arm.body)
+
+        first -> {
+            others =
+                all.pick((_, one) -> not same(one, first)?)
+            if others.len > 0
+                then wrong!(
+                    arm.span
+                    "every choice of an arm has to give the same names"
+                    ""
+                )
+                else ()
+            in_expr!(around, first, arm.body)
+        }
+    }
+}
+
+same = (a, b) -> {
+    left = a.pick((name, _) -> not has(b, name)?)
+    if a.len == b.len then left.len == 0? else ?
+}
+
+steps = (around, scope, all) ->
+    all
+        .fold!(scope, (so_far, at, step) -> match step {
+            syntax.Do(value) -> {
+                in_expr!(around, so_far, value)
+                so_far
+            }
+
+            syntax.Let(of) -> {
+                in_expr!(around, so_far, of.value)
+                pattern = of.pattern
+                match at == all.len - 1 {
+                    _ -> {
+                        wrong!(
+                            pattern.span
+                            "the last line of a function has to be what it gives"
+                            "add a line after this one"
+                        )
+                        so_far
+                    }
+
+                    ? ->
+                        in_pattern!(around, so_far, pattern)
+                }
+            }
+        })
+        .each((_, _) -> ())

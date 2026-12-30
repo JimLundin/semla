@@ -77,6 +77,16 @@
  (action
   (run ./formatting.exe %{deps})))
 
+; The compiler and its runtime follow the same layout as programs.
+
+(rule
+ (alias runtest)
+ (deps
+  (glob_files ../compiler/*.fri)
+  (glob_files ../compiler/library/*.fri))
+ (action
+  (run %{exe:../bin/main.exe} format --check %{deps})))
+
 ; What the programs print, in a world that is made up.
 
 (rule

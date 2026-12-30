@@ -1077,7 +1077,7 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
 (** The arms for these values, each in the form [want]. [otherwise] is what happens if none takes them, and [None] if the
     checker has found that one always does. *)
 and arms m around want (values : named list) (all : arm list) otherwise =
-  let rest, others = List.partition (fun (arm : arm) -> arm.choices = []) all in
+  let rest, others = List.partition (fun (arm : arm) -> arm.is_rest) all in
   let done_ = new_label () in
   let one ~sure (arm : arm) =
     let fits missed ~sure patterns names =
@@ -1882,6 +1882,8 @@ let program (c : State.checker) =
       let m = start_with c starts ~for_maps ~is_for_maps:false ~next_choice:2 in
       try Ok (module_of m value (Must.first starts ~why:"the checker has worked out `main`"))
       with Diagnostic.Error error -> Error error)
+  | Some (Value { at; _ }) ->
+      Error (Diagnostic.make at "wasm needs `main` written as a function" ~help:"write `main = () -> ..`")
   | _ ->
       let place : place = { file = Must.last c.program.order ~why:"a program has a file"; start = 0; stop = 0 } in
-      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () => { .. }`")
+      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () -> { .. }`")

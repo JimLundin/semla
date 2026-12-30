@@ -1,0 +1,19 @@
+# Says what is wrong in the program that starts in `NAME.fri`.
+# The name comes as a line of input.
+from checked import check
+from input import Line!
+from program import at_path, load
+from terminal import Print!
+
+export main = () -> match go!() {
+    done -> Print!(done)
+    why? -> Print!(why)
+}
+
+go = () -> {
+    from_here = at_path(Line!()?)
+    name = from_here.name
+    all = load!(from_here.folder, name)?
+    checked = check!(all, from_here.folder, name)?
+    "{name}: nothing wrong, {checked.entries.len} pieces of work"
+}

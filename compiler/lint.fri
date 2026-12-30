@@ -1,0 +1,60 @@
+# A mark or an arm is needless only when no checked call uses it.
+from checked import check, shown
+from input import Line!
+from known import Note, Rule
+from program import at_path, load
+from report import Problems, at_place, is_library
+from source import No, Problem, Yes
+from terminal import Print!
+
+export main = () -> match go!() {
+    done -> Print!(done)
+    why? -> Print!(why)
+}
+
+go = () -> {
+    path = at_path(Line!()?)
+    all = load!(path.folder, path.name)?
+    checked = check!(all, path.folder, path.name)?
+    found = needless(checked)
+    if found.len == 0
+        then "{path.name}: lint passed"
+        else shown(all, path.folder, found)
+}
+
+By_rule: (Rule -> Note ?)
+Observations: (String -> By_rule ?)
+
+# Only the final, reachable calls count. Positions identify
+# occurrences within this check, even for identical definitions.
+needless = checked -> {
+    notes = checked.entries.fold(
+        Observations(())
+        (all, _, entry) -> if is_library(entry.work.of.file)
+            then all
+            else entry.notes.fold(all, remember)
+    )
+    notes.fold(Problems(()), (found, _, rules) ->
+        rules.fold(found, report_one)
+    )
+}
+
+# One call that needs the code wins over any number that don't.
+remember = (notes, _, note) -> {
+    key = at_place(note.span)
+    rules = notes(key) or By_rule(())
+    before = rules(note.rule) or note
+    kept = if before.is_needless == No then before else note
+    Observations(notes.put(
+        key
+        By_rule(rules.put(note.rule, kept))
+    ))
+}
+
+report_one = (found, _, note) -> if note.is_needless == Yes
+    then Problems(found.put(found.len, Problem(
+        .span = note.span
+        .says = note.says
+        .help = note.help
+    )))
+    else found

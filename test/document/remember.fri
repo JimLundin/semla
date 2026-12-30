@@ -16,7 +16,7 @@ serve = work -> {
         text -> text
         why? -> why
 
-        Ticket!() -> {
+        Ticket! -> {
             number = Load!(tickets)
             Save!(tickets, number + 1)
             if number == 2 then "no"? else number

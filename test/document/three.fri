@@ -16,8 +16,8 @@ morning = () -> {
 }
 
 fixed = work -> match work!() {
-    text      -> text
-    Ticket!() -> 7
+    text    -> text
+    Ticket! -> 7
 }
 
 read_number = path -> {
@@ -28,7 +28,7 @@ read_number = path -> {
 on_disk = work -> match work!() {
     text -> text
 
-    Ticket!() -> {
+    Ticket! -> {
         number = read_number!("next.txt") or 1
         Write!("next.txt", "{number + 1}") or ()
         number
@@ -40,7 +40,7 @@ in_memory = work -> {
     match work!() {
         text -> text
 
-        Ticket!() -> {
+        Ticket! -> {
             number = Load!(next)
             Save!(next, number + 1)
             number

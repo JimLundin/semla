@@ -437,6 +437,8 @@ and join_general c types =
 (** One type for both, unless they have to stay next to each other. *)
 and two c a b =
   match (a, b) with
+  (* Both functions can be called. Keep both bodies even if their signatures fit. *)
+  | Function x, Function y -> Some (Function (List.sort_uniq compare (x @ y)))
   (* These two fit each other, but only one of them says that it isn't sure. *)
   | Some_number, Int | Int, Some_number -> Some Some_number
   | (Map _ | Total _ | Record _ | Mixed _), _ when a <> b && fits c a b && fits c b a -> by_parts c a b
@@ -453,7 +455,6 @@ and by_parts c a b =
       Some (Map (k, v))
   | Record x, Record y when List.map fst x = List.map fst y ->
       Some (Record (List.map2 (fun (name, a) (_, b) -> (name, join c [ a; b ])) x y))
-  | Function x, Function y -> Some (Function (List.sort_uniq compare (x @ y)))
   | Named (x, a), Named (y, b) when x = y -> Some (Named (x, join_inputs c [ a; b ]))
   | Place a, Place b -> Some (Place (join_input c [ a; b ]))
   | (Mixed _, _ | _, Mixed _) when is_rows a && is_rows b -> rows_together c (rows_of c a) (rows_of c b)

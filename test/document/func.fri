@@ -34,9 +34,9 @@ prices = (
 )
 
 state = (name, count) -> match count {
-    0   -> "no {name}"
-    1   -> "one {name} left"
-    ... -> "{count} {name} left"
+    0    -> "no {name}"
+    1    -> "one {name} left"
+    ...n -> "{n} {name} left"
 }
 
 # cut gives the text before the mark,

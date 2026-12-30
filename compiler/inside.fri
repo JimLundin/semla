@@ -1,0 +1,86 @@
+# What stands inside an expression.
+from source import Maybe, None, Some
+from syntax import Expr
+import syntax
+
+export Names: (String -> () ?)
+
+# All names that stand in an expression.
+export names_in = (e, found) -> match e.it {
+    syntax.Variable(name) -> Names(found.put(name, ()))
+
+    ... -> inside(e).fold(found, (so_far, _, one) ->
+        names_in(one, so_far)
+    )
+}
+
+# The expressions right inside this one.
+export inside = e -> match e.it {
+    syntax.Amount(_)      -> ()
+    syntax.Variable(_)    -> ()
+    syntax.Effect_name(_) -> ()
+
+    syntax.Text(all) ->
+        all.fold(none, (so_far, _, one) -> match one {
+            syntax.Plain(_) -> so_far
+            syntax.Hole(of) -> add(so_far, of.value)
+        })
+
+    syntax.Make(of)      -> maybe(of.holds)
+    syntax.Record(parts) -> parts.fold(none, with_part)
+    syntax.Access(of)    -> (0 = of.value)
+    syntax.Call(of)      -> add(of.args, of.f)
+    syntax.Negate(of)    -> (0 = of)
+    syntax.Calculate(of) -> (0 = of.left, 1 = of.right)
+    syntax.Compare(of)   -> (0 = of.left, 1 = of.right)
+    syntax.Not(of)       -> (0 = of)
+    syntax.And(of)       -> (0 = of.left, 1 = of.right)
+    syntax.Or(of)        -> (0 = of.left, 1 = of.right)
+    syntax.Fits(of)      -> (0 = of.value)
+    syntax.Fail(of)      -> (0 = of)
+    syntax.Pass(of)      -> (0 = of)
+
+    syntax.If(of) -> {
+        no = maybe(of.no)
+        add(add(no, of.test), of.yes)
+    }
+
+    syntax.Match(of) -> {
+        start = Many((0 = of.ask))
+        answers = of.answers.fold(start, with_arm)
+        failures = of.failures.fold(answers, with_arm)
+        of.effects.fold(failures, (so_far, _, one) ->
+            add(so_far, one.arm.body)
+        )
+    }
+
+    syntax.Function(of) -> (0 = of.body)
+
+    syntax.Block(all) ->
+        all.fold(none, (so_far, _, one) -> match one {
+            syntax.Let(of) -> add(so_far, of.value)
+            syntax.Do(of)  -> add(so_far, of)
+        })
+}
+
+export Many: (Int -> Expr ?)
+
+none = Many(())
+
+maybe = e -> match e {
+    Some(one) -> Many((0 = one))
+    None      -> none
+}
+
+with_arm = (so_far, _, arm) -> add(so_far, arm.body)
+
+with_part = (so_far, _, part) -> match part {
+    syntax.Field_is(of) -> add(so_far, of.value)
+
+    syntax.Key_is(of) ->
+        add(add(so_far, of.key), of.value)
+
+    syntax.Spread(of) -> add(so_far, of)
+}
+
+add = (all, one) -> all.put(all.len, one)

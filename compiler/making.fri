@@ -1,0 +1,1252 @@
+# Values that are made: products, maps, and values of a type with
+# a name.
+import calls
+from calls import want
+import fit
+from fit import has_any, is_any, is_never, some_is
+import known
+from known import Here, fault
+import patterns
+import program
+from program import has
+import shown
+from source import Answer, Maybe, No, None, Some, Yes
+from syntax import Expr, Name
+import syntax
+import types
+from types import Items, Literal, Pair, Rows, Type, Types,
+    Union
+
+# --- what stands in the brackets, with its types
+
+export Given: { Parts(Int -> Part ?), Whole_value(Type) }
+
+export Part: {
+    Label_given(
+        .names -> Int -> Name ?
+        .value -> Expr
+        .type  -> Type
+    )
+    # `.literal` is the key if it is written out
+    Key_given(
+        .key      -> Expr
+        .key_type -> Type
+        .literal  -> Maybe(Literal)
+        .value    -> Expr
+        .type     -> Type
+    )
+    Spread_given(.value -> Expr, .type -> Type)
+}
+
+export Partly: (Int -> Part ?)
+
+Spreads: (Int -> Spread ?)
+Spread: (.value -> Expr, .type -> Type)
+Keys: (Int -> Key ?)
+
+Key: (
+    .key      -> Expr
+    .key_type -> Type
+    .literal  -> Maybe(Literal)
+    .value    -> Expr
+    .type     -> Type
+)
+
+keys_of = parts -> parts.fold(Keys(()), (all, _, part) ->
+    match part {
+        Key_given(of) -> Keys(all.put(all.len, Key(...of)))
+        ...           -> all
+    }
+)
+
+# The last one comes first, since it wins.
+spreads_of = parts -> {
+    all = parts.fold(Spreads(()), (so_far, _, part) ->
+        match part {
+            Spread_given(of) -> Spreads(so_far.put(
+                so_far.len
+                Spread(...of)
+            ))
+
+            ... -> so_far
+        }
+    )
+    Spreads(all.fold((), (so_far, at, one) ->
+        so_far.put(all.len - 1 - at, one)
+    ))
+}
+
+# --- without a type in front
+
+# What is written out wins over what stands after `...`, and of
+# two of those the last one does.
+export record = (here, parts) -> {
+    written = parts.fold(Union(()), (all, _, part) ->
+        match part {
+            Label_given(of) -> if of.names.len == 1
+                then with_name(all, of.names, of.type)
+                else all
+
+            ... -> all
+        }
+    )
+    spreads = spreads_of(parts)
+    labels = spreads.fold!(written, (all, _, one) ->
+        match fit.labels_of!(here, one.type) {
+            more -> Union((...more, ...all))
+            ?    -> all
+        }
+    )
+    parts.each!((_, part) -> match part {
+        Label_given(of) -> if of.names.len > 1
+            then deeper!(
+                here
+                labels
+                of.names
+                of.value
+                of.type
+            )
+            else ()
+
+        ... -> ()
+    })
+    keys = keys_of(parts)
+    mixed = spreads.pick!((_, one) ->
+        fit.is_mixed(fit.base!(here, one.type))?
+    )
+    if labels.len > 0 or mixed.len > 0
+        then mixture!(here, labels, keys, spreads)
+        else map_from!(here, keys, spreads)
+}
+
+with_name = (all, names, type) -> match names(0) {
+    name -> Union(all.put(name.name, type))
+    ?    -> all
+}
+
+deeper = (here, labels, names, value, type) ->
+    match names(0) {
+        ? -> ()
+
+        first -> match labels(first.name) {
+            whole ->
+                changed!(here, names, value, whole, type)
+
+            ? -> fault!(
+                here
+                first.span
+                "there is no `{first.name}` to change"
+                ""
+            )
+        }
+    }
+
+# `.address.town = x`, from the type of the address.
+changed = (here, names, value, whole, type) -> {
+    wanted =
+        names.fold!(whole, (so_far, at, name) -> if at == 0
+            then so_far
+            else kept_label!(here, value, so_far, name)
+        )
+    last = match names(names.len - 1) {
+        name -> name.name
+        ?    -> ""
+    }
+    want!(here, value, type, wanted, "`{last}`")
+}
+
+# The type of a label that is kept, for a change further in.
+kept_label = (here, value, type, name) -> {
+    all = fit.parts!(here, type)
+    fit.join!(here, all.change!((_, part) -> if is_any(part)
+        then part
+        else label_in!(here, part, name)
+    ))
+}
+
+label_in = (here, part, name) -> {
+    labels = fit.labels_of!(here, part) or Union(())
+    match labels(name.name) {
+        type -> {
+            calls.tell_private!(here, part, name)
+            type
+        }
+
+        ? -> {
+            text = shown.quoted!(here, part)
+            fault!(
+                here
+                name.span
+                "{text} has no label `{name.name}`"
+                ""
+            )
+            types.never
+        }
+    }
+}
+
+# Labels and keys together.
+mixture = (here, labels, keys, spreads) -> {
+    spreads.each!((_, one) -> can_spread!(here, one))
+    rows = spreads.fold!(Many_rows(()), (all, _, one) ->
+        match fit.rows_of!(here, one.type) {
+            found -> Many_rows(all.put(all.len, found))
+            ?     -> all
+        }
+    )
+    others = rows.fold(Pairs(()), (all, _, one) ->
+        match one.others {
+            Some(pair) -> Pairs(all.put(all.len, pair))
+            None       -> all
+        }
+    )
+    # What a map with any keys holds may take the place of a key
+    # from another one.
+    more = others.change((_, one) -> one.item)
+    spread = rows.fold!(Items(()), (all, _, one) -> {
+        found = one.keys.change!((_, row) -> types.item(
+            row.key
+            fit.join!(here, more.put(-1, row.type))
+        ))
+        Items((...found, ...all))
+    })
+    own = keys.fold(Items(()), (all, _, one) ->
+        Items(types.with_item(
+            all
+            fit.written_key(one.key)
+            one.type
+        ))
+    )
+    types.of_rows(Rows(
+        .labels = labels
+        .keys   = Items((...spread, ...own))
+
+        .others = if others.len == 0
+            then None
+            else Some(Pair(
+                .key = fit.join_general!(
+                    here
+                    others.change((_, one) -> one.key)
+                )
+
+                .item = fit.join_general!(here, more)
+            ))
+    ))
+}
+
+Many_rows: (Int -> Rows ?)
+Pairs: (Int -> Pair ?)
+
+can_spread = (here, one) -> {
+    all = fit.parts!(here, one.type)
+    all.each!((_, part) -> if is_any(part) or is_never(part)
+        then ()
+        else match fit.rows_of!(here, part) {
+            _ -> ()
+
+            ? -> {
+                text = shown.quoted!(here, part)
+                fault!(
+                    here
+                    one.value.span
+                    "only a product or a map can stand after `...`, and this is {text}"
+                    ""
+                )
+            }
+        }
+    )
+}
+
+# The type of a map from its rows and the maps after `...`.
+map_from = (here, keys, spreads) ->
+    match all_written(keys, spreads) {
+        items -> types.written(items)
+        ?     -> open_map!(here, keys, spreads)
+    }
+
+all_written = (keys, spreads) -> {
+    spread = spreads.fold(Items(()), (all, _, one) ->
+        Items((...written_rows(one.type)?, ...all))
+    )?
+    own = keys.fold(Items(()), (all, _, one) ->
+        Items(types.with_item(
+            all
+            literal_key(one)?
+            one.type
+        ))
+    )?
+    Items((...spread, ...own))
+}
+
+literal_key = one -> match one.literal {
+    Some(key) -> key
+
+    None -> match one.key_type.is {
+        types.Only(key) -> key
+        ...             -> ?
+    }
+}
+
+written_rows = type -> match type.is {
+    types.Written(rows) -> rows
+
+    ... -> if type.key == types.nothing.key
+        then Items(())
+        else ?
+}
+
+open_map = (here, keys, spreads) -> {
+    more = spreads.change!((_, one) ->
+        goes_through!(here, one.value, one.type)
+    )
+    own_keys = keys.fold(Union(()), (all, _, one) ->
+        types.with_type(all, one.key_type)
+    )
+    own_items = keys.fold(Union(()), (all, _, one) ->
+        types.with_type(all, one.type)
+    )
+    key = fit.join_general!(
+        here
+        more.fold(own_keys, (all, _, one) ->
+            types.with_type(all, one.key)
+        )
+    )
+    item = fit.join_general!(
+        here
+        more.fold(own_items, (all, _, one) ->
+            types.with_type(all, one.item)
+        )
+    )
+    totals = spreads.pick!((_, one) ->
+        is_total!(here, one.type)?
+    )
+    if is_never(key)
+        then types.nothing
+        else (
+            if totals.len > 0
+                then types.total(key, item)
+                else types.mapping(key, item)
+        )
+}
+
+is_total = (here, type) -> {
+    base = fit.base!(here, type)
+    match base.is {
+        types.Total(_) -> ()
+        ...            -> ?
+    }
+}
+
+# The key and the value of a map.
+goes_through = (here, e, type) -> {
+    all = fit.parts!(here, type)
+    all.each!((_, part) -> if is_any(part) or is_never(part)
+        then ()
+        else match fit.map_of!(here, part) {
+            _ -> ()
+
+            ? -> {
+                text = shown.quoted!(here, part)
+                fault!(
+                    here
+                    e.span
+                    "a map is needed here, but this is {text}"
+                    ""
+                )
+            }
+        }
+    )
+    patterns.items!(here, type)
+}
+
+# --- with a type in front
+
+# `Drink(.name = "tea")`, or `Title("tea")`.
+export of_type = (here, e, whose, given_first) ->
+    match fit.declared_at(here, whose) {
+        ? -> types.never
+
+        declared -> {
+            given = only_own!(here, whose, given_first)
+            inputs = inputs_for!(
+                here
+                whose
+                declared.holds
+                given
+            )
+            whole = types.named(whose, inputs)
+            made = fit.shape!(here, whose, inputs)
+            match unfilled(made) {
+                name -> {
+                    fault!(
+                        here
+                        e.span
+                        "`{whose.name}` can't be made, since nothing fills in `.{name}`"
+                        "a type of your own can, `(...{whose.name}, .{name} = ..)`"
+                    )
+                    types.never
+                }
+
+                ? -> {
+                    made_from!(here, Making(
+                        .e       = e
+                        .name    = whose.name
+                        .whole   = whole
+                        .made    = made
+                        .by_type = Yes
+                        .starts  = started(here, whose)
+                    ), given)
+                    whole
+                }
+            }
+        }
+    }
+
+# `Card(5)`.
+export of_choice = (here, e, whose, name, type, given) -> {
+    inputs = inputs_for!(here, whose, type, given)
+    held = fit.held_with(here, whose, inputs, type)
+    made_from!(here, Making(
+        .e       = e
+        .name    = name
+        .whole   = held
+        .made    = held
+        .by_type = No
+        .starts  = started_in(type)
+    ), given)
+    types.named(whose, inputs)
+}
+
+# `.whole` is the type with its name, and `.made` is what it is
+# made of.
+Making: (
+    .e       -> Expr
+    .name    -> String
+    .whole   -> Type
+    .made    -> Type
+    .by_type -> Answer
+    # the labels that have a value from the start
+    .starts -> Names
+)
+
+# A function that nothing fills in.
+unfilled = made -> match made.is {
+    types.Product(rows) -> {
+        all = rows.labels.pick((_, type) -> match type.is {
+            types.Functions(_) -> ()
+            ...                -> ?
+        })
+        names = all.change((name, _) -> name)
+        names.first?
+    }
+
+    ... -> ?
+}
+
+# In a row that was taken in, `this` may have more than its own
+# type, so `Person(...this, .name = name)` drops the rest.
+only_own = (here, whose, given) -> match given {
+    Whole_value(_) -> given
+
+    Parts(all) ->
+        Parts(all.change!((_, part) -> match part {
+            Spread_given(of) -> match of.value.it {
+                syntax.Variable(name) -> if name == "this"
+                    then smaller!(
+                        here
+                        whose
+                        of.value
+                        of.type
+                    )
+                    else part
+
+                ... -> part
+            }
+
+            ... -> part
+        }))
+}
+
+smaller = (here, whose, value, type) -> {
+    plain = fit.settled!(here, type)
+    same = Spread_given(.value = value, .type = type)
+    match plain.is {
+        types.Named(of) ->
+            match types.whose_key(of.whose) == types.whose_key(whose) {
+                _ -> same
+
+                ? -> {
+                    inputs =
+                        calls.inputs_from!(here, whose, type)
+                    made = fit.shape!(here, whose, inputs)
+                    match converts!(here, type, made) {
+                        _ -> Spread_given(
+                            .value = value
+
+                            .type =
+                                types.named(whose, inputs)
+                        )
+
+                        ? -> same
+                    }
+                }
+            }
+
+        ... -> same
+    }
+}
+
+# What stands for the inputs of a type, from what a value of it is
+# made with.
+inputs_for = (here, whose, holds, given) ->
+    match fit.count_inputs(here, whose) == 0 {
+        _ -> Types(())
+
+        ? -> {
+            declared =
+                fit.declared_at(here, whose)
+                    or program.no_type
+            type = match given {
+                Whole_value(one) -> one
+                Parts(all)       -> shape_of!(here, all)
+            }
+            found = calls.infer!(
+                here
+                declared.inputs
+                (0 = (.type = holds, .of = type))
+            )
+            Types(declared.inputs.change((_, name) ->
+                found(name.name) or types.never
+            ))
+        }
+    }
+
+# What stands after `...` has the label "" if it is no product.
+shape_of = (here, parts) -> {
+    quiet = parts.fold!(Partly(()), (all, _, part) ->
+        match part {
+            Spread_given(of) ->
+                match fit.rows_of!(here, of.type) {
+                    _ -> Partly(all.put(all.len, part))
+
+                    ? ->
+                        Partly(all.put(all.len, Label_given(
+                            .names = (0 =
+                                Name(
+                                    .name = ""
+                                    .span = of.value.span
+                                ))
+
+                            .value = of.value
+                            .type  = of.type
+                        )))
+                }
+
+            Label_given(of) -> if of.names.len > 1
+                then all
+                else Partly(all.put(all.len, part))
+
+            ... -> Partly(all.put(all.len, part))
+        }
+    )
+    record!(here, quiet)
+}
+
+made_from = (here, of, given) -> match given {
+    Whole_value(type) -> whole_made!(here, of, type)
+
+    Parts(all) -> match of.made.is {
+        types.Product(rows) ->
+            typed_parts!(here, of, rows, all)
+
+        types.Mapping(pair) -> typed_parts!(
+            here
+            of
+            Rows(.others = Some(pair), ...types.no_rows)
+            all
+        )
+
+        types.Total(pair) -> {
+            typed_parts!(
+                here
+                of
+                Rows(.others = Some(pair), ...types.no_rows)
+                all
+            )
+            every_key!(here, of, pair, all)
+        }
+
+        ... -> whole_made!(here, of, types.nothing)
+    }
+}
+
+inside_span = of -> match of.e.it {
+    syntax.Make(make) -> match make.holds {
+        Some(inside) -> inside
+        None         -> of.e
+    }
+
+    ... -> of.e
+}
+
+whole_made = (here, of, type) -> match converts!(
+    here
+    type
+    of.made
+) {
+    _ -> ()
+
+    ? -> match is_by_choice!(here, of) {
+        _ -> fault!(
+            here
+            of.e.span
+            "`{of.name}` is one of its choices, so it can't be made by its name"
+            "write the choice itself"
+        )
+
+        ? -> {
+            inside = inside_span(of)
+            want!(
+                here
+                inside
+                type
+                of.made
+                "what `{of.name}` holds"
+            )
+        }
+    }
+}
+
+is_by_choice = (here, of) -> {
+    has_choices!(here, of.made)?
+    (of.by_type == Yes and of.whole.key == of.made.key)?
+}
+
+has_choices = (here, type) -> {
+    base = fit.base!(here, type)
+    match base.is {
+        types.Named(of) -> {
+            all = fit.choices_of(here, of.whose)
+            all.len > 0?
+        }
+
+        ... -> ?
+    }
+}
+
+# Whether a value with a type has all that another one is made of,
+# so that it can lose the rest: `Person(bo)`.
+converts = (here, type, made) -> {
+    plain = fit.settled!(here, type)
+    match plain.is {
+        types.Named(_) -> ()
+        ...            -> ?
+    }
+    given = fit.rows_of!(here, plain)?
+    if given.labels.len == 0 then ? else ()
+    base = fit.base!(here, made)
+    match base.is {
+        types.Product(wanted) -> {
+            wrong = wanted.labels.pick!((name, one) ->
+                not has_label!(
+                    here
+                    plain
+                    given
+                    name
+                    one
+                )?
+            )
+            if wrong.len > 0 then ? else ()
+            keys_fit!(here, given, wanted)?
+        }
+
+        types.Mapping(_) ->
+            fit.fits!(here, only_keys(given), made)?
+
+        types.Total(_) ->
+            fit.fits!(here, only_keys(given), made)?
+
+        ... -> fit.fits!(here, given.labels("")?, made)?
+    }
+}
+
+only_keys = rows ->
+    types.of_rows(Rows(.labels = Union(()), ...rows))
+
+keys_fit = (here, given, wanted) -> {
+    all = only_keys(wanted)
+    if all.key == types.nothing.key
+        then ()
+        else fit.fits!(here, only_keys(given), all)?
+}
+
+has_label = (here, plain, given, name, wanted) ->
+    match given.labels(name) {
+        type -> fit.fits!(here, type, wanted)?
+
+        ? -> {
+            fill = fit.fill_of!(here, plain, name)?
+            found = calls.filled!(here, fill, plain)
+            if found.fails.len > 0 then ? else ()
+            fit.fits!(here, found.gives, wanted)?
+        }
+    }
+
+# A map with a value for every choice names all of them, or takes
+# the rest from another one.
+every_key = (here, of, pair, parts) -> {
+    wanted = match fit.all_values(here, pair.key) {
+        all -> all.fold(Items(()), (so_far, _, one) ->
+            Items(types.with_item(so_far, one, pair.item))
+        )
+
+        ? -> Items(())
+    }
+    given =
+        parts.fold(Items(()), (all, _, part) -> match part {
+            Key_given(key) -> match key.literal {
+                Some(one) ->
+                    Items(types.with_item(all, one, key.type))
+
+                None -> all
+            }
+
+            Spread_given(one) ->
+                match written_rows(one.type) {
+                    rows -> Items((...all, ...rows))
+                    ?    -> all
+                }
+
+            ... -> all
+        })
+    whole = parts.pick!((_, part) -> match part {
+        Spread_given(one) -> is_total!(here, one.type)?
+        ...               -> ?
+    })
+    left = wanted.pick((key, _) -> not has(given, key)?)
+    match whole.len > 0 or left.len == 0 {
+        _ -> ()
+
+        ? -> {
+            names = left.change((_, one) ->
+                "`{shown.literal(one.key)}`"
+            )
+            inside = inside_span(of)
+            fault!(
+                here
+                inside.span
+                "`{of.name}` needs {all_of(names)}"
+                "it has a value for every key"
+            )
+        }
+    }
+}
+
+all_of = texts -> texts.join(" and ")
+
+# What the parts of a value have given so far.
+Done: (
+    .labels   -> Names
+    .keys     -> Names
+    .is_whole -> Answer
+)
+Names: (String -> () ?)
+
+nothing_done = Done(
+    .labels   = Names(())
+    .keys     = Names(())
+    .is_whole = No
+)
+
+typed_parts = (here, of, rows, parts) -> {
+    replaced =
+        parts.fold(Names(()), (all, _, part) -> match part {
+            Label_given(one) -> if one.names.len == 1
+                then match one.names(0) {
+                    name -> Names(all.put(name.name, ()))
+                    ?    -> all
+                }
+                else all
+
+            ... -> all
+        })
+    done = parts.fold!(nothing_done, (so_far, _, part) ->
+        match part {
+            Label_given(one) ->
+                given_label!(here, of, rows, so_far, one)
+
+            Key_given(one) ->
+                given_key!(here, of, rows, so_far, one)
+
+            Spread_given(one) -> given_spread!(
+                here
+                of
+                rows
+                so_far
+                replaced
+                one
+            )
+        }
+    )
+    if done.is_whole == Yes
+        then ()
+        else tell_missing!(here, of, rows, done)
+}
+
+tell_missing = (here, of, rows, done) -> {
+    labels = rows.labels.pick((name, _) ->
+        (not has(done.labels, name)
+            and not has(of.starts, name))?
+    )
+    keys =
+        rows.keys.pick((key, _) -> not has(done.keys, key)?)
+    start = labels.fold(Texts(()), (all, name, _) ->
+        Texts(all.put(all.len, if name == ""
+            then "`...` with what it is"
+            else "`{name}`"))
+    )
+    names = keys.fold(start, (all, _, one) ->
+        Texts(all.put(
+            all.len
+            "`{shown.literal(one.key)}`"
+        ))
+    )
+    if names.len == 0
+        then ()
+        else fault!(
+            here
+            of.e.span
+            "`{of.name}` needs {all_of(names)}"
+            ""
+        )
+}
+
+Texts: (Int -> String ?)
+
+# The labels of a type that have a value from the start.
+started = (here, whose) -> match fit.made_at(here, whose) {
+    ? -> Names(())
+
+    made -> made.labels.fold(Names(()), (all, name, kept) ->
+        with_start(all, name, kept.label)
+    )
+}
+
+# The same for what a choice holds.
+started_in = type -> match type.is {
+    syntax.Product(labels) -> starts_of(labels)
+    syntax.Rows(rows)      -> starts_of(rows.labels)
+    ...                    -> Names(())
+}
+
+starts_of = labels ->
+    labels.fold(Names(()), (all, _, label) -> {
+        name = label.name
+        with_start(all, name.name, label)
+    })
+
+with_start = (all, name, label) -> match label.default {
+    Some(_) -> Names(all.put(name, ()))
+    None    -> all
+}
+
+with_label = (done, name) ->
+    Done(
+        .labels = Names(done.labels.put(name, ()))
+        ...done
+    )
+
+given_label = (here, of, rows, done, one) ->
+    match one.names(0) {
+        ? -> done
+
+        first -> match rows.labels(first.name) {
+            ? -> {
+                wrong_label!(here, of, first)
+                done
+            }
+
+            wanted -> match one.names.len == 1 {
+                _ -> {
+                    want!(
+                        here
+                        one.value
+                        one.type
+                        wanted
+                        "`{first.name}`"
+                    )
+                    with_label(done, first.name)
+                }
+
+                ? -> {
+                    changed!(
+                        here
+                        one.names
+                        one.value
+                        wanted
+                        one.type
+                    )
+                    done
+                }
+            }
+        }
+    }
+
+wrong_label = (here, of, name) ->
+    match fit.fill_of!(here, of.whole, name.name) {
+        _ -> fault!(
+            here
+            name.span
+            "`{of.name}` fills in `.{name.name}` itself, so it can't be given"
+            ""
+        )
+
+        ? -> fault!(
+            here
+            name.span
+            "`{of.name}` has no label `{name.name}`"
+            ""
+        )
+    }
+
+no_key =
+    (here, of, rows, span, text) -> if rows.keys.len == 0
+        then fault!(
+            here
+            span
+            "`{of.name}` has only labels, and no keys"
+            ""
+        )
+        else fault!(
+            here
+            span
+            "`{of.name}` has no key {text}"
+            ""
+        )
+
+given_key = (here, of, rows, done, one) ->
+    match one.literal {
+        Some(key) ->
+            one_row!(
+                here
+                of
+                rows
+                done
+                one.key
+                one.value
+                key
+                one.type
+            )
+
+        None -> {
+            match rows.others {
+                Some(pair) -> {
+                    want!(
+                        here
+                        one.key
+                        one.key_type
+                        pair.key
+                        "the key"
+                    )
+                    want!(
+                        here
+                        one.value
+                        one.type
+                        pair.item
+                        "the value"
+                    )
+                }
+
+                None ->
+                    no_key!(
+                        here
+                        of
+                        rows
+                        one.key.span
+                        "like this one"
+                    )
+            }
+            done
+        }
+    }
+
+one_row =
+    (here, of, rows, done, at_key, at_value, key, type) -> {
+        text = types.literal_key(key)
+        match rows.keys(text) {
+            wanted -> {
+                want!(
+                    here
+                    at_value
+                    type
+                    wanted.type
+                    "`{shown.literal(key)}`"
+                )
+                Done(
+                    .keys = Names(done.keys.put(text, ()))
+                    ...done
+                )
+            }
+
+            ? -> {
+                match rows.others {
+                    Some(pair) -> {
+                        want!(
+                            here
+                            at_key
+                            types.only(key)
+                            pair.key
+                            "the key"
+                        )
+                        want!(
+                            here
+                            at_value
+                            type
+                            pair.item
+                            "the value"
+                        )
+                    }
+
+                    None -> no_key!(
+                        here
+                        of
+                        rows
+                        at_key.span
+                        "`{shown.literal(key)}`"
+                    )
+                }
+                done
+            }
+        }
+    }
+
+whole_done = done -> Done(.is_whole = Yes, ...done)
+
+is_same = (a, b) -> a.key == b.key?
+
+is_same_type = (of, plain) -> if is_any(plain)
+    or is_never(plain)
+    or is_same(plain, of.whole)
+    or is_same(plain, of.made)
+    then ()
+    else match plain.is {
+        types.Named(a) -> match of.whole.is {
+            types.Named(b) -> types.whose_key(a.whose)
+                == types.whose_key(b.whose)?
+
+            ... -> ?
+        }
+
+        ... -> ?
+    }
+
+given_spread = (here, of, rows, done, replaced, one) -> {
+    plain = fit.settled!(here, one.type)
+    if is_same_type(of, plain)
+        then whole_done(done)
+        else match fit.labels_of!(here, plain) {
+            labels -> if rows.labels.len > 0
+                then spread_labels!(
+                    here
+                    of
+                    rows
+                    done
+                    replaced
+                    one
+                    plain
+                    labels
+                )
+                else spread_map!(
+                    here
+                    of
+                    rows
+                    done
+                    one
+                    plain
+                )
+
+            ? -> spread_map!(
+                here
+                of
+                rows
+                done
+                one
+                plain
+            )
+        }
+}
+
+spread_labels = (
+    here
+    of
+    rows
+    done
+    replaced
+    one
+    plain
+    labels
+) -> {
+    more = match fit.rows_of!(here, plain) {
+        found -> spread_rows!(
+            here
+            of
+            rows
+            done
+            one.value
+            found
+        )
+
+        ? -> done
+    }
+    labels.each!((name, type) -> match rows.labels(name) {
+        ? -> if name == ""
+            then fault!(
+                here
+                one.value.span
+                "`{of.name}` is nothing else than its labels"
+                ""
+            )
+            else fault!(
+                here
+                one.value.span
+                "`{of.name}` has no label `{name}`"
+                ""
+            )
+
+        wanted -> if has(replaced, name)
+            then ()
+            else want!(
+                here
+                one.value
+                type
+                wanted
+                if name == ""
+                    then "what stands after `...`"
+                    else "`{name}`"
+            )
+    })
+    labels.fold(more, (so_far, name, _) ->
+        with_label(so_far, name)
+    )
+}
+
+spread_map = (here, of, rows, done, one, plain) -> {
+    is_map = match fit.map_of!(here, plain) {
+        _ -> Yes
+        ? -> No
+    }
+    if is_map == Yes and rows.labels.len + rows.keys.len > 0
+        then match fit.rows_of!(here, one.type) {
+            found ->
+                spread_rows!(
+                    here
+                    of
+                    rows
+                    done
+                    one.value
+                    found
+                )
+
+            ? -> done
+        }
+        else (
+            if is_map == No and has(rows.labels, "")
+                then spread_core!(here, rows, done, one)
+                else match rows.others {
+                    Some(pair) -> {
+                        own = goes_through!(
+                            here
+                            one.value
+                            plain
+                        )
+                        want!(
+                            here
+                            one.value
+                            own.key
+                            pair.key
+                            "the key"
+                        )
+                        want!(
+                            here
+                            one.value
+                            own.item
+                            pair.item
+                            "each value"
+                        )
+                        done
+                    }
+
+                    None -> {
+                        whole =
+                            shown.quoted!(here, of.whole)
+                        text = shown.quoted!(here, plain)
+                        fault!(
+                            here
+                            one.value.span
+                            "only another {whole} fits here, and this is {text}"
+                            ""
+                        )
+                        whole_done(done)
+                    }
+                }
+        )
+}
+
+spread_core = (here, rows, done, one) -> {
+    want!(
+        here
+        one.value
+        one.type
+        rows.labels("") or types.any
+        "what stands after `...`"
+    )
+    with_label(done, "")
+}
+
+# The keys of a value after `...`, where a type with keys of its
+# own is made.
+spread_rows = (here, of, rows, done, value, found) -> {
+    more =
+        found.keys.fold!(done, (so_far, _, row) -> one_row!(
+            here
+            of
+            rows
+            so_far
+            value
+            value
+            row.key
+            row.type
+        ))
+    match found.others {
+        None -> ()
+
+        Some(own) -> match rows.others {
+            Some(pair) -> {
+                want!(
+                    here
+                    value
+                    own.key
+                    pair.key
+                    "the key"
+                )
+                want!(
+                    here
+                    value
+                    own.item
+                    pair.item
+                    "each value"
+                )
+            }
+
+            None -> if is_never(fit.settled!(here, own.key))
+                then ()
+                else fault!(
+                    here
+                    value.span
+                    "this can have any key, and the type only has those that it names"
+                    ""
+                )
+        }
+    }
+    more
+}

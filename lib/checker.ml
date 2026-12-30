@@ -1816,7 +1816,9 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
   let lines_of (arm : arm) : Cover.line list =
     if arm.choices = [] then [ List.map (fun _ -> None) types ] else List.map (List.map Option.some) arm.choices
   in
-  let lines = List.concat_map lines_of all in
+  let with_lines = List.map (fun arm -> (arm, lines_of arm)) all in
+  let lines = List.concat_map snd with_lines in
+  let ordinary = lazy (List.concat_map (fun (arm, lines) -> if arm.is_rest then [] else lines) with_lines) in
   let takes_rest = List.exists (List.for_all Cover.is_all) lines in
   (* An input that is only compared with what is written out can't be anything else. *)
   let only_written at t =
@@ -1834,16 +1836,17 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
     | _ -> ()
   in
   List.iteri only_written types;
+  let look =
+    if is_failure then `Failures else if List.exists (fun arm -> arm.is_rest) all then `All_but_rest else `All
+  in
   let learn at t =
     let column = List.filter_map (fun line -> Must.at line at ~why:"every line takes as many") lines in
-    let others =
-      Patterns.look_at c column t (if takes_rest then `All_but_rest else if is_failure then `Failures else `All)
-    in
+    let others = Patterns.look_at c column t look in
     if others = [] then t else joined (List.filter (fun part -> not (List.mem part others)) (parts c t))
   in
-  covered c place ~is_failure ~is_input (List.map (fun arm -> (arm, lines_of arm)) all) (List.mapi learn types);
+  covered c place ~is_failure ~is_input with_lines ordinary (List.mapi learn types);
   let one (arm : arm) =
-    let bind_all patterns =
+    let bind_all types patterns =
       let one (env, fits) (pattern, t) =
         let env, fits' = Patterns.bind c env pattern t ~sent:whole in
         (env, fits && fits')
@@ -1856,9 +1859,17 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
         (fun _ (a : slot) (b : slot) -> Some { a with ty = (if a.ty = b.ty then a.ty else join c [ a.ty; b.ty ]) })
         a b
     in
-    let bound = if arm.choices = [] then [ env ] else List.filter_map bind_all arm.choices in
-    (* For failures, {!covered} says it, since it knows which choices of a type are left. *)
-    if not is_failure then needless c arm.at (bound = []) "nothing that comes here fits this arm";
+    let bound =
+      match (arm.choices, types) with
+      | [], _ -> [ env ]
+      | choices, [ t ] when arm.is_rest -> (
+          match Cover.left c (Lazy.force ordinary) t with
+          | Never -> []
+          | left -> List.filter_map (bind_all [ left ]) choices)
+      | choices, _ -> List.filter_map (bind_all types) choices
+    in
+    (* For failures and remainders, {!covered} knows which choices are left. *)
+    if (not is_failure) && not arm.is_rest then needless c arm.at (bound = []) "nothing that comes here fits this arm";
     match bound with
     (* No part of the type fits this arm, so it doesn't matter for this call. *)
     | [] -> None
@@ -1871,7 +1882,7 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
   let gives, left = List.split (List.filter_map one all) in
   (join c gives, union_all left)
 
-and covered c place ~is_failure ~is_input all types =
+and covered c place ~is_failure ~is_input all ordinary types =
   let lines = List.concat_map snd all in
   (match Cover.missing c lines types with
   | Some missing when is_input ->
@@ -1887,14 +1898,12 @@ and covered c place ~is_failure ~is_input all types =
       let takes_some line = Cover.both_take c line line types in
       if is_failure then
         needless c arm.at (own <> [] && not (List.exists takes_some own)) "nothing that comes here fits this arm";
-      if arm.choices <> [] then (
+      if not arm.is_rest then (
         if List.exists overlap own then fault_ c arm.at "this arm takes a value that another arm takes too";
         before @ own)
       else
-        let others = List.concat_map (fun ((other : arm), lines) -> if other.choices = [] then [] else lines) all in
-        let is_second =
-          List.exists (fun ((other : arm), _) -> other.choices = [] && other.at.start < arm.at.start) all
-        in
+        let others = Lazy.force ordinary in
+        let is_second = List.exists (fun ((other : arm), _) -> other.is_rest && other.at.start < arm.at.start) all in
         if is_second then fault_ c arm.at "this arm takes a value that another arm takes too";
         needless c arm.at
           (others <> [] && Cover.missing c others types = None)

@@ -15,8 +15,8 @@ morning = () -> {
 }
 
 fixed = work -> match work!() {
-    text      -> text
-    Ticket!() -> 7
+    text    -> text
+    Ticket! -> 7
 }
 
 in_memory = work -> {
@@ -24,7 +24,7 @@ in_memory = work -> {
     match work!() {
         text -> text
 
-        Ticket!() -> {
+        Ticket! -> {
             number = Load!(next)
             Save!(next, number + 1)
             number

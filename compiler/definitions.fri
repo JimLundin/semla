@@ -1,0 +1,246 @@
+# A rooted graph for a small part of the language. Node 0 is
+# the selected definition. A Reference points to another node,
+# a Local to a binding in this body, counted from the outside.
+from memory import Load!, New!, Place, Save!
+import program
+from source import No, None, Some
+import syntax
+
+export Graph: (Int -> Term ?)
+
+export Term: {
+    Local(Int)
+    Reference(Int)
+    Amount(String)
+    Text(String)
+    Nothing
+    Function(.arity -> Int, .body -> Term)
+    Bind(.value -> Term, .body -> Term)
+    Call(.f -> Term, .args -> Int -> Term ?)
+    Negate(Term)
+    Calculate(
+        .sign  -> syntax.Operator
+        .left  -> Term
+        .right -> Term
+    )
+    Compare(
+        .sign  -> syntax.Comparison
+        .left  -> Term
+        .right -> Term
+    )
+    If(.test -> Term, .yes -> Term, .no -> Term)
+}
+
+# Only the import from source needs names. Number a target
+# when first mentioned, before following any of its edges.
+Location: (.file -> String, .name -> String)
+
+Index: (
+    .numbers -> String -> Int ?
+    .order   -> Int -> Location ?
+)
+
+key = where -> "{where.file} {where.name}"
+
+export graph = (all, file, name) -> {
+    root = Location(.file = file, .name = name)
+    index = New!(Index(
+        .numbers = ().put(key(root), 0)
+        .order   = (0 = root)
+    ))
+    read!(all, index, Graph(()))?
+}
+
+read = (all, index, found) -> {
+    at = found.len
+    match Load!(index).order(at) {
+        ? -> found
+
+        where -> {
+            file = all.files(where.file)
+                or "missing namespace"?
+            value = file.values(where.name)
+                or "no definition called `{where.name}`"?
+            scope = Scope(
+                .program = all
+                .file    = file
+                .index   = index
+                .locals  = ()
+                .depth   = 0
+            )
+            body = term!(scope, value)?
+            read!(all, index, Graph(found.put(at, body)))?
+        }
+    }
+}
+
+reference = (index, of) -> {
+    where = Location(.file = of.file, .name = of.name)
+    before = Load!(index)
+    match before.numbers(key(where)) {
+        at -> Reference(at)
+
+        ? -> {
+            at = before.order.len
+            Save!(index, Index(
+                .numbers =
+                    before.numbers.put(key(where), at)
+
+                .order = before.order.put(at, where)
+            ))
+            Reference(at)
+        }
+    }
+}
+
+Scope: (
+    .program -> program.Program
+    .file    -> program.File
+    .index   -> Place(Index)
+    .locals  -> String -> Int ?
+    .depth   -> Int
+)
+
+bind = (scope, pattern) -> {
+    locals = match pattern.takes {
+        syntax.Any -> scope.locals
+
+        syntax.Named_as(one) ->
+            scope.locals.put(one.name, scope.depth)
+
+        ... -> unsupported("a pattern")?
+    }
+    Scope(
+        .locals = locals
+        .depth  = scope.depth + 1
+        ...scope
+    )
+}
+
+# A local can hide an import. A label needs type information
+# to resolve, so don't guess what it refers to.
+qualified = (scope, of) -> match of.value.it {
+    syntax.Variable(name) -> {
+        if program.has(scope.locals, name) then ?
+        path = syntax.Path(
+            .file = Some(syntax.Name(
+                .name = name
+                .span = of.value.span
+            ))
+
+            .name = of.name
+        )
+        program.meaning_of(scope.program, scope.file, path)?
+    }
+
+    ... -> ?
+}
+
+target = (scope, meaning) -> match meaning {
+    program.A_value(of) -> reference!(scope.index, of)
+    ...                 -> unsupported("this reference")?
+}
+
+term = (scope, e) -> match e.it {
+    syntax.Amount(n) -> Amount(n)
+
+    syntax.Text(words) -> {
+        text = words.fold("", (before, _, piece) ->
+            match piece {
+                syntax.Plain(one) -> "{before}{one}"
+
+                syntax.Hole(_) ->
+                    unsupported("interpolation")?
+            }
+        )?
+        Text(text)
+    }
+
+    syntax.Record(parts) -> if parts.len == 0
+        then Nothing
+        else unsupported("a record")?
+
+    syntax.Variable(name) -> match scope.locals(name) {
+        at -> Local(at)
+
+        ? -> match scope.file.names(name) {
+            found -> target!(scope, found)?
+            ?     -> unsupported("a built-in")?
+        }
+    }
+
+    syntax.Access(of) -> match qualified(scope, of) {
+        found -> target!(scope, found)?
+        ?     -> unsupported("a label")?
+    }
+
+    syntax.Function(f) -> {
+        inside = f.takes.fold(scope, (before, _, one) ->
+            bind(before, one)?
+        )?
+        Function(
+            .arity = f.takes.len
+            .body  = term!(inside, f.body)?
+        )
+    }
+
+    syntax.Block(steps) -> block!(scope, steps, 0)?
+
+    syntax.Call(call) -> match call.reaches {
+        No -> {
+            f = term!(scope, call.f)?
+            args = call.args.change!((_, one) ->
+                term!(scope, one)?
+            )?
+            Call(.f = f, .args = args)
+        }
+
+        ... -> unsupported("an effectful call")?
+    }
+
+    syntax.Negate(one) -> Negate(term!(scope, one)?)
+
+    syntax.Calculate(of) -> Calculate(
+        .sign  = of.sign
+        .left  = term!(scope, of.left)?
+        .right = term!(scope, of.right)?
+    )
+
+    syntax.Compare(of) -> Compare(
+        .sign  = of.sign
+        .left  = term!(scope, of.left)?
+        .right = term!(scope, of.right)?
+    )
+
+    syntax.If(of) -> match of.no {
+        Some(no) -> If(
+            .test = term!(scope, of.test)?
+            .yes  = term!(scope, of.yes)?
+            .no   = term!(scope, no)?
+        )
+
+        None -> unsupported("an if without else")?
+    }
+
+    ... -> unsupported("this expression")?
+}
+
+block = (scope, steps, at) -> match steps(at) {
+    syntax.Let(one) -> {
+        value = term!(scope, one.value)?
+        inside = bind(scope, one.pattern)?
+        Bind(
+            .value = value
+            .body  = block!(inside, steps, at + 1)?
+        )
+    }
+
+    syntax.Do(one) -> if at == steps.len - 1
+        then term!(scope, one)?
+        else unsupported("a statement")?
+
+    ? -> Nothing
+}
+
+unsupported = what ->
+    "no definition identity yet for {what}"?

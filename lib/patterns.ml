@@ -71,7 +71,18 @@ let look_at c (patterns : pattern list) t look =
     List.iter learn all;
     let fits_none part = not (part = Never || is_open part || List.exists (is_for c part) typed) in
     let others = List.filter fits_none (parts c t) in
-    if look = `Failures || (look = `Some && List.length others < List.length all) then []
+    (* A literal or choice can be tested on a different type. Looking up a field or key requires that shape. *)
+    let can_test (p : pattern) =
+      match p.takes with
+      | Is_number _ | Is_text _ -> true
+      | Choice_is (path, _) -> ( match Program.find c.program path with Some (Choice _) -> true | _ -> false)
+      | _ -> false
+    in
+    if
+      look = `Failures
+      || (look = `All_but_rest && List.length others < List.length all && List.for_all can_test typed)
+      || (look = `Some && List.length others < List.length all)
+    then []
     else (
       List.iter
         (fun part ->

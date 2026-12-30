@@ -487,3 +487,27 @@ Long: (
     "tea"     -> Int
     ...String -> Int ?
 )
+
+--- collecting and spreading the remainder
+change=words->match words{
+ (0="say",... rest)->(0="tell",... rest)
+ ... other->other
+}
+>>>
+change = words -> match words {
+    (0 = "say", ...rest) -> (0 = "tell", ...rest)
+    ...other             -> other
+}
+
+--- only the effect call needs empty parentheses
+f=()->match Ask!(){Ask!()->10}
+g=()->match input.Line!(){
+  input.Line ! ->"yes"
+  Tell ! (msg)->Print!(msg)
+}
+>>>
+f = () -> match Ask!() { Ask! -> 10 }
+g = () -> match input.Line!() {
+    input.Line! -> "yes"
+    Tell!(msg)  -> Print!(msg)
+}

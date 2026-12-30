@@ -197,7 +197,7 @@ full_section = (id, before, parts) -> {
     octet(id).add(count(all.len)).add(all)
 }
 
-export file = (state, main) -> {
+export file = state -> {
     signatures = state.order.change((_, symbol) ->
         match state.funcs(symbol) {
             func -> count(shape_at(state, signature(func)))
@@ -248,7 +248,7 @@ export file = (state, main) -> {
         4 = section(13, no_bytes, tags(state))
         5 = section(14, octet(0), texts)
         6 = section(6, no_bytes, globals)
-        7 = section(7, no_bytes, exports(state, main))
+        7 = section(7, no_bytes, exports(state, state.main))
 
         8 = section(9, no_bytes, if values.len == 0
             then ()

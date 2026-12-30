@@ -6,11 +6,13 @@
 #
 # `host/itself.sh` makes the compiler. It needs the same Node.
 
-set -u
+set -eu
 compiler=$(realpath "$1")
 cd "$(dirname "$0")/.."
 root=$PWD
-run="timeout 60 ${NODE:-node} --stack-size=30000 --wasm-wasmfx --wasm-stringref $root/host/run.mjs"
+run() {
+  timeout 60 "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
+}
 work=$(mktemp -d)
 cp test/wasm/*.fri examples/priced.fri examples/*.txt "$work"
 for name in calc lits main ors points sides solve sticks stock tasks words; do
@@ -30,15 +32,17 @@ wrong=0
 for file in *.fri; do
   grep -q "^export main" "$file" || continue
   name=${file%.fri}
-  "$root/_build/default/bin/main.exe" run "$file" >want 2>&1
-  echo "$name" | $run "$compiler" >made 2>&1
-  $run "$name.wasm" >got 2>&1
-  if cmp -s want got; then
+  if "$root/_build/default/bin/main.exe" run "$file" >"$name.want" 2>&1 &&
+    echo "$name" | run "$compiler" >"$name.made" 2>&1 &&
+    test -s "$name.wasm" &&
+    run "$name.wasm" >"$name.got" 2>&1 &&
+    diff -u "$name.want" "$name.got"; then
     right=$((right + 1))
   else
     wrong=$((wrong + 1))
-    echo "$name differs, see $work"
+    echo "$name failed or differs, see $work"
   fi
 done
 echo "$right the same, $wrong not"
-test "$wrong" = 0
+test "$right" -gt 0 && test "$wrong" = 0 || exit 1
+rm -rf "$work"

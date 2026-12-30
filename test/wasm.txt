@@ -40,6 +40,9 @@
 --- wasm/mixed.fri
 2207 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
+--- wasm/remainder.fri
+3023 bytes, garbage collection, tail calls, texts
+
 --- wasm/shapes.fri
 1198 bytes, garbage collection, tail calls, texts
 
@@ -52,7 +55,7 @@ error: this file has no `main`
   |
 1 | export double = n -> n * 2
   | ^
-  = help: a program starts with `export main = () => { .. }`
+  = help: a program starts with `export main = () -> { .. }`
 
 --- wasm/writer.fri
 4353 bytes, garbage collection, tail calls, texts
@@ -73,7 +76,7 @@ error: this file has no `main`
   |
 1 | # Anything that can be sold.
   | ^
-  = help: a program starts with `export main = () => { .. }`
+  = help: a program starts with `export main = () -> { .. }`
 
 --- programs/patterns.fri
 error: `:?` can't become wasm yet

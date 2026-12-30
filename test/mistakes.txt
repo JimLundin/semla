@@ -481,6 +481,20 @@ main = () -> Print!("{"a"}")
 >>>
 1: this `{` is never closed
 
+--- the host calls main and tests without arguments
+main = n -> n + 1
+test_price = "tea"
+test_more = main
+>>>
+1: `main` has to be a function that takes no input
+2: `test_price` has to be a function that takes no input
+3: `test_more` has to be a function that takes no input
+
+--- a value that names a function without arguments
+hello = () -> Print!("hello")
+main = hello
+>>>
+
 --- main fails
 main = () -> {
     n = "a".to_int?
@@ -1792,14 +1806,14 @@ main = () -> f(())
 >>>
 2: patterns for the first row of a map are on pause
 
---- an arm that may overlap others is on pause
+--- a remainder cannot filter the input again
 f = n -> match n {
-    1 -> 0
-    ...x -> x
+    Status(404) -> 0
+    ...Status(code) -> code
 }
 main = () -> f(1)
 >>>
-3: arms that start with `...` and a pattern are on pause
+3: only a name can follow `...` in a value arm
 
 --- an arm for a failure that may overlap others is on pause
 f = n -> match g(n) {
@@ -1808,7 +1822,7 @@ f = n -> match g(n) {
 }
 main = () -> f(1)
 >>>
-3: arms that start with `...` and a pattern are on pause
+3: only a name can follow `...` in a value arm
 
 --- what is left, beside other patterns in one arm
 f = n -> match n { 1 | ... -> 0 }
@@ -1825,3 +1839,80 @@ f = n -> match n {
 main = () -> f(1)
 >>>
 4: this arm takes a value that another arm takes too
+
+--- named remainder with another alternative
+f = n -> match n { ...x | 1 -> x }
+main = () -> f(2)
+>>>
+1: a `...` that takes what is left stands alone in its arm
+
+--- named remainder after another alternative
+f = n -> match n { 1 | ...x -> x }
+main = () -> f(2)
+>>>
+1: a `...` that takes what is left stands alone in its arm
+
+--- one remainder with a name and another without
+f = n -> match n { ...x -> x, ... -> 0 }
+main = () -> f(2)
+>>>
+1: this arm takes a value that another arm takes too
+
+--- two named remainders
+f = n -> match n { ...x -> x, ...y -> y }
+main = () -> f(2)
+>>>
+1: this arm takes a value that another arm takes too
+
+--- an ordinary name still overlaps
+f = n -> match n { 1 -> 0, x -> x }
+main = () -> f(1)
+>>>
+1: this arm takes a value that another arm takes too
+
+--- the name belongs only to the remainder
+f = n -> match n { 0 -> x, ...x -> x }
+main = () -> f(2)
+>>>
+1: there is nothing called `x` here
+
+--- the remainder uses the same binding rules as other patterns
+f = n -> match n { 0 -> 0, ...n -> n }
+main = () -> f(2)
+>>>
+1: `n` already has a value here
+
+--- a remainder with no value left
+Light: { Red, Green }
+f = light -> match light { Red -> 1, Green -> 2, ...x -> x }
+main = () -> f(Red)
+>>>
+2: the other arms leave nothing for `...`
+
+--- the type of a named remainder is checked
+f = text -> match text { "" -> 0, ...x -> x + 1 }
+main = () -> f("tea")
+>>>
+1: each side of `+` has to be `Number`, but this is `String`
+
+--- every function returned by the arms must accept the argument
+choose = text -> match text {
+    "add" -> n -> n + 1
+    ...other -> _ -> other
+}
+export main = () -> Print!(choose("add")("bad"))
+>>>
+2: each side of `+` has to be `Number`, but this is `String`
+   5: because of this call
+
+--- a bare effect arm has no inputs
+Ask!: Int -> Int
+export main = () -> match Ask!(1) { Ask! -> 10 }
+>>>
+2: `Ask` sends 1 value, but this takes 0 values
+
+--- a bare effect in an expression does not call it
+Ask!: () -> Int
+export main = () -> Ask!
+>>>
+2: an effect is always asked

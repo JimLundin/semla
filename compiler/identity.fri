@@ -1,0 +1,61 @@
+# Show the resolved graph of one definition before checking
+# any calls. No name or source position goes into the result.
+from checked import check_names
+import definitions
+from input import Line!
+from program import at_path, load
+from show_tree import comparison, operator, quoted
+from terminal import Print!
+
+export main = () -> match go!() {
+    result -> Print!(result)
+    why?   -> Print!(why)
+}
+
+go = () -> {
+    path = at_path(Line!()?)
+    name = Line!() or "main"
+    all = load!(path.folder, path.name)?
+    check_names(all, path.folder)?
+    graph = match definitions.graph!(all, path.name, name) {
+        nodes -> nodes
+        why?  -> "error: {why}"?
+    }
+    nodes = graph.change((at, body) ->
+        "@{at} = {show(body)}"
+    )
+    lines = nodes.join("\n")
+    "rostfri-terms-v1\n{lines}"
+}
+
+show = term -> match term {
+    definitions.Local(at)     -> "${at}"
+    definitions.Reference(at) -> "@{at}"
+    definitions.Amount(n)     -> n
+    definitions.Text(value)   -> quoted(value)
+    definitions.Nothing       -> "()"
+
+    definitions.Function(f) ->
+        "(fn {f.arity} {show(f.body)})"
+
+    definitions.Bind(one) ->
+        "(let {show(one.value)} {show(one.body)})"
+
+    definitions.Call(one) -> {
+        args = one.args.fold("", (s, _, arg) ->
+            "{s} {show(arg)}"
+        )
+        "(call {show(one.f)}{args})"
+    }
+
+    definitions.Negate(one) -> "(negate {show(one)})"
+
+    definitions.Calculate(one) ->
+        "({operator(one.sign)} {show(one.left)} {show(one.right)})"
+
+    definitions.Compare(one) ->
+        "({comparison(one.sign)} {show(one.left)} {show(one.right)})"
+
+    definitions.If(one) ->
+        "(if {show(one.test)} {show(one.yes)} {show(one.no)})"
+}

@@ -1,0 +1,199 @@
+#!/bin/sh
+# Checks the compiler made by host/itself.sh, including programs it must refuse.
+#
+#     NODE=node host/checking.sh DIRECTORY
+
+set -eu
+out=$(realpath "$1")
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ln -s "$root/compiler/library" "$work/library"
+cd "$work"
+
+run() {
+  echo "$2" | "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
+}
+
+# Errors are printed by the program. A successful Node exit alone says nothing about the check.
+refuse() {
+  cat >wrong.fri
+  run "$compiler" wrong >message
+  if [ -e wrong.wasm ] || ! grep -Fq -- "$1" message || ! grep -Fq -- "--> $2" message; then
+    echo "$compiler should have refused this program at $2 with $1" >&2
+    cat wrong.fri message >&2
+    exit 1
+  fi
+}
+
+# A cold build also produced a compiler from these sources with OCaml.
+set -- "$out/rostfri.wasm"
+if [ -f "$out/by-ocaml.wasm" ]; then set -- "$@" "$out/by-ocaml.wasm"; fi
+for compiler do
+  refuse 'there is nothing called `missing`' wrong.fri:1:21 <<'EOF'
+export main = () -> missing()
+EOF
+  refuse 'there are two labels called `price`' wrong.fri:1:23 <<'EOF'
+Tea: (.price -> Int, .price -> String)
+export main = () -> ()
+EOF
+  refuse 'has to be a function that takes no input' wrong.fri:1:8 <<'EOF'
+export main = n -> n + 1
+EOF
+  refuse 'has to be a function that takes no input' wrong.fri:1:8 <<'EOF'
+export main = 42
+EOF
+  refuse 'has to be a function that takes no input' wrong.fri:2:1 <<'EOF'
+export main = () -> ()
+test_price = n -> n
+EOF
+  refuse 'each side of `+` has to be `Number`' wrong.fri:2:21 <<'EOF'
+export main = () -> ()
+test_amount = () -> "tea" + 1
+EOF
+  echo 'export add = n -> n + 1' >prices.fri
+  refuse 'each side of `+` has to be `Number`' prices.fri:1:19 <<'EOF'
+from prices import add
+export main = () -> add("tea")
+EOF
+  refuse 'nothing answers `Ask!`' wrong.fri:2:8 <<'EOF'
+Ask!: () -> String
+export main = () -> Ask!()
+EOF
+  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:37 <<'EOF'
+Ask!: Int -> Int
+export main = () -> match Ask!(1) { Ask! -> 10 }
+EOF
+  refuse "can't have \`? String\`" wrong.fri:1:8 <<'EOF'
+export main = () -> "no"?
+EOF
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:31 <<'EOF'
+export main = () -> match 1 { ...Status(n) -> n }
+EOF
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:31 <<'EOF'
+export main = () -> match 1 { ...why? -> 0 }
+EOF
+  refuse 'stands alone in its arm' wrong.fri:1:31 <<'EOF'
+export main = () -> match 1 { ...x | 2 -> x }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:42 <<'EOF'
+export main = () -> match 1 { ...x -> x, ... -> 0 }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:39 <<'EOF'
+export main = () -> match 1 { 1 -> 0, x -> x }
+EOF
+  refuse 'there is nothing called `x`' wrong.fri:1:36 <<'EOF'
+export main = () -> match 1 { 1 -> x, ...x -> x }
+EOF
+  refuse 'each side of `+` has to be `Number`' wrong.fri:1:50 <<'EOF'
+export main = () -> match "a" { "" -> 0, ...x -> x + 1 }
+EOF
+  refuse 'no pattern here is for `String`' wrong.fri:1:33 <<'EOF'
+export main = () -> match "x" { (.name = n, ...) -> n, ...v -> v }
+EOF
+  echo "$compiler refused invalid programs without writing wasm"
+
+  # Check both paths through the arms, including the captured remainder.
+  run "$compiler" "$root/test/wasm/remainder"
+  test -s remainder.wasm
+  run remainder.wasm '' >result
+  diff -u - result <<'EOF'
+20
+27
+2
+7
+reading <
+&lt;
+reading x
+x
+tell tea now
+keep this
+EOF
+  rm remainder.wasm
+done
+
+# Make the tools from source with the self-hosted compiler.
+for tool in check graph lint identity; do
+  run "$out/rostfri.wasm" "$root/compiler/$tool"
+  test -s "$tool.wasm"
+done
+cat >calls.fri <<'EOF'
+from terminal import Print!
+keep = x -> x
+down = n -> if n > 0 then down(n - 1) else n
+test_word = () -> keep("tea")
+unused = () -> 0
+export main = () -> Print!(keep(down(2)))
+EOF
+run check.wasm calls >result
+run graph.wasm calls >calls.dot
+nodes=$(grep -c 'shape=' calls.dot)
+grep -Fx "calls: nothing wrong, $nodes pieces of work" result
+grep -Fq 'calls.main() -> () ! Print", shape=box' calls.dot
+grep -Fq 'calls.test_word() -> String", shape=box' calls.dot
+grep -Fq 'calls.keep(\"tea\") -> String' calls.dot
+grep -Fq 'calls.keep(Int) -> Int' calls.dot
+grep -Eq '^  (n[0-9]+) -> \1;$' calls.dot
+if grep -q 'unused' calls.dot; then exit 1; fi
+for compiler in check.wasm graph.wasm lint.wasm; do
+  refuse 'each side of `+` has to be `Number`' wrong.fri:1:21 <<'EOF'
+export main = () -> "tea" + 1
+EOF
+done
+
+echo "The checker and the graph agree on the example"
+
+# A single expression can have several findings, once each across all the calls.
+cat >marks.fri <<'EOF_MARKS'
+keep = x -> x
+twice = n -> keep!(n)?
+export main = () -> twice(1) or 0
+test_also = () -> twice("tea")
+EOF_MARKS
+run lint.wasm marks >message
+test "$(grep -c '^error:' message)" = 3
+grep -Fq 'needs no `?`' message
+grep -Fq 'needs no `!`' message
+grep -Fq 'the `or` is never used' message
+test "$(grep -c 'marks.fri:2:14' message)" = 2
+compiler=lint.wasm
+refuse 'the other arms leave nothing for `...`' wrong.fri:1:39 <<'EOF'
+export main = () -> match 1 { 1 -> 0, ...x -> x }
+EOF
+refuse 'this arm is never used' wrong.fri:3:43 <<'EOF_HANDLER'
+Ask!: () -> Int
+get = () -> 3
+export main = () -> match get() { n -> n, Ask! -> 2 }
+EOF_HANDLER
+
+# A test needs the fallback. A second application of use supplies an effectful function.
+cat >needed.fri <<'EOF_NEEDED'
+from terminal import Print!
+try_one = f -> f(1) or 0
+always = n -> n
+sometimes = n -> if n == 1 then ? else n
+use = (f, key) -> f!(key)
+say = n -> Print!(n)
+export main = () -> {
+    use((1 = ()), 1)
+    try_one(always)
+}
+test_other = () -> {
+    use!(say, 1)
+    try_one(sometimes)
+}
+EOF_NEEDED
+
+lint() {
+  run lint.wasm "$1" >message
+  cat message
+  grep -Fxq "${1##*/}: lint passed" message
+}
+lint needed
+lint "$root/test/wasm/remainder"
+for tool in compile check graph identity lint tokens tree; do
+  lint "$root/compiler/$tool"
+done
+"$root/host/identity.sh" "$work/identity.wasm"
+mv check.wasm graph.wasm lint.wasm identity.wasm "$out/"

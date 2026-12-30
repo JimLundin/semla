@@ -86,8 +86,9 @@ and effect_arm = { effect_ : path; arm : arm }
 
 and arm = {
   at : place;
+  is_rest : bool;  (** [ ... ], [ ...name ] or [?] takes what the other arms leave, wherever it is written. *)
   choices : pattern list list;
-      (** what it takes, one pattern for each value. [1 | 2] has two, and [...] alone has none. *)
+      (** One pattern per value. [1 | 2] has two alternatives, [...] has none and [...name] binds one name. *)
   body : expr;
 }
 
@@ -174,7 +175,7 @@ and replace_in f { takes; gives; fails; reaches } =
 let takes_all (pattern : pattern) = match pattern.takes with Any | Named_as _ -> true | _ -> false
 
 (** A function has one arm, which takes what it takes. *)
-let only_arm (e : expr) takes body = { at = e.place; choices = [ takes ]; body }
+let only_arm (e : expr) takes body = { at = e.place; is_rest = false; choices = [ takes ]; body }
 
 (** The expressions directly inside this one. *)
 let inside (e : expr) =

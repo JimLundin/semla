@@ -1137,18 +1137,29 @@ and match_ p =
 
 (** The start of an arm that takes what is left, after its [...]. *)
 and rest_arm p first =
-  if is p Gives || is p Bar then `Answer []
+  if is p Gives || is p Bar then `Rest []
+  else if is_name p 0 && (not (is p (Name "_"))) && (ahead p 1 = Token Gives || ahead p 1 = Token Bar) then
+    `Rest [ [ pattern p ] ]
   else
-    Diagnostic.error first "arms that start with `...` and a pattern are on pause"
-      ~help:"`... -> ..` takes what is left; give the value a name before the `match` to use it there"
+    Diagnostic.error first "only a name can follow `...` in a value arm"
+      ~help:"write `...rest -> ..` to bind the remaining value, or `... -> ..` to ignore it"
 
-(** The start of an arm that answers an effect. *)
+(** An effect arm only needs brackets when it takes inputs. Accept the old empty pair and format it away. *)
 and asked_arm p =
   let path = path p "an effect" in
   bang p "the effect";
-  if not (is p Open_round) then unexpected p "`(` after `!`";
-  tight_before p (piece p);
-  `Asked (path, bracketed p Close_round (fun () -> pattern p))
+  let takes =
+    if not (is p Open_round) then []
+    else
+      let opener = piece p in
+      tight_before p opener;
+      let takes = bracketed p Close_round (fun () -> pattern p) in
+      if takes = [] then (
+        p.marks.spare.(opener.token) <- true;
+        p.marks.spare.(p.last) <- true);
+      takes
+  in
+  `Asked (path, takes)
 
 (** The start of an arm for an answer or, with [?], for a failure. *)
 and pattern_arm p first =
@@ -1181,7 +1192,7 @@ and match_arm p =
   if List.length heads > 1 && List.mem (`Failure []) heads then
     Diagnostic.error (since p start) "a `?` that takes every failure stands alone in its arm"
       ~help:"leave the other patterns out, since `?` takes those failures too";
-  if List.length heads > 1 && List.mem (`Answer []) heads then
+  if List.length heads > 1 && List.exists (function `Rest _ -> true | _ -> false) heads then
     Diagnostic.error (since p start) "a `...` that takes what is left stands alone in its arm"
       ~help:"leave the other patterns out, since `...` takes those values too";
   let body = body p in
@@ -1190,16 +1201,17 @@ and match_arm p =
   | [ `Failure [ [ { takes = Named_as name; _ } ] ] ], Fail { it = Name again; _ } when again = name.name ->
       only_passes_on p start
   | _ -> ());
-  let arm choices = { at = since p start; choices; body } in
+  let arm ?(is_rest = false) choices = { at = since p start; is_rest; choices; body } in
   let mixed () =
     Diagnostic.error (since p start) "an arm takes answers, failures or one effect, and not several of these"
       ~help:"each pattern for a failure has its own `?`, as in `NoPage? | Missing(_)? -> ..`"
   in
   match Must.first heads ~why:"an arm starts with a pattern" with
-  | `Answer _ ->
-      Answer (arm (List.concat_map (function `Answer all -> all | `Failure _ | `Asked _ -> mixed ()) heads))
+  | `Rest choices -> Answer (arm ~is_rest:true choices)
+  | `Answer _ -> Answer (arm (List.concat_map (function `Answer all -> all | _ -> mixed ()) heads))
   | `Failure _ ->
-      Failure (arm (List.concat_map (function `Failure all -> all | `Answer _ | `Asked _ -> mixed ()) heads))
+      let choices = List.concat_map (function `Failure all -> all | _ -> mixed ()) heads in
+      Failure (arm ~is_rest:(choices = []) choices)
   | `Asked (effect_, _) ->
       let takes = function
         | `Asked (other, takes) when other = effect_ || List.length heads = 1 -> takes

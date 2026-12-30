@@ -114,10 +114,15 @@ and part = function
   | Key_is (key, value) -> group "key" [ expr key; expr value ]
   | Spread value -> "..." ^ expr value
 
-and arm { choices; body; _ } =
+and arm { choices; body; is_rest; _ } =
   let choice = function [ one ] -> pattern one | several -> group "" (List.map pattern several) in
-  let rest = if choices = [] then [ "..." ] else [] in
-  group "arm" (rest @ List.map choice choices @ [ "->"; expr body ])
+  let heads =
+    match (is_rest, choices) with
+    | true, [] -> [ "..." ]
+    | true, [ one ] -> [ "..." ^ choice one ]
+    | _ -> List.map choice choices
+  in
+  group "arm" (heads @ [ "->"; expr body ])
 
 let fill ({ name; value; is_private } : fill) =
   let private_ = if is_private then [ "private" ] else [] in

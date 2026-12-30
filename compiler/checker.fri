@@ -1,0 +1,1910 @@
+# Works out what one function comes to for the types that it gets:
+# its type, how it can fail and what it does outside.
+import calls
+from calls import answered, want
+import cover
+from cover import Line, Lines
+import fit
+from fit import has_any, is_any, is_never, some_is
+from inside import Names, names_in
+import known
+from known import Here, call_now, calling, fault, needless
+from known import reaching, work_out
+import making
+import patterns
+from memory import Load!, Save!
+import program
+from program import has
+import shown
+from source import Answer, Maybe, No, None, Some, Span, Yes
+from syntax import Arm, Expr, Name, Path, Pattern
+import syntax
+import types
+from types import Callee, Effect, Literal, Outcome, Reach
+from types import Reaches, Reason, Reasons, Slot, Slots, Type
+from types import Types, Union
+
+# --- one function
+
+# What a function comes to, with the places that nobody can reach
+# after it left out. `.is_endless` says that its type never ends.
+export Defined: (.outcome -> Outcome, .is_endless -> Answer)
+
+export define = (here, takes, is_endless) ->
+    match define_here!(here, takes, is_endless) {
+        known.Applied!(there, f, args) ->
+            applied!(there, f, args)
+    }
+
+applied = (here, f, args) ->
+    match calls.apply!(here, f, args) {
+        known.Applied!(there, g, more) ->
+            applied!(there, g, more)
+    }
+
+define_here = (here, takes, is_endless) -> {
+    value = here.of.value
+    env = Slots(here.of.around)
+    found = match value.it {
+        syntax.Function(f) -> {
+            all = arms!(here, env, takes, Arms(
+                .span = value.span
+
+                .all = (0 =
+                    only_arm(value.span, f.takes, f.body))
+
+                .kind = Whole_function
+            ))
+            fit.keep_maps!(here, all.type)
+        }
+
+        ... -> fit.keep!(here, sure!(here, env, value))
+    }
+    too_deep = if types.depth(found) > calls.deepest_result
+        then Yes
+        else is_endless
+    gives = match too_deep == Yes {
+        _ -> {
+            fault!(
+                here
+                place_of(here)
+                "the type of what this gives never ends"
+                ""
+            )
+            types.never
+        }
+
+        ? -> found
+    }
+    leaves = Load!(here.leaves)
+    reaches = match value.it {
+        syntax.Function(_) ->
+            still_there!(here, takes, gives, leaves)
+
+        # Every function can use what stands at the top of a file.
+        ... -> {
+            all = fit.sites!(here, (0 = gives))
+            all.each!((_, site) ->
+                known.loosen!(here, site)
+            )
+            Load!(here.reaches)
+        }
+    }
+    Defined(
+        .outcome = Outcome(
+            .gives   = gives
+            .fails   = leaves
+            .reaches = reaches
+        )
+
+        .is_endless = too_deep
+    )
+}
+
+# The name of a whole function, if it has one.
+place_of = here -> {
+    of = here.of
+    value = of.value
+    match here.all.program.files(of.file) {
+        file -> if is_whole(file, of.home, value.id)
+            then file.places(of.home) or value.span
+            else value.span
+
+        ? -> value.span
+    }
+}
+
+is_whole = (file, home, id) -> {
+    value = match file.values(home) {
+        value -> value
+
+        ? -> {
+            parts = home.split(".")
+            type = file.types(parts(0)?)?
+            label = parts(1)?
+            row = type.fills.pick((_, one) ->
+                one.name.name == label?
+            )
+            match row.first? {
+                one -> one.value
+            }
+        }
+    }
+    value.id == id?
+}
+
+only_arm = (span, takes, body) ->
+    Arm(
+        .span    = span
+        .is_rest = No
+        .choices = (0 = takes)
+        .body    = body
+    )
+
+# What a function does with places that nobody can reach any more
+# after it, nobody can see.
+still_there = (here, takes, gives, leaves) -> {
+    all = Load!(here.reaches)
+    about = all.pick((_, one) -> match one.on {
+        Some(_) -> ()
+        None    -> ?
+    })
+    match about.len == 0 {
+        _ -> all
+
+        ? -> {
+            start =
+                takes.fold(Union(()), (so_far, _, one) ->
+                    types.with_type(so_far, one)
+                )
+            with_around = here.of.around.fold(
+                start
+                (so_far, _, one) ->
+                    types.with_type(so_far, one.type)
+            )
+            with_reasons =
+                leaves.fold(with_around, (so_far, _, one) ->
+                    match one {
+                        types.Because(type) ->
+                            types.with_type(so_far, type)
+
+                        ... -> so_far
+                    }
+                )
+            reached = fit.sites!(
+                here
+                types.with_type(with_reasons, gives)
+            )
+            loose = Load!(here.all.loose)
+            Reaches(all.pick((_, one) -> match one.on {
+                None -> ()
+
+                Some(site) -> {
+                    key = types.site_key(site)
+                    has(reached, key) or has(loose, key)?
+                }
+            }))
+        }
+    }
+}
+
+# --- expressions
+
+# The type of a value, and the failures that nothing has taken
+# care of yet.
+Found: (.type -> Type, .fails -> Reasons)
+
+good = type ->
+    Found(.type = type, .fails = types.no_reasons)
+
+can_fail = (type, reason) ->
+    Found(.type = type, .fails = types.one_reason(reason))
+
+found_in = of -> Found(.type = of.gives, .fails = of.fails)
+
+never_fails = fails -> if fails.len == 0 then Yes else No
+
+# An expression in a place where a failure can't be taken care of
+# any more.
+sure = (here, env, e) -> {
+    found = expr!(here, env, e)
+    answered!(here, e.span, found.fails)
+    found.type
+}
+
+# The same, for something that is stored or compared as data.
+data = (here, env, e) -> {
+    type = sure!(here, env, e)
+    calls.is_data!(here, e, type)
+    type
+}
+
+expr = (here, env, e) -> {
+    found = of_expr!(here, env, e)
+    match literal_of(here, e) {
+        one -> Found(
+            .type  = types.only(one)
+            .fails = found.fails
+        )
+
+        ? -> found
+    }
+}
+
+# The value that an expression writes out.
+literal_of = (here, e) -> match e.it {
+    syntax.Amount(text) -> fit.number(text)
+
+    syntax.Text(all) -> if all.len == 0
+        then types.Of_text("")
+        else (
+            if all.len == 1 then only_text(all(0)?)? else ?
+        )
+
+    syntax.Make(of) -> match of.holds {
+        None    -> cover.choice_literal(here, of.path)?
+        Some(_) -> ?
+    }
+
+    ... -> ?
+}
+
+only_text = piece -> match piece {
+    syntax.Plain(text) -> types.Of_text(text)
+    ...                -> ?
+}
+
+of_expr = (here, env, e) -> {
+    calling!(here, e, ())
+    match e.it {
+        syntax.Amount(text) -> good(match fit.number(text) {
+            types.Of_number(n) -> if n.is_whole == Yes
+                then types.whole
+                else types.exact
+
+            ... -> types.exact
+        })
+
+        syntax.Text(all) -> {
+            all.each!((_, one) -> piece!(here, env, one))
+            good(types.words)
+        }
+
+        syntax.Variable(name) ->
+            good(variable!(here, env, e, name))
+
+        syntax.Effect_name(path) ->
+            good(match fit.effect_at(here, path) {
+                effect ->
+                    types.function(types.Outside(effect))
+
+                ? -> types.never
+            })
+
+        syntax.Make(of) -> good(make!(here, env, e, of))
+
+        syntax.Record(parts) -> good(making.record!(
+            here
+            given_parts!(here, env, parts)
+        ))
+
+        syntax.Access(of) -> access!(here, env, e, of)
+        syntax.Call(of)   -> call!(here, env, e, of)
+
+        syntax.Negate(value) -> {
+            found = operand!(here, env, value)
+            want!(
+                here
+                value
+                found.type
+                types.exact
+                "what stands after `-`"
+            )
+            Found(
+                .type =
+                    calls.number_of!(here, (0 = found.type))
+
+                .fails = found.fails
+            )
+        }
+
+        syntax.Calculate(of) -> calculate!(here, env, of)
+        syntax.Compare(of)   -> compare!(here, env, e, of)
+
+        syntax.Not(value) -> {
+            only_tested!(here, env, value)
+            can_fail(types.nothing, types.Plain)
+        }
+
+        syntax.And(of) -> {
+            first = expr!(here, env, of.left)
+            second = expr!(here, env, of.right)
+            Found(
+                .type = second.type
+
+                .fails =
+                    types.both(first.fails, second.fails)
+            )
+        }
+
+        syntax.Or(of) -> {
+            first = expr!(here, env, of.left)
+            needless!(
+                here
+                of.left.span
+                known.Unused_or
+                never_fails(first.fails)
+                "this never fails, so the `or` is never used"
+                ""
+            )
+            second = expr!(here, env, of.right)
+            Found(
+                .type = fit.join!(here, (
+                    0 = first.type
+                    1 = second.type
+                ))
+
+                .fails = second.fails
+            )
+        }
+
+        syntax.Fits(of) -> {
+            found = expr!(here, env, of.value)
+            patterns
+                .look_at!(
+                    here
+                    (0 = of.pattern)
+                    found.type
+                    patterns.Only_some
+                )
+                .each((_, _) -> ())
+            own = patterns.misfits!(
+                here
+                of.pattern
+                found.type
+            )
+            Found(
+                .type  = found.type
+                .fails = types.both(found.fails, own)
+            )
+        }
+
+        syntax.Fail(value) -> fail!(here, env, value)
+        syntax.Pass(value) -> pass!(here, env, value)
+        syntax.If(of)      -> if_!(here, env, of)
+        syntax.Match(of)   -> match_!(here, env, of)
+
+        syntax.Function(_) ->
+            good(types.function(types.By_program(inner!(here, env, e))))
+
+        syntax.Block(all) -> steps!(here, env, all)
+    }
+}
+
+piece = (here, env, one) -> match one {
+    syntax.Plain(_) -> ()
+
+    syntax.Hole(of) -> if of.as_data == Yes
+        then calls.is_seen!(
+            here
+            of.value
+            data!(here, env, of.value)
+            "shown"
+        )
+        else calls.printed!(
+            here
+            of.value
+            sure!(here, env, of.value)
+        )
+}
+
+# A function inside this one, with what it uses from around it.
+inner = (here, env, e) -> {
+    used = names_in(e, Names(()))
+    around = env.pick((name, _) -> has(used, name)?)
+    own = here.of.value
+    is_whole = match own.it {
+        syntax.Function(f) -> if f.body.id == e.id
+            then Yes
+            else No
+
+        ... -> No
+    }
+    Callee(
+        .file  = here.of.file
+        .home  = here.of.home
+        .value = e
+
+        .title = if is_whole == Yes
+            and here.of.home.contains(".")
+            then here.of.title
+            else "this function"
+
+        .around = around.change!((_, one) -> Slot(
+            .type = fit.keep!(here, one.type)
+            ...one
+        ))
+    )
+}
+
+# A calculation fails as a whole, so what a division in it can't
+# do is passed on.
+operand = (here, env, e) -> match e.it {
+    syntax.Calculate(_) -> expr!(here, env, e)
+    syntax.Negate(_)    -> expr!(here, env, e)
+    ...                 -> good(data!(here, env, e))
+}
+
+sign = operator -> match operator {
+    syntax.Add       -> "+"
+    syntax.Subtract  -> "-"
+    syntax.Multiply  -> "*"
+    syntax.Divide    -> "/"
+    syntax.Rounded   -> "//"
+    syntax.Remainder -> "%"
+}
+
+divides = operator -> match operator {
+    syntax.Divide    -> ()
+    syntax.Rounded   -> ()
+    syntax.Remainder -> ()
+    ...              -> ?
+}
+
+is_amount = e -> match e.it {
+    syntax.Amount(_) -> ()
+
+    syntax.Negate(one) -> match one.it {
+        syntax.Amount(_) -> ()
+        ...              -> ?
+    }
+
+    ... -> ?
+}
+
+calculate = (here, env, of) -> {
+    a = operand!(here, env, of.left)
+    b = operand!(here, env, of.right)
+    what = "each side of `{sign(of.sign)}`"
+    want!(here, of.left, a.type, types.exact, what)
+    want!(here, of.right, b.type, types.exact, what)
+    fails = types.both(a.fails, b.fails)
+    Found(
+        .type = match of.sign {
+            syntax.Divide  -> types.exact
+            syntax.Rounded -> types.whole
+
+            ... -> calls.number_of!(
+                here
+                (0 = a.type, 1 = b.type)
+            )
+        }
+
+        .fails = if divides(of.sign)
+            and not is_amount(of.right)
+            then types.with_reason(fails, types.Plain)
+            else fails
+    )
+}
+
+compare = (here, env, e, of) -> {
+    # Its own failure and that of a division in it are the same.
+    a = operand!(here, env, of.left)
+    b = operand!(here, env, of.right)
+    calls.is_seen!(here, of.left, a.type, "compared")
+    calls.is_seen!(here, of.right, b.type, "compared")
+    if calls.has_rigid!(here, a.type)
+        or calls.has_rigid!(here, b.type)
+        or calls.has_place!(here, a.type)
+        or calls.has_place!(here, b.type)
+        then ()
+        else compared!(here, e, of, a.type, b.type)
+    can_fail(a.type, types.Plain)
+}
+
+compared = (here, e, of, a, b) -> match of.sign {
+    syntax.Same      -> same_kind!(here, e, a, b)
+    syntax.Different -> same_kind!(here, e, a, b)
+    ...              -> in_order!(here, e, of, a, b)
+}
+
+same_kind = (here, e, a, b) ->
+    match not fit.meets!(here, a, b) {
+        _ -> {
+            left = shown.quoted!(here, a)
+            right = shown.quoted!(here, b)
+            fault!(
+                here
+                e.span
+                "{left} and {right} can never be equal"
+                ""
+            )
+        }
+
+        ? -> ()
+    }
+
+is_text = (here, type) -> {
+    plain = fit.settled!(here, type)
+    if is_never(plain) or is_any(plain)
+        then ?
+        else fit.fits!(here, type, types.words)?
+}
+
+in_order = (here, e, of, a, b) ->
+    match is_text!(here, a) or is_text!(here, b) {
+        _ -> ordered!(
+            here
+            e
+            of
+            a
+            b
+            types.words
+            types.exact
+        )
+
+        ? -> ordered!(
+            here
+            e
+            of
+            a
+            b
+            types.exact
+            types.words
+        )
+    }
+
+ordered = (here, e, of, a, b, wanted, other) -> {
+    x = if fit.settles!(here, a, wanted) then Yes else No
+    y = if fit.settles!(here, b, wanted) then Yes else No
+    match x == Yes and y == Yes {
+        _ -> ()
+
+        ? -> match is_other!(here, x, a, other)
+            or is_other!(here, y, b, other) {
+                _ -> {
+                    left = shown.quoted!(here, a)
+                    right = shown.quoted!(here, b)
+                    fault!(
+                        here
+                        e.span
+                        "{left} and {right} can't be compared"
+                        ""
+                    )
+                }
+
+                ? -> {
+                    wrong = if x == Yes
+                        then (.at = of.right, .type = b)
+                        else (.at = of.left, .type = a)
+                    text = shown.quoted!(here, wrong.type)
+                    at = wrong.at
+                    fault!(
+                        here
+                        at.span
+                        "only numbers and texts have an order, and this is {text}"
+                        ""
+                    )
+                }
+            }
+    }
+}
+
+is_other = (here, fits, type, other) -> if fits == Yes
+    then ?
+    else fit.fits!(here, type, other)?
+
+# --- names
+
+path_of = (e, name) -> Path(
+    .file = None
+    .name = Name(.name = name, .span = e.span)
+)
+
+# What `file.name` stands for, if the first one is a file.
+in_file = (here, env, of) -> match of.value.it {
+    syntax.Variable(file) -> match has(env, file) {
+        _ -> ?
+
+        ? -> {
+            whole = fit.meaning_at(
+                here
+                path_of(of.value, file)
+            )?
+            match whole {
+                program.A_file(_) ->
+                    fit.meaning_at(here, Path(
+                        .file = Some(Name(
+                            .name = file
+                            .span = of.value.span
+                        ))
+
+                        .name = of.name
+                    ))?
+
+                ... -> ?
+            }
+        }
+    }
+
+    ... -> ?
+}
+
+variable = (here, env, e, name) -> match env(name) {
+    slot -> slot.type
+
+    ? -> match fit.meaning_at(here, path_of(e, name)) {
+        meaning -> at_top!(here, e, meaning)
+
+        ? -> match name == "assert" {
+            _ -> {
+                fault!(
+                    here
+                    e.span
+                    "`assert` is always called with a test"
+                    ""
+                )
+                types.never
+            }
+
+            ? -> types.never
+        }
+    }
+}
+
+at_top = (here, e, meaning) -> match meaning {
+    program.A_value(of) ->
+        match calls.top_value(here, of.file, of.name) {
+            ? -> types.never
+
+            value ->
+                match calls.is_function_value(value.value) {
+                    _ -> types.function(types.By_program(value))
+
+                    ? -> {
+                        calling!(here, e, ())
+                        made = work_out!(
+                            here
+                            value
+                            Types(())
+                        )
+                        made.gives
+                    }
+                }
+        }
+
+    ... -> types.never
+}
+
+access = (here, env, e, of) ->
+    match in_file(here, env, of) {
+        meaning -> good(at_top!(here, e, meaning))
+
+        ? -> {
+            type = sure!(here, env, of.value)
+            found = found_in(calls.label!(
+                here
+                e
+                of.value
+                type
+                of.name
+            ))
+            name = of.name
+            if calls.has_function!(here, found.type)
+                then fault!(
+                    here
+                    name.span
+                    "`{name.name}` is a function, so it can't stand alone"
+                    calls.handed_on!(
+                        here
+                        of.value
+                        name.name
+                        found.type
+                    )
+                )
+                else ()
+            found
+        }
+    }
+
+# --- making values
+
+make = (here, env, e, of) ->
+    match fit.meaning_at(here, of.path) {
+        ? -> types.never
+
+        meaning -> match meaning {
+            program.A_type(type) -> match of.holds {
+                None -> types.never
+
+                Some(inside) -> making.of_type!(
+                    here
+                    e
+                    fit.outer(type)
+                    given!(here, env, inside)
+                )
+            }
+
+            program.A_choice(choice) -> {
+                whose = fit.type_of_choice(here, choice)
+                match held_type(
+                    here
+                    whose
+                    choice.name
+                    of.holds
+                ) {
+                    ? -> fit.with_all(
+                        here
+                        whose
+                        types.never
+                    )
+
+                    held -> making.of_choice!(
+                        here
+                        e
+                        whose
+                        choice.name
+                        held
+                        given!(here, env, match of.holds {
+                            Some(inside) -> inside
+                            None         -> e
+                        })
+                    )
+                }
+            }
+
+            ... -> types.never
+        }
+    }
+
+# What a choice holds, if something is given.
+held_type = (here, whose, name, holds) -> {
+    found = cover.choice_named(here, whose, name)?
+    match holds {
+        None -> ?
+
+        Some(_) -> match found.value.holds {
+            Some(type) -> type
+            None       -> ?
+        }
+    }
+}
+
+# The types of what stands in the brackets.
+given = (here, env, inside) -> match inside.it {
+    syntax.Record(parts) ->
+        making.Parts(given_parts!(here, env, parts))
+
+    ... -> making.Whole_value(data!(here, env, inside))
+}
+
+given_parts = (here, env, parts) -> making.Partly(
+    parts.change!((_, part) -> match part {
+        syntax.Field_is(of) -> making.Label_given(
+            .names = of.names
+            .value = of.value
+            .type  = data!(here, env, of.value)
+        )
+
+        syntax.Key_is(of) -> making.Key_given(
+            .key      = of.key
+            .key_type = data!(here, env, of.key)
+
+            .literal = match literal_of(here, of.key) {
+                one -> Some(one)
+                ?   -> None
+            }
+
+            .value = of.value
+            .type  = data!(here, env, of.value)
+        )
+
+        syntax.Spread(value) -> making.Spread_given(
+            .value = value
+            .type  = sure!(here, env, value)
+        )
+    })
+)
+
+# --- failing
+
+fail = (here, env, value) -> match is_nothing(value) {
+    _ -> {
+        known.leaving!(here, types.one_reason(types.Plain))
+        good(types.never)
+    }
+
+    ? -> {
+        type = data!(here, env, value)
+        all = match type.is {
+            types.Some_of(_) ->
+                Union(()).put(type.key, type)
+
+            types.Several(some) -> if some_is(
+                some
+                fit.is_some_of
+            )
+                then some
+                else types.each_of(fit.settled!(here, type))
+
+            ... -> types.each_of(fit.settled!(here, type))
+        }
+        known.leaving!(
+            here
+            all.fold(types.no_reasons, (so_far, _, one) ->
+                types.with_reason(so_far, reason_of(one))
+            )
+        )
+        good(types.never)
+    }
+}
+
+is_nothing = e -> match e.it {
+    syntax.Record(parts) -> parts.len == 0?
+    ...                  -> ?
+}
+
+reason_of = type -> if is_any(type)
+    then types.Open
+    else (
+        if type.key == types.nothing.key
+            then types.Plain
+            else types.Because(type)
+    )
+
+pass = (here, env, value) -> {
+    found = expr!(here, env, value)
+    is_so = never_fails(found.fails)
+    match value.it {
+        syntax.Access(of) -> match in_file(here, env, of) {
+            _ -> no_question!(here, value, is_so)
+
+            ? -> {
+                name = of.name.name
+                front = match of.value.it {
+                    syntax.Variable(one) -> one
+                    ...                  -> "value"
+                }
+                needless!(
+                    here
+                    value.span
+                    known.Unused_pass
+                    is_so
+                    "`{name}` is a label that can't fail, so there is nothing to pass on"
+                    "name it first: `why = {front}.{name}`, then `why?`"
+                )
+            }
+        }
+
+        syntax.Calculate(_) ->
+            no_number!(here, value, is_so)
+
+        syntax.Negate(_) -> no_number!(here, value, is_so)
+        ...              -> no_question!(here, value, is_so)
+    }
+    known.leaving!(here, found.fails)
+    good(found.type)
+}
+
+no_question = (here, value, is_so) -> needless!(
+    here
+    value.span
+    known.Unused_pass
+    is_so
+    "this never fails, so it needs no `?`"
+    ""
+)
+
+no_number = (here, value, is_so) -> needless!(
+    here
+    value.span
+    known.Unused_pass
+    is_so
+    "this can't fail, so there is nothing to pass on"
+    "to fail with this number, name it first"
+)
+
+# --- calls
+
+is_assert = (here, env, f) -> match f.it {
+    syntax.Variable(name) -> if has(env, name)
+        then ?
+        else match fit.meaning_at(here, path_of(f, name)) {
+            _ -> ?
+            ? -> name == "assert"?
+        }
+
+    ... -> ?
+}
+
+call = (here, env, e, of) ->
+    match is_assert(here, env, of.f) {
+        _ -> {
+            match of.args(0) {
+                one -> if of.args.len == 1
+                    then only_tested!(here, env, one)
+                    else one_test!(here, e)
+
+                ? -> one_test!(here, e)
+            }
+            good(types.nothing)
+        }
+
+        ? -> {
+            type = called_type!(here, env, of.f)
+            match one_key!(here, of, type) {
+                key -> {
+                    key_type = data!(here, env, key)
+                    calling!(here, e, of.args)
+                    found = calls.asked!(
+                        here
+                        of.f
+                        type
+                        key
+                        key_type
+                    )
+                    if of.reaches == Yes
+                        then needless!(
+                            here
+                            e.span
+                            known.Unused_bang
+                            Yes
+                            "a map does nothing outside the program, so it needs no `!`"
+                            ""
+                        )
+                        else ()
+                    found_in(found)
+                }
+
+                ? -> {
+                    args = of.args.change!((_, one) ->
+                        sure!(here, env, one)
+                    )
+                    calling!(here, e, of.args)
+                    called!(
+                        here
+                        env
+                        e
+                        of
+                        calls.apply!(here, type, args)
+                    )
+                }
+            }
+        }
+    }
+
+one_test = (here, e) ->
+    fault!(here, e.span, "`assert` takes one test", "")
+
+one_key = (here, of, type) -> {
+    if of.args.len == 1 then () else ?
+    calls.is_asked!(here, type)?
+    of.args(0)?
+}
+
+# The type of what is called. A label may be a function there.
+called_type = (here, env, f) -> match f.it {
+    syntax.Access(of) -> match in_file(here, env, of) {
+        _ -> sure!(here, env, f)
+
+        ? -> {
+            type = sure!(here, env, of.value)
+            found = calls.label!(
+                here
+                f
+                of.value
+                type
+                of.name
+            )
+            answered!(here, f.span, found.fails)
+            found.gives
+        }
+    }
+
+    ... -> sure!(here, env, f)
+}
+
+called = (here, env, e, of, outcome) -> {
+    title = match of.f.it {
+        syntax.Variable(name) -> "`{name}`"
+        syntax.Access(inside) -> "`{inside.name.name}`"
+        ...                   -> "this function"
+    }
+    calls.no_arms!(
+        here
+        e.span
+        title
+        outcome.fails
+        "write an arm for it, or send only what it has arms for"
+    )
+    is_sent = match of.f.it {
+        syntax.Variable(name) -> match env(name) {
+            slot -> slot.is_sent
+            ?    -> No
+        }
+
+        ... -> No
+    }
+    reaches = outcome.reaches
+    marks!(here, e, of.reaches, reaches, is_sent)
+    reaching!(here, reaches)
+    Found(
+        .type  = outcome.gives
+        .fails = calls.without_arms(outcome.fails)
+    )
+}
+
+# Keep the mark on a function argument, even if another
+# call supplies a map at the same place.
+marks =
+    (here, e, marked, reaches, is_sent) -> if marked == Yes
+        then needless!(
+            here
+            e.span
+            known.Unused_bang
+            if reaches.len == 0 and is_sent == No
+                then Yes
+                else No
+            "this never reaches outside the program, so it needs no `!`"
+            ""
+        )
+        else (
+            if reaches.len > 0 and is_sent == No
+                then fault!(
+                    here
+                    e.span
+                    "this call has `! {shown.show_reaches(reaches)}`, so it needs a `!`"
+                    "write a `!` before the `(`"
+                )
+                else ()
+        )
+
+# --- choosing
+
+# A test, whose failures are taken care of.
+tested = (here, env, e) -> {
+    found = expr!(here, env, e)
+    needless!(
+        here
+        e.span
+        known.Always_succeeds
+        never_fails(found.fails)
+        "this always succeeds, so it is no test"
+        ""
+    )
+    found
+}
+
+only_tested = (here, env, e) -> {
+    told = tested!(here, env, e)
+    told.fails.each((_, _) -> ())
+}
+
+only_fails = found -> if is_never(found.type)
+    and found.fails.len > 0
+    then Yes
+    else No
+
+if_ = (here, env, of) -> {
+    test = tested!(here, env, of.test)
+    needless!(
+        here
+        of.test.span
+        known.Unused_then
+        only_fails(test)
+        "this always fails, so its `then` is never used"
+        ""
+    )
+    yes = expr!(here, env, of.yes)
+    match of.no {
+        Some(e) -> {
+            no = expr!(here, env, e)
+            Found(
+                .type = fit.join!(
+                    here
+                    (0 = yes.type, 1 = no.type)
+                )
+
+                .fails = types.both(yes.fails, no.fails)
+            )
+        }
+
+        None -> {
+            match fit.gives_nothing!(here, yes.type) {
+                _ -> ()
+
+                ? -> {
+                    text = shown.quoted!(here, yes.type)
+                    fault!(
+                        here
+                        of.yes.span
+                        "this gives {text}, but there is no `else`"
+                        "write what it gives otherwise after `else`"
+                    )
+                }
+            }
+            Found(.type = types.nothing, .fails = yes.fails)
+        }
+    }
+}
+
+match_ = (here, env, of) -> {
+    ask = of.ask
+    found = with_answers!(here, env, of)
+    from_answers = match of.answers.first {
+        ? -> good(found.type)
+
+        first -> {
+            needless!(
+                here
+                first.span
+                known.Unused_answers
+                only_fails(found)
+                "this always fails, so the arms for an answer are never used"
+                ""
+            )
+            arms!(here, env, Types((0 = found.type)), Arms(
+                .span = ask.span
+                .all  = of.answers
+
+                .kind = if is_input(here, env, ask)
+                    then For_input
+                    else For_answers
+            ))
+        }
+    }
+    other = otherwise!(
+        here
+        env
+        ask.span
+        found.fails
+        of.failures
+    )
+    Found(
+        .type = fit.join!(here, (
+            0 = from_answers.type
+            1 = other.type
+        ))
+
+        .fails = types.both(from_answers.fails, other.fails)
+    )
+}
+
+# A function that takes its input apart in a `match` only takes
+# what this has arms for.
+is_input = (here, env, ask) -> match ask.it {
+    syntax.Variable(name) -> {
+        slot = env(name)?
+        if slot.is_sent == No
+            or name == "this"
+            or has(here.of.around, name)
+            then ?
+            else ()
+    }
+
+    ... -> ?
+}
+
+# What the arms for these failures give, or the failures if there
+# are none.
+otherwise = (here, env, span, fails, failures) ->
+    match failures.first {
+        ? -> Found(.type = types.never, .fails = fails)
+
+        first -> {
+            needless!(
+                here
+                first.span
+                known.Unused_failures
+                never_fails(fails)
+                "this never fails, so the arms for a failure are never used"
+                ""
+            )
+            if fails.len == 0
+                then good(types.never)
+                else for_failures!(
+                    here
+                    env
+                    span
+                    fails
+                    failures
+                    first
+                )
+        }
+    }
+
+for_failures =
+    (here, env, span, fails, failures, first) -> {
+        match named_reason(first) {
+            pattern -> needless!(
+                here
+                pattern.span
+                known.Empty_reason
+                if only_plain(fails) then Yes else No
+                "the reason is always empty here, so there is nothing to take"
+                ""
+            )
+
+            ? -> ()
+        }
+        reason = calls.reason_type!(here, fails)
+        found = arms!(here, env, Types((0 = reason)), Arms(
+            .span = span
+            .all  = failures
+            .kind = For_failures
+        ))
+        Found(
+            .type = found.type
+
+            .fails = types.both(
+                found.fails
+                not_taken!(here, failures, fails)
+            )
+        )
+    }
+
+only_plain = fails -> {
+    one = types.one_reason(types.Plain)
+    left = fails.pick((key, _) -> not has(one, key)?)
+    if left.len == 0 then fails.len == 1? else ?
+}
+
+named_reason = arm -> {
+    if arm.choices.len == 1 then () else ?
+    line = arm.choices(0)?
+    if line.len == 1 then () else ?
+    pattern = line(0)?
+    match pattern.takes {
+        syntax.Named_as(_) -> pattern
+        ...                -> ?
+    }
+}
+
+# The failures that these arms leave.
+not_taken = (here, all, fails) -> {
+    lines = all.fold(Lines(()), (so_far, _, arm) ->
+        Lines(cover.after(so_far, written_lines(arm)))
+    )
+    takes_all = if some_is(all, arm ->
+        arm.choices.len == 0?
+    )
+        or some_is(lines, line ->
+            fit.all_are(line, cover.is_all)?
+        )
+        then Yes
+        else No
+    if takes_all == Yes
+        then types.no_reasons
+        else fails.fold!(
+            types.no_reasons
+            (so_far, _, reason) ->
+                match reason {
+                    types.Because(type) -> {
+                        left = types.each_of(cover.left!(here, lines, type))
+                        left.fold(so_far, (more, _, one) ->
+                            types.with_reason(
+                                more
+                                types.Because(one)
+                            )
+                        )
+                    }
+
+                    ... -> types.with_reason(so_far, reason)
+                }
+        )
+}
+
+written_lines = arm -> Lines(arm.choices.change((_, line) ->
+    Line(line.change((_, one) -> Some(one)))
+))
+
+# --- answering effects
+
+Answering: (
+    .effect -> Effect
+    .span   -> Span
+    .arms   -> Int -> Arm ?
+)
+
+Answered: (String -> Answering ?)
+
+effect_key = effect -> "{effect.file} {effect.name}"
+
+# Works out what is asked, with the arms that answer its effects.
+with_answers = (here, env, of) ->
+    match of.effects.len == 0 {
+        _ -> expr!(here, env, of.ask)
+
+        ? -> {
+            outer = Load!(here.reaches)
+            Save!(here.reaches, types.no_reaches)
+            found = expr!(here, env, of.ask)
+            used = Load!(here.reaches)
+            Save!(here.reaches, outer)
+            groups =
+                of.effects.fold(
+                    Answered(())
+                    (all, _, one) ->
+                        match fit.effect_at(here, one.path) {
+                            effect ->
+                                with_arm(all, effect, one)
+
+                            ? -> all
+                        }
+                )
+            in_order_of =
+                groups.fold(Ordered(()), (all, _, one) ->
+                    Ordered(all.put(one.span.start, one))
+                )
+            in_order_of.each!((_, one) ->
+                answer!(here, env, used, one)
+            )
+            # What the arms do themselves is there already.
+            reaching!(here, used.pick((_, one) ->
+                not has(groups, effect_key(one.effect))?
+            ))
+            found
+        }
+    }
+
+Ordered: (Int -> Answering ?)
+
+with_arm = (all, effect, one) -> {
+    key = effect_key(effect)
+    so_far = all(key) or Answering(
+        .effect = effect
+        .span   = one.path.name.span
+        .arms   = ()
+    )
+    Answered(all.put(key, Answering(
+        .arms = so_far.arms.put(so_far.arms.len, one.arm)
+        ...so_far
+    )))
+}
+
+# A `?` in these arms fails the call that they answer.
+answer = (here, env, used, one) -> {
+    effect = one.effect
+    name = effect.name
+    is_unused = if some_is(used, reach ->
+        reach.effect == effect?
+    )
+        then No
+        else Yes
+    needless!(
+        here
+        one.span
+        known.Unused_handler
+        is_unused
+        "nothing here has `! {name}`, so this arm is never used"
+        ""
+    )
+    file = here.all.program.files(effect.file)
+        or program.no_file
+    match file.effects(name) {
+        ? -> ()
+
+        declared -> {
+            inputs = declared.inputs.fold(
+                Union(())
+                (all, _, input) ->
+                    Union(all.put(
+                        input.name
+                        types.rigid(input.name)
+                    ))
+            )
+            signature = declared.signature
+            match wrong_count(
+                one.arms
+                signature.takes.len
+            ) {
+                count -> {
+                    sends =
+                        calls.values(signature.takes.len)
+                    takes = calls.values(count)
+                    fault!(
+                        here
+                        one.span
+                        "`{name}` sends {sends}, but this takes {takes}"
+                        ""
+                    )
+                }
+
+                ? -> answered_by!(
+                    here
+                    env
+                    one
+                    signature
+                    inputs
+                )
+            }
+        }
+    }
+}
+
+wrong_count = (all, wanted) -> {
+    counts = all.fold((), (so_far, _, arm) ->
+        arm.choices.fold(so_far, (more, _, line) ->
+            more.put(more.len, line.len)
+        )
+    )
+    wrong = counts.pick((_, count) -> count != wanted?)
+    wrong.first?
+}
+
+answered_by = (here, env, one, signature, inputs) -> {
+    name = one.effect.name
+    takes = Types(signature.takes.change((_, type) ->
+        fit.written(here, inputs, type)
+    ))
+    outer = Load!(here.leaves)
+    Save!(here.leaves, types.no_reasons)
+    found = arms!(here, env, takes, Arms(
+        .span = one.span
+        .all  = one.arms
+        .kind = For_answers
+    ))
+    inside = Load!(here.leaves)
+    Save!(here.leaves, outer)
+    answered!(here, one.span, found.fails)
+    match one.arms.first {
+        ? -> ()
+
+        arm -> want!(
+            here
+            last_of(arm.body)
+            found.type
+            fit.held(here, inputs, signature.gives)
+            "the answer to `{name}`"
+        )
+    }
+    allowed = match signature.fails {
+        Some(type) -> Some(fit.written(here, inputs, type))
+        None       -> None
+    }
+    more = inside.pick!(
+        (key, reason) -> if has(found.fails, key)
+            then ?
+            else not fit.allows!(here, allowed, reason)?
+    )
+    match more.len > 0 {
+        _ -> {
+            text = shown.show_fails!(here, Reasons(more))
+            fault!(
+                here
+                one.span
+                "this has `{text}`, and `{name}` doesn't say so"
+                ""
+            )
+        }
+
+        ? -> ()
+    }
+}
+
+# --- lines
+
+last_of = e -> match e.it {
+    syntax.Block(all) -> match all(all.len - 1) {
+        step -> last_of(value_of(step))
+        ?    -> e
+    }
+
+    ... -> e
+}
+
+value_of = step -> match step {
+    syntax.Let(of) -> of.value
+    syntax.Do(e)   -> e
+}
+
+leaves_here = e -> match e.it {
+    syntax.Pass(_) -> ()
+    syntax.Fail(_) -> ()
+    ...            -> ?
+}
+
+# Whether it is written to leave the function if something fails,
+# so that its value doesn't matter.
+is_attempt = e -> match e.it {
+    syntax.Pass(_) -> ()
+    syntax.Fail(_) -> ()
+    syntax.Or(of)  -> leaves_here(of.right)?
+
+    syntax.Match(of) -> if of.answers.len == 0
+        and of.failures.len > 0
+        then fit.all_are(of.failures, arm ->
+            leaves_here(last_of(arm.body))?
+        )?
+        else ?
+
+    ... -> ?
+}
+
+ends_in_fits = e -> match e.it {
+    syntax.Fits(_) -> ()
+    syntax.Or(of)  -> ends_in_fits(of.right)?
+    ...            -> ?
+}
+
+# The failures are those of the last line.
+steps = (here, env, all) -> {
+    last = all.len - 1
+    before = all.pick((at, _) -> at < last?)
+    with_names = before.fold!(env, (so_far, _, step) ->
+        one_step!(here, so_far, step)
+    )
+    match all(last) {
+        step -> expr!(here, with_names, value_of(step))
+        ?    -> good(types.nothing)
+    }
+}
+
+one_step = (here, env, step) -> match step {
+    syntax.Do(value) -> {
+        type = sure!(here, env, value)
+        match is_attempt(value)
+            or fit.gives_nothing!(here, type) {
+                _ -> ()
+
+                ? -> {
+                    text = shown.quoted!(here, type)
+                    fault!(
+                        here
+                        value.span
+                        "nothing uses this value, which is {text}"
+                        "give it a name, or leave the line out"
+                    )
+                }
+            }
+        env
+    }
+
+    syntax.Let(of) -> {
+        value = of.value
+        pattern = of.pattern
+        found = expr!(here, env, value)
+        if not cover.takes_all(pattern)
+            and ends_in_fits(value)
+            and only_plain(found.fails)
+            then fault!(
+                here
+                pattern.span
+                "this pattern may not fit"
+                "say what happens then, as in `or \"wrong\"?`, or pass it on with `?`"
+            )
+            else answered!(here, value.span, found.fails)
+        bound = patterns.bind!(
+            here
+            env
+            pattern
+            found.type
+            No
+        )
+        bound.env
+    }
+}
+
+# --- arms
+
+Arms: (.span -> Span, .all -> Int -> Arm ?, .kind -> Kind)
+
+Kind: {
+    # Of a function. A failure in the last line of an arm has
+    # nothing left to take care of it.
+    Whole_function
+    # in a `match` on what a function gets
+    For_input
+    For_answers
+    For_failures
+}
+
+With_lines: (.arm -> Arm, .lines -> Lines)
+
+lines_of = (arm, count) -> if arm.choices.len == 0
+    then Lines((0 = Line(count.change((_, _) -> None))))
+    else written_lines(arm)
+
+# Works out arms for the values that come in.
+arms = (here, env, takes, of) -> {
+    all = of.all.change((_, arm) ->
+        With_lines(
+            .arm   = arm
+            .lines = lines_of(arm, takes)
+        )
+    )
+    lines = all.fold(Lines(()), (so_far, _, one) ->
+        Lines(cover.after(so_far, one.lines))
+    )
+    look = match of.kind {
+        For_failures -> patterns.Failures
+
+        ... -> if some_is(of.all, arm ->
+            arm.is_rest == Yes?
+        )
+            then patterns.All_but_rest
+            else patterns.All
+    }
+    seen = Types(takes.change!((at, type) ->
+        looked_at!(here, column(lines, at), type, look)
+    ))
+    covered!(here, of, all, lines, seen)
+    found = of.all.fold!(Founds(()), (so_far, _, arm) ->
+        match in_arm!(here, env, takes, of.kind, arm, all) {
+            one -> Founds(so_far.put(so_far.len, one))
+            ?   -> so_far
+        }
+    )
+    Found(
+        .type = fit.join!(
+            here
+            found.change((_, one) -> one.type)
+        )
+
+        .fails =
+            found.fold(types.no_reasons, (so_far, _, one) ->
+                types.both(so_far, one.fails)
+            )
+    )
+}
+
+Founds: (Int -> Found ?)
+
+column = (lines, at) ->
+    lines.fold(Patterns(()), (all, _, line) ->
+        match line(at) or None {
+            Some(pattern) ->
+                Patterns(all.put(all.len, pattern))
+
+            None -> all
+        }
+    )
+
+Patterns: (Int -> Pattern ?)
+
+looked_at = (here, column_there, type, look) -> {
+    others =
+        patterns.look_at!(here, column_there, type, look)
+    match others.len == 0 {
+        _ -> type
+
+        ? -> {
+            all = fit.parts!(here, type)
+            types.joined(all.pick((_, part) ->
+                not has(others, part.key)?
+            ))
+        }
+    }
+}
+
+# A named remainder gets the original input with the choices
+# handled by the other arms ruled out.
+remaining = (here, all, takes) -> {
+    type = takes(0)?
+    left = cover.left!(here, ordinary_lines(all), type)
+    if is_never(left) then ? else Types((0 = left))
+}
+
+in_arm = (here, env, inputs, kind, arm, group) -> {
+    takes = if arm.is_rest == Yes and arm.choices.len > 0
+        then remaining!(here, group, inputs)?
+        else inputs
+    is_sent = if kind == Whole_function then Yes else No
+    bound = if arm.choices.len == 0
+        then Envs((0 = env))
+        else arm.choices.fold!(Envs(()), (all, _, line) ->
+            match bind_line!(
+                here
+                env
+                line
+                takes
+                is_sent
+            ) {
+                one -> Envs(all.put(all.len, one))
+                ?   -> all
+            }
+        )
+    # For failures and remainders, `covered` knows what is left.
+    if kind == For_failures or arm.is_rest == Yes
+        then ()
+        else needless!(
+            here
+            arm.span
+            known.Unused_arm
+            if bound.len == 0 then Yes else No
+            "nothing that comes here fits this arm"
+            ""
+        )
+    # No part of the type fits this arm, so it doesn't matter for
+    # this call.
+    first = bound.first?
+    whole = if bound.len == 1
+        then first
+        else bound.fold!(first, (so_far, _, one) ->
+            together!(here, so_far, one)
+        )
+    found = expr!(here, whole, arm.body)
+    match kind == Whole_function {
+        _ -> {
+            last = last_of(arm.body)
+            answered!(here, last.span, found.fails)
+        }
+
+        ? -> ()
+    }
+    found
+}
+
+Envs: (Int -> Slots ?)
+
+bind_line = (here, env, line, takes, is_sent) -> {
+    start = patterns.Bound(.env = env, .fits = Yes)
+    bound = line.fold!(start, (so_far, at, pattern) -> {
+        one = patterns.bind!(
+            here
+            so_far.env
+            pattern
+            takes(at) or types.any
+            is_sent
+        )
+        patterns.Bound(
+            .env = one.env
+
+            .fits = if one.fits == Yes
+                then so_far.fits
+                else No
+        )
+    })
+    if bound.fits == Yes then bound.env else ?
+}
+
+# The names of two patterns, which stand for one or the other.
+together = (here, a, b) -> {
+    more = b.change!((name, slot) -> match a(name) {
+        ? -> slot
+
+        own -> if own.type.key == slot.type.key
+            then own
+            else Slot(
+                .type = fit.join!(here, (
+                    0 = own.type
+                    1 = slot.type
+                ))
+
+                ...own
+            )
+    })
+    Slots((...a, ...more))
+}
+
+# Whether the arms take everything, and no value twice.
+covered = (here, of, all, lines, seen) -> {
+    match cover.missing!(here, lines, seen) {
+        ? -> ()
+
+        missing -> {
+            text = missing.join(" and ")
+            match of.kind {
+                # Those go on to what stands after the `match`.
+                For_failures -> ()
+
+                For_answers -> fault!(
+                    here
+                    of.span
+                    "no arm takes {text}"
+                    ""
+                )
+
+                # A function that doesn't take everything is only
+                # wrong where it gets what it doesn't take.
+                ... -> known.leaving!(
+                    here
+                    types.one_reason(types.No_arm(text))
+                )
+            }
+        }
+    }
+    open = seen.pick!((_, type) -> has_any!(here, type)?)
+    if open.len == 0
+        then all
+            .fold!(Lines(()), (before, at, one) ->
+                apart!(
+                    here
+                    of.kind
+                    all
+                    seen
+                    before
+                    at
+                    one
+                )
+            )
+            .each((_, _) -> ())
+        else ()
+}
+
+apart = (here, kind, all, seen, before, at, one) -> {
+    arm = one.arm
+    match kind == For_failures {
+        _ -> {
+            some = one.lines.pick!((_, line) ->
+                cover.both_take!(here, line, line, seen)?
+            )
+            needless!(
+                here
+                arm.span
+                known.Unused_arm
+                if one.lines.len > 0 and some.len == 0
+                    then Yes
+                    else No
+                "nothing that comes here fits this arm"
+                ""
+            )
+        }
+
+        ? -> ()
+    }
+    match arm.is_rest == No {
+        _ -> {
+            twice = one.lines.pick!((_, line) -> {
+                same = before.pick!((_, other) ->
+                    cover.both_take!(
+                        here
+                        other
+                        line
+                        seen
+                    )?
+                )
+                same.len > 0?
+            })
+            if twice.len > 0
+                then takes_too!(here, arm)
+                else ()
+            Lines(cover.after(before, one.lines))
+        }
+
+        ? -> {
+            rest!(here, kind, all, seen, at, arm)
+            before
+        }
+    }
+}
+
+takes_too = (here, arm) -> fault!(
+    here
+    arm.span
+    "this arm takes a value that another arm takes too"
+    ""
+)
+
+ordinary_lines = all -> all.fold(
+    Lines(())
+    (so_far, _, other) -> if other.arm.is_rest == Yes
+        then so_far
+        else Lines(cover.after(so_far, other.lines))
+)
+
+# An arm for all that is left.
+rest = (here, kind, all, seen, at, arm) -> {
+    others = ordinary_lines(all)
+    earlier = all.pick((place, other) -> if place < at
+        then other.arm.is_rest == Yes?
+        else ?
+    )
+    if earlier.len > 0 then takes_too!(here, arm) else ()
+    is_so = if others.len == 0
+        then No
+        else match cover.missing!(here, others, seen) {
+            _ -> No
+            ? -> Yes
+        }
+    needless!(
+        here
+        arm.span
+        known.Unused_rest
+        is_so
+        if kind == For_failures
+            then "the other arms leave nothing for `?`"
+            else "the other arms leave nothing for `...`"
+        ""
+    )
+}
