@@ -15,72 +15,153 @@ function number(value) {
   return n;
 }
 
-// The wire format starts with a member count. Each node is a tag,
-// a value and an arity, followed by its children in argument order.
+const identity = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+const expressionId = ({ kind, value, operands }) => identity(["rostfri-expression-1", kind, value, operands]);
+
 function decode(data) {
   const count = number(data[1]);
-  const terms = [], members = [], children = [];
-  let cursor = 2;
-  function read() {
+  const expressions = new Map(), members = [];
+  let cursor = 2, position = 0;
+  function read(targets) {
     const kind = data[cursor++];
     const value = data[cursor++];
     const arity = number(data[cursor++]);
-    const position = terms.length;
-    const target = kind === "ref" ? number(value) : null;
-    if (target !== null && target >= count) throw Error("unknown reference");
-    terms.push([kind, target === null ? value : "", target]);
-    for (let i = 0; i < arity; ++i) children.push([position, i, read()]);
-    return position;
+    ++position;
+    if (kind === "ref") {
+      const target = number(value);
+      if (target >= count || arity !== 0) throw Error("invalid reference");
+      targets.push(target);
+    }
+    const operands = [];
+    for (let i = 0; i < arity; ++i) operands.push(read(targets));
+    const expression = { kind, value: kind === "ref" ? "" : value, operands };
+    const id = expressionId(expression);
+    if (!expressions.has(id)) expressions.set(id, expression);
+    return id;
   }
-  for (let i = 0; i < count; ++i) members.push(read());
+  for (let i = 0; i < count; ++i) {
+    const targets = [];
+    const start = position;
+    const body = read(targets);
+    members.push({ body, position: start, targets });
+  }
   if (!count || cursor !== data.length) throw Error("invalid graph boundary");
-  return { terms, members, children };
+  return { expressions, members };
 }
 
-const identity = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+function definitionId(members, root) {
+  const order = [root], slots = new Map([[root, 0]]);
+  const closure = ["rostfri-definition-1"];
+  for (const slot of order) {
+    const { body, targets } = members[slot];
+    const references = targets.map(target => {
+      if (!slots.has(target)) {
+        slots.set(target, order.length);
+        order.push(target);
+      }
+      return slots.get(target);
+    });
+    closure.push([body, references]);
+  }
+  return identity(closure);
+}
+
+function expressionReader(db) {
+  const node = db.prepare("SELECT kind, value FROM expression WHERE id = ?");
+  const edges = db.prepare("SELECT slot, child FROM operand WHERE expression = ? ORDER BY slot");
+  return id => {
+    const expression = node.get(id);
+    if (!expression) throw Error("missing expression");
+    expression.operands = edges.all(id).map(({ slot, child }, i) => {
+      if (slot !== i) throw Error("invalid operand slot");
+      return child;
+    });
+    if (expressionId(expression) !== id) throw Error("expression identity mismatch");
+    return expression;
+  };
+}
 
 function save(db, data) {
-  const { terms, members, children } = decode(data);
   const id = identity(data);
   if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, format).changes) {
     load(db, id);
     return id;
   }
-  const term = db.prepare("INSERT INTO term VALUES (?, ?, ?, ?, ?)");
-  const member = db.prepare("INSERT INTO member VALUES (?, ?, ?)");
-  const edge = db.prepare("INSERT INTO child VALUES (?, ?, ?, ?)");
-  terms.forEach((node, i) => term.run(id, i, ...node));
-  members.forEach((body, i) => member.run(id, i, body));
-  for (const child of children) edge.run(id, ...child);
+  const { expressions, members } = decode(data);
+  const readExpression = expressionReader(db);
+  const node = db.prepare("INSERT INTO expression VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING");
+  const edge = db.prepare("INSERT INTO operand VALUES (?, ?, ?)");
+  for (const [key, { kind, value, operands }] of expressions) {
+    if (node.run(key, kind, value).changes) {
+      operands.forEach((child, slot) => edge.run(key, slot, child));
+    } else {
+      readExpression(key);
+    }
+  }
+
+  const definition = db.prepare("INSERT INTO definition VALUES (?, ?) ON CONFLICT(id) DO NOTHING");
+  const readBody = db.prepare("SELECT body FROM definition WHERE id = ?");
+  const member = db.prepare("INSERT INTO member VALUES (?, ?, ?, ?)");
+  const reference = db.prepare("INSERT INTO reference VALUES (?, ?, ?, ?)");
+  members.forEach(({ body, position }, slot) => {
+    const key = definitionId(members, slot);
+    if (!definition.run(key, body).changes && readBody.get(key).body !== body) {
+      throw Error("definition identity mismatch");
+    }
+    member.run(id, slot, key, position);
+  });
+  members.forEach(({ targets }, slot) => {
+    targets.forEach((target, ordinal) => reference.run(id, slot, ordinal, target));
+  });
   return id;
 }
 
 function load(db, id) {
   const graph = db.prepare("SELECT format FROM graph WHERE id = ?").get(id);
   if (graph?.format !== format) throw Error("unsupported graph format");
-  const nodes = db.prepare("SELECT * FROM term WHERE graph = ? ORDER BY position").all(id);
-  const roots = db.prepare("SELECT * FROM member WHERE graph = ? ORDER BY slot").all(id);
-  const edges = db.prepare("SELECT * FROM child WHERE graph = ? ORDER BY parent, slot").all(id);
-  const children = nodes.map(() => []);
-  for (const { parent, slot, body } of edges) {
-    if (children[parent]?.length !== slot) throw Error("invalid child slot");
-    children[parent].push(body);
-  }
-  const data = [format, String(roots.length)];
-  let next = 0;
-  function visit(position) {
-    const node = nodes[position];
-    if (!node || position !== next++ || node.position !== position) throw Error("invalid graph order");
-    const value = node.target === null ? node.value : String(node.target);
-    data.push(node.kind, value, String(children[position].length));
-    children[position].forEach(visit);
-  }
-  roots.forEach(({ slot, body }, i) => {
-    if (slot !== i) throw Error("invalid member slot");
-    visit(body);
+  const members = db.prepare(`
+    SELECT m.slot, m.definition, m.position, d.body
+    FROM member m LEFT JOIN definition d ON d.id = m.definition
+    WHERE m.graph = ? ORDER BY m.slot
+  `).all(id);
+  if (!members.length) throw Error("missing graph members");
+  members.forEach((member, i) => {
+    if (member.slot !== i || member.body === null) throw Error("invalid graph member");
+    member.targets = [];
   });
-  if (next !== nodes.length || identity(data) !== id) throw Error("graph identity mismatch");
-  return data;
+  const references = db.prepare(`
+    SELECT member, ordinal, target FROM reference WHERE graph = ? ORDER BY member, ordinal
+  `).all(id);
+  for (const { member, ordinal, target } of references) {
+    const targets = members[member]?.targets;
+    if (targets?.length !== ordinal || !members[target]) throw Error("invalid reference");
+    targets.push(target);
+  }
+
+  const data = [format, String(members.length)];
+  const readExpression = expressionReader(db);
+  const expressions = new Map(), occurrences = [];
+  members.forEach(({ body, position, targets, definition }, member) => {
+    if (position !== occurrences.length) throw Error("invalid member position");
+    let ordinal = 0;
+    function visit(id) {
+      if (!expressions.has(id)) expressions.set(id, readExpression(id));
+      const { kind, value, operands } = expressions.get(id);
+      occurrences.push({ member, expression: id });
+      let scalar = value;
+      if (kind === "ref") {
+        if (ordinal >= targets.length) throw Error("missing reference");
+        scalar = String(targets[ordinal++]);
+      }
+      data.push(kind, scalar, String(operands.length));
+      operands.forEach(visit);
+    }
+    visit(body);
+    if (ordinal !== targets.length) throw Error("unused reference");
+    if (definitionId(members, member) !== definition) throw Error("definition identity mismatch");
+  });
+  if (identity(data) !== id) throw Error("graph identity mismatch");
+  return { data, occurrences };
 }
 
 function transaction(db, change) {
@@ -105,8 +186,18 @@ function lookup(db, revision, name) {
   return row.graph;
 }
 
+function checkSchema(db, importing = false) {
+  const app = db.prepare("PRAGMA application_id").get().application_id;
+  const version = db.prepare("PRAGMA user_version").get().user_version;
+  if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
+    db.exec(schema);
+  } else if (app !== 0x524F5354) throw Error("not a Rostfri codebase");
+  else if (version !== 2) throw Error("unsupported codebase version");
+}
+
 function publish(db, name, data, previous) {
   return transaction(db, () => {
+    checkSchema(db, data !== null);
     const parent = latest(db);
     const id = data ? save(db, data) : lookup(db, parent, previous);
     if (previous && previous !== name && db.prepare(
@@ -120,20 +211,29 @@ function publish(db, name, data, previous) {
   });
 }
 
-// The checker emits these separately after a successful build. They
-// can be discarded and reconstructed from the stored graph.
-function recordCheck(db, id, values) {
+function recordCheck(db, id, occurrences, values) {
   const call = db.prepare("INSERT INTO checked_call VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const edge = db.prepare("INSERT INTO call_edge VALUES (?, ?, ?, ?)");
+  const occurrence = db.prepare(`
+    INSERT INTO checked_occurrence VALUES (?, ?, ?, ?) ON CONFLICT(graph, position) DO NOTHING
+  `);
+  function recordPosition(value) {
+    const position = number(value);
+    const node = occurrences[position];
+    if (!node) throw Error("invalid checked occurrence");
+    occurrence.run(id, position, node.member, node.expression);
+    return position;
+  }
   const local = new Set(), edges = [];
   db.prepare("DELETE FROM checked_call WHERE graph = ?").run(id);
+  db.prepare("DELETE FROM checked_occurrence WHERE graph = ?").run(id);
   for (let at = 1; at < values.length;) {
     const tag = values[at++];
     if (tag === "call") {
       const [key, root, ns, name, pos, inputs, result, failures, effects] = values.slice(at, at + 9);
       at += 9;
       if (ns === "graph") local.add(key);
-      call.run(id, number(key), number(root), ns, name, local.has(key) ? number(pos) : null,
+      call.run(id, number(key), number(root), ns, name, local.has(key) ? recordPosition(pos) : null,
         inputs, result, failures, effects);
     } else if (tag === "edge") {
       edges.push(values.slice(at, at + 3));
@@ -141,14 +241,14 @@ function recordCheck(db, id, values) {
     } else throw Error("invalid check record");
   }
   for (const [caller, callee, site] of edges) {
-    edge.run(id, number(caller), number(callee), local.has(caller) ? number(site) : null);
+    edge.run(id, number(caller), number(callee), local.has(caller) ? recordPosition(site) : null);
   }
 }
 
 function signatures(db, id, name) {
   const rows = db.prepare(`
     SELECT c.*, m.slot FROM checked_call c
-    LEFT JOIN member m ON m.graph = c.graph AND m.body = c.position
+    LEFT JOIN member m ON m.graph = c.graph AND m.position = c.position
     WHERE c.graph = ? ORDER BY c.number
   `).all(id);
   if (!rows.length) throw Error("no checked calls available, build this definition first");
@@ -223,12 +323,7 @@ async function main([file, command, ...args]) {
   const db = new DatabaseSync(file, { readOnly });
   try {
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000");
-    const app = db.prepare("PRAGMA application_id").get().application_id;
-    const version = db.prepare("PRAGMA user_version").get().user_version;
-    if (app === 0 && version === 0 && data && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
-      transaction(db, () => db.exec(schema));
-    } else if (app !== 0x524F5354) throw Error("not a Rostfri codebase");
-    else if (version !== 1) throw Error("unsupported codebase version");
+    if (readOnly || command === "build") checkSchema(db);
     switch (command) {
       case "import":
       case "rename": {
@@ -245,7 +340,8 @@ async function main([file, command, ...args]) {
       }
       case "show": {
         const id = lookup(db, path ? number(path) : latest(db), name);
-        console.log(await invoke(tool, ["show", ...load(db, id)]));
+        const { data } = load(db, id);
+        console.log(await invoke(tool, ["show", ...data]));
         break;
       }
       case "calls":
@@ -253,8 +349,9 @@ async function main([file, command, ...args]) {
         break;
       case "build": {
         const id = lookup(db, arg ? number(arg) : latest(db), name);
-        const { wasm: bytes, values } = await invoke(tool, ["build", ...load(db, id)]);
-        transaction(db, () => recordCheck(db, id, values));
+        const { data, occurrences } = load(db, id);
+        const { wasm: bytes, values } = await invoke(tool, ["build", ...data]);
+        transaction(db, () => recordCheck(db, id, occurrences, values));
         writeFileSync(path, bytes, { flag: "wx" });
         console.log(`${path}: ${bytes.length} bytes`);
       }

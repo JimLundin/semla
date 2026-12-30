@@ -1,43 +1,46 @@
--- A graph is the ordered closure of one definition. Member 0 is
--- its root. Back edges refer to members, including during insertion.
 CREATE TABLE graph (
     id TEXT PRIMARY KEY,
     format TEXT NOT NULL
 ) STRICT;
 
-CREATE TABLE term (
-    graph TEXT NOT NULL REFERENCES graph(id),
-    position INTEGER NOT NULL,
+CREATE TABLE expression (
+    id TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     value TEXT NOT NULL,
-    target INTEGER,
-    PRIMARY KEY (graph, position),
-    FOREIGN KEY (graph, target) REFERENCES member(graph, slot)
-        DEFERRABLE INITIALLY DEFERRED,
-    CHECK ((kind = 'ref') = (target IS NOT NULL)),
-    CHECK (target IS NULL OR value = '')
+    CHECK (kind <> 'ref' OR value = '')
+) STRICT;
+
+CREATE TABLE operand (
+    expression TEXT NOT NULL REFERENCES expression(id),
+    slot INTEGER NOT NULL CHECK (slot >= 0),
+    child TEXT NOT NULL REFERENCES expression(id),
+    PRIMARY KEY (expression, slot)
+) STRICT;
+
+CREATE TABLE definition (
+    id TEXT PRIMARY KEY,
+    body TEXT NOT NULL REFERENCES expression(id)
 ) STRICT;
 
 CREATE TABLE member (
-    graph TEXT NOT NULL,
-    slot INTEGER NOT NULL,
-    body INTEGER NOT NULL,
+    graph TEXT NOT NULL REFERENCES graph(id),
+    slot INTEGER NOT NULL CHECK (slot >= 0),
+    definition TEXT NOT NULL REFERENCES definition(id),
+    position INTEGER NOT NULL CHECK (position >= 0),
     PRIMARY KEY (graph, slot),
-    FOREIGN KEY (graph, body) REFERENCES term(graph, position)
+    UNIQUE (graph, position)
 ) STRICT;
 
-CREATE TABLE child (
+CREATE TABLE reference (
     graph TEXT NOT NULL,
-    parent INTEGER NOT NULL,
-    slot INTEGER NOT NULL,
-    body INTEGER NOT NULL,
-    PRIMARY KEY (graph, parent, slot),
-    FOREIGN KEY (graph, parent) REFERENCES term(graph, position),
-    FOREIGN KEY (graph, body) REFERENCES term(graph, position)
+    member INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+    target INTEGER NOT NULL,
+    PRIMARY KEY (graph, member, ordinal),
+    FOREIGN KEY (graph, member) REFERENCES member(graph, slot),
+    FOREIGN KEY (graph, target) REFERENCES member(graph, slot)
 ) STRICT;
 
--- Each revision has a complete namespace. An alias and a rename
--- change only these bindings and leave the graph untouched.
 CREATE TABLE revision (
     id INTEGER PRIMARY KEY,
     parent INTEGER REFERENCES revision(id)
@@ -50,8 +53,15 @@ CREATE TABLE binding (
     PRIMARY KEY (revision, name)
 ) STRICT;
 
--- A replaceable view from the last successful build of this graph.
--- A term may have several checked calls for different inputs.
+CREATE TABLE checked_occurrence (
+    graph TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK (position >= 0),
+    member INTEGER NOT NULL,
+    expression TEXT NOT NULL REFERENCES expression(id),
+    PRIMARY KEY (graph, position),
+    FOREIGN KEY (graph, member) REFERENCES member(graph, slot)
+) STRICT;
+
 CREATE TABLE checked_call (
     graph TEXT NOT NULL REFERENCES graph(id),
     number INTEGER NOT NULL,
@@ -64,7 +74,7 @@ CREATE TABLE checked_call (
     failures TEXT NOT NULL,
     effects TEXT NOT NULL,
     PRIMARY KEY (graph, number),
-    FOREIGN KEY (graph, position) REFERENCES term(graph, position)
+    FOREIGN KEY (graph, position) REFERENCES checked_occurrence(graph, position)
 ) STRICT;
 
 CREATE TABLE call_edge (
@@ -74,8 +84,8 @@ CREATE TABLE call_edge (
     site INTEGER,
     FOREIGN KEY (graph, caller) REFERENCES checked_call(graph, number) ON DELETE CASCADE,
     FOREIGN KEY (graph, callee) REFERENCES checked_call(graph, number) ON DELETE CASCADE,
-    FOREIGN KEY (graph, site) REFERENCES term(graph, position)
+    FOREIGN KEY (graph, site) REFERENCES checked_occurrence(graph, position)
 ) STRICT;
 
-PRAGMA application_id = 0x524F5354; -- ROST
-PRAGMA user_version = 1;
+PRAGMA application_id = 0x524F5354;
+PRAGMA user_version = 2;

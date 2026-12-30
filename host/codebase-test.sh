@@ -16,15 +16,19 @@ run() {
 }
 
 echo 'export add = x -> x + 1' >maths.fri
-# A database belonging to another application may also be at version 1.
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("unrelated.db");
-db.exec("PRAGMA user_version = 1");
+db.exec("PRAGMA user_version = 2");
 db.close();
+const old = new DatabaseSync("version-1.db");
+old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 1");
+old.close();
 JS
 if "$root/host/codebase" unrelated.db import maths maths.fri add >message 2>&1; then exit 1; fi
 grep -Fq 'not a Rostfri codebase' message
+if "$root/host/codebase" version-1.db import maths maths.fri add >message 2>&1; then exit 1; fi
+grep -Fq 'unsupported codebase version' message
 
 cat >first.fri <<'SOURCE'
 from terminal import Print!
@@ -134,7 +138,9 @@ grep -Fq '? String' calls
 grep -Fq ': ({ 200, 201 } -> String) -> String' calls
 
 # Cycles are member references. No unrolling is needed.
-codebase import fib "$root/test/wasm/fib.fri"
+cp "$root/test/wasm/fib.fri" fib.fri
+codebase import fib fib.fri
+rm fib.fri
 codebase build fib fib.wasm
 test "$(run fib.wasm)" = 6765
 "${NODE:-node}" --input-type=module <<'JS'
@@ -142,13 +148,27 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("store.db");
 assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
 const count = table => db.prepare("SELECT count(*) AS n FROM " + table).get().n;
 assert.equal(count("revision"), 7);
 assert.equal(count("graph"), 5);
 assert.ok(count("call_edge WHERE caller = callee"));
-assert.ok(count("term WHERE kind = 'ref' AND target = 1"));
+assert.ok(count("reference WHERE member = target"));
 assert.ok(count("checked_call WHERE root AND effects = 'Print'"));
-db.exec("DELETE FROM checked_call");
+const members = db.prepare(`
+  SELECT m.definition, d.body
+  FROM binding b JOIN member m ON b.graph = m.graph JOIN definition d ON d.id = m.definition
+  WHERE b.revision = ? AND b.name = ? ORDER BY m.slot
+`);
+const original = members.all(1, "demo");
+const revised = members.all(4, "answer");
+assert.deepEqual(members.all(4, "alias"), original);
+assert.equal(original[0].body, revised[0].body);
+assert.notEqual(original[0].definition, revised[0].definition);
+assert.notEqual(original[1].body, revised[1].body);
+assert.notEqual(original[1].definition, revised[1].definition);
+assert.equal(count("expression WHERE kind = 'ref'"), 1);
+db.exec("DELETE FROM checked_call; DELETE FROM checked_occurrence");
 assert.equal(count("call_edge"), 0);
 db.close();
 JS
@@ -163,14 +183,117 @@ if codebase build maths.triple triple.wasm >message 2>&1; then exit 1; fi
 test ! -e triple.wasm
 grep -Fq 'has to be a function that takes no input' message
 
+cat >cycles.fri <<'SOURCE'
+from terminal import Print!
+even = n -> if n == 0 then 1 else odd(n - 1)
+odd = n -> if n == 0 then 0 else even(n - 1)
+same = n -> n + 1
+copy = n -> n + 1
+export first = () -> [
+    Print!(even(4))
+    Print!(odd(4))
+]
+export second = () -> [
+    Print!(odd(4))
+    Print!(even(4))
+]
+export repeat = () -> [
+    Print!(same(4))
+    Print!(same(4))
+]
+export split = () -> [
+    Print!(same(4))
+    Print!(copy(4))
+]
+SOURCE
+codebase import first cycles.fri first
+codebase import second cycles.fri second
+codebase import parity.even cycles.fri even
+codebase import repeat cycles.fri repeat
+codebase import split cycles.fri split
+rm cycles.fri
+codebase build first first.wasm
+codebase build second second.wasm
+codebase build repeat repeat.wasm
+codebase build split split.wasm
+test "$(run first.wasm)" = "$(printf '1\n0')"
+test "$(run second.wasm)" = "$(printf '0\n1')"
+test "$(run repeat.wasm)" = "$(printf '5\n5')"
+test "$(run split.wasm)" = "$(printf '5\n5')"
+
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { copyFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+const latest = db.prepare("SELECT max(id) AS id FROM revision").get().id;
+const binding = db.prepare("SELECT graph FROM binding WHERE revision = ? AND name = ?");
+const graph = name => binding.get(latest, name).graph;
+const members = db.prepare(`
+  SELECT m.definition, d.body
+  FROM member m JOIN definition d ON d.id = m.definition WHERE m.graph = ? ORDER BY m.slot
+`);
+const [first, even, odd] = members.all(graph("first"));
+const [second, oddAgain, evenAgain] = members.all(graph("second"));
+assert.deepEqual(even, evenAgain);
+assert.deepEqual(odd, oddAgain);
+assert.deepEqual(members.all(graph("parity.even")), [even, odd]);
+assert.equal(first.body, second.body);
+assert.notEqual(first.definition, second.definition);
+
+const [repeat, same] = members.all(graph("repeat"));
+const [split, left, right] = members.all(graph("split"));
+assert.equal(repeat.body, split.body);
+assert.notEqual(repeat.definition, split.definition);
+assert.deepEqual(same, left);
+assert.deepEqual(left, right);
+
+const sites = db.prepare(`
+  SELECT e.site, o.expression, m.slot AS target
+  FROM call_edge e
+  JOIN checked_occurrence o ON o.graph = e.graph AND o.position = e.site
+  JOIN checked_call c ON c.graph = e.graph AND c.number = e.callee
+  JOIN member m ON m.graph = c.graph AND m.position = c.position
+  WHERE e.graph = ? AND o.member = 0 ORDER BY e.site
+`);
+for (const [name, targets] of Object.entries({ first: [1, 2], second: [1, 2], repeat: [1, 1], split: [1, 2] })) {
+  const [one, two, ...rest] = sites.all(graph(name));
+  assert.deepEqual(rest, []);
+  assert.deepEqual([one.target, two.target], targets);
+  assert.equal(one.expression, two.expression);
+  assert.notEqual(one.site, two.site);
+}
+assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+const firstGraph = graph("first");
+db.close();
+
+copyFileSync("store.db", "wrong-reference.db");
+const wrongReference = new DatabaseSync("wrong-reference.db");
+wrongReference.prepare("UPDATE reference SET target = 2 WHERE graph = ? AND member = 0 AND ordinal = 0")
+  .run(firstGraph);
+assert.deepEqual(wrongReference.prepare("PRAGMA foreign_key_check").all(), []);
+wrongReference.close();
+
+copyFileSync("store.db", "wrong-definition.db");
+const wrongDefinition = new DatabaseSync("wrong-definition.db");
+wrongDefinition.prepare("UPDATE member SET definition = ? WHERE graph = ? AND slot = 0")
+  .run(second.definition, firstGraph);
+wrongDefinition.close();
+JS
+for bad in wrong-reference.db wrong-definition.db; do
+  if "$root/host/codebase" "$bad" build first invalid.wasm >message 2>&1; then exit 1; fi
+  test ! -e invalid.wasm
+  grep -Fq 'definition identity mismatch' message
+done
+
 # An edited row cannot silently change a program under its original ID.
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("store.db");
-db.exec("UPDATE term SET value = '123' WHERE kind = 'amount'");
+db.exec("UPDATE expression SET value = '123' WHERE kind = 'amount'");
 db.close();
 JS
 if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
 test ! -e stale.wasm
-grep -Fq 'graph identity mismatch' message
+grep -Fq 'expression identity mismatch' message
 echo "Stored definitions, revisions and checked calls passed"
