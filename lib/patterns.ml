@@ -59,6 +59,8 @@ let look_at c (patterns : pattern list) t look =
     let wanted = List.filter_map (Cover.type_of_pattern c) typed in
     let learn = function
       | Unknown (Reason_of _) -> ()
+      (* One nested alternative cannot constrain this field in its siblings. *)
+      | Unknown (Field _) when look = `Some -> ()
       (* The names of its fields are asked for one by one. *)
       | Unknown _ when List.exists Cover.has_fields typed -> ()
       | Unknown u ->

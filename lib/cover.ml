@@ -49,7 +49,7 @@ let written_rows c t =
 let record_of c t =
   match base c t with Record labels | Mixed { labels = _ :: _ as labels; _ } -> Some labels | _ -> None
 
-(** The type in front of a pattern such as [Drink(.size = Small, ...)], and what stands in its brackets. *)
+(** The type in front of a pattern such as [Drink(.size -> Small, ...)], and what stands in its brackets. *)
 let of_type c (p : pattern) =
   match p.takes with
   | Choice_is (path, inside) -> (

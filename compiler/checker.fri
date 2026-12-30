@@ -401,7 +401,8 @@ piece = (here, env, one) -> one {
 # A function inside this one, with what it uses from around it.
 inner = (here, env, e) -> {
     used = names_in(e, Names(()))
-    around = env.pick((name, _) -> has(used, name)?)
+    around =
+        env.pick((name, _) -> has(used, root_name(name))?)
     own = here.of.value
     is_whole = own.it {
         syntax.Function(f) -> if f.body.id == e.id
@@ -676,19 +677,78 @@ at_top = (here, e, meaning) -> meaning {
     ... -> types.never
 }
 
+# Dots cannot occur in local names. Paths in the type environment
+# carry facts about stored fields. They have no runtime binding.
+root_name = name -> if name.contains(".")
+    then name.split(".")(0) or name
+    else name
+
+local_path = e -> e.it {
+    syntax.Variable(name) -> name
+
+    syntax.Access(of) -> {
+        path = local_path(of.value)?
+        "{path}.{of.name.name}"
+    }
+
+    ... -> ?
+}
+
+refined = (env, e, type) -> local_path(e) {
+    path -> env(path) {
+        slot -> slot.type
+        ?    -> type
+    }
+
+    ? -> type
+}
+
+# Every possible receiver must store this label. Calling a
+# computed label again could produce a different value.
+stored = (here, type, name) -> {
+    all = fit.parts!(here, type)
+    fields = all.change!((_, part) -> {
+        labels = fit.labels_of!(here, part)?
+        labels(name)?
+    })?
+    fit.join!(here, fields)
+}
+
+Subject: (.path -> String, .type -> Type)
+
+subject = (here, env, e) -> e.it {
+    syntax.Variable(name) ->
+        Subject(.path = name, .type = (env(name)?).type)
+
+    syntax.Access(of) -> {
+        parent = subject!(here, env, of.value)?
+        type = stored!(here, parent.type, of.name.name)?
+        Subject(
+            .path = "{parent.path}.{of.name.name}"
+            .type = refined(env, e, type)
+        )
+    }
+
+    ... -> ?
+}
+
 access = (here, env, e, of) ->
     in_file(here, env, of) {
         meaning -> good(at_top!(here, e, meaning))
 
         ? -> {
             type = sure!(here, env, of.value)
-            found = found_in(calls.label!(
+            label = found_in(calls.label!(
                 here
                 e
                 of.value
                 type
                 of.name
             ))
+            found = Found(
+                .type = refined(env, e, label.type)
+                ...label
+            )
             name = of.name
             if calls.has_function!(here, found.type)
                 then fault!(
@@ -997,7 +1057,7 @@ called_type = (here, env, f) -> f.it {
                 of.name
             )
             answered!(here, f.span, found.fails)
-            found.gives
+            refined(env, f, found.gives)
         }
     }
 
@@ -1147,12 +1207,9 @@ match_ = (here, env, of) -> {
                 .span = ask.span
                 .all  = of.answers
 
-                .subject = ask.it {
-                    syntax.Variable(name) -> if has(env, name)
-                        then Some(name)
-                        else None
-
-                    ... -> None
+                .subject = subject!(here, env, ask) {
+                    one -> Some(one.path)
+                    ?   -> None
                 }
 
                 .kind = if is_input(here, env, ask)
@@ -1701,22 +1758,63 @@ remaining = (here, all, takes, arm) -> {
         else Types((0 = left))
 }
 
-# Only a directly tested local has a binding to refine. Calls and
-# field accesses can compute a different value the next time.
 refine = (here, env, subject, takes, line) -> subject {
     None -> env
 
     Some(name) -> {
-        slot = env(name) or patterns.slot(types.any, No)
-        type = takes(0) or slot.type
-        narrowed = line(0) {
-            pattern -> cover.narrow!(here, pattern, type)
-            ?       -> type
+        type = takes(0) or types.any
+        line(0) {
+            pattern -> refine_pattern!(
+                here
+                env
+                name
+                type
+                pattern
+            )
+
+            ? -> with_fact(env, name, type)
         }
-        Slots(env.put(
-            name
-            Slot(.type = narrowed, ...slot)
-        ))
+    }
+}
+
+with_fact = (env, name, type) -> {
+    slot = env(name) or patterns.slot(type, No)
+    Slots(env.put(name, Slot(.type = type, ...slot)))
+}
+
+# Only follow the product's own fields. A choice's payload has
+# its own scope.
+refine_pattern = (here, env, path, type, pattern) -> {
+    narrow = cover.narrow!(here, pattern, type)
+    local = with_fact(env, path, narrow)
+    cover.product_slots(here, narrow, pattern) {
+        ? -> local
+
+        slots ->
+            slots.fold!(local, (so_far, _, one) -> one.key {
+                syntax.At_field(name) ->
+                    cover.takes_all(one.takes) {
+                        -> so_far
+
+                        ? -> stored!(
+                            here
+                            narrow
+                            name.name
+                        ) {
+                            ? -> so_far
+
+                            held -> refine_pattern!(
+                                here
+                                so_far
+                                "{path}.{name.name}"
+                                held
+                                one.takes
+                            )
+                        }
+                    }
+
+                ... -> so_far
+            })
     }
 }
 
@@ -1800,23 +1898,22 @@ bind_line = (here, env, line, takes, is_sent) -> {
     if bound.fits == Yes then bound.env else ?
 }
 
-# The names of two patterns, which stand for one or the other.
+# Only facts shared by all alternatives hold in their body.
 together = (here, a, b) -> {
-    more = b.change!((name, slot) -> a(name) {
-        ? -> slot
-
-        own -> if own.type.key == slot.type.key
+    shared = b.pick((name, _) -> has(a, name)?)
+    Slots(shared.change!((name, slot) -> {
+        own = a(name) or slot
+        if own.type.key == slot.type.key
             then own
             else Slot(
-                .type = fit.join!(here, (
-                    0 = own.type
-                    1 = slot.type
-                ))
+                .type = fit.join!(
+                    here
+                    (0 = own.type, 1 = slot.type)
+                )
 
                 ...own
             )
-    })
-    Slots((...a, ...more))
+    }))
 }
 
 # Whether the arms take everything, and no value twice.

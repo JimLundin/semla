@@ -210,7 +210,8 @@ let lines f =
     | None -> ()
     | Some { place; _ } when is_spare_comma f token -> written := place.stop
     | Some { place; kind; _ } ->
-        let word = { token = Some token; gap = 0; text = Source.slice f.source place } in
+        let text = if f.parsed.marks.narrowing.(token) then "->" else Source.slice f.source place in
+        let word = { token = Some token; gap = 0; text } in
         (match !previous with
         | Some before when not starts ->
             let gap = Bool.to_int (has_space_between f before token) in

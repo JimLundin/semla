@@ -2,7 +2,92 @@ from terminal import Print!
 
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
-Item: (.value -> { Price, Note })
+Item: (
+    .value -> { Price, Note }
+
+    .fee = 1
+)
+Parcel: (.item -> Item)
+
+# A test preserves the nominal receiver and its stored fields.
+by_item = item -> item {
+    Item(.value -> Price) -> double(item.value) + item.fee
+    Item(.value -> Note)  -> item.value.text.len + item.fee
+}
+
+by_field = item -> item.value {
+    ...   -> item.value.text.len
+    Price -> item.value.twice
+}
+
+by_shape = item -> item {
+    (.value -> Note)  -> item.value.text.len
+    (.value -> Price) -> item.value.twice
+}
+
+nested = parcel -> parcel {
+    Parcel(.item -> Item(.value -> Price)) ->
+        () -> parcel.item.value.twice
+
+    Parcel(.item -> Item(.value -> Note)) ->
+        () -> parcel.item.value.text.len
+}
+
+inspect = item -> {
+    deeper = nested(Parcel(.item = item))
+    Print!("{by_item(item)} {by_field(item)} {by_shape(item)} {deeper()}")
+}
+
+# Collect the other fields, then spread them into a new bill.
+Bill: (
+    .value -> { Price, Note }
+    .fee   -> Int
+    .code  -> String
+)
+replace = bill -> bill {
+    Bill(.value -> Price, ...rest) ->
+        Bill(.value = Note(.text = rest.code), ...rest)
+
+    Bill(.value -> Note, ...rest) ->
+        Bill(.value = Price(.amount = rest.fee), ...rest)
+}
+receipt = bill -> {
+    other = replace(bill)
+    value = other.value {
+        Price -> other.value.twice
+        Note  -> other.value.text.len
+    }
+    Print!("{value} {other.fee} {other.code}")
+}
+
+Size: { Small, Medium, Large }
+Order: (.size -> Size, .rush -> Size)
+
+priority = order -> order {
+    Order(.size -> {
+        Small
+        Medium
+    }, .rush -> { Medium, Large }) ->
+        "fast"
+
+    Order(.size -> Large, ...) -> "bulk"
+    ...                        -> "ordinary"
+}
+
+Ask!: Size -> Int
+price = size -> Ask!(size) {
+    Ask!({ Small, Medium }) -> 20
+    Ask!(Large)             -> 27
+}
+
+# A product remainder can itself be taken apart.
+Bundle: (.left -> Int, .right -> Int, .middle -> Int)
+peel = whole -> whole {
+    (.left = left, ...rest) -> rest {
+        (.right = right, ...last) ->
+            left + right + last.middle
+    }
+}
 
 double = p -> p.twice
 
@@ -66,6 +151,25 @@ change = groups -> groups {
 }
 
 export main = () -> {
+    Print!("{price(Small)} {price(Medium)} {price(Large)}")
+    Print!(peel(Bundle(.left = 1, .right = 2, .middle = 4)))
+    Print!(peel((.left = 11, .right = 22, .middle = 44)))
+    receipt!(Bill(
+        .value = Price(.amount = 7)
+        .fee   = 3
+        .code  = "tea"
+    ))
+    receipt!(Bill(
+        .value = Note(.text = "tea")
+        .fee   = 4
+        .code  = "hot"
+    ))
+    inspect!(Item(.value = Price(.amount = 7)))
+    inspect!(Item(.value = Note(.text = "tea")))
+    Print!(priority(Order(.size = Small, .rush = Medium)))
+    Print!(priority(Order(.size = Medium, .rush = Large)))
+    Print!(priority(Order(.size = Small, .rush = Small)))
+    Print!(priority(Order(.size = Large, .rush = Large)))
     show!(Item(.value = Price(.amount = 7)).value)
     show!(Item(.value = Note(.text = "tea")).value)
     which!(Box(.value = A(1)).value)

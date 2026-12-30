@@ -78,7 +78,13 @@ export link = checked -> {
     )
     second = needs(first, Helper("bytes.len"))
     asked_for = find(needs(second, Helper("bytes.at")), 0)
-    found = with_performing(asked_for, main)
+    ready_to_run = with_performing(asked_for, main)
+    projections =
+        ready_to_run.order.pick((_, symbol) -> symbol {
+            pieces.Without -> ()
+            ...            -> ?
+        })
+    found = with_remainders(ready_to_run, projections)
     # Only now it is known which layouts there are.
     whole = found.order.fold(found, (so_far, _, symbol) ->
         finished(so_far, symbol)
@@ -414,6 +420,12 @@ make = (all, symbol) -> symbol {
             ).code
             pieces.call(pieces.Apply(of.count))
         ))
+
+    pieces.Without -> pieces.func(
+        symbol
+        1
+        pieces.wasm("get 0 call layout")
+    )
 
     pieces.Apply(count) -> apply(symbol, count)
 
@@ -811,10 +823,88 @@ changed = (symbol, count, layout, labels) -> {
     ))
 }
 
+# A remainder may itself be taken apart. Each projection removes
+# at least one field, so the set of layouts eventually closes.
+with_remainders = (state, projections) -> {
+    next = projections.fold(state, (before, _, symbol) ->
+        symbol {
+            pieces.Without(names) -> {
+                func = project(before, symbol, names)
+                noted(
+                    State(
+                        .funcs =
+                            before.funcs.put(symbol, func)
+
+                        ...before
+                    )
+                    func.code
+                )
+            }
+
+            ... -> before
+        }
+    )
+    if next.layouts.len == state.layouts.len
+        then next
+        else with_remainders(next, projections)
+}
+
+project = (state, symbol, names) -> {
+    cases = state.layouts.fold((), (all, _, layout) -> {
+        remaining = layout.labels.pick((_, label) ->
+            not "{names} ".contains(" {label} ")?
+        )
+        removed = layout.labels.fold(
+            ""
+            (so_far, at, label) -> if has(remaining, at)
+                then so_far
+                else "{so_far} {label}"
+        )
+        if removed == names
+            then pieces.add(all, Case(
+                .numbers = (0 = layout.number)
+                .code    = project_fields(layout, remaining)
+            ))
+            else all
+    })
+    by_layout(symbol, 1, cases)
+}
+
+project_fields = (layout, remaining) -> remaining.len {
+    0 -> pieces.nothing
+
+    ... -> {
+        shape = pieces.Fields(layout.labels.len)
+        labels = remaining.fold((), (all, _, label) ->
+            pieces.add(all, label)
+        )
+        names = labels.fold("", (before, _, label) ->
+            "{before} {label}"
+        )
+        fields = remaining.fold((), (all, at, _) ->
+            pieces.add(all, pieces.three(
+                pieces.get(0)
+                pieces.cast(shape)
+                pieces.field(shape, at + 1)
+            ))
+        )
+        pieces.three(
+            pieces.Layout_at(
+                .is     = pieces.With(names)
+                .labels = labels
+            )
+            All(fields)
+            pieces.new(pieces.Fields(labels.len))
+        )
+    }
+}
 # The case with the most numbers comes last, without a test.
 dispatch = (state, symbol, label, count) -> {
     all = besides(state, symbol, label, count)
-    takes = larger(count, 0) + 1
+    by_layout(symbol, larger(count, 0) + 1, all)
+}
+
+by_layout = (symbol, takes, all) -> {
     last = all.fold(
         0
         (best, at, one) -> if one.numbers.len > size_of(all, best)

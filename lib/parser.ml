@@ -15,6 +15,7 @@ type marks = {
   tight_before : bool array;  (** no space before this token, such as the [(] of a call *)
   tight_after : bool array;
   spare : bool array;  (** tokens that can be omitted, as in [(line) -> ..] *)
+  narrowing : bool array;  (** write [->] for a field type test *)
   mutable questions : question list;
   mutable bodies : body list;
   mutable fills : int list;  (** where the rows start that a type fills in *)
@@ -39,6 +40,11 @@ type t = {
 }
 
 let deepest = 200
+
+(** Bound expansion before allocating rows for independent unions in a single product or effect. *)
+let check_combinations at choices rows =
+  if List.length choices * List.length rows > 4096 then
+    Diagnostic.error at "too many combinations of patterns" ~help:"split the arm into smaller groups"
 
 (* --- moving through the pieces *)
 
@@ -688,6 +694,7 @@ and at_slot p steps =
   | _ -> false
 
 and slots p =
+  let start = here p in
   let others = ref None_left in
   let after_rest at =
     let unbuilt () =
@@ -730,9 +737,12 @@ and slots p =
               ~help:"write `(.before = a)` for a label, and `(0 = first, ...)` for a key"
         | _ -> literal p "a key"
       in
+      let sign = (piece p).token in
       let narrows = eat p (Token Gives) in
       if not narrows then need p Is "`=`";
       let all = alternatives p in
+      let names_type (one : pattern) = match one.takes with Choice_is _ -> true | _ -> false in
+      (match key with At_field _ when List.for_all names_type all -> p.marks.narrowing.(sign) <- true | _ -> ());
       if narrows then
         List.iter
           (fun (one : pattern) ->
@@ -746,6 +756,7 @@ and slots p =
   in
   let slots = List.filter_map Fun.id (bracketed p Close_round slot) in
   let add (key, patterns) rest =
+    check_combinations start patterns rest;
     List.concat_map (fun one -> List.map (fun slots -> (key, one) :: slots) rest) patterns
   in
   List.map (fun slots -> Map_is { slots; others = !others }) (List.fold_right add slots [ [] ])
@@ -813,7 +824,15 @@ and start_of ~file ~ids ~ending text (lexed : Lexer.t) ~stop =
   let count = Array.length lexed.tokens in
   let none () = Array.make count false in
   let marks =
-    { tight_before = none (); tight_after = none (); spare = none (); questions = []; bodies = []; fills = [] }
+    {
+      tight_before = none ();
+      tight_after = none ();
+      spare = none ();
+      narrowing = none ();
+      questions = [];
+      bodies = [];
+      fills = [];
+    }
   in
   let layout = Layout.arrange text ~stop lexed.tokens in
   { file; text; ids; tokens = lexed.tokens; layout; marks; ending; at = 0; last = 0; depth = 0; asked = -1 }
@@ -1186,31 +1205,39 @@ and asked_arm p =
         p.marks.spare.(p.last) <- true);
       takes
   in
-  let add patterns rest = List.concat_map (fun p -> List.map (List.cons p) rest) patterns in
+  let add patterns rest =
+    check_combinations path.name.at patterns rest;
+    List.concat_map (fun p -> List.map (List.cons p) rest) patterns
+  in
   `Asked (path, List.fold_right add takes [ [] ])
 
 and match_arm p =
   let start = here p in
+  let length = path_length p 0 in
   let head =
-    if is p Gives then `Answer [ [ { from = start; takes = Any } ] ]
-    else if eat p (Token Rest) then (
-      if is p Question then all_failures p start;
-      rest_arm p start)
-    else if eat p (Token Question) then `Failure []
-    else if path_length p 0 > 0 && ahead p (path_length p 0) = Token Bang then asked_arm p
-    else (
-      if is_name p 0 && ahead p 1 = Token Dot && is_name p 2 then unexpected p "a pattern";
-      if is p (Name "_") && ahead p 1 = Token Gives then p.marks.spare.((piece p).token) <- true;
-      let patterns = alternatives p in
-      let lines = List.map (fun p -> [ p ]) patterns in
-      if is p Question then (
-        question_mark p;
-        List.iter
-          (fun (patt : pattern) ->
-            match patt.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p start | _ -> ())
-          patterns;
-        `Failure lines)
-      else `Answer lines)
+    match ahead p 0 with
+    | Token Gives -> `Answer [ [ { from = start; takes = Any } ] ]
+    | Token Rest ->
+        skip p;
+        if is p Question then all_failures p start;
+        rest_arm p start
+    | Token Question ->
+        skip p;
+        `Failure []
+    | _ when length > 0 && ahead p length = Token Bang -> asked_arm p
+    | _ ->
+        if is_name p 0 && ahead p 1 = Token Dot && is_name p 2 then unexpected p "a pattern";
+        if is p (Name "_") && ahead p 1 = Token Gives then p.marks.spare.((piece p).token) <- true;
+        let patterns = alternatives p in
+        let lines = List.map (fun p -> [ p ]) patterns in
+        if is p Question then (
+          question_mark p;
+          List.iter
+            (fun (patt : pattern) ->
+              match patt.takes with Any | Map_is { slots = []; others = None_left } -> all_failures p start | _ -> ())
+            patterns;
+          `Failure lines)
+        else `Answer lines
   in
   if is p Bar then
     Diagnostic.error (here p) "put alternative patterns in braces"

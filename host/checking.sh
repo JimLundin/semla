@@ -114,6 +114,58 @@ Box: (.value -> { Price, Note })
 f = value -> value { Price(data) -> data.twice, Note -> 0 }
 export main = () -> f(Box(.value = Price(.amount = 7)).value)
 EOF
+  refuse 'has no label `twice`' wrong.fri:6:40 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> Price) -> 1
+    Item(.value -> Note) -> item.value.twice
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
+  refuse 'has no label `twice`' wrong.fri:5:51 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> { Price, Note }) -> item.value.twice
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
+  refuse 'has no label `twice`' wrong.fri:5:25 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.stored -> { Price, Note }, .value = .stored)
+f = item -> item.value {
+    Price -> item.value.twice
+    Note -> 0
+}
+export main = () -> f(Item(.stored = Note(.text = "tea")))
+EOF
+  refuse 'two alternatives in this arm take the same value' wrong.fri:5:5 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> { Price, Price }) -> 1
+    Item(.value -> Note) -> 2
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
+  refuse 'has no label `twice`' wrong.fri:9:16 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> {
+    n = item {
+        Item(.value -> Price) -> item.value.twice
+        Item(.value -> Note) -> 2
+    }
+    item.value.twice + n
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
   echo "$compiler refused invalid programs without writing wasm"
 
   # Check both paths through the arms, including the captured remainder.

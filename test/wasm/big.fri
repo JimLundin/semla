@@ -67,7 +67,7 @@ rest_of = digits -> digits {
 }
 
 order = (a, b) -> (.a = a, .b = b) {
-    (.a = End, .b = End) -> 0
+    (.a -> End, .b -> End) -> 0
 
     ... -> {
         higher = order(rest_of(a), rest_of(b))
@@ -78,7 +78,7 @@ order = (a, b) -> (.a = a, .b = b) {
 }
 
 plus = (a, b, carry) -> (.a = a, .b = b) {
-    (.a = End, .b = End) -> group(carry, End)
+    (.a -> End, .b -> End) -> group(carry, End)
 
     ... -> {
         sum = low_of(a) + low_of(b) + carry

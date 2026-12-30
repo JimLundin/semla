@@ -320,8 +320,8 @@ not both
 --- arms with several values
 Light: { Red, Green }
 next = (light, count) -> (.light = light, .n = count) {
-    (.light = Red, .n = n) -> "red {n}"
-    (.light = Green, .n = 0) -> "green, and none"
+    (.light -> Red, .n = n) -> "red {n}"
+    (.light -> Green, .n = 0) -> "green, and none"
     ... -> "green {count}"
 }
 few = n -> n {
@@ -493,8 +493,8 @@ Drink: (
     .size -> Size = Small
 
     .price = this {
-        Drink(.size = Small, ...) -> 20
-        Drink(.size = Large, ...) -> 27.5
+        Drink(.size -> Small, ...) -> 20
+        Drink(.size -> Large, ...) -> 27.5
     }
     .twice = .price * 2
 )

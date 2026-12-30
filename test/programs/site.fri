@@ -211,9 +211,9 @@ between = (before, now) -> (
     .before = before
     .now    = now
 ) {
-    (.before = Outside, .now = Inside) -> "<ul>\n"
-    (.before = Inside, .now = Outside) -> "</ul>\n"
-    ...                                -> ""
+    (.before -> Outside, .now -> Inside) -> "<ul>\n"
+    (.before -> Inside, .now -> Outside) -> "</ul>\n"
+    ...                                  -> ""
 }
 
 read_note = name -> {

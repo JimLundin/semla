@@ -2212,7 +2212,13 @@ bind_map = (env, pattern, of, slot, miss) -> {
         then all
         else of.others {
             syntax.Kept(name) ->
-                without(all, rows, name.name, slot)
+                without(
+                    all
+                    of.slots
+                    rows
+                    name.name
+                    slot
+                )
 
             ... -> if rows.len == of.slots.len
                 then has_only(all, rows.len, slot, miss)
@@ -2271,10 +2277,39 @@ has_only = (bound, count, slot, miss) ->
         .env = bound.env
     ))
 
-# the rows that the other patterns don't name
-without = (bound, rows, name, slot) -> {
+# Maps retain the original keys. Products need a new layout for
+# the fields left at this node, without any computed labels.
+without = (bound, slots, rows, name, slot) -> {
+    fields =
+        slots.fold(Names(()), (all, _, one) -> one.key {
+            syntax.At_field(label) ->
+                Names(all.put(label.name, ()))
+
+            syntax.At_core -> Names(all.put("", ()))
+            ...            -> all
+        })
+    code = if fields.len == 0
+        then without_keys(rows, slot)
+        else pieces.two(
+            pieces.get(slot)
+            pieces.call(pieces.Without(names_of(fields)))
+        )
+    kept_in = bound.env.next
+    named = Env(
+        .names = bound.env.names.put(name, kept_in)
+        ...one_further(bound.env)
+    )
+    Bound(
+        .code =
+            pieces.three(bound.code, code, Keep(kept_in))
+
+        .env = named
+    )
+}
+
+without_keys = (rows, slot) -> {
     start = pieces.two(pieces.get(slot), helper("rows"))
-    code = rows.fold(
+    rows.fold(
         start
         (so_far, _, one) -> pieces.three(
             so_far
@@ -2287,16 +2322,5 @@ without = (bound, rows, name, slot) -> {
             }
             pieces.call(pieces.runtime("remove"))
         )
-    )
-    kept_in = bound.env.next
-    named = Env(
-        .names = bound.env.names.put(name, kept_in)
-        ...one_further(bound.env)
-    )
-    Bound(
-        .code =
-            pieces.three(bound.code, code, Keep(kept_in))
-
-        .env = named
     )
 }

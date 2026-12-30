@@ -60,6 +60,8 @@ export Symbol: {
     # Finds a label in whichever type a value has. The second
     # one also calls what is there, with so many values.
     Label_of(String)
+    # The anonymous product left after collecting these fields.
+    Without(String)
     Method(.label -> String, .count -> Int)
     # calls a function value or a map
     Apply(Int)

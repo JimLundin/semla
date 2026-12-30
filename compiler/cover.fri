@@ -82,7 +82,7 @@ yes_if = test -> test() {
 
 # --- patterns
 
-# The type in front of a pattern such as `Drink(.size = Small)`,
+# The type in front of a pattern such as `Drink(.size -> Small)`,
 # and what stands in its brackets.
 Typed: (.whose -> types.Whose, .inside -> Pattern)
 
@@ -106,6 +106,21 @@ of_type = (here, pattern) -> pattern.takes {
         }
 
     ... -> ?
+}
+
+export product_slots = (here, type, pattern) -> {
+    product = of_type(here, pattern) {
+        typed -> {
+            is_whole(type, typed.whose)?
+            typed.inside
+        }
+
+        ? -> pattern
+    }
+    product.takes {
+        syntax.Map_is(of) -> of.slots
+        ...               -> ?
+    }
 }
 
 # `Card(n)` asks an `Order` only which payment it is, so for that

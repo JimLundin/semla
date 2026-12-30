@@ -52,7 +52,7 @@ Ask!() { Ask!() -> 10 }
 input.Line!() { input.Line! -> "yes" }
 a { { 1, 2 } -> c, ... -> d }
 a { ...other -> other, 1 -> 0 }
-a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
+a { Card(5) -> c, Drink(.size -> Small, ...) -> d, (.a = x, ...rest) -> e }
 a {}
 a { Price -> a.twice, Note -> 0 }
 a { Price(_) -> a.twice, Note -> 0 }
@@ -191,7 +191,7 @@ a { { 1, 2 } -> c, ... -> d }
     (match a (answers (arm 1 2 -> c) (arm ... -> d)))
 a { ...other -> other, 1 -> 0 }
     (match a (answers (arm ...other -> other) (arm 1 -> 0)))
-a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
+a { Card(5) -> c, Drink(.size -> Small, ...) -> d, (.a = x, ...rest) -> e }
     (match a (answers (arm (Card 5) -> c) (arm (Drink (map (size Small) ...)) -> d) (arm (map (a x) ...rest) -> e)))
 a {}
     1: there are no arms here

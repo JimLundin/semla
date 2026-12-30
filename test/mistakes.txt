@@ -221,7 +221,7 @@ main = () -> {
 Size: { Small, Large }
 Order: (.size -> Size, .count -> Int)
 cost = drink -> drink { "tea" -> 20, "pie" -> 30 }
-fee = order -> order { (.size = Small, .count = n) -> n }
+fee = order -> order { (.size -> Small, .count = n) -> n }
 sure = f -> f("cola")
 maybe = f -> f("cola") or 0
 main = () -> {
@@ -592,7 +592,7 @@ Size: { Small, Large }
 Drink: (
     .name -> String, .size -> Size
 
-    .price = this { Drink(.size = Small, ...) -> 20 }
+    .price = this { Drink(.size -> Small, ...) -> 20 }
     .twice = .price * 2
 )
 main = () -> {
@@ -1969,3 +1969,66 @@ f = n -> n { {} -> 3, ... -> 0 }
 f = n -> n { (.value -> x) -> x }
 >>>
 1: a narrowing arrow needs a type or choice
+
+--- a field refinement belongs to one arm
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> Price) -> 1
+    Item(.value -> Note) -> item.value.twice
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+>>>
+6: `Note` has no label `twice`
+
+--- all alternatives must support the label
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> { Price, Note }) -> item.value.twice
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+>>>
+5: `Note` has no label `twice`
+
+--- reading a computed label again can give a different answer
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.stored -> { Price, Note }, .value = .stored)
+f = item -> item.value {
+    Price -> item.value.twice
+    Note -> 0
+}
+export main = () -> f(Item(.stored = Note(.text = "tea")))
+>>>
+5: `Note` has no label `twice`
+   8: because of this call
+
+--- overlap within a field union
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> { Price, Price }) -> 1
+    Item(.value -> Note) -> 2
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+>>>
+5: two alternatives in this arm take the same value
+
+--- a field refinement ends with its arm
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> {
+    n = item {
+        Item(.value -> Price) -> item.value.twice
+        Item(.value -> Note) -> 2
+    }
+    item.value.twice + n
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+>>>
+9: `Note` has no label `twice`

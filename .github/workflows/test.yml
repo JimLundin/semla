@@ -33,7 +33,7 @@ jobs:
       # OCaml only needs to compile this known seed. The current compiler can evolve independently.
       - uses: actions/checkout@v7
         with:
-          ref: 4e1ed690281aeb35cd75b856fc297d90c0b7532a
+          ref: f5344b8b421e38c10885330f015ea94256a5578f
           path: _build/seed
           sparse-checkout: |
             compiler

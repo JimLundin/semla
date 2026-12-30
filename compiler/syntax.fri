@@ -179,7 +179,7 @@ export Pattern_is: {
     Named_as(Name)
     Is_amount(String)
     Is_text(String)
-    # also of a type, `Drink(.size = Small, ...)`
+    # also of a type, `Drink(.size -> Small, ...)`
     Choice_is(.path -> Path, .holds -> Maybe(Pattern))
     Map_is(.slots -> Int -> Slot ?, .others -> Others)
 }

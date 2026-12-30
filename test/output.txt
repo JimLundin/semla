@@ -177,6 +177,17 @@ nut: 3
 all map checks passed
 
 --- programs/narrowing.fri
+20 20 27
+7
+77
+3 3 tea
+8 4 hot
+15 14 14 14
+4 3 3 3
+fast
+fast
+ordinary
+bulk
 14 21 14
 3 3 3
 1 1 1

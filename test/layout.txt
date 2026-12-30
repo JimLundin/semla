@@ -523,3 +523,15 @@ g = n -> read(n) {
     Error? -> 0
 }
 h = (_, n) -> ask!(n) { -> n, Tell!(_) -> () }
+
+--- an arrow tests a field and equals binds it or sets it
+pick = it -> it { Item(.value = Price) -> it.value.twice, ... -> 0 }
+bind = it -> it { Item(.value=v) -> v }
+keep = v -> Item(.value = Price(.amount = v))
+>>>
+pick = it -> it {
+    Item(.value -> Price) -> it.value.twice
+    ...                   -> 0
+}
+bind = it -> it { Item(.value = v) -> v }
+keep = v -> Item(.value = Price(.amount = v))

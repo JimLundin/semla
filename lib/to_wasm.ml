@@ -1190,7 +1190,7 @@ and answering m around ~is_free form (ask : Syntax.expr) effects =
   let rec leaves (e : Syntax.expr) =
     match e.it with
     | Function _ -> ()
-    | Pass _ | Fail _ -> refuse e.place "a `?` in a match that answers effects"
+    | Pass _ | Fail _ -> refuse e.place "a `?` in an expression with effect arms"
     | _ -> List.iter leaves (Syntax.inside e)
   in
   (* An exception goes through all stacks, so it does where nothing here would catch it. *)

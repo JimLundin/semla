@@ -1156,17 +1156,21 @@ One_slot: {
 # Each slot contributes one pattern to each row.
 products = (p, start) -> {
     of = slots!(p)?
-    all = combinations(of.slots.change((_, one) -> one.all))
+    all = combinations(
+        start
+        of.slots.change((_, one) -> one.all)
+    )?
     Patterns(all.change!((_, line) -> {
         slots = of.slots.change((at, one) -> syntax.Slot(
             .key = one.key
 
             .takes = line(at)
-                or syntax.Pattern(
-                    .span  = start
-                    .takes = syntax.Any
-                )
-        ))
+                or wrong(
+                    start
+                    "missing pattern in a product"
+                    ""
+                )?
+        ))?
         made_pattern!(
             p
             start
@@ -1175,20 +1179,29 @@ products = (p, start) -> {
                 .others = of.others
             )
         )
-    }))
+    })?)
 }
 
 Lines: (Int -> Patterns ?)
 
-combinations = all -> all.fold(
+# Bound the expansion of independent unions before allocating
+# their rows. Each row holds one member per slot.
+combinations = (span, all) -> all.fold(
     Lines((0 = Patterns(())))
-    (before, _, choices) ->
+    (before, _, choices) -> {
+        if before.len * choices.len > 4096
+            then wrong(
+                span
+                "too many combinations of patterns"
+                "split the arm into smaller groups"
+            )?
         before.fold(Lines(()), (more, _, line) ->
             choices.fold(more, (result, _, one) ->
                 Lines(add(result, Patterns(add(line, one))))
             )
         )
-)
+    }
+)?
 
 slots = p -> {
     ended = New!(No)
@@ -2132,7 +2145,10 @@ effect_head = p -> {
             alternatives!(p)?
         )?
         else ()
-    An_effect(.path = path, .lines = combinations(takes))
+    An_effect(
+        .path  = path
+        .lines = combinations(path.name.span, takes)?
+    )
 }
 
 pattern_head = (p, first) -> is!(p, lexer.Gives) {
