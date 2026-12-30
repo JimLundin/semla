@@ -1204,7 +1204,7 @@ match_ = (here, env, of) -> {
                 ""
             )
             arms!(here, env, Types((0 = found.type)), Arms(
-                .span = ask.span
+                .span = of.arms_at
                 .all  = of.answers
 
                 .subject = subject!(here, env, ask) {
@@ -1687,13 +1687,16 @@ arms = (here, env, takes, of) -> {
         Lines(cover.after(so_far, one.lines))
     )
     look = of.kind {
-        For_failures -> patterns.Failures
+        For_failures   -> patterns.Failures
+        Whole_function -> patterns.All
 
+        # Leave partially handled unions intact for coverage.
+        # No single pattern has to accept every alternative.
         ... -> if some_is(of.all, arm ->
             arm.is_rest == Yes?
         )
             then patterns.All_but_rest
-            else patterns.All
+            else patterns.Only_some
     }
     seen = Types(takes.change!((at, type) ->
         looked_at!(here, column(lines, at), type, look)
@@ -1916,6 +1919,27 @@ together = (here, a, b) -> {
     }))
 }
 
+# A group that handles part of a declared type or union must
+# cover the rest. A value outside its domain is a bad argument.
+covers_some = (here, lines, seen) -> {
+    input = seen(0)?
+    input.is {
+        {
+            types.Named
+            types.Some_of
+            types.Several
+            types.Product
+        } -> {
+            fitting = lines.pick!((_, line) ->
+                cover.both_take!(here, line, line, seen)?
+            )
+            fitting.len > 0?
+        }
+
+        ... -> ?
+    }
+}
+
 # Whether the arms take everything, and no value twice.
 covered = (here, of, all, lines, seen) -> {
     cover.missing!(here, lines, seen) {
@@ -1927,19 +1951,18 @@ covered = (here, of, all, lines, seen) -> {
                 # Those go on to what stands after the arms.
                 For_failures -> ()
 
-                For_answers -> fault!(
-                    here
-                    of.span
-                    "no arm takes {text}"
-                    ""
-                )
-
-                # A function that doesn't take everything is only
-                # wrong where it gets what it doesn't take.
-                ... -> known.leaving!(
-                    here
-                    types.one_reason(types.No_arm(text))
-                )
+                ... -> if of.kind == Whole_function
+                    or (of.kind == For_input
+                        and not covers_some!(here, lines, seen))
+                    then known.leaving!(
+                        here
+                        types.one_reason(types.No_arm(text))
+                    )
+                    else known.uncovered!(
+                        here
+                        of.span
+                        "no arm takes {text}"
+                    )
             }
         }
     }

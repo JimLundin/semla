@@ -1,0 +1,23 @@
+from terminal import Print!
+
+Ask!: () -> Int
+
+work = stop -> {
+    a = Ask!()
+    if stop == 1 then "stopped"? else a + Ask!()
+}
+
+run = stop -> work!(stop) {
+    n    -> Print!("result {n}")
+    why? -> Print!("failure {why}")
+
+    Ask! -> {
+        Print!("request")
+        10
+    }
+}
+
+export main = () -> {
+    run!(0)
+    run!(1)
+}

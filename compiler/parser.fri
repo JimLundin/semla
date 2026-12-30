@@ -1983,6 +1983,7 @@ applied_arms = p -> {
 }
 
 with_arms = (p, start, ask) -> {
+    arms_at = here!(p)
     arms = bracketed!(p, lexer.Close_curly, () -> arm!(p)?)?
     if arms.len == 0
         then wrong(
@@ -2004,6 +2005,7 @@ with_arms = (p, start, ask) -> {
     })
     value = make!(p, start, syntax.Match(
         .ask      = ask
+        .arms_at  = arms_at
         .answers  = answers
         .failures = failures
         .effects  = effects

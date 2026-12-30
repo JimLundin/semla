@@ -219,21 +219,45 @@ Both let `fee(Small) or 0` give `0`. Removing the final `?` in the second versio
 
 ## The direction for handlers
 
-The proposed function receives a computation. Its arms can answer requests while that computation runs, recover from a failure or transform the final result.
+A call can give control back in three ways. A result ends the call with a value. A failure ends it with a reason, possibly empty. An effect is a **resumable return**. The nearest handler for that effect receives the request and can answer it. The suspended call continues where it asked. A call can make any number of requests before its final result or failure.
+
+```text
+Ask!: () -> Int
+work = () -> Ask!() + 1
+
+run = () -> work!() {
+    n    -> n * 2
+    Ask! -> 10
+}
+```
+
+1. `work` asks for an `Int` and pauses before the addition.
+2. The `Ask!` arm supplies `10` to that request. The addition gives `11`.
+3. The result arm receives `11` and returns `22` to the caller of `run`.
+
+The [two-path example](../test/selfhost/outcomes.fri) asks twice before returning on one path, and asks once before failing on the other. An answer to an effect can itself fail if the effect signature permits it. That failure goes back to the request site, which can recover.
+
+### What would a pipe connect?
+
+An ordinary application connects the successful value to a parameter. For example, `twice(work!())` needs an answer to `Ask!` before it can call `twice`. A surrounding handler can supply it. A handler can also live in a separate definition, as in [the ticket example](../test/document/queue.fri).
+
+Another possible meaning for a pipe is to route every outcome of the expression on the left to the arms on the right.
 
 ```text
 # Proposed
 handler = {
-    result     -> result * 2
-    why?       -> 0
-    Ask!       -> 10
-    Tell!(msg) -> Print!(msg)
+    result -> result * 2
+    Ask!   -> 10
 }
 
-run = n -> work!(n) |> handler
+run = () -> work!() |> handler
 ```
 
-The handler must be in scope before `work!(n)` starts. Answering `Ask!` resumes the work with `10`. The result arm runs once the work completes. A failure goes to `why?` instead. This is how inline arms work today. The experimental pipe above only passes an evaluated argument, so it cannot run this example yet.
+Here `work!()` would run once. Each `Ask!` goes to the request arm and receives its answer. The final result selects the result arm. A fallible expression could also supply a failure to a `why?` arm. Under this proposal, a named handler and inline arms have the same scope. The earlier reverse application experiment passed only the successful value.
+
+The graph needs the expression, the destination of each outcome and the type of the answer that resumes a request. The continuation belongs to a running invocation. There is no additional function in the source model. The current [Wasm emitter](emit.fri) creates a zero-argument function internally to start a separate stack and keeps the suspended stack until an arm answers.
+
+This leaves the usual meaning of a function body intact. If a collection of arms becomes a function value, `fee -> { Small -> 20 + fee, Large -> 27 + fee }` returns a function. Applying the arms to a particular input is a separate operation.
 
 The effect arm spelling works today. In a pattern, parentheses describe the inputs to bind. In an expression, `Ask!()` performs the request. See [the ticket example](../test/document/queue.fri) for a handler that supplies a different number on each request.
 

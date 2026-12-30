@@ -159,7 +159,7 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 ### The compiler in Rostfri
 
-A program starts with definitions and a choice of entry points. The compiler reads `.fri` documents to populate namespaces. It then follows two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. See [the data model](compiler/graph.md) for the distinction and an experiment with definition identity.
+The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. Today the compiler reads `.fri` documents to populate namespaces. It then follows two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition identity experiment](compiler/definitions.fri) covers a subset of the language.
 
 1. [Load](compiler/program.fri) parses the source, resolves imports and builds name tables. [Check](compiler/checked.fri) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
 2. [Type checking](compiler/whole.fri) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
@@ -174,7 +174,9 @@ host/itself.sh _build/bootstrap /path/to/rostfri.wasm
 host/checking.sh _build/bootstrap
 ```
 
-Without a seed, install the OCaml dependencies and run `opam exec -- host/itself.sh _build/bootstrap` for the first command. This asks OCaml to compile today's Rostfri sources. [CI](.github/workflows/test.yml) instead asks OCaml to compile a pinned, known working revision and uses that Wasm seed to compile today's sources. To introduce syntax, teach the compiler to read it, build a new seed and then use the syntax in the compiler itself.
+For later builds, `host/itself.sh _build/bootstrap` reuses the working compiler in that directory. An explicit seed takes precedence. Run `host/checking.sh _build/bootstrap --programs-only` for the diagnostic and runtime tests without rebuilding the tools. New cases can live in `test/selfhost/` and run directly through this suite.
+
+For an empty directory without a seed, install the OCaml dependencies and run `opam exec -- host/itself.sh _build/bootstrap` for the first command. This asks OCaml to compile today's Rostfri sources. [CI](.github/workflows/test.yml) instead asks OCaml to compile a pinned, known working revision and uses that Wasm seed to compile today's sources. To introduce syntax, teach the compiler to read it, build a new seed and then use the syntax in the compiler itself.
 
 The seed builds `rostfri.wasm`, which compiles the compiler again. Both new generations must produce a program that computes `fib(20) = 6765` and reject a type error without writing Wasm. The compiler can change instruction selection, layout and metadata freely. A failed rebuild leaves the previous compiler in place.
 
@@ -307,7 +309,9 @@ A line that is longer than 60 signs is broken, first at the outermost place: `th
 
 Before anything runs, `run`, `test` and `check` find all mistakes in names, types, arms, failures and effects. A program with such a mistake doesn't start.
 
-An error is shown in the function that is called, together with the call that led there. If a function has no arm for what it gets, the error is at the call. If that function works for other calls, or belongs to the library, the error is shown at the call instead. When the value was made in another place, that is shown too.
+The self-hosted compiler points to the opening brace of an arm group that covers only part of a declared type. If a call supplies a specific value outside the function’s domain, it points to that call. See [the missing case example](compiler/graph.md#where-a-missing-case-belongs).
+
+The older OCaml tools can report a missing case at each call instead. They also show where an argument was made when that information is available.
 
 Only when the program runs: an `assert` that isn't so, the same key twice in a map, a text that is split at nothing, calls without end, and a port or a status that is no such number.
 

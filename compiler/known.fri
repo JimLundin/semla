@@ -73,9 +73,10 @@ export Here: (
 export Call: (.at -> Expr, .sent -> Int -> Expr ?)
 
 export Fault: (
-    .span -> Span
-    .says -> String
-    .help -> String
+    .span          -> Span
+    .says          -> String
+    .help          -> String
+    .at_definition -> Answer = No
 )
 
 export Faults: (Int -> Fault ?)
@@ -148,9 +149,22 @@ export call_now = here -> Load!(here.call)
 export calling = (here, at, sent) ->
     Save!(here.call, Call(.at = at, .sent = sent))
 
-export fault = (here, span, says, help) -> {
+export fault = (here, span, says, help) ->
+    record_fault!(
+        here
+        Fault(.span = span, .says = says, .help = help)
+    )
+
+export uncovered = (here, span, says) ->
+    record_fault!(here, Fault(
+        .span          = span
+        .says          = says
+        .help          = "add an arm for the missing case"
+        .at_definition = Yes
+    ))
+
+record_fault = (here, one) -> {
     before = Load!(here.faults)
-    one = Fault(.span = span, .says = says, .help = help)
     Save!(here.faults, Faults(before.put(before.len, one)))
 }
 

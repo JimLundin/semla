@@ -1,9 +1,13 @@
 #!/bin/sh
 # Checks the compiler made by host/itself.sh, including programs it must refuse.
 #
-#     NODE=node host/checking.sh DIRECTORY
+#     NODE=node host/checking.sh DIRECTORY [--programs-only]
 
 set -eu
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2" != --programs-only ]; }; then
+  echo "usage: $0 DIRECTORY [--programs-only]" >&2
+  exit 2
+fi
 out=$(realpath "$1")
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -27,10 +31,9 @@ refuse() {
   fi
 }
 
-# A cold build also produced a compiler from these sources with OCaml.
-set -- "$out/rostfri.wasm"
-if [ -f "$out/by-ocaml.wasm" ]; then set -- "$@" "$out/by-ocaml.wasm"; fi
-for compiler do
+# The seed only has to build the compiler. Check today's language with that compiler.
+compiler="$out/rostfri.wasm"
+check_programs() {
   refuse 'there is nothing called `missing`' wrong.fri:1:21 <<'EOF'
 export main = () -> missing()
 EOF
@@ -106,6 +109,37 @@ EOF
 Pair: (.left -> Int, .right -> Int)
 f = p -> p { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
 export main = () -> f(Pair(.left = 1, .right = 2))
+EOF
+  # Both callers pass a valid Item. Report the missing case once, at the opening brace.
+  refuse 'no arm takes `Item` with `Count` in `value`' wrong.fri:5:24 <<'EOF'
+Price: (.amount -> Int)
+Note: (.text -> String)
+Count: (.twice -> Int)
+Item: (.value -> { Price, Note, Count })
+measure = item -> item {
+    Item(.value -> Price) -> item.value.amount
+    Item(.value -> Note) -> item.value.text.len
+}
+export main = () -> measure(Item(.value = Price(.amount = 7)))
+test_note = () -> measure(Item(.value = Note(.text = "tea")))
+EOF
+  test "$(grep -c '^error:' message)" = 1
+  refuse 'no arm takes `Count`' wrong.fri:5:30 <<'EOF'
+Price: (.amount -> Int)
+Note: (.text -> String)
+Count: (.twice -> Int)
+Item: (.value -> { Price, Note, Count })
+measure = item -> item.value {
+    Price -> item.value.amount
+    Note -> item.value.text.len
+}
+export main = () -> measure(Item(.value = Price(.amount = 7)))
+EOF
+  # A specific argument outside the function's domain is still a call error.
+  refuse '`price` has no arm for `Large`' wrong.fri:3:21 <<'EOF'
+Size: { Small, Large }
+price = size -> size { Small -> 20 }
+export main = () -> price(Large)
 EOF
   refuse 'has no label `twice`' wrong.fri:4:42 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
@@ -185,7 +219,21 @@ tell tea now
 keep this
 EOF
   rm remainder.wasm
-done
+
+  # A request can recur before either terminal outcome.
+  run "$compiler" "$root/test/selfhost/outcomes"
+  test -s outcomes.wasm
+  run outcomes.wasm '' >result
+  diff -u - result <<'EOF'
+request
+request
+result 20
+request
+failure stopped
+EOF
+}
+check_programs
+if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
 for tool in check graph lint identity; do

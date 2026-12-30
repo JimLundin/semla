@@ -6,7 +6,7 @@ from known import All, Called, Fault, Here
 import program
 from program import has
 import shown
-from source import Maybe, None, Problem, Some, Span
+from source import Maybe, None, Problem, Some, Span, Yes
 import types
 import whole
 from whole import Entries, Entry
@@ -171,7 +171,12 @@ one_fault = (here, book, found, entry, key, fault) -> {
 }
 
 blamed = (here, book, found, key, fault) -> {
-    problem = blame(here, book, key, None) {
+    # An arm group still has a gap if other inputs happen to work.
+    where = if fault.at_definition == Yes
+        and not is_in_library(book, key)
+        then None
+        else blame(here, book, key, None)
+    problem = where {
         None -> Problem(
             .span = fault.span
             .says = fault.says
