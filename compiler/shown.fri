@@ -64,7 +64,9 @@ export slice = (here, span) ->
         ? -> ""
     }
 
-one_of = texts -> "{{ {listed(texts)} }}"
+one_of = texts -> if texts.len == 0
+    then "{{}}"
+    else "{{ {listed(texts)} }}"
 listed = texts -> texts.join(", ")
 
 every_choice = (here, whose) -> {
@@ -110,7 +112,7 @@ has_arrow = (here, type) -> type.is {
         plain = fit.settled!(here, type)
         plain.is {
             types.Mapping ->
-                plain.key != types.nothing.key?
+                plain.key != types.empty_product.key?
 
             types.Total     -> ()
             types.Functions -> ()
@@ -156,13 +158,12 @@ export show = (here, type) -> type.is {
 show_general = (here, type) -> {
     plain = fit.settled!(here, type)
     plain.is {
-        types.Never  -> "never"
         types.Whole  -> "Int"
         types.Exact  -> "Number"
         types.Words  -> "String"
         types.Octets -> "Bytes"
 
-        types.Mapping(of) -> if plain.key == types.nothing.key
+        types.Mapping(of) -> if plain.key == types.empty_product.key
             then "()"
             else "{row!(here, of)} ?"
 
@@ -218,7 +219,7 @@ signature = (here, of) -> {
     fails = signature_of.fails {
         None -> ""
 
-        Some(why) -> if fit.is_empty(why)
+        Some(why) -> if syntax.is_empty_product(why)
             then " ?"
             else " ? {slice(here, why.span)}"
     }
@@ -306,7 +307,6 @@ export quoted = (here, type) -> {
     plain = fit.settled!(here, type)
     plain.is {
         types.Functions -> "a function"
-        types.Never     -> "nothing"
         ...             -> "`{show!(here, plain)}`"
     }
 }

@@ -3,19 +3,43 @@
 # of children determines the ordered edges of each node.
 import definitions
 from show_tree import comparison, operator
-from source import Yes
+from source import None, Some, Yes
 from terminal import Print!
 
 export send = graph -> {
     Print!("rostfri-graph-1")
     Print!(graph.len)
-    graph.each!((_, body) -> term!(body))
+    graph.each!((_, body) -> body {
+        definitions.Value(value) -> term!(value)
+        definitions.Type(type) -> {
+            node!("domain", "", 1)
+            domain!(type)
+        }
+    })
 }
 
 node = (tag, value, count) -> {
     Print!(tag)
     Print!(value)
     Print!(count)
+}
+
+domain = type -> type {
+    definitions.Product(rows) -> fields!("product", rows)
+    definitions.Sum(rows)     -> fields!("sum", rows)
+    definitions.Named(at)     -> node!("ref", at, 0)
+    definitions.Whole         -> node!("int", "", 0)
+    definitions.Exact         -> node!("number", "", 0)
+    definitions.Words         -> node!("string", "", 0)
+    definitions.Octets        -> node!("bytes", "", 0)
+}
+
+fields = (tag, rows) -> {
+    node!(tag, "", rows.len)
+    rows.each!((_, row) -> {
+        node!("field", row.name, 1)
+        domain!(row.domain)
+    })
 }
 
 unary = (tag, body) -> {
@@ -29,21 +53,53 @@ binary = (tag, left, right) -> {
     term!(right)
 }
 
+constructor = (of, holds, write) -> [
+    tag = of.choice {
+        Some(name) -> name
+        None       -> ""
+    }
+    count = holds {
+        Some -> 2
+        None -> 1
+    }
+    node!("make", tag, count)
+    node!("ref", of.owner, 0)
+    holds {
+        Some(value) -> write!(value)
+        None        -> ()
+    }
+]
+
 term = body -> body {
     definitions.Local(at)     -> node!("local", at, 0)
     definitions.Reference(at) -> node!("ref", at, 0)
     definitions.Text(s)       -> node!("text", s, 0)
     definitions.Amount(n)     -> node!("amount", n, 0)
-    definitions.Nothing       -> node!("unit", "", 0)
 
     definitions.External(of) ->
         node!("external", "{of.module}.{of.name}", 0)
 
-    definitions.Rows(rows) -> {
-        node!("rows", "", rows.len)
-        rows.each!((_, row) ->
-            binary!("row", row.key, row.value)
-        )
+    definitions.Entries(rows) -> if rows.len == 0
+        then node!("unit", "", 0)
+        else [
+            node!("rows", "", rows.len)
+            rows.each!((_, row) -> row {
+                definitions.Key(of) ->
+                    binary!("row", of.key, of.value)
+
+                definitions.Field(of) -> {
+                    node!("label", of.name, 1)
+                    term!(of.value)
+                }
+            })
+        ]
+
+    definitions.Make(one) ->
+        constructor!(one.of, one.holds, term)
+
+    definitions.Select(of) -> {
+        node!("select", of.name, 1)
+        term!(of.value)
     }
 
     definitions.Function(f) -> {
@@ -92,13 +148,16 @@ arms = (tag, group) -> {
     group.each!((_, arm) -> {
         mark = if arm.rest == Yes then "rest" else "case"
         node!(mark, "", arm.patterns.len + 1)
-        arm.patterns.each!((_, head) -> head {
-            definitions.Any          -> node!("any", "", 0)
-            definitions.Bound        -> node!("bound", "", 0)
-            definitions.Unit         -> node!("unit", "", 0)
-            definitions.Is_amount(n) -> node!("amount", n, 0)
-            definitions.Is_text(s)   -> node!("text", s, 0)
-        })
+        arm.patterns.each!((_, head) -> pattern!(head))
         term!(arm.body)
     })
+}
+
+pattern = head -> head {
+    definitions.Any          -> node!("any", "", 0)
+    definitions.Bound        -> node!("bound", "", 0)
+    definitions.Unit         -> node!("unit", "", 0)
+    definitions.Is_amount(n) -> node!("amount", n, 0)
+    definitions.Is_text(s)   -> node!("text", s, 0)
+    definitions.Is(one) -> constructor!(one.of, one.holds, pattern)
 }

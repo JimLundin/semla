@@ -38,6 +38,17 @@ export Type_is: {
     Mapping(Signature)
 }
 
+export is_empty_product = type -> type.is {
+    Product(labels) -> labels.len == 0?
+    ...             -> ?
+}
+
+export is_empty_sum = type -> type.is {
+    Choices(of) -> of.own.len + of.puts_in.len == 0?
+    Either(all) -> all.len == 0?
+    ...         -> ?
+}
+
 # `.count -> Int = 1`
 export Label: (
     .name       -> Name

@@ -2,7 +2,7 @@
 # language does itself, and of the world outside.
 import cover
 import fit
-from fit import Fill, any_of, is_any, is_made, is_never, some_is
+from fit import Fill, any_of, is_any, is_made, some_is
 import known
 from known import Here, fault, needless, work_out
 import patterns
@@ -12,6 +12,7 @@ from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Expr, Name, Signature
 import syntax
 import types
+from types import is_empty_sum
 from types import Callee, Effect, Items, Outcome, Pair, Reasons
 from types import Rows, Type, Types, Union, gives
 
@@ -59,7 +60,7 @@ export reason_type = (here, reasons) -> fit.join!(
     reasons.change((_, one) -> one {
         types.Because(type) -> type
         types.Open          -> types.any
-        ...                 -> types.nothing
+        ...                 -> types.empty_product
     })
 )
 
@@ -132,7 +133,6 @@ export printed = (here, e, type) -> {
             types.Whole -> ()
             types.Exact -> ()
             types.Any   -> ()
-            types.Never -> ()
 
             types.Rigid ->
                 is_seen!(here, e, part, "shown")
@@ -164,7 +164,7 @@ export number_of = (here, all) -> {
     exact =
         bases.pick((_, one) -> one.key == types.exact.key?)
     others = bases.pick((_, one) ->
-        (one.key != types.whole.key and not is_never(one))?
+        (one.key != types.whole.key and not is_empty_sum(one))?
     )
     if exact.len > 0
         then types.exact
@@ -218,7 +218,7 @@ promised = (here, inputs, signature) -> Outcome(
         Some(why) -> {
             type = fit.written(here, inputs, why)
             types.one_reason(
-                if type.key == types.nothing.key
+                if type.key == types.empty_product.key
                     then types.Plain
                     else types.Because(type)
             )
@@ -290,7 +290,7 @@ built_in = (here, name, args) -> {
 
             "text.contains" -> {
                 takes_type!(here, args, types.words)
-                types.may_fail(types.nothing, types.Plain)
+                types.may_fail(types.empty_product, types.Plain)
             }
 
             "text.to_int"    -> or_text(types.whole)
@@ -528,10 +528,10 @@ export apply = (here, f, args) -> {
         }
 
         types.Any   -> types.may_fail(types.any, types.Open)
-        types.Never -> types.broken
 
-        ... ->
-            args.len == 1 and is_asked!(here, plain) {
+        ... -> if is_empty_sum(plain)
+            then types.broken
+            else args.len == 1 and is_asked!(here, plain) {
                 -> {
                     call = known.call_now!(here)
                     asked!(
@@ -776,8 +776,6 @@ asked_part = (here, map, part, key, key_type) -> {
 
         types.Any -> part
 
-        types.Never -> part
-
         types.Product(rows) -> if types.only_labels(rows)
             then no_map!(here, map, part)
             else asked_rows!(here, map, rows, key, key_type)
@@ -788,13 +786,15 @@ asked_part = (here, map, part, key, key_type) -> {
         types.Total(pair) ->
             asked_pair!(here, pair, key, key_type)
 
-        ... -> no_map!(here, map, part)
+        ... -> if is_empty_sum(base)
+            then part
+            else no_map!(here, map, part)
     }
 }
 
 asked_pair = (here, pair, key, key_type) -> {
     own = fit.settled!(here, pair.key)
-    if is_any(own) or is_never(own)
+    if is_any(own) or is_empty_sum(own)
         then ()
         else want!(
             here
@@ -814,7 +814,7 @@ no_map = (here, map, part) -> {
         "a map is needed here, but this is {text}"
         ""
     )
-    types.never
+    types.empty_sum
 }
 
 # Asks what has labels too, or keys that are always there.
@@ -841,7 +841,7 @@ asked_rows = (here, map, rows, key, key_type) ->
                 }
             )
             own = fit.settled!(here, pair.key)
-            if open.len == 0 or is_any(own) or is_never(own)
+            if open.len == 0 or is_any(own) or is_empty_sum(own)
                 then ()
                 else want!(
                     here
@@ -878,7 +878,7 @@ asked_written = (here, map, rows, key, key_type) -> {
     ))
     whole =
         fit.join!(here, rows.change((_, one) -> one.type))
-    if is_any(key_type) or is_never(key_type)
+    if is_any(key_type) or is_empty_sum(key_type)
         then whole
         else fit.fits!(here, key_type, wanted) {
             ? -> {
@@ -939,7 +939,7 @@ asked_literals =
                         "{called} has no `{shown.literal(missing.key)}`"
                         "it has {some_keys(rows)}"
                     )
-                    types.never
+                    types.empty_sum
                 }
             }
         }
@@ -1058,7 +1058,7 @@ remove_in = (here, whole, first, args) ->
             gone = args(0) or types.any
             pair = patterns.items!(here, first)
             own = fit.settled!(here, pair.key)
-            if is_any(own) or is_never(own)
+            if is_any(own) or is_empty_sum(own)
                 then ()
                 else want!(
                     here
@@ -1221,7 +1221,7 @@ on_place = (here, effect, args) -> {
                 "what is written to this place"
             )
             Outcome(
-                .gives   = types.nothing
+                .gives   = types.empty_product
                 .fails   = types.no_reasons
                 .reaches = effects_on(effect, held)
             )
@@ -1492,7 +1492,7 @@ look_in_taken = (here, all, taken, type) -> taken.is {
                         here
                         found
                         one
-                        own(at) or types.never
+                        own(at) or types.empty_sum
                     )
                 )
             }
@@ -1518,7 +1518,7 @@ export inputs_from = (here, whose, type) -> {
         (0 = (.type = declared.holds, .of = type))
     )
     Types(declared.inputs.change((_, name) ->
-        found(name.name) or types.never
+        found(name.name) or types.empty_sum
     ))
 }
 
@@ -1545,7 +1545,7 @@ look_in_named = (here, all, of, type) ->
                                     here
                                     found
                                     one
-                                    own(at) or types.never
+                                    own(at) or types.empty_sum
                                 )
                         )
                     }

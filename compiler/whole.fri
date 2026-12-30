@@ -52,7 +52,7 @@ most_calls = 10
 # lower than no place in the row
 nobody = 1000000
 
-not_yet = types.gives(types.never)
+not_yet = types.gives(types.empty_sum)
 
 # Works out these values and all that they lead to.
 export check = (all, starts) -> {

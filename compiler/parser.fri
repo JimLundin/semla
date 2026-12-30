@@ -475,12 +475,6 @@ either = (p, start) -> {
         one_of!(p)?
     )?
     types.len {
-        0 -> wrong(
-            since!(p, start)
-            "these braces say no type"
-            ""
-        )?
-
         1 -> plain_type!(
             p
             start
@@ -703,17 +697,12 @@ own_choice = p -> {
     syntax.Choice(.name = name, .holds = holds)
 }
 
-holds_nothing = type -> type.is {
-    syntax.Product(labels) -> labels.len == 0?
-    ...                    -> ?
-}
-
 held_by_choice = p -> {
     first = here!(p)
     all =
         bracketed!(p, lexer.Close_round, () -> inner!(p)?)?
     holds = in_brackets!(p, first, all)?
-    if holds_nothing(holds)
+    if syntax.is_empty_product(holds)
         then wrong(
             holds.span
             "a choice that holds nothing has no brackets"
@@ -728,12 +717,6 @@ choices = p -> {
     all = bracketed!(p, lexer.Close_curly, () ->
         choice_of!(p)?
     )?
-    if all.len == 0
-        then wrong(
-            since!(p, start)
-            "a type needs a choice"
-            ""
-        )?
     own = all.fold((), (so_far, _, one) -> one {
         Own(choice) -> add(so_far, choice)
         Taken       -> so_far

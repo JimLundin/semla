@@ -548,7 +548,8 @@ with_rows = made ->
 
 # What it has already wins.
 taking_in = (program, file, made, type) -> type.is {
-    syntax.Choices(all) -> if all.puts_in.len == 0
+    syntax.Choices(all) -> if all.own.len > 0
+        and all.puts_in.len == 0
         then Made(.is_choice = Yes, ...made)
         else with_core(made)
 

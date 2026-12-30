@@ -24,7 +24,7 @@ go = () -> Line!()? {
 
     "show" -> {
         all = restore.read!()?
-        graph = definitions.graph!(all, "graph", "main")?
+        graph = definitions.graph!(all, "graph", restore.root(all))?
         Print!(render(graph))
     }
 

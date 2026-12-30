@@ -18,13 +18,10 @@ export Is: {
     )
     # a map with exactly these keys, as it was written
     Written(String -> Item ?)
-    # no value ever comes
-    Never
     Whole
     Exact
     Words
     Octets
-    # `()` is a map from `Never` to `Never`
     Mapping(Pair)
     # with a value for every key, which are the choices of a type
     Total(Pair)
@@ -38,7 +35,6 @@ export Is: {
     Made_at(Site)
     # any type at all, in an arm for an effect such as `Pick!`
     Rigid(String)
-    # Two or more. None of them is one of several itself.
     Several(String -> Type ?)
     # all the functions that it can be
     Functions(String -> Code ?)
@@ -145,7 +141,13 @@ export Outcome: (
 # --- making types. The first sign of a text says what it is, so
 # a union is always written in this order.
 
-export never = Type(.is = Never, .key = "f")
+export empty_sum = several(Union(()))
+
+export is_empty_sum = type -> type.is {
+    Several(all) -> all.len == 0?
+    ...          -> ?
+}
+
 export whole = Type(.is = Whole, .key = "g")
 export exact = Type(.is = Exact, .key = "h")
 export words = Type(.is = Words, .key = "j")
@@ -162,10 +164,7 @@ export total = (key, item) -> Type(
     .key = "m({key.key}>{item.key})"
 )
 
-export nothing = Type(
-    .is  = Mapping(Pair(.key = never, .item = never))
-    .key = "l(f>f)"
-)
+export empty_product = mapping(empty_sum, empty_sum)
 
 export literal_key = one -> one {
     Of_number(n)  -> "a{n.text};"
@@ -214,7 +213,7 @@ keys_of = types -> {
 
 # Without rows it is `()`.
 export written = items -> if items.len == 0
-    then nothing
+    then empty_product
     else Type(
         .is  = Written(items)
         .key = "e({items_key(items)})"
@@ -283,18 +282,17 @@ export joined = types -> {
     all = types.fold(Union(()), (so_far, _, one) ->
         one.is {
             Several(more) -> Union((...so_far, ...more))
-            Never         -> so_far
             ...           -> so_far.put(one.key, one)
         }
     )
     if all.len == 0
-        then never
+        then empty_sum
         else all.first {
             first -> if all.len == 1
                 then first
                 else several(all)
 
-            ? -> never
+            ? -> empty_sum
         }
 }
 
@@ -306,7 +304,6 @@ several = all -> {
 # The types that this is one of.
 export each_of = type -> type.is {
     Several(all) -> all
-    Never        -> Union(())
     ...          -> Union(()).put(type.key, type)
 }
 
@@ -319,19 +316,19 @@ export no_rows = Rows(
 # The simplest type with these rows.
 export of_rows = rows -> rows.others {
     None -> if rows.labels.len + rows.keys.len == 0
-        then nothing
+        then empty_product
         else product(rows, "")
 
-    Some(pair) -> pair.key.is {
-        Never -> of_rows(Rows(.others = None, ...rows))
-
-        ... -> if rows.labels.len + rows.keys.len == 0
-            then mapping(pair.key, pair.item)
-            else product(
-                rows
-                "...{pair.key.key}>{pair.item.key}"
-            )
-    }
+    Some(pair) -> if is_empty_sum(pair.key)
+        then of_rows(Rows(.others = None, ...rows))
+        else (
+            if rows.labels.len + rows.keys.len == 0
+                then mapping(pair.key, pair.item)
+                else product(
+                    rows
+                    "...{pair.key.key}>{pair.item.key}"
+                )
+        )
 }
 
 product = (rows, others) -> {
@@ -447,4 +444,4 @@ export may_fail = (type, reason) -> Outcome(
 )
 
 # After a mistake, so that it doesn't lead to more of them.
-export broken = may_fail(never, Open)
+export broken = may_fail(empty_sum, Open)

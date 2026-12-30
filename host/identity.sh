@@ -16,7 +16,7 @@ inspect() {
 
 identity() {
   inspect "$1" "$2" >result
-  if ! grep -q '^@0 = ' result; then
+  if ! grep -Eq '^@0( = |: )' result; then
     cat result >&2
     exit 1
   fi
@@ -139,7 +139,31 @@ grep -Fq 'no definition identity yet' message
 if grep -q '^@' message; then exit 1; fi
 echo 'Tag: { Small, Large }
 choose = { Small -> 1, Large -> 2 }' >nominal.fri
-inspect nominal choose >message
-grep -Fq 'no definition identity yet for a nominal pattern' message
+identity nominal choose | grep -Fq '(make @1.Small)'
+cat >domains.fri <<'EOF_DOMAINS'
+Void: {}
+Unit: ()
+Nat: { Zero, Succ(Nat) }
+Pair: (.right -> Unit, .left -> Nat)
+Changed: (.left -> Nat, .right -> Void)
+Blocked: (.value -> {})
+Default: (.value -> Int = 1)
+EOF_DOMAINS
+identity domains Void | grep -Fxq '@0: {}'
+identity domains Unit | grep -Fxq '@0: ()'
+identity domains Blocked | grep -Fxq '@0: (.value -> {})'
+identity domains Nat | grep -Fxq '@0: { Zero, Succ(@0) }'
+pair=$(identity domains Pair)
+test "$pair" != "$(identity domains Changed)"
+cat >renamed.fri <<'EOF_DOMAINS'
+One: ()
+Natural: { Zero, Succ(Natural) }
+Both: (.left -> Natural, .right -> One)
+EOF_DOMAINS
+test "$pair" = "$(identity renamed Both)"
+sed -i 's/Zero, Succ(Natural)/Succ(Natural), Zero/' renamed.fri
+test "$pair" != "$(identity renamed Both)"
+inspect domains Default >message
+grep -Fq 'no definition identity yet for a default value' message
 if grep -q '^@' message; then exit 1; fi
-echo "Definition identity follows references, bindings and recursion"
+echo "Definition identity follows references, bindings, rows and recursion"

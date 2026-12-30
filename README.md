@@ -2,6 +2,8 @@
 
 Rostfri has a [self-hosted compiler](#the-compiler-in-rostfri) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
 
+In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
+
 Most examples here use syntax shared with the OCaml tools. The [self-hosted compiler](compiler/arms.md#agreed-syntax-direction) also accepts pipes for application, standalone value arms and square brackets for sequences. See [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
 
 This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.

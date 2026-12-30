@@ -72,7 +72,7 @@ grep -Fx '@1: 41 -> Int' calls
 # A failed update cannot replace a binding or create a revision.
 codebase list >before
 if codebase rename answer alias >message 2>&1; then exit 1; fi
-echo 'export main = () -> (.value = 1)' >unsupported.fri
+echo 'export main = () -> (...(.value = 1))' >unsupported.fri
 if codebase import answer unsupported.fri >message 2>&1; then exit 1; fi
 grep -Fq 'no definition identity yet' message
 codebase list | diff -u before -
@@ -285,6 +285,113 @@ for bad in wrong-reference.db wrong-definition.db; do
   test ! -e invalid.wasm
   grep -Fq 'definition identity mismatch' message
 done
+
+cat >domains.fri <<'SOURCE'
+Unit: ()
+Impossible: {}
+Blocked: (.value -> {})
+export main = () -> Blocked(.value = ())
+SOURCE
+codebase import empty.product domains.fri Unit
+codebase import empty.sum domains.fri Impossible
+codebase import blocked domains.fri
+rm domains.fri
+codebase show empty.product | grep -Fxq '@0: ()'
+codebase show empty.sum | grep -Fxq '@0: {}'
+if codebase build empty.sum empty.wasm >message 2>&1; then exit 1; fi
+test ! -e empty.wasm
+grep -Fq 'has no `main`' message
+if codebase build blocked blocked.wasm >message 2>&1; then exit 1; fi
+test ! -e blocked.wasm
+grep -Fq '`value` has to be `{}`, but this is `()`' message
+grep -Fq -- '--> graph node ' message
+
+cat >nat.fri <<'SOURCE'
+from terminal import Print!
+Nat: { Zero, Succ(Nat) }
+Point: (.x -> Nat, .y -> Int)
+count = n -> n |> { Zero -> 0, Succ(prev) -> 1 + count(prev) }
+export main = () -> [
+    value = Point(.x = Succ(Succ(Zero)), .y = 40)
+    count(value.x) + value.y |> Print!
+]
+SOURCE
+codebase import natural nat.fri Nat
+codebase import count nat.fri
+rm nat.fri
+codebase show natural | grep -Fxq '@0: { Zero, Succ(@0) }'
+codebase show count | grep -Fxq '@2: { Zero, Succ(@2) }'
+codebase build count count.wasm
+test "$(run count.wasm)" = 42
+
+cat >product.fri <<'SOURCE'
+from terminal import Print!
+Point: (.z -> Int, .a -> Int)
+number = n -> [
+    n |> Print!
+    n
+]
+export main = () -> [
+    value = Point(.z = 40 |> number!, .a = 2 |> number!)
+    value.z + value.a |> Print!
+]
+SOURCE
+codebase import point product.fri
+rm product.fri
+codebase show point | grep -Fxq '@1: (.a -> Int, .z -> Int)'
+codebase build point point.wasm
+test "$(run point.wasm)" = "$(printf '40\n2\n42')"
+
+echo 'export Color: { Same }' >color.fri
+echo 'export Size: { Same }' >size.fri
+cat >tags.fri <<'SOURCE'
+from terminal import Print!
+import color
+import size
+pick = n -> n |> { color.Same -> 1, size.Same -> 2 }
+export main = () -> [
+    color.Same |> pick |> Print!
+    size.Same |> pick |> Print!
+]
+SOURCE
+codebase import tags tags.fri
+rm color.fri size.fri tags.fri
+codebase build tags tags.wasm
+test "$(run tags.wasm)" = "$(printf '1\n2')"
+
+cp "$root/test/selfhost/rows.fri" price.fri
+codebase import price price.fri >original
+previous=$(cut -d' ' -f1 original)
+sed -i 's/Small, Large/Small, Medium, Large/' price.fri
+codebase import price price.fri
+rm price.fri
+codebase build price old.wasm "$previous"
+test "$(run old.wasm)" = 20
+if codebase build price new.wasm >message 2>&1; then exit 1; fi
+test ! -e new.wasm
+grep -Fq 'no arm takes `Medium`' message
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+const prices = db.prepare(`
+  SELECT m.position, m.definition, d.body, e.kind
+  FROM binding b JOIN member m ON b.graph = m.graph JOIN definition d ON d.id = m.definition
+  JOIN operand o ON d.body = o.expression JOIN expression e ON o.child = e.id
+  WHERE b.name = 'price' AND e.kind = 'match' ORDER BY b.revision
+`).all();
+assert.equal(prices.length, 2);
+assert.equal(prices[0].body, prices[1].body);
+assert.notEqual(prices[0].definition, prices[1].definition);
+assert.match(readFileSync("message", "utf8"), new RegExp(`--> graph node ${prices[1].position + 1}$`, "m"));
+const fields = db.prepare(`
+  SELECT e.value, count(*) AS copies FROM expression e
+  WHERE e.kind = 'field' AND e.value IN ('Small', 'Medium', 'Large') GROUP BY e.value ORDER BY e.value
+`).all();
+assert.deepEqual(fields.map(f => [f.value, f.copies]), [["Large", 1], ["Medium", 1], ["Small", 1]]);
+db.close();
+JS
 
 # An edited row cannot silently change a program under its original ID.
 "${NODE:-node}" --input-type=module <<'JS'

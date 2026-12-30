@@ -1107,13 +1107,21 @@ make = (around, e, of) -> {
                     )
             }
 
-            program.A_type -> if is_given == No
+            program.A_type(one) -> if is_given == No
                 then wrong!(
                     e.span
                     "`{name.name}` is a type, not a value"
                     ""
                 )
-                else ()
+                else (
+                    if syntax.is_empty_sum(declared_as(around, one).holds)
+                        then wrong!(
+                            e.span
+                            "`{name.name}` has no constructors"
+                            ""
+                        )
+                        else ()
+                )
 
             ... -> ()
         }

@@ -35,9 +35,65 @@ Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The renam
 - `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. To move a version 1 codebase to schema version 2, reimport the source into a new database.
 - `checked_call` and `call_edge` store the calls from the most recent successful check for that graph. A local call or call site links to a `checked_occurrence` by its graph and preorder position. Two occurrences can point to the same expression and have different positions or resolved targets. Different checked calls can point to one occurrence and have different inputs, results, failures or effects. The occurrence, call and edge rows can be rebuilt from the graph. Every build checks its calls anew.
 
-This first format is experimental. It can store recursive functions, captured bindings, sequences, literal-key entries, operators, simple value and failure arms, remainders and external library effects. Nominal types and constructors, record labels, spreads, interpolated text, user effects and effect handlers still need representations. Keep the original source when importing a project that needs these features or its presentation metadata.
+This first format is experimental. It can store recursive functions, captured bindings, sequences, literal-key entries, operators, simple value and failure arms, remainders and external library effects. It also stores [closed products and sums](core.md), their constructors, label selection and simple constructor patterns. Spreads, interpolated text, user effects and effect handlers still need representations. Keep the original source when importing a project that needs these features or its presentation metadata.
 
 A new graph still stores all its member slots and reference targets. The store traverses the reachable references of each member to calculate or verify its definition ID. A long chain of dependencies can take quadratic time in the number of members.
+
+## Follow a type edit in SQLite
+
+The [row model](core.md) gives a product and a sum the same kind of child. In [schema version 2](../host/codebase.sql) each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands.
+
+Use [this example](../test/selfhost/rows.fri) with the self-hosted tools. The commands create a new database and edit a disposable copy of the example.
+
+```sh
+work=$(mktemp -d _build/rows.XXXXXX)
+db="$work/rows.db"
+cp test/selfhost/rows.fri "$work/rows.fri"
+host/codebase "$db" import demo.price "$work/rows.fri"
+host/codebase "$db" build demo.price "$work/price.wasm"
+sed -i 's/Small, Large/Small, Medium, Large/' "$work/rows.fri"
+host/codebase "$db" import demo.price "$work/rows.fri"
+host/codebase "$db" import demo.nat "$work/rows.fri" Nat
+host/codebase "$db" import demo.empty "$work/rows.fri" Impossible
+host/codebase "$db" import demo.unit "$work/rows.fri" Unit
+host/codebase "$db" show demo.nat
+host/codebase "$db" calls demo.price 1
+host/codebase "$db" build demo.price "$work/changed.wasm" 2
+```
+
+The last command should fail. Revision 1 prints `20`. In revision 2, `Box.size` can also hold `Medium`. The checker reports the gap at graph node 13, the arm group inside `price`. It saves checked calls only for successful builds. Later imports add three type roots and leave the revised program in place.
+
+The first query walks the two versions of the program. Slot 0 is `main`, slot 1 is `price`, slot 2 is `Box` and slot 3 is `Size`. Only the body in slot 3 changes. The new definition of `Size` changes the resolved identity of every member that reaches it.
+
+```sql
+SELECT b.revision, m.slot, m.position,
+       substr(m.definition, 1, 8) AS definition,
+       substr(d.body, 1, 8) AS body, e.kind
+FROM binding AS b
+JOIN member AS m ON m.graph = b.graph
+JOIN definition AS d ON d.id = m.definition
+JOIN expression AS e ON e.id = d.body
+WHERE b.name = 'demo.price' AND b.revision IN (1, 2)
+ORDER BY b.revision, m.slot;
+```
+
+The next query follows the declaration of `Size` to its rows. The same field IDs appear for `Small` and `Large` in both revisions. All three choices have the same payload ID because all three carry the empty product.
+
+```sql
+SELECT b.revision, entry.slot, field.value AS choice,
+       substr(field.id, 1, 8) AS field, substr(payload.child, 1, 8) AS payload
+FROM binding AS b
+JOIN member AS m ON m.graph = b.graph AND m.slot = 3
+JOIN definition AS d ON d.id = m.definition
+JOIN operand AS domain ON domain.expression = d.body
+JOIN operand AS entry ON entry.expression = domain.child
+JOIN expression AS field ON field.id = entry.child
+JOIN operand AS payload ON payload.expression = field.id
+WHERE b.name = 'demo.price' AND b.revision IN (1, 2)
+ORDER BY b.revision, entry.slot;
+```
+
+For `Nat`, the payload of `Succ` points to a `ref` expression. The only reference in that graph has `member = 0`, `ordinal = 0` and `target = 0`. The edge points back to the declaration itself. No expression contains a copy of the declaration.
 
 ## The data model
 
@@ -142,7 +198,7 @@ The [checker](checker.fri) and [coverage analysis](cover.fri) use those patterns
 
 An inline group evaluates its subject once. Failure arms receive the failures the subject returns, and an effect arm supplies an answer before the subject continues. An explicit `?` still passes the failure out of the enclosing function. Applying the group inline adds no call to a function for the dispatch itself. Applying a standalone arm group through a variable adds a call to that function.
 
-A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. The identity experiment preserves written arm order and would need resolved nominal references and canonical ordering to identify equivalent disjoint lookups after their rows move.
+A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. The identity experiment preserves written arm order and would need canonical ordering to identify equivalent disjoint lookups after their rows move.
 
 ## Check a call and build a program
 
@@ -153,7 +209,7 @@ In [the effects example](../test/wasm/effects.fri), `work(1)` gives an `Int` and
 3. [The graph drawing](graph.fri) gives these entries short numbers for one drawing. [The linter](lint.fri) groups observations by rule and source occurrence. For example, a fallback can be needed for one set of arguments even when another call always succeeds.
 4. [The linker](link.fri) starts at the checked `main` and follows [Wasm symbols](pieces.fri). It includes dispatch functions and runtime helpers that have no source call. A test alone cannot pull code into the executable.
 
-[Typed host calls](embedding.md) could add other roots. A persistent store would also need to distinguish nominal types with the same layout and preserve semantic names such as labels and external effects.
+[Typed host calls](embedding.md) could add other roots. Stored graphs distinguish two nominal types with the same layout by their member slots. Labels and external effects keep their semantic names.
 
 ## Where optimization belongs
 
@@ -167,4 +223,4 @@ A work key includes module names and parser-assigned expression numbers. Inserti
 
 A reusable concrete call result needs resolved definition identity, captured and argument types, language and library versions, and a record of the facts the checker read. Those facts include type declarations, effects and label lookup. The checker would need to record these dependencies separately from the call edges. Reusing results that involve mutable places also requires tracking reads and writes in `known.All`. Compare proposed reuse with a clean check on the same inputs, including failures, effects and diagnostics.
 
-An inferred contract would describe the structural requirements a body imposes on its callers. For example, a function with arms for `Small` and `Large` can accept exactly those alternatives. Adding `Medium` to `Size` would invalidate a coverage result for a call whose input is the full `Size` union. That call can now reach an uncovered alternative. A call with an input already narrowed to `{ Small, Large }` could reuse its result if its other dependencies still agree. The inferred contract could also stay valid if its requirements and resolved references still agree. Reusing it would require recording which facts establish the contract and which facts establish the coverage of each concrete call. Nominal types and these dependency records are future work for the store.
+An inferred contract would describe the structural requirements a body imposes on its callers. For example, a function with arms for `Small` and `Large` can accept exactly those alternatives. Adding `Medium` to `Size` would invalidate a coverage result for a call whose input is the full `Size` union. That call can now reach an uncovered alternative. A call with an input already narrowed to `{ Small, Large }` could reuse its result if its other dependencies still agree. The inferred contract could also stay valid if its requirements and resolved references still agree. Reusing it would require recording which facts establish the contract and which facts establish the coverage of each concrete call. The store keeps the declared rows. It still needs these dependency records.

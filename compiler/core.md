@@ -1,0 +1,48 @@
+# Rows in the definition graph
+
+A row pairs a key with a domain. A domain describes which values are possible. A product requires a value for every row. A sum selects one row and carries a value from that row's domain. The enclosing node tells the compiler which rule to use.
+
+| Rows | As a product | As a sum |
+| --- | --- | --- |
+| None | `()` has one value, the empty product | `{}` has no values |
+| One row with domain `()` | One required field with the value `()` | One choice without a payload |
+| One row with domain `{}` | No value can supply the required field | No value can select that choice |
+
+These rules explain why `{}` disappears when joined with another type. They also explain why `Blocked: (.value -> {})` is a valid declaration and `Blocked(.value = ())` is a type error. An ordinary declaration can use the name `Never`. The checker represents an empty sum as a union with zero members. It still uses an empty map for the empty product internally.
+
+## Recursion needs a reference
+
+```text
+Nat: { Zero, Succ(Nat) }
+```
+
+The declaration has two rows. The domain of `Zero` is the empty product. A value of that domain carries no information, so the source omits the payload. The domain of `Succ` is a reference to the same definition. Starting at that definition, the [graph reader](identity.fri) prints `@0: { Zero, Succ(@0) }`. A value such as `Succ(Succ(Zero))` has two successor steps. No built-in integer is needed to describe those values.
+
+The [stored model](definitions.fri) has one row type shared by products and sums. A constructor use records the owning definition and, for a choice, its tag. Two types with a choice called `Same` can share storage for the row. Uses of that choice still identify the correct owner through the graph's member slots.
+
+Closed product declarations sort by label before the compiler assigns slots to referenced definitions. Constructing a value evaluates expressions in written order. A field expression can perform an effect. The compiler also preserves choice order because the runtime exposes it when a program iterates over a map keyed by those choices.
+
+## Where patterns enter
+
+```text
+count = n -> n |> {
+    Zero       -> 0
+    Succ(prev) -> 1 + count(prev)
+}
+```
+
+The type describes the possible inputs. A pattern tests a part of that domain and selects bindings for its body. `Succ(prev)` tests the owner and tag, then binds the payload. `Succ` alone accepts the same inputs and ignores the payload. Changing the binding can change the computation without changing the accepted domain.
+
+The checker can derive `count: Nat -> Int` for a call with a `Nat`. It checks coverage and rejects overlapping ordinary arms. A remainder collects the complement at its own node. The backend chooses how to look up the matching body. The order in which it visits tests cannot decide which body wins.
+
+A function can also require a label from its input. For `read = box -> box.size`, a general contract would relate the result to the `.size` row of each input. Reading that row alone does not require enumerating every choice in `Size`. An exhaustive arm group on the result does. The compiler currently checks concrete calls. Reusing a check across edits will require a record of which facts each check read.
+
+## What the compiler keeps
+
+A stored definition contains a domain or a term and edges to the definitions it uses. A term can construct or select a value, bind a local, sequence computations, define or apply a function, and dispatch on outcomes. Calls can return a value, fail, or request an effect and resume with its answer. A function that only fails with text has an empty normal result, for example `stop: Int -> {} ? String`. A function returning `()` succeeds.
+
+Source names for definitions live in the namespace. The current importer keeps only the selected root's binding. A label or choice tag identifies a row, so its spelling is part of the body today. Local uses refer to binding positions. Sharing the expression for two calls leaves two occurrences, each with its own evaluation.
+
+Checking derives facts for reachable calls until the answers settle. The checker can replace those facts without editing the definitions. The linker and Wasm writer use the checked program. Folding known computations and saving dependencies for incremental checking are later steps. The [SQLite example](graph.md#follow-a-type-edit-in-sqlite) shows which parts the store already shares.
+
+The store covers closed labelled products, tagged sums, references, built-in scalar domains, constructors, field access and simple constructor patterns with nested payloads. The source compiler also supports anonymous unions with several members, structural field patterns, generic types, defaults, spreads and handlers. The store rejects those forms when it cannot preserve their meaning. A tagged sum and an anonymous union of existing types still have different rules for constructing values.

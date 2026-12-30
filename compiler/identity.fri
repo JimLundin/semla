@@ -5,7 +5,7 @@ import definitions
 from input import Line!
 from program import at_path, load
 from show_tree import comparison, operator, quoted
-from source import Yes
+from source import None, Some, Yes
 from terminal import Print!
 
 export main = () -> go!() {
@@ -30,28 +30,81 @@ export resolve = (path, name) -> {
 }
 
 export render = graph -> {
-    nodes = graph.change((at, body) ->
-        "@{at} = {show(body)}"
-    )
+    nodes = graph.change((at, body) -> body {
+        definitions.Value(value) -> "@{at} = {show(value)}"
+        definitions.Type(type)   -> "@{at}: {domain(type)}"
+    })
     lines = nodes.join("\n")
     "rostfri-terms-v2\n{lines}"
 }
+
+domain = type -> type {
+    definitions.Whole     -> "Int"
+    definitions.Exact     -> "Number"
+    definitions.Words     -> "String"
+    definitions.Octets    -> "Bytes"
+    definitions.Named(at) -> "@{at}"
+
+    definitions.Product(rows) -> {
+        fields = rows.change((_, row) ->
+            ".{row.name} -> {domain(row.domain)}"
+        )
+        text = fields.join(", ")
+        "({text})"
+    }
+
+    definitions.Sum(rows) -> if rows.len == 0
+        then "{{}}"
+        else [
+            choices = rows.change((_, row) -> row.domain {
+                definitions.Product(fields) -> if fields.len == 0
+                    then row.name
+                    else "{row.name}{domain(row.domain)}"
+
+                ... -> "{row.name}({domain(row.domain)})"
+            })
+            text = choices.join(", ")
+            "{{ {text} }}"
+        ]
+}
+
+constructor = (of, holds, render_one) -> [
+    name = of.choice {
+        None      -> "@{of.owner}"
+        Some(tag) -> "@{of.owner}.{tag}"
+    }
+    holds {
+        Some(value) -> "(make {name} {render_one(value)})"
+        None        -> "(make {name})"
+    }
+]
 
 show = term -> term {
     definitions.Local(at)     -> "${at}"
     definitions.Reference(at) -> "@{at}"
     definitions.Amount(n)     -> n
     definitions.Text(value)   -> quoted(value)
-    definitions.Nothing       -> "()"
 
     definitions.External(one) -> "(external {one.module} {one.name})"
 
-    definitions.Rows(rows) -> {
-        pairs = rows.fold("", (s, _, row) ->
-            "{s} ({show(row.key)} {show(row.value)})"
-        )
-        "(rows{pairs})"
-    }
+    definitions.Entries(rows) -> if rows.len == 0
+        then "()"
+        else [
+            pairs = rows.fold("", (s, _, row) -> row {
+                definitions.Key(of) ->
+                    "{s} ({show(of.key)} {show(of.value)})"
+
+                definitions.Field(of) ->
+                    "{s} (.{of.name} {show(of.value)})"
+            })
+            "(rows{pairs})"
+        ]
+
+    definitions.Make(one) ->
+        constructor(one.of, one.holds, show)
+
+    definitions.Select(of) ->
+        "(select .{of.name} {show(of.value)})"
 
     definitions.Function(f) ->
         "(fn {f.arity} {show(f.body)})"
@@ -118,4 +171,5 @@ show_head = head -> head {
     definitions.Unit         -> "()"
     definitions.Is_amount(n) -> n
     definitions.Is_text(s)   -> quoted(s)
+    definitions.Is(one) -> constructor(one.of, one.holds, show_head)
 }

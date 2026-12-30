@@ -8,6 +8,7 @@ from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Expr, Signature
 import syntax
 import types
+from types import is_empty_sum
 from types import Item, Items, Literal, Pair, Rows, Type, Types
 from types import Union, Whose, joined, named
 
@@ -218,7 +219,13 @@ found_name = (here, inputs, of) ->
             all = each_held(here, inputs, of.inputs)
             if found.file == "library/memory"
                 then types.cell(all(0) or types.any)
-                else named(outer(found), all)
+                else declared_at(here, outer(found)) {
+                    declared -> if syntax.is_empty_sum(declared.holds)
+                        then types.empty_sum
+                        else named(outer(found), all)
+
+                    ? -> types.any
+                }
         }
 
         ... -> types.any
@@ -301,7 +308,7 @@ map_held = (here, inputs, of) -> {
     if of.takes.len > 1 or of.reaches.len > 0 then ? else ()
     own = written(here, inputs, key)
     of.fails {
-        Some(why) -> if is_empty(why)
+        Some(why) -> if syntax.is_empty_product(why)
             then types.mapping(
                 own
                 held(here, inputs, of.gives)
@@ -313,11 +320,6 @@ map_held = (here, inputs, of) -> {
             types.total(own, held(here, inputs, of.gives))
         }
     }
-}
-
-export is_empty = type -> type.is {
-    syntax.Product(all) -> all.len == 0?
-    ...                 -> ?
 }
 
 # --- what a type with a name is made of
@@ -495,7 +497,7 @@ export general = one -> one {
     types.Of_text -> types.words
 
     types.Of_choice(of) -> named(of.whose, Types(
-        pieces_times(of.count, types.never)
+        pieces_times(of.count, types.empty_sum)
     ))
 }
 
@@ -614,14 +616,12 @@ export rows_of = (here, type) -> type.is {
         made.is {
             types.Product(rows) -> rows
 
-            types.Mapping(pair) -> pair.key.is {
-                types.Never -> types.no_rows
-
-                ... -> Rows(
+            types.Mapping(pair) -> if is_empty_sum(pair.key)
+                then types.no_rows
+                else Rows(
                     .others = Some(pair)
                     ...types.no_rows
                 )
-            }
 
             types.Total(pair) ->
                 with_open(here, types.no_rows, made)
@@ -752,11 +752,6 @@ in_some = (here, all, test) -> {
 export is_any = type -> type.is {
     types.Any -> ()
     ...       -> ?
-}
-
-export is_never = type -> type.is {
-    types.Never -> ()
-    ...         -> ?
 }
 
 export is_literal = type -> type.is {
@@ -980,7 +975,6 @@ fits_here = (here, given, a, b) -> if a.key == b.key
 
         types.Several(all) -> a.is {
             types.Any   -> ()
-            types.Never -> ()
 
             types.Several(some) ->
                 all_fit!(here, some, b)?
@@ -990,7 +984,6 @@ fits_here = (here, given, a, b) -> if a.key == b.key
 
         types.Cell(wanted) -> a.is {
             types.Any   -> ()
-            types.Never -> ()
 
             types.Cell(own) ->
                 place_fits!(here, own, wanted)?
@@ -1002,7 +995,6 @@ fits_here = (here, given, a, b) -> if a.key == b.key
 
         types.Named(wanted) -> a.is {
             types.Any           -> ()
-            types.Never         -> ()
             types.Several(some) -> all_fit!(here, some, b)?
 
             types.Named(own) -> if types.whose_key(own.whose)
@@ -1019,7 +1011,6 @@ fits_here = (here, given, a, b) -> if a.key == b.key
 
         ... -> a.is {
             types.Any -> ()
-            types.Never -> ()
             types.Several(some) -> all_fit!(here, some, b)?
             types.Named(of) -> name_fits!(here, of, a, b)?
             ... -> plain_fits!(here, given, a, b)?
@@ -1054,7 +1045,17 @@ as_named = (here, a, b, wanted) ->
             made = shape!(here, wanted.whose, wanted.inputs)
             made.is {
                 types.Several -> fits!(here, a, made)?
-                ...           -> ?
+
+                types.Named -> {
+                    if made.key == b.key then ?
+                    declared = declared_at(here, wanted.whose)?
+                    declared.holds.is {
+                        syntax.Choices -> fits!(here, a, made)?
+                        ...            -> ?
+                    }
+                }
+
+                ... -> ?
             }
         }
     }
@@ -1184,7 +1185,7 @@ rows_fit = (here, given, wanted) -> {
 
         Some(own) -> wanted.others {
             Some(pair) -> pair_fits!(here, own, pair)?
-            None       -> is_never(settled!(here, own.key))?
+            None       -> is_empty_sum(settled!(here, own.key))?
         }
     }
 }
@@ -1267,7 +1268,7 @@ written_fits = (here, site, a, b) -> {
 # A place can be read and written, so it has to hold just what is
 # wanted.
 place_fits = (here, a, b) -> if is_any(a)
-    or is_never(a)
+    or is_empty_sum(a)
     or is_any(b)
     then ()
     else (
@@ -1341,7 +1342,7 @@ export allows = (here, allowed, reason) -> reason {
     }
 
     ... -> allowed {
-        Some(wanted) -> wanted.key == types.nothing.key?
+        Some(wanted) -> wanted.key == types.empty_product.key?
         None         -> ?
     }
 }
@@ -1372,13 +1373,12 @@ export says_effect = (here, signature, effect) -> {
 # with it.
 export join = (here, some) -> {
     all = some.fold(Union(()), (so_far, _, one) ->
-        one.is {
-            types.Never -> so_far
-            ...         -> types.with_type(so_far, one)
-        }
+        if is_empty_sum(one)
+            then so_far
+            else types.with_type(so_far, one)
     )
     all.first {
-        ? -> types.never
+        ? -> types.empty_sum
 
         one -> if all.len == 1
             then one
@@ -1427,10 +1427,10 @@ same_keys = (one, all) -> one.is {
 item_for = (type, key) -> type.is {
     types.Written(rows) -> rows(key) {
         found -> found.type
-        ?     -> types.never
+        ?     -> types.empty_sum
     }
 
-    ... -> types.never
+    ... -> types.empty_sum
 }
 
 Groups: (String -> types.Whose ?)
@@ -1517,7 +1517,7 @@ inputs_of = (here, type) -> {
 export join_inputs = (here, all) -> all.first {
     first -> Types(first.change!((at, _) ->
         join_input!(here, all.change((_, one) ->
-            one(at) or types.never
+            one(at) or types.empty_sum
         ))
     ))
 
@@ -1714,7 +1714,7 @@ rows_together = (here, a, b) -> {
         .labels = Union(a.labels.change!((name, one) ->
             join!(here, (
                 0 = one
-                1 = b.labels(name) or types.never
+                1 = b.labels(name) or types.empty_sum
             ))
         ))
 
@@ -1793,7 +1793,7 @@ export widened = (here, items) -> {
 
 # Whether some value could be both.
 export meets = (here, a, b) ->
-    here.deep > 100 or is_never(a) or is_never(b) {
+    here.deep > 100 or is_empty_sum(a) or is_empty_sum(b) {
         -> ()
 
         ? -> {
@@ -1868,7 +1868,7 @@ rows_meet = (here, x, y) -> {
 export gives_nothing = (here, type) -> {
     plain = settled!(here, type)
     plain.is {
-        types.Never       -> ()
+        types.Several(all) -> all.len == 0?
         types.Any         -> ()
         types.Mapping(of) -> gives_nothing!(here, of.item)?
         types.Total(of)   -> gives_nothing!(here, of.item)?

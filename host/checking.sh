@@ -41,6 +41,54 @@ EOF
 Tea: (.price -> Int, .price -> String)
 export main = () -> ()
 EOF
+  refuse '`Impossible` has no constructors' wrong.fri:2:21 <<'EOF'
+Impossible: {}
+export main = () -> Impossible()
+EOF
+  refuse '`value` has to be `{}`, but this is `()`' wrong.fri:2:34 <<'EOF'
+Box: (.value -> {})
+export main = () -> Box(.value = ())
+EOF
+  refuse '`value` has to be `{}`, but this is `()`' wrong.fri:3:34 <<'EOF'
+Impossible: {}
+Box: (.value -> Impossible)
+export main = () -> Box(.value = ())
+EOF
+  cat >empty.fri <<'EOF'
+from terminal import Print!
+Impossible: {}
+Never: { Ready }
+Unit: ()
+Box: (.value -> { Impossible, {}, Int })
+Accept!: {} -> ()
+export main = () -> [
+    _ = Unit()
+    Ready |> { Ready -> Box(.value = 42).value + 1 } |> Print!
+]
+EOF
+  run "$compiler" empty
+  test -s empty.wasm
+  run empty.wasm '' | grep -Fxq 43
+  cat >empty_rows.fri <<'EOF'
+from terminal import Print!
+Impossible: {}
+Smaller: { ...Impossible, Yes }
+Blocked: (.value -> {})
+Maybe: { Nope, Yep(Blocked) }
+Box: (.value -> Maybe, .answer -> Smaller)
+export main = () -> [
+    box = Box(.value = Nope, .answer = Yes)
+    box.value |> { Nope -> 1 } |> Print!
+    box.answer |> { Yes -> 2 } |> Print!
+]
+EOF
+  run "$compiler" empty_rows
+  test -s empty_rows.wasm
+  run empty_rows.wasm '' >result
+  diff -u - result <<'EOF'
+1
+2
+EOF
   refuse 'has to be a function that takes no input' wrong.fri:1:8 <<'EOF'
 export main = n -> n + 1
 EOF
@@ -393,7 +441,7 @@ export main = () -> 1 |> stop |> unreachable |> { why? -> why }
 EOF
 run graph.wasm stopped >stopped.dot
 grep -Fq 'stopped.main: () -> String' stopped.dot
-grep -Fq 'stopped.stop: ' stopped.dot
+grep -Fq 'stopped.stop: 1 -> {} ? String' stopped.dot
 if grep -q 'unreachable' stopped.dot; then exit 1; fi
 for compiler in check.wasm graph.wasm lint.wasm; do
   refuse 'each side of `+` has to be `Number`' wrong.fri:1:21 <<'EOF'

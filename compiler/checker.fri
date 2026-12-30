@@ -5,7 +5,7 @@ from calls import answered, want
 import cover
 from cover import Line, Lines
 import fit
-from fit import has_any, is_any, is_never, some_is
+from fit import has_any, is_any, some_is
 from inside import Names, names_in
 import known
 from known import Here, call_now, calling, fault, needless
@@ -20,6 +20,7 @@ from source import Answer, Maybe, No, None, Some, Span, Yes
 from syntax import Arm, Expr, Name, Path, Pattern
 import syntax
 import types
+from types import is_empty_sum
 from types import Callee, Effect, Literal, Outcome, Reach
 from types import Reaches, Reason, Reasons, Slot, Slots, Type
 from types import Types, Union
@@ -71,7 +72,7 @@ define_here = (here, takes, is_endless) -> {
                 "the type of what this gives never ends"
                 ""
             )
-            types.never
+            types.empty_sum
         }
 
         ? -> found
@@ -278,7 +279,7 @@ of_expr = (here, env, e) -> {
                 effect ->
                     types.function(types.Outside(effect))
 
-                ? -> types.never
+                ? -> types.empty_sum
             })
 
         syntax.Make(of) -> good(make!(here, env, e, of))
@@ -313,7 +314,7 @@ of_expr = (here, env, e) -> {
 
         syntax.Not(value) -> {
             only_tested!(here, env, value)
-            can_fail(types.nothing, types.Plain)
+            can_fail(types.empty_product, types.Plain)
         }
 
         syntax.And(of) -> {
@@ -527,7 +528,7 @@ same_kind = (here, e, a, b) ->
 
 is_text = (here, type) -> {
     plain = fit.settled!(here, type)
-    if is_never(plain) or is_any(plain)
+    if is_empty_sum(plain) or is_any(plain)
         then ?
         else fit.fits!(here, type, types.words)?
 }
@@ -645,10 +646,10 @@ variable = (here, env, e, name) -> env(name) {
                     "`assert` is always called with a test"
                     ""
                 )
-                types.never
+                types.empty_sum
             }
 
-            ? -> types.never
+            ? -> types.empty_sum
         }
     }
 }
@@ -656,7 +657,7 @@ variable = (here, env, e, name) -> env(name) {
 at_top = (here, e, meaning) -> meaning {
     program.A_value(of) ->
         calls.top_value(here, of.file, of.name) {
-            ? -> types.never
+            ? -> types.empty_sum
 
             value ->
                 calls.is_function_value(value.value) {
@@ -674,7 +675,7 @@ at_top = (here, e, meaning) -> meaning {
                 }
         }
 
-    ... -> types.never
+    ... -> types.empty_sum
 }
 
 # Dots cannot occur in local names. Paths in the type environment
@@ -771,11 +772,11 @@ access = (here, env, e, of) ->
 
 make = (here, env, e, of) ->
     fit.meaning_at(here, of.path) {
-        ? -> types.never
+        ? -> types.empty_sum
 
         meaning -> meaning {
             program.A_type(type) -> of.holds {
-                None -> types.never
+                None -> types.empty_sum
 
                 Some(inside) -> making.of_type!(
                     here
@@ -796,7 +797,7 @@ make = (here, env, e, of) ->
                     ? -> fit.with_all(
                         here
                         whose
-                        types.never
+                        types.empty_sum
                     )
 
                     held -> making.of_choice!(
@@ -813,7 +814,7 @@ make = (here, env, e, of) ->
                 }
             }
 
-            ... -> types.never
+            ... -> types.empty_sum
         }
     }
 
@@ -871,7 +872,7 @@ given_parts = (here, env, parts) -> making.Partly(
 fail = (here, env, value) -> is_nothing(value) {
     -> {
         known.leaving!(here, types.one_reason(types.Plain))
-        good(types.never)
+        good(types.empty_sum)
     }
 
     ? -> {
@@ -895,7 +896,7 @@ fail = (here, env, value) -> is_nothing(value) {
                 types.with_reason(so_far, reason_of(one))
             )
         )
-        good(types.never)
+        good(types.empty_sum)
     }
 }
 
@@ -907,7 +908,7 @@ is_nothing = e -> e.it {
 reason_of = type -> if is_any(type)
     then types.Open
     else (
-        if type.key == types.nothing.key
+        if type.key == types.empty_product.key
             then types.Plain
             else types.Because(type)
     )
@@ -987,7 +988,7 @@ call = (here, env, e, of) ->
 
                 ? -> one_test!(here, e)
             }
-            good(types.nothing)
+            good(types.empty_product)
         }
 
         ? -> {
@@ -1040,7 +1041,7 @@ piped_call = (here, env, e, of) -> {
         }
     )
     (sent.types.len < of.args.len) {
-        -> Found(.type = types.never, .fails = sent.fails)
+        -> Found(.type = types.empty_sum, .fails = sent.fails)
 
         ? -> {
             target = expr!(here, env, of.f)
@@ -1074,7 +1075,7 @@ piped_apply = (here, env, e, of, args, target) ->
                     of
                     target.type
                     key
-                    args(0) or types.never
+                    args(0) or types.empty_sum
                 )
 
                 ? -> apply!(
@@ -1231,7 +1232,7 @@ only_tested = (here, env, e) -> {
     told.fails.each((_, _) -> ())
 }
 
-only_fails = found -> if is_never(found.type)
+only_fails = found -> if is_empty_sum(found.type)
     and found.fails.len > 0
     then Yes
     else No
@@ -1274,7 +1275,7 @@ if_ = (here, env, of) -> {
                     )
                 }
             }
-            Found(.type = types.nothing, .fails = yes.fails)
+            Found(.type = types.empty_product, .fails = yes.fails)
         }
     }
 }
@@ -1345,7 +1346,7 @@ is_input = (here, env, ask) -> ask.it {
 # are none.
 otherwise = (here, env, span, fails, failures) ->
     failures.first {
-        ? -> Found(.type = types.never, .fails = fails)
+        ? -> Found(.type = types.empty_sum, .fails = fails)
 
         first -> {
             needless!(
@@ -1357,7 +1358,7 @@ otherwise = (here, env, span, fails, failures) ->
                 ""
             )
             if fails.len == 0
-                then good(types.never)
+                then good(types.empty_sum)
                 else for_failures!(
                     here
                     env
@@ -1692,7 +1693,7 @@ steps = (here, env, all) -> {
     )
     all(last) {
         step -> expr!(here, with_names, value_of(step))
-        ?    -> good(types.nothing)
+        ?    -> good(types.empty_product)
     }
 }
 
@@ -1847,7 +1848,7 @@ looked_at = (here, column_there, type, look) -> {
 remaining = (here, all, takes, arm) -> {
     type = takes(0)?
     left = cover.left!(here, ordinary_lines(all), type)
-    if is_never(left) and arm.choices.len > 0
+    if is_empty_sum(left) and arm.choices.len > 0
         then ?
         else Types((0 = left))
 }
