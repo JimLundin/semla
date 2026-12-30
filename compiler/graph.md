@@ -50,6 +50,37 @@ rostfri-terms-v1
 
 [The reader](definitions.fri) handles literals, simple parameters and local bindings, closures, calls, arithmetic, comparisons and `if` with `else`. It refuses unsupported dependencies, including effects, record labels and pattern matching. A successful inspection says nothing about whether the definition type checks. The versioned text is for inspecting the model. Keep it out of persistent caches until the encoding, treatment of sharing and version transitions are settled.
 
+## What the checker adds to the graph
+
+Consider one definition with two uses.
+
+```text
+Price: (.amount -> Int, .twice = .amount * 2)
+Count: (.twice -> Int)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+
+double = value -> value.twice
+measure = item -> item {
+    Item(.value -> Price) -> double(item.value)
+    Item(.value -> Note)  -> item.value.text.len
+}
+```
+
+The body of `double` requires a readable `.twice`. Its caller may add requirements on the result, the failures it handles and the effects it answers. The current checker follows concrete calls from the entry points. Calling `measure` with an `Item` and also calling `double(Count(.twice = 9))` produces these entries in [the checked graph](graph.fri).
+
+| Checked call | Inferred result | Where the result comes from |
+| --- | --- | --- |
+| `measure(Item)` | `Int` | Both arms give an integer. Only the price arm calls `double`. |
+| `double(Price)` | `Int` | A call to `Price.twice(Price)` computes the result. |
+| `double(Count)` | `Int` | Reading the stored field requires no call. |
+
+A separate, more general signature could express the requirement on `.twice` and relate the result to that label's type. Inferring one such signature for every definition is still a design question. In `measure`, the requirement on `.twice` belongs to the price arm alone. Combining all label uses into one list of requirements on the input would incorrectly require a note to have that label too.
+
+[Each entry](whole.fri) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the [checker's environment](checker.fri) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
+
+For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. If its checked contract and the other facts used by `double` are unchanged, a future compiler could reuse the caller's type check. An optimizer that inlines the arithmetic would also depend on the body. Today each invocation checks from scratch.
+
 ## Where the arm lookup belongs
 
 Consider `item { Item(.value -> Price) -> item.value.twice, Item(.value -> Note) -> 0 }`. The semantic definition needs the subject, the nominal references to `Item`, `Price` and `Note`, the label `value`, and a body for each disjoint case. Field order, source positions and the layout numbers chosen by a linker are incidental. A named remainder binds the complement of the explicit cases at its node. Dropping a binding or changing a field projection can change the body that a value reaches.
