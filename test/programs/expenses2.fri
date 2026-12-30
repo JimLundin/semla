@@ -92,7 +92,7 @@ make_report = (source, target) -> {
 }
 
 show = name -> {
-    text = match make_report!(
+    text = make_report!(
         "{name}.txt"
         "{name}-report.txt"
     ) {

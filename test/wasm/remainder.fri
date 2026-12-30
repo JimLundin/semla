@@ -5,14 +5,14 @@ Drink: (.size -> Size)
 
 large_price = (Large) -> 27
 
-price = drink -> match drink.size {
+price = drink -> drink.size {
     ...size -> large_price(size)
     Small   -> 20
 }
 
 Order: (.value -> { Size, String })
 
-measure = order -> match order.value {
+measure = order -> order.value {
     Small   -> 1
     Large   -> 2
     ...name -> name.len
@@ -23,12 +23,12 @@ read = text -> {
     text
 }
 
-escape = text -> match read!(text) {
+escape = text -> read!(text) {
     "<"      -> () -> "&lt;"
     ...other -> () -> other
 }
 
-change = words -> match words {
+change = words -> words {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other             -> other
 }

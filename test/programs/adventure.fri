@@ -87,7 +87,7 @@ Game: (
         )
     }
 
-    .play = line -> match line.split(" ") {
+    .play = line -> line.split(" ") {
         (0 = "look") -> {
             says = .look?
             (.game = this, .says = says)
@@ -116,13 +116,13 @@ Game: (
     }
 
     # one line after another, until the gate is open or there are no more lines
-    .play_all = () -> match Line!() {
+    .play_all = () -> Line!() {
         line -> .play_line!(line)
         ?    -> this
     }
 
     .play_line = line -> {
-        turn = match .play(line) {
+        turn = .play(line) {
             problem? -> (
                 .game = this
                 .says = "Sorry, {problem}."
@@ -197,7 +197,7 @@ new_game = () -> {
     )
 }
 
-listed = all -> match all.take {
+listed = all -> all.take {
     row -> if row.rest == ()
         then row.value
         else several(all)
@@ -228,7 +228,7 @@ from_text = saved -> {
     )
 }
 
-read_room = line -> match line.split("=") {
+read_room = line -> line.split("=") {
     (0 = room, 1 = written) ->
         ().put(room, names(written))
 
@@ -237,14 +237,14 @@ read_room = line -> match line.split("=") {
 
 export main = () -> {
     game = new_game().play_all!()
-    match Write!(
+    Write!(
         "game.txt"
         game.to_text
     ) {
         ...      -> Print!("Saved.")
         problem? -> Print!("Couldn't save: {problem}")
     }
-    match from_text(game.to_text) {
+    from_text(game.to_text) {
         again -> {
             same = if Game(
                 .gate = Open

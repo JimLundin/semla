@@ -15,7 +15,7 @@ Drink: (
     ...Priced
     .size -> Size
 
-    .price = match .size {
+    .price = .size {
         Small -> 20
         Large -> 27.5
     }

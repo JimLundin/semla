@@ -23,7 +23,7 @@ export Problems: (Int -> Problem ?)
 # Keep only what the final calls reach. Earlier rounds can leave
 # entries for types that nobody asks for any more.
 export report = (all, starts, entries) ->
-    match reported!(all, starts, entries) {
+    reported!(all, starts, entries) {
         # Everything is worked out by now.
         known.Applied!(_, _, _) -> types.broken
     }
@@ -64,7 +64,7 @@ from_start = (here, start, before, order, book) -> {
     found = order.fold!(before, (so_far, _, key) ->
         of_entry!(here, book, so_far, key)
     )
-    match book.reached(whole.key_of(start)) {
+    book.reached(whole.key_of(start)) {
         entry -> at_start!(here, start, entry, found)
         ?     -> found
     }
@@ -87,11 +87,11 @@ ways_from = (entries, root) -> next(
     0
 )
 
-next = (entries, seen, at) -> match seen.order(at) {
+next = (entries, seen, at) -> seen.order(at) {
     ? -> seen
 
     key -> {
-        more = match entries(key) {
+        more = entries(key) {
             ? -> seen
 
             entry -> entry.calls.fold(
@@ -143,7 +143,7 @@ Ones: (String -> Problem ?)
 Said: (String -> () ?)
 
 of_entry = (here, book, found, key) ->
-    match book.reached(key) {
+    book.reached(key) {
         ? -> found
 
         entry ->
@@ -171,7 +171,7 @@ one_fault = (here, book, found, entry, key, fault) -> {
 }
 
 blamed = (here, book, found, key, fault) -> {
-    problem = match blame(here, book, key, None) {
+    problem = blame(here, book, key, None) {
         None -> Problem(
             .span = fault.span
             .says = fault.says
@@ -190,10 +190,10 @@ blamed = (here, book, found, key, fault) -> {
         at_place(one.span) == place?
     )
     # Two ways to the same mistake of the caller are one mistake.
-    match book.ways(key) or None {
+    book.ways(key) or None {
         None -> with_one(found, problem)
 
-        Some(_) -> if same.len > 0
+        Some -> if same.len > 0
             then found
             else with_one(found, problem)
     }
@@ -213,7 +213,7 @@ number = n -> "{n + 1000000}"
 export at_place = span ->
     "{number(span.file)} {number(span.start)} {number(span.stop)}"
 
-call_text = (here, book, key) -> match book.reached(key) {
+call_text = (here, book, key) -> book.reached(key) {
     ? -> ""
 
     entry -> {
@@ -231,7 +231,7 @@ call_text = (here, book, key) -> match book.reached(key) {
 # Goes outwards from the mistake, to the last call of something
 # that works for others.
 blame = (here, book, key, so_far) ->
-    match book.ways(key) or None {
+    book.ways(key) or None {
         None -> so_far
 
         Some(caller) -> if works(book, key)
@@ -286,7 +286,7 @@ at_start = (here, main, entry, found) -> {
                         "nothing answers `{effect.name}!`"
 
                     .help =
-                        "answer it with an arm in a `match`"
+                        "answer it with an effect arm"
                 ))
         })
     text = shown.show_fails!(here, outcome.fails)

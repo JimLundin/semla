@@ -28,7 +28,7 @@ World: (
         )
     }
 
-    .show_harvest = place -> match .harvest(
+    .show_harvest = place -> .harvest(
         place.who
         place.where
         7
@@ -76,7 +76,7 @@ Work: (
         )
     }
 
-    .end_turn = match this {
+    .end_turn = this {
         Idle -> Idle
 
         Building(project) -> {

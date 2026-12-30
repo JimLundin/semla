@@ -15,7 +15,7 @@ work = () -> {
     Print!("{now} {next}")
 }
 
-export main = () -> match work!() {
+export main = () -> work!() {
     done -> done
 
     Fill!(place, value) -> {

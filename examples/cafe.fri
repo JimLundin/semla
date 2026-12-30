@@ -12,7 +12,7 @@ Drink: (
     .size  -> Size = Small
 
     .price = {
-        each = match .size {
+        each = .size {
             Small -> 20
             Large -> 27.5
         }
@@ -27,7 +27,7 @@ OrderError: (
         SoldOut(.name -> String, .left -> Int)
     }
 
-    .explain = match this {
+    .explain = this {
         NoFile(name)     -> "there is no {name}"
         Unreadable(line) -> "can't read this: {line}"
 
@@ -59,7 +59,7 @@ Discount!: Number -> Number
 
 # "2 tea" or "1 large coffee"
 read_drink = line -> {
-    match line.split(" ") {
+    line.split(" ") {
         (0 = count, 1 = name) -> {
             n = count.to_int or Unreadable(line)?
             Drink(.name = name, .count = n)
@@ -103,7 +103,7 @@ receipt = (shelf, name) -> {
 }
 
 show = (shelf, name) -> {
-    match receipt!(shelf, name) {
+    receipt!(shelf, name) {
         text             -> Print!(text)
         problem?         -> Print!(problem.explain)
         Discount!(total) -> if total > 50 then 5 else 0

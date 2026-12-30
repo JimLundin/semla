@@ -22,7 +22,7 @@ in_order = map ->
 
 shape_at = (state, shape) -> state.shapes(shape) or 0
 
-function_at = (state, symbol) -> match symbol {
+function_at = (state, symbol) -> symbol {
     pieces.Outside(of) -> if has(
         state.tags
         tag_key(of.file, of.name)
@@ -47,7 +47,7 @@ own_at = (state, symbol) ->
 # The types of the values that these letters stand for.
 held = (state, letters) -> {
     all = letters.chars
-    all.change((_, letter) -> match letter {
+    all.change((_, letter) -> letter {
         "i" -> octet(127)
         "l" -> octet(126)
         "t" -> octet(103)
@@ -82,7 +82,7 @@ function_of = arity -> pieces.Takes(
     .gives = pieces.anythings(1)
 )
 
-written = (state, shape) -> match shape {
+written = (state, shape) -> shape {
     pieces.Boxed -> octets((0 = 95, 1 = 1, 2 = 126, 3 = 0))
 
     pieces.Holding ->
@@ -126,7 +126,7 @@ written = (state, shape) -> match shape {
 
 # --- code
 
-code = (state, piece) -> match piece {
+code = (state, piece) -> piece {
     pieces.Raw(bytes) -> bytes
 
     pieces.All(parts) ->
@@ -158,7 +158,7 @@ code = (state, piece) -> match piece {
     ) or 0)
 
     pieces.Layout_at(of) ->
-        small(match state.layouts(of.is) {
+        small(state.layouts(of.is) {
             layout -> layout.number
             ?      -> 0
         })
@@ -167,12 +167,12 @@ code = (state, piece) -> match piece {
         count(state.outside(symbol) or 0)
 
     pieces.Tag_at(of) ->
-        match state.tags(tag_key(of.file, of.name)) {
+        state.tags(tag_key(of.file, of.name)) {
             tag -> count(tag.number)
             ?   -> count(0)
         }
 
-    pieces.Refused(_) -> octet(0)
+    pieces.Refused -> octet(0)
 }
 
 small = n -> octet(65).add(pieces.signed(n))
@@ -199,13 +199,13 @@ full_section = (id, before, parts) -> {
 
 export file = state -> {
     signatures = state.order.change((_, symbol) ->
-        match state.funcs(symbol) {
+        state.funcs(symbol) {
             func -> count(shape_at(state, signature(func)))
             ?    -> no_bytes
         }
     )
     bodies = state.order.change((_, symbol) ->
-        match state.funcs(symbol) {
+        state.funcs(symbol) {
             func -> body(state, func)
             ?    -> no_bytes
         }
@@ -294,8 +294,8 @@ exports = (state, main) -> (
 
 start_of = (state, main) -> {
     symbol = pieces.Runs(main)
-    match state.numbers(symbol) {
-        _ -> symbol
+    state.numbers(symbol) {
+        -> symbol
         ? -> pieces.Top(.file = main, .name = "main")
     }
 }
@@ -305,7 +305,7 @@ exported = (state, outside, symbol) -> name(outside)
     .add(count(function_at(state, symbol)))
 
 # `terminal.Print!` is `Print` in the module `terminal` outside.
-imported = (state, symbol) -> match symbol {
+imported = (state, symbol) -> symbol {
     pieces.Outside(of) -> {
         parts = of.file.split("/")
         file = parts(1) or of.file
@@ -321,7 +321,7 @@ imported = (state, symbol) -> match symbol {
 }
 
 outside_shape = (state, of) ->
-    match emit.signature_in(state.program, of) {
+    emit.signature_in(state.program, of) {
         found -> pieces.Takes(
             .takes = emit.outside_takes(found)
             .gives = emit.outside_gives(found)

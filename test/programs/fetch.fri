@@ -3,7 +3,7 @@ from net import Get!
 from terminal import Print!
 
 # tries again until it works; the last error is passed on
-retry = (tries, step) -> match step!() {
+retry = (tries, step) -> step!() {
     problem? -> if tries > 1
         then retry!(tries - 1, step)?
         else problem?
@@ -24,7 +24,7 @@ export main = () -> {
     Print!("done")
 }
 
-show = url -> match load!(url) {
+show = url -> load!(url) {
     page     -> Print!(page)
     problem? -> Print!("{url}: {problem}")
 }

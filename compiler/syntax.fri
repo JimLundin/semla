@@ -151,7 +151,7 @@ export Part: {
     Spread(Expr)
 }
 
-# `Read!(name) -> ..` in a match
+# `Read!(name) -> ..` in an arm group
 export Effect_arm: (.path -> Path, .arm -> Arm)
 
 export Arm: (

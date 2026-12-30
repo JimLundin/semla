@@ -7,13 +7,13 @@ pay = price -> {
     price - off
 }
 
-monday = work -> match work!() {
+monday = work -> work!() {
     price -> price
 
     Discount!(_) -> 0
 }
 
-friday = work -> match work!() {
+friday = work -> work!() {
     price -> price
 
     Discount!(price) -> price / 10

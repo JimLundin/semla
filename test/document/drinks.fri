@@ -8,7 +8,7 @@ Size: (
         Large
     }
 
-    .text = match this {
+    .text = this {
         Small -> "\"small\""
         Large -> "\"large\""
     }

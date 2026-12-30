@@ -10,11 +10,11 @@ find = name -> prices(name) or "no {name}"?
 
 free = name -> 0
 
-always = f -> match f("tea") {
+always = f -> f("tea") {
     n -> "{n} kr"
 }
 
-maybe = f -> match f("cake") {
+maybe = f -> f("cake") {
     n    -> "{n} kr"
     why? -> "{why:?}"
 }

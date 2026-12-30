@@ -11,7 +11,7 @@ Payment: {
 
 longer = (a, b) -> a.len > b.len?
 
-describe = payment -> match payment {
+describe = payment -> payment {
     Unpaid -> "not paid"
 
     Status(code) -> if code == 404
@@ -21,7 +21,7 @@ describe = payment -> match payment {
     Invoice(it) -> "due in {it.days} days"
 }
 
-escape = c -> match c {
+escape = c -> c {
     "<" -> "&lt;"
     ">" -> "&gt;"
     ... -> c
@@ -33,7 +33,7 @@ prices = (
     "latte" = 45
 )
 
-state = (name, count) -> match count {
+state = (name, count) -> count {
     0    -> "no {name}"
     1    -> "one {name} left"
     ...n -> "{n} {name} left"
@@ -41,7 +41,7 @@ state = (name, count) -> match count {
 
 # cut gives the text before the mark,
 # and the text after it
-order = text -> match text.cut(" ") {
+order = text -> text.cut(" ") {
     (.before = n, .after = drink) -> "{n} of {drink}"
     ?                             -> "can't read it"
 }

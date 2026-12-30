@@ -64,7 +64,7 @@ let answered c place fails =
   if not (Reasons.is_empty left) then
     fault c place
       (fun show -> "nothing takes care of " ^ show (Fails left))
-      ~help:"pass it on with a `?` after it, give another value with `or`, or take care of it in a `match`"
+      ~help:"pass it on with a `?` after it, give another value with `or`, or handle it with a failure arm"
 
 (** Something takes care of all these failures, whatever the reason. *)
 let caught c fails = Reasons.iter (function Open (Some u) -> Hashtbl.replace c.can_fail u () | _ -> ()) fails

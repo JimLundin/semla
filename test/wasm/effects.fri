@@ -12,7 +12,7 @@ work = n -> {
     a + b
 }
 
-run = (n, more) -> match work!(n) {
+run = (n, more) -> work!(n) {
     sum         -> sum
     Ask!(x)     -> if x == 3 then "no 3"? else x * more
     Tell!(text) -> Print!(text)
@@ -22,7 +22,7 @@ deep = n -> if n == 0
     then Ask!(1) or 0
     else deep!(n - 1) + 1
 
-inner = () -> match deep!(3) {
+inner = () -> deep!(3) {
     n -> n
     # this one goes on outwards
     Ask!(x) -> (Ask!(x + 1) or 0) * 10
@@ -31,5 +31,5 @@ inner = () -> match deep!(3) {
 export main = () -> {
     Print!(run!(1, 10))
     Print!(run!(2, 10))
-    Print!(match inner!() { n -> n, Ask!(x) -> x + 5 })
+    Print!(inner!() { n -> n, Ask!(x) -> x + 5 })
 }

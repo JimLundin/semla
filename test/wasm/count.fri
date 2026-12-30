@@ -5,7 +5,7 @@ sum = (n, so_far) -> if n == 0
     then so_far
     else sum(n - 1, so_far + n)
 
-collatz = (n, steps) -> match n {
+collatz = (n, steps) -> n {
     1 -> steps
 
     ... -> if n % 2 == 0

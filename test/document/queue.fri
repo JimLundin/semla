@@ -14,14 +14,14 @@ morning = () -> {
     "{ann}, {bo}"
 }
 
-fixed = work -> match work!() {
+fixed = work -> work!() {
     text    -> text
     Ticket! -> 7
 }
 
 in_memory = work -> {
     next = New!(1)
-    match work!() {
+    work!() {
         text -> text
 
         Ticket! -> {

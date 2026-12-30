@@ -53,7 +53,7 @@ Key: (
 )
 
 keys_of = parts -> parts.fold(Keys(()), (all, _, part) ->
-    match part {
+    part {
         Key_given(of) -> Keys(all.put(all.len, Key(...of)))
         ...           -> all
     }
@@ -62,7 +62,7 @@ keys_of = parts -> parts.fold(Keys(()), (all, _, part) ->
 # The last one comes first, since it wins.
 spreads_of = parts -> {
     all = parts.fold(Spreads(()), (so_far, _, part) ->
-        match part {
+        part {
             Spread_given(of) -> Spreads(so_far.put(
                 so_far.len
                 Spread(...of)
@@ -82,7 +82,7 @@ spreads_of = parts -> {
 # two of those the last one does.
 export record = (here, parts) -> {
     written = parts.fold(Union(()), (all, _, part) ->
-        match part {
+        part {
             Label_given(of) -> if of.names.len == 1
                 then with_name(all, of.names, of.type)
                 else all
@@ -92,12 +92,12 @@ export record = (here, parts) -> {
     )
     spreads = spreads_of(parts)
     labels = spreads.fold!(written, (all, _, one) ->
-        match fit.labels_of!(here, one.type) {
+        fit.labels_of!(here, one.type) {
             more -> Union((...more, ...all))
             ?    -> all
         }
     )
-    parts.each!((_, part) -> match part {
+    parts.each!((_, part) -> part {
         Label_given(of) -> if of.names.len > 1
             then deeper!(
                 here
@@ -119,16 +119,16 @@ export record = (here, parts) -> {
         else map_from!(here, keys, spreads)
 }
 
-with_name = (all, names, type) -> match names(0) {
+with_name = (all, names, type) -> names(0) {
     name -> Union(all.put(name.name, type))
     ?    -> all
 }
 
 deeper = (here, labels, names, value, type) ->
-    match names(0) {
+    names(0) {
         ? -> ()
 
-        first -> match labels(first.name) {
+        first -> labels(first.name) {
             whole ->
                 changed!(here, names, value, whole, type)
 
@@ -148,7 +148,7 @@ changed = (here, names, value, whole, type) -> {
             then so_far
             else kept_label!(here, value, so_far, name)
         )
-    last = match names(names.len - 1) {
+    last = names(names.len - 1) {
         name -> name.name
         ?    -> ""
     }
@@ -166,7 +166,7 @@ kept_label = (here, value, type, name) -> {
 
 label_in = (here, part, name) -> {
     labels = fit.labels_of!(here, part) or Union(())
-    match labels(name.name) {
+    labels(name.name) {
         type -> {
             calls.tell_private!(here, part, name)
             type
@@ -189,13 +189,13 @@ label_in = (here, part, name) -> {
 mixture = (here, labels, keys, spreads) -> {
     spreads.each!((_, one) -> can_spread!(here, one))
     rows = spreads.fold!(Many_rows(()), (all, _, one) ->
-        match fit.rows_of!(here, one.type) {
+        fit.rows_of!(here, one.type) {
             found -> Many_rows(all.put(all.len, found))
             ?     -> all
         }
     )
     others = rows.fold(Pairs(()), (all, _, one) ->
-        match one.others {
+        one.others {
             Some(pair) -> Pairs(all.put(all.len, pair))
             None       -> all
         }
@@ -241,8 +241,8 @@ can_spread = (here, one) -> {
     all = fit.parts!(here, one.type)
     all.each!((_, part) -> if is_any(part) or is_never(part)
         then ()
-        else match fit.rows_of!(here, part) {
-            _ -> ()
+        else fit.rows_of!(here, part) {
+            -> ()
 
             ? -> {
                 text = shown.quoted!(here, part)
@@ -259,7 +259,7 @@ can_spread = (here, one) -> {
 
 # The type of a map from its rows and the maps after `...`.
 map_from = (here, keys, spreads) ->
-    match all_written(keys, spreads) {
+    all_written(keys, spreads) {
         items -> types.written(items)
         ?     -> open_map!(here, keys, spreads)
     }
@@ -278,16 +278,16 @@ all_written = (keys, spreads) -> {
     Items((...spread, ...own))
 }
 
-literal_key = one -> match one.literal {
+literal_key = one -> one.literal {
     Some(key) -> key
 
-    None -> match one.key_type.is {
+    None -> one.key_type.is {
         types.Only(key) -> key
         ...             -> ?
     }
 }
 
-written_rows = type -> match type.is {
+written_rows = type -> type.is {
     types.Written(rows) -> rows
 
     ... -> if type.key == types.nothing.key
@@ -331,9 +331,9 @@ open_map = (here, keys, spreads) -> {
 
 is_total = (here, type) -> {
     base = fit.base!(here, type)
-    match base.is {
-        types.Total(_) -> ()
-        ...            -> ?
+    base.is {
+        types.Total -> ()
+        ...         -> ?
     }
 }
 
@@ -342,8 +342,8 @@ goes_through = (here, e, type) -> {
     all = fit.parts!(here, type)
     all.each!((_, part) -> if is_any(part) or is_never(part)
         then ()
-        else match fit.map_of!(here, part) {
-            _ -> ()
+        else fit.map_of!(here, part) {
+            -> ()
 
             ? -> {
                 text = shown.quoted!(here, part)
@@ -363,7 +363,7 @@ goes_through = (here, e, type) -> {
 
 # `Drink(.name = "tea")`, or `Title("tea")`.
 export of_type = (here, e, whose, given_first) ->
-    match fit.declared_at(here, whose) {
+    fit.declared_at(here, whose) {
         ? -> types.never
 
         declared -> {
@@ -376,7 +376,7 @@ export of_type = (here, e, whose, given_first) ->
             )
             whole = types.named(whose, inputs)
             made = fit.shape!(here, whose, inputs)
-            match unfilled(made) {
+            unfilled(made) {
                 name -> {
                     fault!(
                         here
@@ -430,11 +430,11 @@ Making: (
 )
 
 # A function that nothing fills in.
-unfilled = made -> match made.is {
+unfilled = made -> made.is {
     types.Product(rows) -> {
-        all = rows.labels.pick((_, type) -> match type.is {
-            types.Functions(_) -> ()
-            ...                -> ?
+        all = rows.labels.pick((_, type) -> type.is {
+            types.Functions -> ()
+            ...             -> ?
         })
         names = all.change((name, _) -> name)
         names.first?
@@ -445,12 +445,12 @@ unfilled = made -> match made.is {
 
 # In a row that was taken in, `this` may have more than its own
 # type, so `Person(...this, .name = name)` drops the rest.
-only_own = (here, whose, given) -> match given {
-    Whole_value(_) -> given
+only_own = (here, whose, given) -> given {
+    Whole_value -> given
 
     Parts(all) ->
-        Parts(all.change!((_, part) -> match part {
-            Spread_given(of) -> match of.value.it {
+        Parts(all.change!((_, part) -> part {
+            Spread_given(of) -> of.value.it {
                 syntax.Variable(name) -> if name == "this"
                     then smaller!(
                         here
@@ -470,17 +470,17 @@ only_own = (here, whose, given) -> match given {
 smaller = (here, whose, value, type) -> {
     plain = fit.settled!(here, type)
     same = Spread_given(.value = value, .type = type)
-    match plain.is {
+    plain.is {
         types.Named(of) ->
-            match types.whose_key(of.whose) == types.whose_key(whose) {
-                _ -> same
+            types.whose_key(of.whose) == types.whose_key(whose) {
+                -> same
 
                 ? -> {
                     inputs =
                         calls.inputs_from!(here, whose, type)
                     made = fit.shape!(here, whose, inputs)
-                    match converts!(here, type, made) {
-                        _ -> Spread_given(
+                    converts!(here, type, made) {
+                        -> Spread_given(
                             .value = value
 
                             .type =
@@ -499,14 +499,14 @@ smaller = (here, whose, value, type) -> {
 # What stands for the inputs of a type, from what a value of it is
 # made with.
 inputs_for = (here, whose, holds, given) ->
-    match fit.count_inputs(here, whose) == 0 {
-        _ -> Types(())
+    fit.count_inputs(here, whose) == 0 {
+        -> Types(())
 
         ? -> {
             declared =
                 fit.declared_at(here, whose)
                     or program.no_type
-            type = match given {
+            type = given {
                 Whole_value(one) -> one
                 Parts(all)       -> shape_of!(here, all)
             }
@@ -524,10 +524,10 @@ inputs_for = (here, whose, holds, given) ->
 # What stands after `...` has the label "" if it is no product.
 shape_of = (here, parts) -> {
     quiet = parts.fold!(Partly(()), (all, _, part) ->
-        match part {
+        part {
             Spread_given(of) ->
-                match fit.rows_of!(here, of.type) {
-                    _ -> Partly(all.put(all.len, part))
+                fit.rows_of!(here, of.type) {
+                    -> Partly(all.put(all.len, part))
 
                     ? ->
                         Partly(all.put(all.len, Label_given(
@@ -552,10 +552,10 @@ shape_of = (here, parts) -> {
     record!(here, quiet)
 }
 
-made_from = (here, of, given) -> match given {
+made_from = (here, of, given) -> given {
     Whole_value(type) -> whole_made!(here, of, type)
 
-    Parts(all) -> match of.made.is {
+    Parts(all) -> of.made.is {
         types.Product(rows) ->
             typed_parts!(here, of, rows, all)
 
@@ -580,8 +580,8 @@ made_from = (here, of, given) -> match given {
     }
 }
 
-inside_span = of -> match of.e.it {
-    syntax.Make(make) -> match make.holds {
+inside_span = of -> of.e.it {
+    syntax.Make(make) -> make.holds {
         Some(inside) -> inside
         None         -> of.e
     }
@@ -589,15 +589,15 @@ inside_span = of -> match of.e.it {
     ... -> of.e
 }
 
-whole_made = (here, of, type) -> match converts!(
+whole_made = (here, of, type) -> converts!(
     here
     type
     of.made
 ) {
-    _ -> ()
+    -> ()
 
-    ? -> match is_by_choice!(here, of) {
-        _ -> fault!(
+    ? -> is_by_choice!(here, of) {
+        -> fault!(
             here
             of.e.span
             "`{of.name}` is one of its choices, so it can't be made by its name"
@@ -624,7 +624,7 @@ is_by_choice = (here, of) -> {
 
 has_choices = (here, type) -> {
     base = fit.base!(here, type)
-    match base.is {
+    base.is {
         types.Named(of) -> {
             all = fit.choices_of(here, of.whose)
             all.len > 0?
@@ -638,14 +638,14 @@ has_choices = (here, type) -> {
 # so that it can lose the rest: `Person(bo)`.
 converts = (here, type, made) -> {
     plain = fit.settled!(here, type)
-    match plain.is {
-        types.Named(_) -> ()
-        ...            -> ?
+    plain.is {
+        types.Named -> ()
+        ...         -> ?
     }
     given = fit.rows_of!(here, plain)?
     if given.labels.len == 0 then ? else ()
     base = fit.base!(here, made)
-    match base.is {
+    base.is {
         types.Product(wanted) -> {
             wrong = wanted.labels.pick!((name, one) ->
                 not has_label!(
@@ -660,10 +660,10 @@ converts = (here, type, made) -> {
             keys_fit!(here, given, wanted)?
         }
 
-        types.Mapping(_) ->
+        types.Mapping ->
             fit.fits!(here, only_keys(given), made)?
 
-        types.Total(_) ->
+        types.Total ->
             fit.fits!(here, only_keys(given), made)?
 
         ... -> fit.fits!(here, given.labels("")?, made)?
@@ -681,7 +681,7 @@ keys_fit = (here, given, wanted) -> {
 }
 
 has_label = (here, plain, given, name, wanted) ->
-    match given.labels(name) {
+    given.labels(name) {
         type -> fit.fits!(here, type, wanted)?
 
         ? -> {
@@ -695,7 +695,7 @@ has_label = (here, plain, given, name, wanted) ->
 # A map with a value for every choice names all of them, or takes
 # the rest from another one.
 every_key = (here, of, pair, parts) -> {
-    wanted = match fit.all_values(here, pair.key) {
+    wanted = fit.all_values(here, pair.key) {
         all -> all.fold(Items(()), (so_far, _, one) ->
             Items(types.with_item(so_far, one, pair.item))
         )
@@ -703,8 +703,8 @@ every_key = (here, of, pair, parts) -> {
         ? -> Items(())
     }
     given =
-        parts.fold(Items(()), (all, _, part) -> match part {
-            Key_given(key) -> match key.literal {
+        parts.fold(Items(()), (all, _, part) -> part {
+            Key_given(key) -> key.literal {
                 Some(one) ->
                     Items(types.with_item(all, one, key.type))
 
@@ -712,20 +712,20 @@ every_key = (here, of, pair, parts) -> {
             }
 
             Spread_given(one) ->
-                match written_rows(one.type) {
+                written_rows(one.type) {
                     rows -> Items((...all, ...rows))
                     ?    -> all
                 }
 
             ... -> all
         })
-    whole = parts.pick!((_, part) -> match part {
+    whole = parts.pick!((_, part) -> part {
         Spread_given(one) -> is_total!(here, one.type)?
         ...               -> ?
     })
     left = wanted.pick((key, _) -> not has(given, key)?)
-    match whole.len > 0 or left.len == 0 {
-        _ -> ()
+    whole.len > 0 or left.len == 0 {
+        -> ()
 
         ? -> {
             names = left.change((_, one) ->
@@ -760,9 +760,9 @@ nothing_done = Done(
 
 typed_parts = (here, of, rows, parts) -> {
     replaced =
-        parts.fold(Names(()), (all, _, part) -> match part {
+        parts.fold(Names(()), (all, _, part) -> part {
             Label_given(one) -> if one.names.len == 1
-                then match one.names(0) {
+                then one.names(0) {
                     name -> Names(all.put(name.name, ()))
                     ?    -> all
                 }
@@ -771,7 +771,7 @@ typed_parts = (here, of, rows, parts) -> {
             ... -> all
         })
     done = parts.fold!(nothing_done, (so_far, _, part) ->
-        match part {
+        part {
             Label_given(one) ->
                 given_label!(here, of, rows, so_far, one)
 
@@ -824,7 +824,7 @@ tell_missing = (here, of, rows, done) -> {
 Texts: (Int -> String ?)
 
 # The labels of a type that have a value from the start.
-started = (here, whose) -> match fit.made_at(here, whose) {
+started = (here, whose) -> fit.made_at(here, whose) {
     ? -> Names(())
 
     made -> made.labels.fold(Names(()), (all, name, kept) ->
@@ -833,7 +833,7 @@ started = (here, whose) -> match fit.made_at(here, whose) {
 }
 
 # The same for what a choice holds.
-started_in = type -> match type.is {
+started_in = type -> type.is {
     syntax.Product(labels) -> starts_of(labels)
     syntax.Rows(rows)      -> starts_of(rows.labels)
     ...                    -> Names(())
@@ -845,9 +845,9 @@ starts_of = labels ->
         with_start(all, name.name, label)
     })
 
-with_start = (all, name, label) -> match label.default {
-    Some(_) -> Names(all.put(name, ()))
-    None    -> all
+with_start = (all, name, label) -> label.default {
+    Some -> Names(all.put(name, ()))
+    None -> all
 }
 
 with_label = (done, name) ->
@@ -857,17 +857,17 @@ with_label = (done, name) ->
     )
 
 given_label = (here, of, rows, done, one) ->
-    match one.names(0) {
+    one.names(0) {
         ? -> done
 
-        first -> match rows.labels(first.name) {
+        first -> rows.labels(first.name) {
             ? -> {
                 wrong_label!(here, of, first)
                 done
             }
 
-            wanted -> match one.names.len == 1 {
-                _ -> {
+            wanted -> one.names.len == 1 {
+                -> {
                     want!(
                         here
                         one.value
@@ -893,8 +893,8 @@ given_label = (here, of, rows, done, one) ->
     }
 
 wrong_label = (here, of, name) ->
-    match fit.fill_of!(here, of.whole, name.name) {
-        _ -> fault!(
+    fit.fill_of!(here, of.whole, name.name) {
+        -> fault!(
             here
             name.span
             "`{of.name}` fills in `.{name.name}` itself, so it can't be given"
@@ -925,7 +925,7 @@ no_key =
         )
 
 given_key = (here, of, rows, done, one) ->
-    match one.literal {
+    one.literal {
         Some(key) ->
             one_row!(
                 here
@@ -939,7 +939,7 @@ given_key = (here, of, rows, done, one) ->
             )
 
         None -> {
-            match rows.others {
+            rows.others {
                 Some(pair) -> {
                     want!(
                         here
@@ -973,7 +973,7 @@ given_key = (here, of, rows, done, one) ->
 one_row =
     (here, of, rows, done, at_key, at_value, key, type) -> {
         text = types.literal_key(key)
-        match rows.keys(text) {
+        rows.keys(text) {
             wanted -> {
                 want!(
                     here
@@ -989,7 +989,7 @@ one_row =
             }
 
             ? -> {
-                match rows.others {
+                rows.others {
                     Some(pair) -> {
                         want!(
                             here
@@ -1029,8 +1029,8 @@ is_same_type = (of, plain) -> if is_any(plain)
     or is_same(plain, of.whole)
     or is_same(plain, of.made)
     then ()
-    else match plain.is {
-        types.Named(a) -> match of.whole.is {
+    else plain.is {
+        types.Named(a) -> of.whole.is {
             types.Named(b) -> types.whose_key(a.whose)
                 == types.whose_key(b.whose)?
 
@@ -1044,7 +1044,7 @@ given_spread = (here, of, rows, done, replaced, one) -> {
     plain = fit.settled!(here, one.type)
     if is_same_type(of, plain)
         then whole_done(done)
-        else match fit.labels_of!(here, plain) {
+        else fit.labels_of!(here, plain) {
             labels -> if rows.labels.len > 0
                 then spread_labels!(
                     here
@@ -1086,7 +1086,7 @@ spread_labels = (
     plain
     labels
 ) -> {
-    more = match fit.rows_of!(here, plain) {
+    more = fit.rows_of!(here, plain) {
         found -> spread_rows!(
             here
             of
@@ -1098,7 +1098,7 @@ spread_labels = (
 
         ? -> done
     }
-    labels.each!((name, type) -> match rows.labels(name) {
+    labels.each!((name, type) -> rows.labels(name) {
         ? -> if name == ""
             then fault!(
                 here
@@ -1131,12 +1131,12 @@ spread_labels = (
 }
 
 spread_map = (here, of, rows, done, one, plain) -> {
-    is_map = match fit.map_of!(here, plain) {
-        _ -> Yes
+    is_map = fit.map_of!(here, plain) {
+        -> Yes
         ? -> No
     }
     if is_map == Yes and rows.labels.len + rows.keys.len > 0
-        then match fit.rows_of!(here, one.type) {
+        then fit.rows_of!(here, one.type) {
             found ->
                 spread_rows!(
                     here
@@ -1152,7 +1152,7 @@ spread_map = (here, of, rows, done, one, plain) -> {
         else (
             if is_map == No and has(rows.labels, "")
                 then spread_core!(here, rows, done, one)
-                else match rows.others {
+                else rows.others {
                     Some(pair) -> {
                         own = goes_through!(
                             here
@@ -1217,10 +1217,10 @@ spread_rows = (here, of, rows, done, value, found) -> {
             row.key
             row.type
         ))
-    match found.others {
+    found.others {
         None -> ()
 
-        Some(own) -> match rows.others {
+        Some(own) -> rows.others {
             Some(pair) -> {
                 want!(
                     here

@@ -14,7 +14,7 @@ line_of = (called, items) -> {
 
 # a map that is taken apart by its keys
 parts = line -> {
-    match line.split(" ") {
+    line.split(" ") {
         (0 = "")                  -> "nothing"
         (0 = "add", 1 = a, 2 = b) -> "{a} and {b}"
 
@@ -29,8 +29,8 @@ parts = line -> {
 }
 
 first_of = items -> {
-    match items.take {
-        row -> match row.rest.take {
+    items.take {
+        row -> row.rest.take {
             next -> "{row.value}, {next.value}"
             ?    -> "only {row.value}"
         }
@@ -40,7 +40,7 @@ first_of = items -> {
 }
 
 number = text -> {
-    match text.to_int {
+    text.to_int {
         n    -> "{n}"
         why? -> why
     }

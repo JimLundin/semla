@@ -29,7 +29,7 @@
 74 bytes, texts
 
 --- wasm/lexer.fri
-6831 bytes, garbage collection, tail calls, exceptions, texts
+6808 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/many.fri
 2641 bytes, garbage collection, tail calls, texts

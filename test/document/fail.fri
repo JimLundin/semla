@@ -25,23 +25,23 @@ load = name -> if name == "a"
 one = name -> load(name) or "nothing"
 
 # gives it a name
-two = name -> match load(name) {
+two = name -> load(name) {
     why? -> "sorry: {why:?}"
 }
 
 # puts it in a new one
-three = name -> match load(name) {
+three = name -> load(name) {
     why? -> Bad(.name = name, .why = why)?
 }
 
 # tells the kinds apart
-four = name -> match load(name) {
+four = name -> load(name) {
     Down?         -> "no network"
     Status(code)? -> "the server said {code}"
 }
 
 # takes the value too
-five = name -> match load(name) {
+five = name -> load(name) {
     text          -> Print!(text)
     Down?         -> Print!("no network")
     Status(code)? -> Print!("got {code}")
@@ -53,14 +53,14 @@ read = line -> {
     "{name} costs {price}"
 }
 
-place = delivery -> match delivery {
+place = delivery -> delivery {
     Sent(town) -> town
     Waiting    -> "not sent yet"
 }
 
 # leaves out what isn't sent
 towns = deliveries ->
-    deliveries.build((name, delivery) -> match delivery {
+    deliveries.build((name, delivery) -> delivery {
         Sent(town) -> ().put(name, town)
         Waiting    -> ()
     })
@@ -69,12 +69,12 @@ export main = () -> {
     five!("bb")
     a = one("b")
     b = two("b")
-    c = match three("bb") {
+    c = three("bb") {
         w? -> "{w:?}"
     }
     d = four("bb")
     e = read("a,b") or "no"
-    f = match read("a") {
+    f = read("a") {
         w? -> "{w:?}"
     }
     g = towns((

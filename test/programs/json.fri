@@ -13,14 +13,14 @@ Json: {
 
 peek = text -> text.first or "the end"
 
-trim = text -> match text.take {
+trim = text -> text.take {
     (.value = " ", .rest = rest, ...)  -> trim(rest)
     (.value = "\n", .rest = rest, ...) -> trim(rest)
     ...                                -> text
     ?                                  -> text
 }
 
-unescape = c -> match c {
+unescape = c -> c {
     "n" -> "\n"
     "t" -> "\t"
     ... -> c
@@ -29,7 +29,7 @@ unescape = c -> match c {
 read_text = signs -> {
     sign = signs.take or "a text is never closed"?
     rest = sign.rest
-    match sign.value {
+    sign.value {
         "\"" -> (.value = "", .rest = rest)
 
         "\\" -> {
@@ -46,7 +46,7 @@ go_on = (start, rest) -> {
     (.value = "{start}{more.value}", .rest = more.rest)
 }
 
-digits = text -> match text.take {
+digits = text -> text.take {
     row -> if "-0123456789."
         .contains(row.value)
         then digits(row.rest).put(
@@ -81,7 +81,7 @@ read_items = (found, text) -> {
     item = read_value(text)?
     all = found.put(found.len, item.value)
     rest = trim(item.rest)
-    match peek(rest) {
+    peek(rest) {
         "," -> read_items(all, rest.skip(1))?
         "]" -> (.value = List(all), .rest = rest.skip(1))
         ... -> "expected , or ] but found {peek(rest)}"?
@@ -103,7 +103,7 @@ read_fields = (found, text) -> {
     item = read_value(after)?
     all = found.put(name.value, item.value)
     rest = trim(item.rest)
-    match peek(rest) {
+    peek(rest) {
         "," -> read_fields(all, rest.skip(1))?
 
         "}}" -> (
@@ -120,7 +120,7 @@ read_value = text -> {
     start = trim(text)
     rest = start.skip(1)
     inside = trim(rest)
-    match peek(start) {
+    peek(start) {
         "{{" -> if peek(inside) == "}}"
             then (.value = Object(), .rest = inside.skip(1))
             else read_fields((), inside)?
@@ -146,7 +146,7 @@ read_value = text -> {
 
 read_json = text -> {
     found = read_value(text.chars)?
-    match trim(found.rest) {
+    trim(found.rest) {
         ()  -> found.value
         ... -> "there is something after the end"?
     }
@@ -160,14 +160,14 @@ quote = text -> {
     "\"{safe}\""
 }
 
-escape = c -> match c {
+escape = c -> c {
     "\"" -> "\\\""
     "\\" -> "\\\\"
     "\n" -> "\\n"
     ...  -> c
 }
 
-write_json = json -> match json {
+write_json = json -> json {
     Null       -> "null"
     True       -> "true"
     False      -> "false"
@@ -189,7 +189,7 @@ write_json = json -> match json {
     }
 }
 
-show = text -> match read_json(text) {
+show = text -> read_json(text) {
     json     -> Print!(write_json(json))
     problem? -> Print!("problem: {problem}")
 }

@@ -7,7 +7,7 @@ from program import at_path, load
 from show_tree import comparison, operator, quoted
 from terminal import Print!
 
-export main = () -> match go!() {
+export main = () -> go!() {
     result -> Print!(result)
     why?   -> Print!(why)
 }
@@ -17,7 +17,7 @@ go = () -> {
     name = Line!() or "main"
     all = load!(path.folder, path.name)?
     check_names(all, path.folder)?
-    graph = match definitions.graph!(all, path.name, name) {
+    graph = definitions.graph!(all, path.name, name) {
         nodes -> nodes
         why?  -> "error: {why}"?
     }
@@ -28,7 +28,7 @@ go = () -> {
     "rostfri-terms-v1\n{lines}"
 }
 
-show = term -> match term {
+show = term -> term {
     definitions.Local(at)     -> "${at}"
     definitions.Reference(at) -> "@{at}"
     definitions.Amount(n)     -> n

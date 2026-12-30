@@ -1,4 +1,4 @@
-# Which values the arms of a `match` take.
+# Which values the arms take.
 import fit
 from fit import all_are, meaning_at, some_is
 from known import Here
@@ -52,13 +52,13 @@ Test: {
 Kind: (.part -> Type, .test -> Test, .holds -> Types)
 Kinds: (Int -> Kind ?)
 
-export takes_all = pattern -> match pattern.takes {
-    syntax.Any         -> ()
-    syntax.Named_as(_) -> ()
-    ...                -> ?
+export takes_all = pattern -> pattern.takes {
+    syntax.Any      -> ()
+    syntax.Named_as -> ()
+    ...             -> ?
 }
 
-export is_all = pattern -> match pattern {
+export is_all = pattern -> pattern {
     None      -> ()
     Some(one) -> takes_all(one)?
 }
@@ -75,8 +75,8 @@ from_second = all ->
         so_far.put(so_far.len, one)
     )
 
-yes_if = test -> match test() {
-    _ -> Yes
+yes_if = test -> test() {
+    -> Yes
     ? -> No
 }
 
@@ -86,21 +86,24 @@ yes_if = test -> match test() {
 # and what stands in its brackets.
 Typed: (.whose -> types.Whose, .inside -> Pattern)
 
-of_type = (here, pattern) -> match pattern.takes {
-    syntax.Choice_is(choice) -> match choice.holds {
-        None -> ?
+of_type = (here, pattern) -> pattern.takes {
+    syntax.Choice_is(choice) ->
+        meaning_at(here, choice.path)? {
+            program.A_type(of) -> Typed(
+                .whose = fit.outer(of)
 
-        Some(inside) ->
-            match meaning_at(here, choice.path)? {
-                program.A_type(of) ->
-                    Typed(
-                        .whose  = fit.outer(of)
-                        .inside = inside
+                .inside = choice.holds {
+                    Some(inside) -> inside
+
+                    None -> Pattern(
+                        .takes = syntax.Any
+                        ...pattern
                     )
+                }
+            )
 
-                ... -> ?
-            }
-    }
+            ... -> ?
+        }
 
     ... -> ?
 }
@@ -108,10 +111,10 @@ of_type = (here, pattern) -> match pattern.takes {
 # `Card(n)` asks an `Order` only which payment it is, so for that
 # it means `(...Card(n), ...)`.
 export on_core = (here, part, pattern) ->
-    match is_about_core(here, part, pattern) {
+    is_about_core(here, part, pattern) {
         ? -> pattern
 
-        _ -> match fit.labels_of!(here, part) {
+        -> fit.labels_of!(here, part) {
             ? -> pattern
 
             labels -> if program.has(labels, "")
@@ -132,15 +135,15 @@ export on_core = (here, part, pattern) ->
     }
 
 is_about_core = (here, part, pattern) ->
-    match pattern.takes {
-        syntax.Is_amount(_) -> ()
-        syntax.Is_text(_)   -> ()
+    pattern.takes {
+        syntax.Is_amount -> ()
+        syntax.Is_text   -> ()
 
         syntax.Choice_is(choice) ->
-            match meaning_at(here, choice.path) {
+            meaning_at(here, choice.path) {
                 ? -> ()
 
-                meaning -> match meaning {
+                meaning -> meaning {
                     program.A_type(of) ->
                         not is_whole(part, fit.outer(of))?
 
@@ -151,7 +154,7 @@ is_about_core = (here, part, pattern) ->
         ... -> ?
     }
 
-is_whole = (part, whose) -> match part.is {
+is_whole = (part, whose) -> part.is {
     types.Named(of) -> types.whose_key(of.whose)
         == types.whose_key(whose)?
 
@@ -159,13 +162,13 @@ is_whole = (part, whose) -> match part.is {
 }
 
 # What a pattern takes, if that is one value that is written out.
-export literal = (here, pattern) -> match pattern.takes {
+export literal = (here, pattern) -> pattern.takes {
     syntax.Is_amount(text) -> fit.number(text)
     syntax.Is_text(text)   -> types.Of_text(text)
 
-    syntax.Choice_is(choice) -> match choice.holds {
-        Some(_) -> ?
-        None    -> choice_literal(here, choice.path)?
+    syntax.Choice_is(choice) -> choice.holds {
+        Some -> ?
+        None -> choice_literal(here, choice.path)?
     }
 
     ... -> ?
@@ -173,7 +176,7 @@ export literal = (here, pattern) -> match pattern.takes {
 
 # The value that a choice without data is.
 export choice_literal = (here, path) ->
-    match meaning_at(here, path)? {
+    meaning_at(here, path)? {
         program.A_choice(of) -> {
             whose = fit.type_of_choice(here, of)
             types.Of_choice(
@@ -189,11 +192,11 @@ export choice_literal = (here, path) ->
 # A choice with its number, if it holds nothing.
 numbered = (here, whose, name) -> {
     one = choice_named(here, whose, name)?
-    match one.value.holds {
+    one.value.holds {
         None ->
             types.Choice(.number = one.key, .name = name)
 
-        Some(_) -> ?
+        Some -> ?
     }
 }
 
@@ -205,13 +208,13 @@ export choice_named = (here, whose, name) -> {
 }
 
 # The label that a slot is for. What stands after `...` has "".
-export label_of = slot -> match slot.key {
+export label_of = slot -> slot.key {
     syntax.At_field(name) -> name.name
     syntax.At_core        -> ""
     ...                   -> ?
 }
 
-export has_fields = pattern -> match pattern.takes {
+export has_fields = pattern -> pattern.takes {
     syntax.Map_is(of) -> some_is(of.slots, label_of)?
     ...               -> ?
 }
@@ -219,7 +222,7 @@ export has_fields = pattern -> match pattern.takes {
 export is_written = slot -> not label_of(slot)?
 
 # The key that a slot has written out.
-export key_of = slot -> match slot.key {
+export key_of = slot -> slot.key {
     syntax.At_amount(text) ->
         types.literal_key(fit.number(text))
 
@@ -229,25 +232,25 @@ export key_of = slot -> match slot.key {
     ... -> ?
 }
 
-is_none_left = others -> match others {
+is_none_left = others -> others {
     syntax.None_left -> ()
     ...              -> ?
 }
 
 # The type that a pattern asks for.
 export type_of_pattern = (here, pattern) ->
-    match pattern.takes {
-        syntax.Is_amount(_) -> types.exact
-        syntax.Is_text(_)   -> types.words
+    pattern.takes {
+        syntax.Is_amount -> types.exact
+        syntax.Is_text   -> types.words
 
-        syntax.Map_is(_) ->
+        syntax.Map_is ->
             types.mapping(types.any, types.any)
 
         syntax.Choice_is(choice) ->
-            match meaning_at(here, choice.path) {
+            meaning_at(here, choice.path) {
                 ? -> types.never
 
-                meaning -> match meaning {
+                meaning -> meaning {
                     program.A_choice(of) -> fit.any_of(
                         here
                         fit.type_of_choice(here, of)
@@ -268,7 +271,7 @@ export type_of_pattern = (here, pattern) ->
 # As far as these patterns can tell them apart.
 kinds = (here, line, type) -> {
     patterns = line.fold(Patterns(()), (all, _, one) ->
-        match one {
+        one {
             None -> all
 
             Some(pattern) -> Patterns(all.put(
@@ -296,17 +299,17 @@ literal_kinds = all ->
     ))
 
 without_type = (here, pattern) ->
-    match of_type(here, pattern) {
+    of_type(here, pattern) {
         typed -> typed.inside
         ?     -> pattern
     }
 
-has_written = pattern -> match pattern.takes {
+has_written = pattern -> pattern.takes {
     syntax.Map_is(of) -> some_is(of.slots, is_written)?
     ...               -> ?
 }
 
-literal_kind = one -> match one {
+literal_kind = one -> one {
     types.Of_text(text) ->
         kind(types.words, Written_out(text))
 
@@ -325,7 +328,7 @@ kind = (part, test) ->
     Kind(.part = part, .test = test, .holds = Types(()))
 
 general_kinds = (here, patterns, type, writes_keys) ->
-    match type.is {
+    type.is {
         types.Written(rows) -> if writes_keys == Yes
             then Kinds((0 = Kind(
                 .part  = type
@@ -377,7 +380,7 @@ item_types = rows -> rows.fold((), (all, _, one) ->
     all.put(all.len, one.type)
 )
 
-is_there = (one, choices) -> match one.test {
+is_there = (one, choices) -> one.test {
     Choice_number(number) -> {
         found = choices.pick((_, choice) ->
             choice.number == number?
@@ -414,10 +417,10 @@ kinds_of =
                 on_core!(here, part, one)
             ))
         base = fit.base!(here, part)
-        match longest(patterns) {
+        longest(patterns) {
             ? -> other_kinds(here, patterns, part, base)
 
-            most -> match base.is {
+            most -> base.is {
                 types.Product(rows) -> if types.only_labels(rows)
                     then (
                         if some_is(patterns, has_fields)
@@ -459,7 +462,7 @@ listed = all -> all.fold((), (so_far, _, one) ->
 # With how many slots the longest pattern is, if one has slots.
 longest = patterns -> {
     all = patterns.fold((), (so_far, _, one) ->
-        match one.takes {
+        one.takes {
             syntax.Map_is(of) ->
                 so_far.put(so_far.len, of.slots.len)
 
@@ -474,8 +477,8 @@ longest = patterns -> {
         )
 }
 
-counted = (count, pair) -> match count == 0 {
-    _ -> Types(())
+counted = (count, pair) -> count == 0 {
+    -> Types(())
 
     ? -> {
         fewer = counted(count - 1, pair)
@@ -483,8 +486,8 @@ counted = (count, pair) -> match count == 0 {
     }
 }
 
-upto = n -> match n < 0 {
-    _ -> Numbers(())
+upto = n -> n < 0 {
+    -> Numbers(())
 
     ? -> {
         before = upto(n - 1)
@@ -510,7 +513,7 @@ lengths = (part, pair, most, writes_keys) ->
 mixtures = (part, rows, most, several) -> {
     always =
         after(listed(rows.labels), item_types(rows.keys))
-    match rows.others {
+    rows.others {
         None -> Kinds((0 = Kind(
             .part = part
 
@@ -548,13 +551,13 @@ mixtures = (part, rows, most, several) -> {
 Texts: (String -> String ?)
 
 other_kinds = (here, patterns, part, base) ->
-    match base.is {
+    base.is {
         types.Never -> Kinds(())
 
         types.Words -> {
             texts =
                 patterns.fold(Texts(()), (all, _, one) ->
-                    match one.takes {
+                    one.takes {
                         syntax.Is_text(text) ->
                             Texts(all.put(text, text))
 
@@ -594,7 +597,7 @@ other_kinds = (here, patterns, part, base) ->
                         .part = part
                         .test = Choice_number(number)
 
-                        .holds = match one.holds {
+                        .holds = one.holds {
                             None -> Types(())
 
                             Some(held) ->
@@ -614,7 +617,7 @@ other_kinds = (here, patterns, part, base) ->
 
 amounts = patterns ->
     patterns.fold(Texts(()), (all, _, one) ->
-        match one.takes {
+        one.takes {
             syntax.Is_amount(text) ->
                 Texts(all.put(text, text))
 
@@ -638,12 +641,12 @@ nothing_asked = holds -> Line(holds.change((_, _) -> None))
 
 # The patterns for what is inside, if the pattern takes this kind
 # of value.
-inside = (here, asked, one) -> match asked {
+inside = (here, asked, one) -> asked {
     None -> nothing_asked(one.holds)
 
     Some(pattern) -> if takes_all(pattern)
         then nothing_asked(one.holds)
-        else match of_type(here, pattern) {
+        else of_type(here, pattern) {
             ? -> inside_plain!(
                 here
                 on_core!(here, one.part, pattern)
@@ -665,13 +668,13 @@ inside = (here, asked, one) -> match asked {
 
 core_only = (here, pattern, one) -> {
     whole = on_core!(here, one.part, pattern)
-    match whole.takes {
-        syntax.Map_is(_) -> inside_plain!(here, whole, one)?
-        ...              -> ?
+    whole.takes {
+        syntax.Map_is -> inside_plain!(here, whole, one)?
+        ...           -> ?
     }
 }
 
-inside_plain = (here, pattern, one) -> match pattern.takes {
+inside_plain = (here, pattern, one) -> pattern.takes {
     syntax.Is_amount(text) -> {
         if fit.is_any(one.part) then ? else ()
         base = fit.base!(here, one.part)
@@ -686,13 +689,13 @@ inside_plain = (here, pattern, one) -> match pattern.takes {
     }
 
     syntax.Choice_is(choice) ->
-        match meaning_at(here, choice.path)? {
+        meaning_at(here, choice.path)? {
             program.A_choice(of) -> {
                 whose = fit.type_of_choice(here, of)
                 base = fit.base!(here, one.part)
                 if is_whole(base, whose) then () else ?
                 found = choice_named(here, whose, of.name)?
-                match one.test {
+                one.test {
                     Choice_number(number) -> if number == found.key
                         then ()
                         else ?
@@ -716,7 +719,7 @@ inside_plain = (here, pattern, one) -> match pattern.takes {
 
 fit_number = text -> text
 
-written_is = (one, text) -> match one.test {
+written_is = (one, text) -> one.test {
     Written_out(other) -> if other == text
         then nothing_asked(one.holds)
         else ?
@@ -726,7 +729,7 @@ written_is = (one, text) -> match one.test {
 
 slot_for = (slots, is_it) -> {
     found = slots.pick((_, slot) -> is_it(slot)?)
-    match found.first {
+    found.first {
         slot -> Some(slot.takes)
         ?    -> None
     }
@@ -738,7 +741,7 @@ for_label = (slots, name) ->
 for_key = (slots, key) ->
     slot_for(slots, slot -> (key_of(slot)?) == key?)
 
-inside_map = (here, slots, others, one) -> match one.test {
+inside_map = (here, slots, others, one) -> one.test {
     Fields(of) -> {
         labels = fit.labels_of!(here, one.part)?
         unknown = slots.pick((_, slot) ->
@@ -763,7 +766,7 @@ inside_map = (here, slots, others, one) -> match one.test {
             slots.len - fields.len
         ) + of.count
         unknown =
-            slots.pick((_, slot) -> match label_of(slot) {
+            slots.pick((_, slot) -> label_of(slot) {
                 name -> not program.has(of.labels, name)?
 
                 ? ->
@@ -814,8 +817,8 @@ inside_map = (here, slots, others, one) -> match one.test {
     ... -> ?
 }
 
-nones = count -> match count == 0 {
-    _ -> Line(())
+nones = count -> count == 0 {
+    -> Line(())
 
     ? -> {
         fewer = nones(count - 1)
@@ -832,14 +835,14 @@ export Shown: (Int -> String ?)
 
 # The first kind of value that no line takes, or a failure if
 # there is none.
-export missing = (here, lines, all) -> match all.len == 0 {
-    _ -> (if lines.len == 0 then Shown(()) else ?)
+export missing = (here, lines, all) -> all.len == 0 {
+    -> (if lines.len == 0 then Shown(()) else ?)
 
     ? -> {
         first = all(0)?
         rest = Types(from_second(all))
-        match all_are(lines, takes_first) {
-            _ -> skipped!(here, lines, first, rest)?
+        all_are(lines, takes_first) {
+            -> skipped!(here, lines, first, rest)?
 
             ? -> {
                 column = Line(lines.change((_, line) ->
@@ -880,7 +883,7 @@ skipped = (here, lines, first, rest) -> {
 
 first_missing = (here, lines, all, at, rest) -> {
     one = all(at)?
-    match missing_kind!(here, lines, one, rest) {
+    missing_kind!(here, lines, one, rest) {
         found -> found
         ? -> first_missing!(here, lines, all, at + 1, rest)?
     }
@@ -889,7 +892,7 @@ first_missing = (here, lines, all, at, rest) -> {
 missing_kind = (here, lines, one, rest) -> {
     if fit.is_any(one.part) then ? else ()
     left = Lines(lines.fold!((), (all, _, line) ->
-        match inside!(here, first_of(line), one) {
+        inside!(here, first_of(line), one) {
             held -> all.put(
                 all.len
                 Line(after(held, from_second(line)))
@@ -914,7 +917,7 @@ missing_kind = (here, lines, one, rest) -> {
 
 show_kind = (here, one, held) -> {
     whole = shown.quoted!(here, one.part)
-    match one.test {
+    one.test {
         Choice_number(number) -> choice_text(
             name_of_choice!(here, one.part, number)
             held
@@ -923,8 +926,8 @@ show_kind = (here, one, held) -> {
         Length(of) ->
             length_text(of.count, of.more, of.others)
 
-        Mixture(of) -> match of.count == 0 {
-            _ -> with_fields(whole, of.labels, held)
+        Mixture(of) -> of.count == 0 {
+            -> with_fields(whole, of.labels, held)
 
             ? -> {
                 more = if of.more == Yes
@@ -937,7 +940,7 @@ show_kind = (here, one, held) -> {
             }
         }
 
-        Fields(_) -> with_fields(
+        Fields -> with_fields(
             whole
             fit.labels_of!(here, one.part) or Union(())
             held
@@ -980,10 +983,10 @@ all_of = texts -> texts.join(" and ")
 
 name_of_choice = (here, part, number) -> {
     base = fit.base!(here, part)
-    match base.is {
+    base.is {
         types.Named(of) -> {
             all = fit.choices_of(here, of.whose)
-            match all(number) {
+            all(number) {
                 one -> one.name.name
                 ?   -> "?"
             }
@@ -993,18 +996,18 @@ name_of_choice = (here, part, number) -> {
     }
 }
 
-choice_text = (name, held) -> match held.first {
+choice_text = (name, held) -> held.first {
     ? -> "`{name}`"
 
     first -> if held.len == 1 and first == "_"
-        then "`{name}(_)`"
-        else "`{name}(_)` with {all_of(held)} in it"
+        then "`{name}`"
+        else "`{name}` with {all_of(held)} in it"
 }
 
 length_text = (count, more, others) -> {
     other = if others == Yes then " other" else ""
     or_more = if more == Yes then " or more" else ""
-    match count {
+    count {
         0 -> "an empty map"
 
         1 -> if more == Yes
@@ -1039,8 +1042,8 @@ with_fields = (whole, labels, held) -> {
 # --- arms that take the same
 
 # Whether some value is taken by both lines.
-export both_take = (here, a, b, all) -> match all.len == 0 {
-    _ -> ()
+export both_take = (here, a, b, all) -> all.len == 0 {
+    -> ()
 
     ? -> {
         p = first_of(a)
@@ -1051,14 +1054,14 @@ export both_take = (here, a, b, all) -> match all.len == 0 {
             .b   = Line(from_second(b))
             .all = Types(from_second(all))
         )
-        match is_all(p) and is_all(q) {
-            _ -> {
+        is_all(p) and is_all(q) {
+            -> {
                 some = kinds!(here, Line(()), type)
                 if some.len == 0 then ? else ()
                 both_take!(here, next.a, next.b, next.all)?
             }
 
-            ? -> match written_maps(p, q) {
+            ? -> written_maps(p, q) {
                 maps -> {
                     found = fit
                         .parts!(here, type)
@@ -1105,10 +1108,10 @@ export both_take = (here, a, b, all) -> match all.len == 0 {
 
 Slotted: (.slots -> Slots, .others -> syntax.Others)
 
-slotted = asked -> match asked {
+slotted = asked -> asked {
     None -> ?
 
-    Some(pattern) -> match pattern.takes {
+    Some(pattern) -> pattern.takes {
         syntax.Map_is(of) -> Slotted(
             .slots  = Slots(of.slots)
             .others = of.others
@@ -1143,7 +1146,7 @@ maps_meet = (here, x, y, part) -> {
     labels = fit.labels_of!(here, part) or Union(())
     apart = x.slots.pick!((_, slot) -> {
         name = label_of(slot)?
-        match for_label(y.slots, name) {
+        for_label(y.slots, name) {
             None -> ?
 
             Some(q) -> not both_take!(
@@ -1161,7 +1164,7 @@ maps_meet = (here, x, y, part) -> {
 # Whether some map has all the keys that both patterns want.
 maps_overlap = (here, x, y, pair) -> {
     apart = x.slots.pick!((_, slot) ->
-        match for_key(y.slots, key_of(slot)?) {
+        for_key(y.slots, key_of(slot)?) {
             None -> ?
 
             Some(q) -> not both_take!(
@@ -1180,12 +1183,12 @@ maps_overlap = (here, x, y, pair) -> {
 # A pattern without `...` has a place for only so many keys that
 # the other one names.
 has_room = (mine, theirs) ->
-    match is_none_left(mine.others) {
-        _ -> {
+    is_none_left(mine.others) {
+        -> {
             more = theirs.slots.pick((_, slot) ->
-                match for_key(mine.slots, key_of(slot)?) {
-                    None    -> ()
-                    Some(_) -> ?
+                for_key(mine.slots, key_of(slot)?) {
+                    None -> ()
+                    Some -> ?
                 }
             )
             if more.len > 0 then ? else ()
@@ -1197,15 +1200,15 @@ has_room = (mine, theirs) ->
 # --- what arms leave
 
 # The part of a type that these lines don't take.
-export left = (here, lines, type) -> match lines.len == 0 {
-    _ -> type
+export left = (here, lines, type) -> lines.len == 0 {
+    -> type
 
     ? -> if some_is(lines, line -> all_are(line, is_all)?)
         then types.never
         else fit.join!(here, left_of!(here, lines, type))
 }
 
-left_of = (here, lines, type) -> match type.is {
+left_of = (here, lines, type) -> type.is {
     types.Some_of(of) -> types.each_of(choices_left!(
         here
         lines
@@ -1214,7 +1217,7 @@ left_of = (here, lines, type) -> match type.is {
         of.choices
     ))
 
-    types.Only(_) | types.Written(_) ->
+    types.Only | types.Written ->
         types.each_of(whole_left!(here, lines, type))
 
     types.Several(all) -> if some_is(all, fit.is_some_of)
@@ -1256,13 +1259,13 @@ parts_left = (here, lines, type) -> {
     })
 }
 
-part_left = (here, lines, one) -> match one.is {
+part_left = (here, lines, one) -> one.is {
     types.Any -> one
 
     types.Named(of) -> {
         all = fit.choices_of(here, of.whose)
-        match all.len == 0 {
-            _ -> whole_left!(here, lines, one)
+        all.len == 0 {
+            -> whole_left!(here, lines, one)
 
             ? -> {
                 numbers = all.fold(
@@ -1283,7 +1286,7 @@ part_left = (here, lines, one) -> match one.is {
                     of.inputs
                     numbers
                 )
-                match some.is {
+                some.is {
                     types.Some_of(found) -> if found.choices.len == all.len
                         then one
                         else some

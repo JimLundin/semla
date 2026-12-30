@@ -167,7 +167,7 @@ export nothing = Type(
     .key = "l(f>f)"
 )
 
-export literal_key = one -> match one {
+export literal_key = one -> one {
     Of_number(n)  -> "a{n.text};"
     Of_text(text) -> "b{text.len}:{text}"
 
@@ -255,7 +255,7 @@ export functions = codes -> {
 export function = code ->
     functions(Codes(()).put(code_key(code), code))
 
-export code_key = code -> match code {
+export code_key = code -> code {
     By_program(f)   -> callee_key(f)
     By_language(f)  -> "language {f.name}({f.about.key})"
     Outside(effect) -> "outside {effect.file} {effect.name}"
@@ -281,7 +281,7 @@ export with_type = (union, type) ->
 # Puts types next to each other, without looking at what fits.
 export joined = types -> {
     all = types.fold(Union(()), (so_far, _, one) ->
-        match one.is {
+        one.is {
             Several(more) -> Union((...so_far, ...more))
             Never         -> so_far
             ...           -> so_far.put(one.key, one)
@@ -289,7 +289,7 @@ export joined = types -> {
     )
     if all.len == 0
         then never
-        else match all.first {
+        else all.first {
             first -> if all.len == 1
                 then first
                 else several(all)
@@ -304,7 +304,7 @@ several = all -> {
 }
 
 # The types that this is one of.
-export each_of = type -> match type.is {
+export each_of = type -> type.is {
     Several(all) -> all
     Never        -> Union(())
     ...          -> Union(()).put(type.key, type)
@@ -317,12 +317,12 @@ export no_rows = Rows(
 )
 
 # The simplest type with these rows.
-export of_rows = rows -> match rows.others {
+export of_rows = rows -> rows.others {
     None -> if rows.labels.len + rows.keys.len == 0
         then nothing
         else product(rows, "")
 
-    Some(pair) -> match pair.key.is {
+    Some(pair) -> pair.key.is {
         Never -> of_rows(Rows(.others = None, ...rows))
 
         ... -> if rows.labels.len + rows.keys.len == 0
@@ -348,9 +348,9 @@ product = (rows, others) -> {
 }
 
 # Whether these are labels and nothing else.
-export only_labels = rows -> match rows.others {
-    Some(_) -> ?
-    None    -> rows.keys.len == 0?
+export only_labels = rows -> rows.others {
+    Some -> ?
+    None -> rows.keys.len == 0?
 }
 
 export item = (key, type) -> Item(.key = key, .type = type)
@@ -359,7 +359,7 @@ export with_item = (items, one, type) ->
     items.put(literal_key(one), item(one, type))
 
 # How many maps and products are inside each other.
-export depth = type -> match type.is {
+export depth = type -> type.is {
     Mapping(of) -> 1 + larger(depth(of.key), depth(of.item))
     Total(of) -> 1 + larger(depth(of.key), depth(of.item))
     Written(items) -> 1 + deepest_item(items)
@@ -369,7 +369,7 @@ export depth = type -> match type.is {
             deepest(rows.labels)
             deepest_item(rows.keys)
         )
-        others = match rows.others {
+        others = rows.others {
             Some(of) ->
                 larger(depth(of.key), depth(of.item))
 
@@ -411,7 +411,7 @@ export no_reaches = Reaches(())
 export with_reason = (all, reason) ->
     all.put(reason_key(reason), reason)
 
-reason_key = reason -> match reason {
+reason_key = reason -> reason {
     Plain         -> "a"
     Because(type) -> "b{type.key}"
     No_arm(text)  -> "c{text}"
@@ -424,7 +424,7 @@ export one_reason = reason ->
 export both = (some, more) -> Reasons((...some, ...more))
 
 export with_reach = (all, reach) -> {
-    on = match reach.on {
+    on = reach.on {
         Some(site) -> site_key(site)
         None       -> ""
     }

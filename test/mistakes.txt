@@ -46,11 +46,11 @@ check = word -> {
     word.len < 9 or Long(word.len)?
     word
 }
-a = word -> match check(word) { w -> w, Empty? -> "-" }
+a = word -> check(word) { w -> w, Empty? -> "-" }
 b = word -> check(word)
 c = n -> n + 1 or 0
-d = n -> match n + 1 { m -> m, ? -> 0 }
-e = n -> match n > 0 { why? -> why }
+d = n -> n + 1 { m -> m, ? -> 0 }
+e = n -> n > 0 { why? -> why }
 f = word -> if word.to_int then "number" else "word"
 main = () -> {
     x = b("a")
@@ -85,8 +85,8 @@ Prices: String -> Int ?
 prices = Prices("tea" = 20)
 find = name -> prices(name) or "no {name}"?
 free = name -> 0
-always = f -> match f("tea") { n -> "{n} kr" }
-maybe = f -> match f("cake") { n -> "{n} kr", why? -> why }
+always = f -> f("tea") { n -> "{n} kr" }
+maybe = f -> f("cake") { n -> "{n} kr", why? -> why }
 main = () -> {
     Print!(always(free))
     Print!(always(find))
@@ -99,18 +99,18 @@ main = () -> {
 
 --- arms
 Light: { Red, Green }
-turn = light -> match light {
+turn = light -> light {
     Red -> Green
     Green -> Red
     ... -> Red
 }
-name = light -> match light {
+name = light -> light {
     Red -> "red"
 }
 main = () -> {
-    a = match turn(Red) { Red -> 1 }
-    b = match turn(Red) { Red -> 1, Red -> 2, Green -> 3 }
-    c = match turn(Red) { Red -> 1, 3 -> 2, ... -> 3 }
+    a = turn(Red) { Red -> 1 }
+    b = turn(Red) { Red -> 1, Red -> 2, Green -> 3 }
+    c = turn(Red) { Red -> 1, 3 -> 2, ... -> 3 }
     Print!("{name(Red)}")
     Print!("{name(Green)}")
 }
@@ -220,8 +220,8 @@ main = () -> {
 --- a missing arm shows where the function is called
 Size: { Small, Large }
 Order: (.size -> Size, .count -> Int)
-cost = drink -> match drink { "tea" -> 20, "pie" -> 30 }
-fee = order -> match order { (.size = Small, .count = n) -> n }
+cost = drink -> drink { "tea" -> 20, "pie" -> 30 }
+fee = order -> order { (.size = Small, .count = n) -> n }
 sure = f -> f("cola")
 maybe = f -> f("cola") or 0
 main = () -> {
@@ -245,7 +245,7 @@ main = () -> {
 --- a missing arm for something made in the function
 Size: { Small, Large }
 turn = size -> if size == Small then Large else Small
-name = size -> match turn(size) { Small -> "small" }
+name = size -> turn(size) { Small -> "small" }
 main = () -> Print!(name(Small))
 >>>
 3: no arm takes `Large`
@@ -257,11 +257,11 @@ load = n -> {
     n != 2 or Status(500)?
     n
 }
-a = n -> match load(n) { x -> x }
-b = n -> match load(n) { x -> x, Down? -> 0 }
-c = n -> match load(n) { x -> x, Down? -> 0, Status(_)? -> 1, ? -> 2 }
-d = n -> match load(n) { x -> x, why? -> 1, ? -> 2 }
-e = n -> match load(n) { x -> x, Status(404)? -> 0, Status(_)? -> 1, ? -> 2 }
+a = n -> load(n) { x -> x }
+b = n -> load(n) { x -> x, Down? -> 0 }
+c = n -> load(n) { x -> x, Down? -> 0, Status? -> 1, ? -> 2 }
+d = n -> load(n) { x -> x, why? -> 1, ? -> 2 }
+e = n -> load(n) { x -> x, Status(404)? -> 0, Status? -> 1, ? -> 2 }
 main = () -> {
     x = "{a(1)} {b(1)} {c(1)} {d(1)} {e(1)}"
     Print!(x)
@@ -277,8 +277,8 @@ main = () -> {
 Problem: { Down, Status(Int) }
 Other: { Up }
 load = n -> if n > 0 then n else Down?
-a = n -> match load(n) { x -> x, Up? -> 0 }
-b = n -> match load(n) { x -> x, Down? -> 0, Up? -> 1 }
+a = n -> load(n) { x -> x, Up? -> 0 }
+b = n -> load(n) { x -> x, Down? -> 0, Up? -> 1 }
 main = () -> Print!("{a(1)} {b(1)}")
 >>>
 4: nothing takes care of `? Problem`
@@ -289,16 +289,16 @@ main = () -> Print!("{a(1)} {b(1)}")
 --- the wrong type in place of a failure
 Problem: { Down, Status(Int) }
 load = n -> if n > 1 then n else Down?
-a = n -> match load(n) { x -> x, why? -> why }
+a = n -> load(n) { x -> x, why? -> why }
 main = () -> Print!("{a(1) + 1}")
 >>>
 4: each side of `+` has to be `Number`, but this is `{ Int, Problem }`
    3: the `Problem` is made here
 
 --- a failure after a reason
-f = w -> match w.to_int { n -> n, why? -> why.to_int }
+f = w -> w.to_int { n -> n, why? -> why.to_int }
 g = w -> {
-    x = match f(w) { n -> n, why? -> "{why}!"? }
+    x = f(w) { n -> n, why? -> "{why}!"? }
     1
 }
 main = () -> {
@@ -378,17 +378,17 @@ main = () -> {
 16: this pattern may not fit
 
 --- maps in arms
-a = map -> match map {
+a = map -> map {
     () -> "none"
     ("tea" = n) -> "only tea"
     ("tea" = n, ...) -> "tea"
     ... -> "other"
 }
-c = map -> match map {
+c = map -> map {
     () -> 0
     ("tea" = n) -> n
 }
-f = map -> match map {
+f = map -> map {
     (.name = n, ...) -> n
 }
 main = () -> {
@@ -403,8 +403,8 @@ main = () -> {
 
 --- a pattern that says nothing about a part
 Drink: (.name -> String, .count -> Int)
-name = drink -> match drink { (.name = name) -> name }
-rest = drink -> match drink { (.name = name, ...) -> name }
+name = drink -> drink { (.name = name) -> name }
+rest = drink -> drink { (.name = name, ...) -> name }
 main = () -> {
     drink = Drink(.name = "tea", .count = 2)
     Print!(name(drink))
@@ -453,15 +453,15 @@ Ask!: String -> Int
 Tell!: String -> ()
 Try!: String -> Int ? String
 f = () -> Ask!("a")
-g = () -> match f!() { n -> n, Ask!(_) -> 3 }
-h = () -> match f!() { n -> n, Ask!(_) -> "no" }
-i = () -> match f!() { n -> n, Ask!(_) -> "no"? }
-j = () -> match Try!("a") { n -> n, ? -> 0, Try!(_) -> "no"? }
-k = () -> match Try!("a") { n -> n, ? -> 0, Try!(_) -> 3? }
-l = () -> match f!() { n -> n, Tell!(_) -> () }
-m = () -> match Ask!("b") + Ask!("c") { n -> n, Ask!("b") -> 1, Ask!("c") -> 2 }
-n = () -> match f!() { n -> n, Ask!(3) -> 1, Ask!(_) -> 2 }
-p = () -> match f!() { n -> n, Ask!(_) -> Ask!("again") }
+g = () -> f!() { n -> n, Ask!(_) -> 3 }
+h = () -> f!() { n -> n, Ask!(_) -> "no" }
+i = () -> f!() { n -> n, Ask!(_) -> "no"? }
+j = () -> Try!("a") { n -> n, ? -> 0, Try!(_) -> "no"? }
+k = () -> Try!("a") { n -> n, ? -> 0, Try!(_) -> 3? }
+l = () -> f!() { n -> n, Tell!(_) -> () }
+m = () -> Ask!("b") + Ask!("c") { n -> n, Ask!("b") -> 1, Ask!("c") -> 2 }
+n = () -> f!() { n -> n, Ask!(3) -> 1, Ask!(_) -> 2 }
+p = () -> f!() { n -> n, Ask!(_) -> Ask!("again") }
 main = () -> {
     Print!("{g()}")
     Print!("{p()}")
@@ -558,7 +558,7 @@ Size: (
         Large
     }
 
-    .price = match this { Small -> 5 }
+    .price = this { Small -> 5 }
 )
 main = () -> {
     tea = half.cost(Small)
@@ -582,7 +582,7 @@ Size: { Small, Large }
 Shelf: (
     ...String -> Int ?
 
-    .cost = match this { Small -> 1 }
+    .cost = this { Small -> 1 }
 )
 >>>
 5: no pattern here is for `Shelf`
@@ -592,7 +592,7 @@ Size: { Small, Large }
 Drink: (
     .name -> String, .size -> Size
 
-    .price = match this { Drink(.size = Small, ...) -> 20 }
+    .price = this { Drink(.size = Small, ...) -> 20 }
     .twice = .price * 2
 )
 main = () -> {
@@ -635,7 +635,7 @@ main = () -> {
 
 --- not a choice of it
 Light: { Red, Green }
-f = light -> match light { Red -> 1, Green -> 2 }
+f = light -> light { Red -> 1, Green -> 2 }
 main = () -> {
     a = f("Red")
     b = Red == 1
@@ -651,7 +651,7 @@ main = () -> {
 Light: { Red, Green }
 Wine: { Red, White }
 main = () -> {
-    a = match Red { Red -> 1, Green -> 2 }
+    a = Red { Red -> 1, Green -> 2 }
     b = White
     Print!("{b:?}")
 }
@@ -733,7 +733,7 @@ g = m -> ("a" = m, ...m(("b" = m)))
 
 --- never a value
 f = n -> "no"?
-main = () -> match f(1) {
+main = () -> f(1) {
     x -> Print!(x.foo)
     ? -> Print!("no")
 }
@@ -799,9 +799,9 @@ T: (.turn -> Int, String -> Int ?)
 
 --- a type that holds itself in arms
 Word: { Written(Word), Blank }
-f = word -> match word {
+f = word -> word {
     Written(Blank) -> 1
-    Written(Written(_)) -> 2
+    Written(Written) -> 2
     Blank -> 3
 }
 main = () -> Print!("{f(Written(Written(Blank)))}")
@@ -811,8 +811,8 @@ main = () -> Print!("{f(Written(Written(Blank)))}")
 Bad: { Low, High }
 f = n -> if n > 1 then n else Low?
 main = () -> {
-    a = match f(1) { n -> n, problem? -> 1, ? -> 2 }
-    b = match f(1) { n -> n, Low? -> 1, Low? -> 2, High? -> 3 }
+    a = f(1) { n -> n, problem? -> 1, ? -> 2 }
+    b = f(1) { n -> n, Low? -> 1, Low? -> 2, High? -> 3 }
     Print!("{a} {b}")
 }
 >>>
@@ -921,12 +921,12 @@ main = () -> 1
 1: `x` already has a value here
 
 --- questions
-prices = name -> match name { "tea" -> 20, ... -> "no"? }
+prices = name -> name { "tea" -> 20, ... -> "no"? }
 a = name -> if prices(name) and prices("nut") then 1 else 0
-b = name -> match prices(name) and prices("nut") { n -> n + 1, ? -> 0 }
-c = name -> match prices(name) or prices("nut") { n -> n + 1, ? -> 0 }
+b = name -> prices(name) and prices("nut") { n -> n + 1, ? -> 0 }
+c = name -> prices(name) or prices("nut") { n -> n + 1, ? -> 0 }
 d = name -> if not prices(name) then 0 else 1
-e = name -> match prices(name) or 5 { n -> n, ? -> 3 }
+e = name -> prices(name) or 5 { n -> n, ? -> 3 }
 g = name -> if not 5 then 1 else 2
 main = () -> Print!("1")
 >>>
@@ -1076,7 +1076,7 @@ f = x -> if x > 1 then 2 else if x > 0 then 3 else 4
 --- old: a match without braces
 f = x -> match x then 1 -> 2
 >>>
-1: expected `{` and the arms, but there is `then`
+1: expected a new line, but there is `x`
 
 --- old: a function body by indentation
 f = x ->
@@ -1106,7 +1106,7 @@ f = (g: Int -> String) -> g
 1: an input has no type
 
 --- old: a type in an arm
-f = x -> match x { n: Int -> n }
+f = x -> x { n: Int -> n }
 >>>
 1: expected `->`, but there is `:`
 
@@ -1191,7 +1191,6 @@ f = x -> x? + 1
 match = 1
 f = this -> 2
 >>>
-1: expected a type, a value or an import, but there is `match`
 2: expected a new line, but there is `->`
 
 --- signs that mean nothing
@@ -1236,19 +1235,19 @@ a = (.x = 1, "y" = 2)
 >>>
 
 --- the rest is not last
-f = x -> match x { (..., .a = b) -> b }
+f = x -> x { (..., .a = b) -> b }
 >>>
 1: nothing can stand after `...` in a pattern
 
 --- the answer to an effect with a question
-f = x -> match x { Ask!(_)? -> 1 }
+f = x -> x { Ask!(_)? -> 1 }
 >>>
 1: expected `->`, but there is `?`
 
 --- old: every failure, with more than a question mark
-f = n -> match g(n) { x -> x, ...? -> 0 }
-f = n -> match g(n) { x -> x, _? -> 0 }
-f = n -> match g(n) { x -> x, Down? | ? -> 0 }
+f = n -> g(n) { x -> x, ...? -> 0 }
+f = n -> g(n) { x -> x, _? -> 0 }
+f = n -> g(n) { x -> x, Down? | ? -> 0 }
 h = _
 >>>
 1: a `?` alone takes every failure
@@ -1271,8 +1270,8 @@ g = 1 + ?
 --- a question mark that stands apart
 f = n -> g(n) ?
 g = n -> f(n)??
-h = n -> match f(n) { Down ? -> 1 }
-i = n -> match f(n) { ()? -> 1 }
+h = n -> f(n) { Down ? -> 1 }
+i = n -> f(n) { ()? -> 1 }
 j = n -> {
     f(n)
         ?
@@ -1291,11 +1290,11 @@ order = n -> {
     if n > 5 then SoldOut("tea")?
     if n > 2 then Closed? else n
 }
-one = n -> match order(n) { SoldOut(_)? -> 0 }?
-a = n -> match one(n) { Closed? -> 2 }
-b = n -> match one(n) { SoldOut(_)? -> 1, ? -> 2 }
-c = n -> match one(n) { Closed? -> 2, Late(_)? -> 3 }?
-d = n -> match one(n) { Late(1)? -> 2, Closed? -> 3 }
+one = n -> order(n) { SoldOut? -> 0 }?
+a = n -> one(n) { Closed? -> 2 }
+b = n -> one(n) { SoldOut? -> 1, ? -> 2 }
+c = n -> one(n) { Closed? -> 2, Late? -> 3 }?
+d = n -> one(n) { Late(1)? -> 2, Closed? -> 3 }
 main = () -> Print!("{a(1)} {b(1)} {c(1)} {d(1)}")
 >>>
 8: nothing takes care of `? Late(Int)`
@@ -1304,22 +1303,22 @@ main = () -> Print!("{a(1)} {b(1)} {c(1)} {d(1)}")
 11: nothing takes care of `? Late(Int)`
 
 --- an arm that only passes on every failure
-f = n -> match g(n) { n -> n, ? -> ? }
+f = n -> g(n) { n -> n, ? -> ? }
 >>>
 1: this arm only passes the failure on
 
 --- an arm that only passes on every failure with its reason
-f = n -> match g(n) { why? -> why? }
+f = n -> g(n) { why? -> why? }
 >>>
 1: this arm only passes the failure on
 
 --- an arm that only passes on the other failures
-f = n -> match g(n) { No? -> 0, why? -> why? }
+f = n -> g(n) { No? -> 0, why? -> why? }
 >>>
 1: this arm only passes the failure on
 
 --- a question mark far from its match
-f = n -> match g(n) { No? -> 0 } ?
+f = n -> g(n) { No? -> 0 } ?
 >>>
 1: a `?` stands right after what it belongs to
 
@@ -1395,10 +1394,10 @@ a = () -> {
     (.name = n) = cafe
     n
 }
-b = () -> match cafe { (.name = n) -> n }
-c = () -> match cafe { ("tea" = t) -> t, ... -> 0 }
-d = () -> match cafe { (.name = n, 5 = t, ...) -> t, ... -> 0 }
-e = () -> match cafe { (.name = "x", ...) -> 1, (.name = _) -> 2, ... -> 3 }
+b = () -> cafe { (.name = n) -> n }
+c = () -> cafe { ("tea" = t) -> t, ... -> 0 }
+d = () -> cafe { (.name = n, 5 = t, ...) -> t, ... -> 0 }
+e = () -> cafe { (.name = "x", ...) -> 1, (.name = _) -> 2, ... -> 3 }
 main = () -> ()
 >>>
 9: this pattern may not fit
@@ -1491,7 +1490,7 @@ main = () -> {
 
 --- a pattern for what a type fills in
 Drink: (.name -> String, .price = 20)
-f = drink -> match drink { Drink(.price = p, ...) -> p }
+f = drink -> drink { Drink(.price = p, ...) -> p }
 main = () -> ()
 >>>
 2: `Drink` fills in `.price`, so it is no part of a value
@@ -1648,10 +1647,10 @@ main = () -> ()
 --- an answer for any type
 Pick!(Item): (Item, Item) -> Item
 ask = () -> Pick!(1, 2) + 1
-a = () -> match ask!() { Pick!(x, _) -> x }
-b = () -> match ask!() { Pick!(x, _) -> 5 }
-c = () -> match ask!() { Pick!(x, y) -> if x > y then x else y }
-d = () -> match ask!() { Pick!(x, _) -> { Print!("{x}"), x } }
+a = () -> ask!() { Pick!(x, _) -> x }
+b = () -> ask!() { Pick!(x, _) -> 5 }
+c = () -> ask!() { Pick!(x, y) -> if x > y then x else y }
+d = () -> ask!() { Pick!(x, _) -> { Print!("{x}"), x } }
 main = () -> ()
 >>>
 4: the answer to `Pick` has to be `Item`, but this is `Int`
@@ -1719,7 +1718,7 @@ f = x => x
 --- the wrong sign
 tea = Drink(.name -> "tea")
 prices = ("tea" -> 20)
-f = size -> match size { Small = 20 }
+f = size -> size { Small = 20 }
 A: (.name = String)
 B: (.name: String)
 >>>
@@ -1743,7 +1742,7 @@ main = () -> ()
 
 --- an item of a tree in place of the tree
 Tree(Item): { Leaf, Node(.low -> Tree(Item), .item -> Item) }
-add = (tree, new) -> match tree {
+add = (tree, new) -> tree {
     Leaf -> Node(.low = Leaf, .item = new)
     Node(.low = low, .item = item) ->
         Node(.low = add(item, new), .item = item)
@@ -1798,7 +1797,7 @@ main = () -> Print!(r"C:\new")
 1: texts that start with `r` are on pause
 
 --- the first row in a pattern is on pause
-f = m -> match m {
+f = m -> m {
     (_ = x, ...rest) -> x
     ... -> 0
 }
@@ -1807,7 +1806,7 @@ main = () -> f(())
 2: patterns for the first row of a map are on pause
 
 --- a remainder cannot filter the input again
-f = n -> match n {
+f = n -> n {
     Status(404) -> 0
     ...Status(code) -> code
 }
@@ -1816,7 +1815,7 @@ main = () -> f(1)
 3: only a name can follow `...` in a value arm
 
 --- an arm for a failure that may overlap others is on pause
-f = n -> match g(n) {
+f = n -> g(n) {
     Low? -> 0
     ...why? -> 1
 }
@@ -1825,13 +1824,13 @@ main = () -> f(1)
 3: only a name can follow `...` in a value arm
 
 --- what is left, beside other patterns in one arm
-f = n -> match n { 1 | ... -> 0 }
+f = n -> n { 1 | ... -> 0 }
 main = () -> f(1)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- two arms for what is left
-f = n -> match n {
+f = n -> n {
     1 -> 0
     ... -> 1
     ... -> 2
@@ -1841,62 +1840,62 @@ main = () -> f(1)
 4: this arm takes a value that another arm takes too
 
 --- named remainder with another alternative
-f = n -> match n { ...x | 1 -> x }
+f = n -> n { ...x | 1 -> x }
 main = () -> f(2)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- named remainder after another alternative
-f = n -> match n { 1 | ...x -> x }
+f = n -> n { 1 | ...x -> x }
 main = () -> f(2)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- one remainder with a name and another without
-f = n -> match n { ...x -> x, ... -> 0 }
+f = n -> n { ...x -> x, ... -> 0 }
 main = () -> f(2)
 >>>
 1: this arm takes a value that another arm takes too
 
 --- two named remainders
-f = n -> match n { ...x -> x, ...y -> y }
+f = n -> n { ...x -> x, ...y -> y }
 main = () -> f(2)
 >>>
 1: this arm takes a value that another arm takes too
 
 --- an ordinary name still overlaps
-f = n -> match n { 1 -> 0, x -> x }
+f = n -> n { 1 -> 0, x -> x }
 main = () -> f(1)
 >>>
 1: this arm takes a value that another arm takes too
 
 --- the name belongs only to the remainder
-f = n -> match n { 0 -> x, ...x -> x }
+f = n -> n { 0 -> x, ...x -> x }
 main = () -> f(2)
 >>>
 1: there is nothing called `x` here
 
 --- the remainder uses the same binding rules as other patterns
-f = n -> match n { 0 -> 0, ...n -> n }
+f = n -> n { 0 -> 0, ...n -> n }
 main = () -> f(2)
 >>>
 1: `n` already has a value here
 
 --- a remainder with no value left
 Light: { Red, Green }
-f = light -> match light { Red -> 1, Green -> 2, ...x -> x }
+f = light -> light { Red -> 1, Green -> 2, ...x -> x }
 main = () -> f(Red)
 >>>
 2: the other arms leave nothing for `...`
 
 --- the type of a named remainder is checked
-f = text -> match text { "" -> 0, ...x -> x + 1 }
+f = text -> text { "" -> 0, ...x -> x + 1 }
 main = () -> f("tea")
 >>>
 1: each side of `+` has to be `Number`, but this is `String`
 
 --- every function returned by the arms must accept the argument
-choose = text -> match text {
+choose = text -> text {
     "add" -> n -> n + 1
     ...other -> _ -> other
 }
@@ -1907,7 +1906,7 @@ export main = () -> Print!(choose("add")("bad"))
 
 --- a bare effect arm has no inputs
 Ask!: Int -> Int
-export main = () -> match Ask!(1) { Ask! -> 10 }
+export main = () -> Ask!(1) { Ask! -> 10 }
 >>>
 2: `Ask` sends 1 value, but this takes 0 values
 

@@ -14,7 +14,7 @@ shown = point -> "{point.x},{point.y}"
 
 same = (a, b) -> if a == b then "same" else "other"
 
-is = (kept, wanted) -> match kept {
+is = (kept, wanted) -> kept {
     Line(line) -> (line.to == wanted)?
     Dot(point) -> (point == wanted)?
     Empty      -> ?

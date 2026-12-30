@@ -77,8 +77,8 @@ export check_names = (all, folder) -> {
 
 names_in = all -> {
     found = New!(Problems(()))
-    match names.check!(all) {
-        _ -> Load!(found)
+    names.check!(all) {
+        -> Load!(found)
 
         Wrong!(one) -> {
             before = Load!(found)

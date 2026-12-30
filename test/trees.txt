@@ -41,19 +41,26 @@ Sent(Item(.count = 5)) == y
 x -> if a then b else c
 if a then (if b then c else d) else e
 if a then if b then c
-if a then match b { c -> d } else e
+if a then b { c -> d } else e
 if a then b
 if a and b or c then d
-match a { b -> c }
-match a { b? -> c, ? -> d, ... -> e }
-match a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
-match Ask!() { Ask! -> 10 }
-match Ask!() { Ask!() -> 10 }
-match input.Line!() { input.Line! -> "yes" }
-match a { 1 | 2 -> c, ... -> d }
-match a { ...other -> other, 1 -> 0 }
-match a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
-match a {}
+a { b -> c }
+a { b? -> c, ? -> d, ... -> e }
+a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
+Ask!() { Ask! -> 10 }
+Ask!() { Ask!() -> 10 }
+input.Line!() { input.Line! -> "yes" }
+a { 1 | 2 -> c, ... -> d }
+a { ...other -> other, 1 -> 0 }
+a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
+a {}
+a { Price -> a.twice, Note -> 0 }
+a { Price(_) -> a.twice, Note -> 0 }
+a { -> 1, Bad? -> 0 }
+a { _ -> 1, Bad(_)? -> 0 }
+a + b { 0 -> 0, ... -> 1 }
+a or b { -> 1, ? -> 0 }
+match(a) { x -> x }
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
 (.a = 5, .b.c = 6, ...d)
 (a -> 5)
@@ -162,32 +169,46 @@ if a then (if b then c else d) else e
     (if a (then (if b (then c) (else d))) (else e))
 if a then if b then c
     1: an `if` can't stand right after `then`
-if a then match b { c -> d } else e
+if a then b { c -> d } else e
     (if a (then (match b (answers (arm c -> d)))) (else e))
 if a then b
     (if a (then b))
 if a and b or c then d
     (if (and a (or b c)) (then d))
-match a { b -> c }
+a { b -> c }
     (match a (answers (arm b -> c)))
-match a { b? -> c, ? -> d, ... -> e }
+a { b? -> c, ? -> d, ... -> e }
     (match a (answers (arm ... -> e)) (failures (arm b -> c) (arm ... -> d)))
-match a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
+a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
     (match (call! a) (effects (Ask! (arm ( 1 _) -> c)) (file.Read! (arm x -> d))))
-match Ask!() { Ask! -> 10 }
+Ask!() { Ask! -> 10 }
     (match (call! Ask!) (effects (Ask! (arm () -> 10))))
-match Ask!() { Ask!() -> 10 }
+Ask!() { Ask!() -> 10 }
     (match (call! Ask!) (effects (Ask! (arm () -> 10))))
-match input.Line!() { input.Line! -> "yes" }
+input.Line!() { input.Line! -> "yes" }
     (match (call! input.Line!) (effects (input.Line! (arm () -> "yes"))))
-match a { 1 | 2 -> c, ... -> d }
+a { 1 | 2 -> c, ... -> d }
     (match a (answers (arm 1 2 -> c) (arm ... -> d)))
-match a { ...other -> other, 1 -> 0 }
+a { ...other -> other, 1 -> 0 }
     (match a (answers (arm ...other -> other) (arm 1 -> 0)))
-match a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
+a { Card(5) -> c, Drink(.size = Small, ...) -> d, (.a = x, ...rest) -> e }
     (match a (answers (arm (Card 5) -> c) (arm (Drink (map (size Small) ...)) -> d) (arm (map (a x) ...rest) -> e)))
-match a {}
-    1: this `match` has no arms
+a {}
+    1: there are no arms here
+a { Price -> a.twice, Note -> 0 }
+    (match a (answers (arm Price -> a.twice) (arm Note -> 0)))
+a { Price(_) -> a.twice, Note -> 0 }
+    (match a (answers (arm Price -> a.twice) (arm Note -> 0)))
+a { -> 1, Bad? -> 0 }
+    (match a (answers (arm _ -> 1)) (failures (arm Bad -> 0)))
+a { _ -> 1, Bad(_)? -> 0 }
+    (match a (answers (arm _ -> 1)) (failures (arm Bad -> 0)))
+a + b { 0 -> 0, ... -> 1 }
+    (match (+ a b) (answers (arm 0 -> 0) (arm ... -> 1)))
+a or b { -> 1, ? -> 0 }
+    (match (or a b) (answers (arm _ -> 1)) (failures (arm ... -> 0)))
+match(a) { x -> x }
+    (match (call match a) (answers (arm x -> x)))
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
     1: a value has `=` after a label or a key
 (.a = 5, .b.c = 6, ...d)

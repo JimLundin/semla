@@ -6,8 +6,8 @@ Maybe: (
         None
     }
 
-    .inside = match this {
-        Some(n) -> match n { 0 -> "zero", ... -> "{n}" }
+    .inside = this {
+        Some(n) -> n { 0 -> "zero", ... -> "{n}" }
         None    -> "nothing"
     }
 )
@@ -18,8 +18,8 @@ Word: (
         Blank
     }
 
-    .word = match this {
-        Written(w) -> match w {
+    .word = this {
+        Written(w) -> w {
             "key" -> "the key"
             ...   -> w
         }
@@ -28,13 +28,13 @@ Word: (
     }
 )
 
-size = name -> match name {
+size = name -> name {
     "small" -> 1
     "large" -> 3
     ...     -> 2
 }
 
-many = n -> match n {
+many = n -> n {
     0   -> "none"
     1   -> "one"
     ... -> "many"

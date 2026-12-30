@@ -14,7 +14,7 @@ type question = {
 type marks = {
   tight_before : bool array;  (** no space before this token, such as the [(] of a call *)
   tight_after : bool array;
-  spare : bool array;  (** brackets that say nothing, as in [(line) -> ..] *)
+  spare : bool array;  (** tokens that can be omitted, as in [(line) -> ..] *)
   mutable questions : question list;
   mutable bodies : body list;
   mutable fills : int list;  (** where the rows start that a type fills in *)
@@ -99,7 +99,8 @@ let comes p kind steps =
 
 (** What to write instead of a word from the older forms of the language, or from another one. *)
 let instead = function
-  | "when" -> Some "a test is written `if a > b then .. else ..`, and a value is taken apart with `match x { .. }`"
+  | "match" -> Some "put the arms right after the value, as in `x { Small -> 20, Large -> 27 }`"
+  | "when" -> Some "a test is written `if a > b then .. else ..`, and a value is taken apart with `x { .. }`"
   | "for" | "while" | "loop" -> Some "a map has `each`, `change`, `pick` and `fold` to go through it"
   | "in" -> Some "`names.contains(name)` asks if a value is there"
   | "impl" | "trait" -> Some "a type fills in its labels itself, as in `Drink: (.name -> String, .price = 20)`"
@@ -145,7 +146,7 @@ let unexpected p wanted =
         | Token (Then | Else) -> Some "a test starts with `if`, as in `if count > 0 then .. else ..`"
         | Token (Capital _) when after_type ->
             Some "the choices of a type stand in `{ }`, as in `Size: { Small, Large }`"
-        | Token Gives -> Some "arms stand in `{ }`, as in `match n { 0 -> \"none\", ... -> \"some\" }`"
+        | Token Gives -> Some "arms stand in `{ }`, as in `n { 0 -> \"none\", ... -> \"some\" }`"
         | Token Bang when after_name -> Some "an effect starts with a capital, as in `Print!`"
         | Token Colon when after_name -> Some "an input has no type, and a value gets its name with `=`"
         | Token Bar -> Some "one of several types is written `{ Number, String }`"
@@ -278,7 +279,7 @@ type inner =
   | Filled of fill
   | Type_of of ty
 
-(** One arm of a match, by what it takes. *)
+(** One arm, by what it takes. *)
 type match_arm = Answer of arm | Failure of arm | Asked of effect_arm
 
 let refuse_brackets p (t : ty) =
@@ -648,7 +649,13 @@ and made_of p : pattern =
         let takes = slots p in
         Some { from = since p start; takes }
       else
+        let opener = (piece p).token in
         match bracketed p Close_round (fun () -> pattern p) with
+        | [ { takes = Any; _ } ] ->
+            for at = opener to p.last do
+              p.marks.spare.(at) <- true
+            done;
+            None
         | [ inside ] -> Some inside
         | _ ->
             Diagnostic.error (since p start) "a choice holds one value"
@@ -698,7 +705,7 @@ and slots p =
         | Token Dot -> At_field (label_name p)
         | Token (Name "_") ->
             Diagnostic.error (here p) "patterns for the first row of a map are on pause"
-              ~help:"write `match map.take { row -> .. }`, with `row.key`, `row.value` and `row.rest`"
+              ~help:"write `map.take { row -> .. }`, with `row.key`, `row.value` and `row.rest`"
         | Token (Name word) when ahead p 1 = Token Is ->
             Diagnostic.error (here p) "a pattern can't give a key a name"
               ~help:
@@ -789,11 +796,7 @@ and start_of ~file ~ids ~ending text (lexed : Lexer.t) ~stop =
 
 and expression p =
   deeper p @@ fun () ->
-  match ahead p 0 with
-  | Token Match -> match_ p
-  | Token If -> if_ p
-  | _ when at_function p -> function_ p
-  | _ -> steps p
+  match ahead p 0 with Token If -> if_ p | _ when at_function p -> function_ p | _ -> applied_arms p
 
 and at_function p =
   match ahead p 0 with
@@ -1003,9 +1006,8 @@ and plain p =
       make p start (Access ({ (make p start (Name "this")) with place = { start with stop = start.start } }, name))
   | Token Open_round -> round p
   | Token Open_curly ->
-      Diagnostic.error start "braces hold the arms of a match, or the lines of a function"
-        ~help:"write `x -> match x { .. }`, or put a map in `( )`"
-  | Token Match -> alone "a `match`"
+      Diagnostic.error start "braces hold arms after a value, or steps after an arrow"
+        ~help:"write `x -> x { .. }`, or put a map in `( )`"
   | Token If -> alone "an `if`"
   | _ -> unexpected p "a value"
 
@@ -1088,7 +1090,7 @@ and part p : part =
       let key = written_key p in
       Key_is (key, value ())
 
-(* --- if and match *)
+(* --- if and arms *)
 
 and if_ p =
   let start = here p in
@@ -1111,24 +1113,25 @@ and if_ p =
 
 and branch p word =
   match ahead p 0 with
-  | Token Match -> match_ p
   | Token If ->
       Diagnostic.error (here p)
         (Printf.sprintf "an `if` can't stand right after `%s`" word)
-        ~help:"put it in `( )`, or use a `match`"
+        ~help:"put it in `( )`, or use arms"
   | Token Open_curly ->
       Diagnostic.error (here p)
         (Printf.sprintf "one expression stands after `%s`, without braces" word)
         ~help:"for several steps, call a function"
-  | _ -> steps p
+  | _ -> applied_arms p
 
-and match_ p =
+(** Arms apply to the whole expression before the opening brace. *)
+and applied_arms p =
   let start = here p in
-  skip p;
   let ask = steps p in
-  if not (is p Open_curly) then unexpected p "`{` and the arms";
+  if is p Open_curly then with_arms p start ask else ask
+
+and with_arms p start ask =
   let arms = bracketed p Close_curly (fun () -> match_arm p) in
-  if arms = [] then Diagnostic.error (since p start) "this `match` has no arms";
+  if arms = [] then Diagnostic.error (since p start) "there are no arms here";
   let answers = List.filter_map (function Answer arm -> Some arm | Failure _ | Asked _ -> None) arms in
   let failures = List.filter_map (function Failure arm -> Some arm | Answer _ | Asked _ -> None) arms in
   let effects = List.filter_map (function Asked arm -> Some arm | Answer _ | Failure _ -> None) arms in
@@ -1188,7 +1191,12 @@ and match_arm p =
     else pattern_arm p first
   in
   let rec more found = if eat p (Token Bar) then more (head () :: found) else List.rev found in
-  let heads = more [ head () ] in
+  let heads =
+    if is p Gives then [ `Answer [ [ { from = start; takes = Any } ] ] ]
+    else (
+      if is p (Name "_") && ahead p 1 = Token Gives then p.marks.spare.((piece p).token) <- true;
+      more [ head () ])
+  in
   if List.length heads > 1 && List.mem (`Failure []) heads then
     Diagnostic.error (since p start) "a `?` that takes every failure stands alone in its arm"
       ~help:"leave the other patterns out, since `?` takes those failures too";
@@ -1204,7 +1212,7 @@ and match_arm p =
   let arm ?(is_rest = false) choices = { at = since p start; is_rest; choices; body } in
   let mixed () =
     Diagnostic.error (since p start) "an arm takes answers, failures or one effect, and not several of these"
-      ~help:"each pattern for a failure has its own `?`, as in `NoPage? | Missing(_)? -> ..`"
+      ~help:"each pattern for a failure has its own `?`, as in `NoPage? | Missing? -> ..`"
   in
   match Must.first heads ~why:"an arm starts with a pattern" with
   | `Rest choices -> Answer (arm ~is_rest:true choices)
@@ -1221,7 +1229,7 @@ and match_arm p =
 
 and only_passes_on p start =
   Diagnostic.error (since p start) "this arm only passes the failure on"
-    ~help:"leave it out, and write `?` after the `match`, as in `match f(n) { No? -> 0 }?`"
+    ~help:"leave it out, and write `?` after the arms, as in `f(n) { No? -> 0 }?`"
 
 and all_failures p start = Diagnostic.error (since p start) "a `?` alone takes every failure" ~help:"write `? -> ..`"
 

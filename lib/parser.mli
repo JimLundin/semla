@@ -15,7 +15,7 @@ type question = {
 type marks = {
   tight_before : bool array;  (** no space before this token, such as the [(] of a call *)
   tight_after : bool array;
-  spare : bool array;  (** brackets that say nothing, as in [(line) -> ..] *)
+  spare : bool array;  (** tokens that can be omitted, as in [(line) -> ..] *)
   mutable questions : question list;
   mutable bodies : body list;
   mutable fills : int list;  (** where the rows start that a type fills in *)

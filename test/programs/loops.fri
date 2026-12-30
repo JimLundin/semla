@@ -12,7 +12,7 @@ fetch = url -> if url == "up"
     then (.text = "hello from {url}")
     else "down"?
 
-fetch_retry = (tries, url) -> match fetch(url) {
+fetch_retry = (tries, url) -> fetch(url) {
     problem? -> if tries > 1
         then fetch_retry(tries - 1, url)?
         else problem?
@@ -28,22 +28,22 @@ problems = words -> words
     .pick((_, item) -> failed(item)?)
     .change((_, word) -> failed(word) or "")
 
-failed = word -> match word.to_int {
+failed = word -> word.to_int {
     ...      -> ?
     problem? -> problem
 }
 
-show = url -> match fetch_retry(5, url) {
+show = url -> fetch_retry(5, url) {
     page     -> Print!(page.text)
     problem? -> Print!("{url}: {problem}")
 }
 
-show_numbers = words -> match read_all(words) {
+show_numbers = words -> read_all(words) {
     numbers  -> Print!("{numbers:?}")
     problem? -> Print!(problem)
 }
 
-gcd = (a, b) -> match a % b {
+gcd = (a, b) -> a % b {
     rest -> gcd(b, rest)
     ?    -> a
 }

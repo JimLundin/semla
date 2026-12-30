@@ -23,10 +23,10 @@ check = n -> {
     n
 }
 
-explain = n -> match check(n) {
+explain = n -> check(n) {
     ok -> "fine {ok}"
 
-    Low(by)? -> match by {
+    Low(by)? -> by {
         -1  -> "just below"
         ... -> "low by {-by}"
     }
@@ -37,12 +37,12 @@ explain = n -> match check(n) {
 
 both = (a, b) -> (check(a) and check(b))?
 
-any = n -> match n {
+any = n -> n {
     1 | 2 | 3 -> "few"
     ...       -> "many"
 }
 
-word = text -> match text {
+word = text -> text {
     "one"            -> 1
     "two" | "a pair" -> 2
     ...              -> ?
@@ -53,8 +53,8 @@ draw = (left, sum) -> if left == 0
     then sum
     else draw!(left - 1, sum + Pick!())
 
-game = start -> match draw!(5, start) {
-    sum -> match sum { 0 -> "nothing", ... -> "sum {sum}" }
+game = start -> draw!(5, start) {
+    sum   -> sum { 0 -> "nothing", ... -> "sum {sum}" }
     Pick! -> 3
 }
 
@@ -64,16 +64,16 @@ loud = () -> {
     word("three") or 3
 }
 
-quiet = () -> match loud!() {
+quiet = () -> loud!() {
     n       -> n + 1
     Say!(_) -> ()
 }
 
-guard = n -> match game_of!(n) {
-    sum       -> "ok {sum}"
-    Low(by)?  -> "low {by}"
-    Named(_)? -> "high"
-    Pick!     -> n * 4
+guard = n -> game_of!(n) {
+    sum      -> "ok {sum}"
+    Low(by)? -> "low {by}"
+    Named?   -> "high"
+    Pick!    -> n * 4
 }
 
 game_of = _ -> {
@@ -82,10 +82,10 @@ game_of = _ -> {
 }
 
 nested = x -> {
-    inner = match word(x) {
-        n -> match check(n * 6) {
-            m       -> m
-            Low(_)? -> 0
+    inner = word(x) {
+        n -> check(n * 6) {
+            m    -> m
+            Low? -> 0
         }?
 
         ? -> -1

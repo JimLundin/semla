@@ -4,7 +4,7 @@
 Map: (
     # goes through the rows in the order of their keys, and
     # carries one value along
-    .fold = (start, step) -> match this.take {
+    .fold = (start, step) -> this.take {
         row -> {
             next = step!(start, row.key, row.value)?
             row.rest.fold!(next, step)?
@@ -57,7 +57,7 @@ Map: (
     }
 
     .join = between -> {
-        all = this.fold((), (all, _, text) -> match all(0) {
+        all = this.fold((), (all, _, text) -> all(0) {
             before -> (0 = "{before}{between}{text}")
             ?      -> (0 = text)
         })
@@ -70,13 +70,13 @@ Map: (
     }
 
     # without the first ones
-    .skip = n -> match this.take {
+    .skip = n -> this.take {
         row -> if n > 0 then row.rest.skip(n - 1) else this
         ?   -> ()
     }
 
     # only the first ones
-    .keep = n -> match this.take {
+    .keep = n -> this.take {
         row -> {
             rest = row.rest
             if n > 0
@@ -93,7 +93,7 @@ Map: (
     .push = item -> add_all(add_all((), this), (0 = item))
 
     # values that are equal keep their order
-    .sort = before -> match this.take {
+    .sort = before -> this.take {
         row -> {
             middle = row.value
             smaller = row.rest.pick((_, item) ->

@@ -12,11 +12,11 @@ from_code = code -> if code == 1
     else "no such code"?
 
 show = n -> {
-    match read(n) {
+    read(n) {
         text     -> Print!("text: {text}")
         problem? -> Print!("problem: {problem}")
     }
-    match from_code(n) {
+    from_code(n) {
         Unknown     -> Print!("the code means Unknown")
         Short(have) -> Print!("short {have}")
         ?           -> Print!("bad code")

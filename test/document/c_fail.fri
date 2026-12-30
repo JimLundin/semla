@@ -8,7 +8,7 @@ taken = (shelf, name) -> {
     if left > 0 then left - 1 else SoldOut?
 }
 
-say = (shelf, name) -> match taken(shelf, name) {
+say = (shelf, name) -> taken(shelf, name) {
     left -> "{left} left"
 
     Unknown(what)? -> "no {what} here"

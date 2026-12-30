@@ -1,10 +1,10 @@
-# Choices, products, methods and match.
+# Choices, products, methods and arms.
 from terminal import Print!
 
 Color: (
     ...{ Red, Green, Blue }
 
-    .name = match this {
+    .name = this {
         Red   -> "red"
         Green -> "green"
         Blue  -> "blue"
@@ -22,7 +22,7 @@ Shape: (
         )
     }
 
-    .area = match this {
+    .area = this {
         Dot          -> 0
         Square(side) -> side * side
         Box(box)     -> box.wide * box.high
@@ -34,7 +34,7 @@ Tree: {
     Node(.left -> Tree, .value -> Int, .right -> Tree)
 }
 
-add = (tree, value) -> match tree {
+add = (tree, value) -> tree {
     Leaf ->
         Node(.left = Leaf, .value = value, .right = Leaf)
 
@@ -43,21 +43,21 @@ add = (tree, value) -> match tree {
         else Node(...node, .right = add(node.right, value))
 }
 
-sum = tree -> match tree {
+sum = tree -> tree {
     Leaf -> 0
 
     Node(.left = left, .value = value, .right = right) ->
         sum(left) + value + sum(right)
 }
 
-show = tree -> match tree {
+show = tree -> tree {
     Leaf -> ""
 
     Node(node) ->
         "{show(node.left)}{node.value} {show(node.right)}"
 }
 
-paint = shape -> match shape {
+paint = shape -> shape {
     Box(box)        -> box.color.name
     Dot | Square(1) -> "tiny"
     ...             -> "plain"

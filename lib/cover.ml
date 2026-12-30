@@ -52,8 +52,10 @@ let record_of c t =
 (** The type in front of a pattern such as [Drink(.size = Small, ...)], and what stands in its brackets. *)
 let of_type c (p : pattern) =
   match p.takes with
-  | Choice_is (path, Some inside) -> (
-      match Program.find c.program path with Some (Type found) -> Some (found.is.id, inside) | _ -> None)
+  | Choice_is (path, inside) -> (
+      match Program.find c.program path with
+      | Some (Type found) -> Some (found.is.id, Option.value inside ~default:{ p with takes = Any })
+      | _ -> None)
   | _ -> None
 
 (** [Card(n)] asks an [Order] only which payment it is, so for that it means [(...Card(n), ...)]. *)
@@ -287,9 +289,8 @@ let show_kind c kind held =
       in
       let name = choice.name.name in
       match held with
-      | [] -> Printf.sprintf "`%s`" name
-      | [ "_" ] -> Printf.sprintf "`%s(_)`" name
-      | held -> Printf.sprintf "`%s(_)` with %s in it" name (String.concat " and " held))
+      | [] | [ "_" ] -> Printf.sprintf "`%s`" name
+      | held -> Printf.sprintf "`%s` with %s in it" name (String.concat " and " held))
   | Length { count = 0; _ }, _ -> "an empty map"
   | Length { count = 1; more = false; others }, _ -> if others then "a map with another key" else "a map with 1 key"
   | Length { count; more; others }, _ ->

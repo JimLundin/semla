@@ -11,7 +11,7 @@ Tree(Item): {
     )
 }
 
-all = (tree, start, join) -> match tree {
+all = (tree, start, join) -> tree {
     Leaf -> start
 
     Node(.left = left, .item = item, .right = right) ->

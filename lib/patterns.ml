@@ -118,6 +118,7 @@ let rec bind c ?(sent = false) ?about (env : env) (p : pattern) t : env * bool =
               let (_ : Types.t list) = look_at c [ inside ] held `Some in
               (fst (bind c env inside held), fits)
           | _ -> (env, fits))
+      | Some (Type { is = { id; _ }; _ }), None -> (env, meets c t (Cover.any_of c id))
       | Some (Type { is = { id; _ }; _ }), Some inside ->
           let inputs = inputs_in c id t in
           let made = made_of c id inputs in

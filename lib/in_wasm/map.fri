@@ -20,7 +20,7 @@ Something: { One(Int), Else }
 # less than 0, 0 or more than 0
 Order!: (Something, Something) -> Int
 
-size = tree -> match tree {
+size = tree -> tree {
     Empty   -> 0
     Node(n) -> n.size
 }
@@ -38,24 +38,24 @@ node = (left, key, item, right) -> Node(
 balanced = (left, key, item, right) -> {
     a = size(left)
     b = size(right)
-    match a + b < 2 {
-        _ -> node(left, key, item, right)
+    a + b < 2 {
+        -> node(left, key, item, right)
 
-        ? -> match b > a * 3 {
-            _ -> from_right(left, key, item, right)
+        ? -> b > a * 3 {
+            -> from_right(left, key, item, right)
 
-            ? -> match a > b * 3 {
-                _ -> from_left(left, key, item, right)
+            ? -> a > b * 3 {
+                -> from_left(left, key, item, right)
                 ? -> node(left, key, item, right)
             }
         }
     }
 }
 
-from_right = (left, key, item, right) -> match right {
+from_right = (left, key, item, right) -> right {
     Empty -> node(left, key, item, right)
 
-    Node(r) -> match r.left {
+    Node(r) -> r.left {
         Node(m) -> if m.size < size(r.right) * 2
             then node(
                 node(left, key, item, r.left)
@@ -79,10 +79,10 @@ from_right = (left, key, item, right) -> match right {
     }
 }
 
-from_left = (left, key, item, right) -> match left {
+from_left = (left, key, item, right) -> left {
     Empty -> node(left, key, item, right)
 
-    Node(l) -> match l.right {
+    Node(l) -> l.right {
         Node(m) -> if m.size < size(l.left) * 2
             then node(
                 l.left
@@ -106,12 +106,12 @@ from_left = (left, key, item, right) -> match left {
     }
 }
 
-put = (tree, key, item) -> match tree {
+put = (tree, key, item) -> tree {
     Empty -> node(Empty, key, item, Empty)
 
     Node(n) -> {
         order = Order!(key, n.key)
-        match order {
+        order {
             0 -> node(n.left, key, item, n.right)
 
             ... -> if order < 0
@@ -132,12 +132,12 @@ put = (tree, key, item) -> match tree {
 }
 
 # the part of the tree with this key at its top
-find = (tree, key) -> match tree {
+find = (tree, key) -> tree {
     Empty -> Empty
 
     Node(n) -> {
         order = Order!(key, n.key)
-        match order {
+        order {
             0 -> tree
 
             ... -> if order < 0
@@ -147,12 +147,12 @@ find = (tree, key) -> match tree {
     }
 }
 
-remove = (tree, key) -> match tree {
+remove = (tree, key) -> tree {
     Empty -> Empty
 
     Node(n) -> {
         order = Order!(key, n.key)
-        match order {
+        order {
             0 -> together(n.left, n.right)
 
             ... -> if order < 0
@@ -173,7 +173,7 @@ remove = (tree, key) -> match tree {
 }
 
 # All keys on the left come before those on the right.
-together = (left, right) -> match right {
+together = (left, right) -> right {
     Empty -> left
 
     Node(r) -> {
@@ -183,7 +183,7 @@ together = (left, right) -> match right {
 }
 
 # the first row of a node, and all others
-first = (left, key, item, right) -> match left {
+first = (left, key, item, right) -> left {
     Empty -> (.key = key, .rest = right, .value = item)
 
     Node(l) -> {
@@ -197,13 +197,13 @@ first = (left, key, item, right) -> match left {
 }
 
 # Whoever calls this knows that there is a row.
-take = tree -> match tree {
+take = tree -> tree {
     Empty   -> first(Empty, Else, Else, Empty)
     Node(n) -> first(n.left, n.key, n.item, n.right)
 }
 
 # Rows of `more` win.
-join = (tree, more) -> match more {
+join = (tree, more) -> more {
     Empty -> tree
 
     Node(m) -> {
@@ -214,7 +214,7 @@ join = (tree, more) -> match more {
 }
 
 # This only says with what the functions are called.
-export main = () -> match uses!() {
+export main = () -> uses!() {
     Order!(_, _) -> 0
     done         -> done
 }

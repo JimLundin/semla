@@ -29,7 +29,7 @@ asked = (name, takes, code) -> make(
     code
 )
 
-export helper = name -> match name {
+export helper = name -> name {
     # Whole numbers are exact, so the program stops where 64 bits
     # are not enough.
     "add" -> on_numbers(

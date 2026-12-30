@@ -43,19 +43,19 @@ is_letter = c -> (
 
 in_word = c -> (is_letter(c) or is_digit(c) or (c == "_"))?
 
-is_keyword = word -> match word {
+is_keyword = word -> word {
     "import" | "export" | "private" | "from" -> word
-    "with" | "match" | "if" | "then"         -> word
+    "with" | "if" | "then"                   -> word
     "else" | "and" | "or" | "not"            -> word
     ...                                      -> ""?
 }
 
-is_long_mark = mark -> match mark {
+is_long_mark = mark -> mark {
     ".." | "=>" | "==" | "!=" | "<=" | ">=" -> mark
     ...                                     -> ""?
 }
 
-is_mark = mark -> match mark {
+is_mark = mark -> mark {
     "(" | ")" | "{{" | "}}" | "," | ":" | "=" -> mark
     "&" | "|" | "?" | "!" | "." | "+" | "-"   -> mark
     "*" | "/" | "%" | "<" | ">"               -> mark
@@ -67,9 +67,9 @@ next = signs -> signs.first or ""
 
 # goes on for as long as the signs fit
 while_fits = (signs, text, fits) -> {
-    match signs.take {
-        row -> match fits(row.value) {
-            _ -> while_fits(
+    signs.take {
+        row -> fits(row.value) {
+            -> while_fits(
                 row.rest
                 "{text}{row.value}"
                 fits
@@ -85,7 +85,7 @@ while_fits = (signs, text, fits) -> {
 # from after the first quote to the last one
 quoted = (signs, text, start) -> {
     row = signs.take or Unclosed(start)?
-    match row.value {
+    row.value {
         "\"" -> (.text = text, .rest = row.rest)
         "\n" -> Unclosed(start)?
 
@@ -119,8 +119,8 @@ add = (state, kind, text, at) -> State(
 )
 
 word_kind = (word, c) -> {
-    match is_keyword(word) {
-        _ -> Keyword
+    is_keyword(word) {
+        -> Keyword
 
         ? -> if c >= "A" and c <= "Z"
             then Capital
@@ -129,7 +129,7 @@ word_kind = (word, c) -> {
 }
 
 read_all = (state, signs) -> {
-    match signs.take {
+    signs.take {
         row -> read_one(state, signs, row)?
         ?   -> state
     }
@@ -137,7 +137,7 @@ read_all = (state, signs) -> {
 
 read_one = (state, signs, row) -> {
     at = row.key
-    match row.value {
+    row.value {
         "\n" -> read_all(
             State(.line = at + 1, .first = 1, ...state)
             row.rest
@@ -155,12 +155,12 @@ read_one = (state, signs, row) -> {
 
         "r" -> read_raw(state, signs, row)?
 
-        ... -> match is_letter(row.value)
+        ... -> is_letter(row.value)
             or (row.value == "_") {
-                _ -> read_word(state, signs, at, row.value)?
+                -> read_word(state, signs, at, row.value)?
 
-                ? -> match is_digit(row.value) {
-                    _ -> read_whole(state, signs, at)?
+                ? -> is_digit(row.value) {
+                    -> read_whole(state, signs, at)?
                     ? -> read_mark(state, row)?
                 }
             }
@@ -170,7 +170,7 @@ read_one = (state, signs, row) -> {
 # r".." or r#".."#, and otherwise a word
 read_raw = (state, signs, row) -> {
     hashes = while_fits(row.rest, "", c -> c == "#"?)
-    match next(hashes.rest) {
+    next(hashes.rest) {
         "\"" -> {
             ending = "\"{hashes.text}"
             inside = hashes.rest.skip(1)
@@ -187,7 +187,7 @@ read_raw = (state, signs, row) -> {
 
 until = (signs, text, ending, start) -> {
     row = signs.take or Unclosed(start)?
-    match row.value {
+    row.value {
         "\n" -> Unclosed(start)?
 
         ... -> if signs.keep(ending.len).join("") == ending
@@ -212,7 +212,7 @@ read_word = (state, signs, at, c) -> {
 
 read_whole = (state, signs, at) -> {
     whole = while_fits(signs, "", is_digit)
-    decimals = match whole.rest.take {
+    decimals = whole.rest.take {
         dot -> if dot.value == "."
             and is_digit(next(dot.rest))
             then while_fits(
@@ -236,7 +236,7 @@ read_mark = (state, row) -> {
     at = row.key
     second = next(row.rest)
     two = "{row.value}{second}"
-    match two {
+    two {
         "//" -> {
             line = while_fits(row.rest, "", c -> c != "\n"?)
             comments = state.comments + 1
@@ -258,8 +258,8 @@ read_mark = (state, row) -> {
 
 read_short_mark = (state, row, two) -> {
     at = row.key
-    match is_long_mark(two) {
-        _ -> read_all(
+    is_long_mark(two) {
+        -> read_all(
             add(state, Mark, two, at)
             row.rest.skip(1)
         )?
@@ -271,7 +271,7 @@ read_short_mark = (state, row, two) -> {
     }
 }
 
-kind_number = kind -> match kind {
+kind_number = kind -> kind {
     Name    -> 1
     Capital -> 2
     Keyword -> 3
@@ -281,7 +281,7 @@ kind_number = kind -> match kind {
     Mark    -> 7
 }
 
-sum_of = (tokens, count, sum) -> match tokens {
+sum_of = (tokens, count, sum) -> tokens {
     None -> "{count} tokens, sum {sum}"
 
     Token(token) -> {
@@ -303,7 +303,7 @@ export main = () -> {
         .line     = 0
         .first    = 1
     )
-    match read_all(start, text.chars) {
+    read_all(start, text.chars) {
         state -> {
             shown = sum_of(state.tokens, 0, 0)
             Print!("{shown}, {state.comments} comments")

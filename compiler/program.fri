@@ -64,7 +64,7 @@ export Program: (
 
 # The library writes its effects down, and the world outside does
 # them.
-export is_library = name -> match name {
+export is_library = name -> name {
     "file"
         | "input"
         | "memory"
@@ -107,8 +107,8 @@ export load = (folder, name) -> {
 
 # `.blame` says where a file is imported that has no text.
 file = (folder, known, name, blame) ->
-    match known.files(name) {
-        _ -> known
+    known.files(name) {
+        -> known
 
         ? -> {
             loading = known.numbers.pick((_, one) ->
@@ -117,7 +117,7 @@ file = (folder, known, name, blame) ->
             if loading.len > 0
                 then fail(blame("these files import each other in a circle"))?
             path = path_of(folder, name)
-            match Read!(path) {
+            Read!(path) {
                 text ->
                     new_file!(
                         folder
@@ -197,7 +197,7 @@ export full_name = name -> if is_library(name)
     else name
 
 imported = items ->
-    items.fold((), (all, _, item) -> match item.is {
+    items.fold((), (all, _, item) -> item.is {
         syntax.Import(name) ->
             all.put(all.len, name)
 
@@ -214,7 +214,7 @@ with_item = (known, file, item) -> {
     with_names(known, before, item.is)
 }
 
-exported = (file, item) -> match item {
+exported = (file, item) -> item {
     syntax.New_type(type)  -> export_name(file, type.name)
     syntax.New_effect(one) -> export_name(file, one.name)
     syntax.Value(value)    -> export_name(file, value.name)
@@ -226,7 +226,7 @@ export_name = (file, name) -> File(
     ...file
 )
 
-with_choices = (file, item) -> match item.is {
+with_choices = (file, item) -> item.is {
     syntax.New_type(type) -> choices_of(type.holds).fold(
         file
         (so_far, _, choice) -> {
@@ -245,12 +245,12 @@ with_choices = (file, item) -> match item.is {
     ... -> file
 }
 
-with_names = (known, file, item) -> match item {
+with_names = (known, file, item) -> item {
     syntax.Import(name) ->
         named(file, name.name, A_file(full_name(name.name)))
 
     syntax.Import_from(some) ->
-        match known.files(full_name(some.file.name)) {
+        known.files(full_name(some.file.name)) {
             other ->
                 some.names.fold(file, (so_far, _, one) ->
                     taken_over(so_far, other, one)
@@ -320,15 +320,15 @@ with_names = (known, file, item) -> match item {
 
 # A name that is written twice is a mistake, and then the first
 # one counts.
-first = (all, name, value) -> match all(name) {
-    _ -> all
+first = (all, name, value) -> all(name) {
+    -> all
     ? -> all.put(name, value)
 }
 
 # Only what the other file exports, and an effect only with `!`.
 taken_over = (file, other, one) -> {
     name = one.name.name
-    match other.names(name) {
+    other.names(name) {
         ? -> file
 
         meaning -> if has(other.exports, name)
@@ -338,23 +338,23 @@ taken_over = (file, other, one) -> {
     }
 }
 
-is_effect = meaning -> match meaning {
-    An_effect(_) -> Yes
-    ...          -> No
+is_effect = meaning -> meaning {
+    An_effect -> Yes
+    ...       -> No
 }
 
 # The first one with a name has it, but a name can stand for
 # choices of several types.
 named = (file, name, meaning) -> {
-    now = match file.names(name) {
+    now = file.names(name) {
         ?     -> meaning
         other -> next_to(other, meaning)
     }
     File(.names = file.names.put(name, now), ...file)
 }
 
-export next_to = (a, b) -> match b {
-    A_choice(one) -> match a {
+export next_to = (a, b) -> b {
+    A_choice(one) -> a {
         A_choice(other) -> if other.file == one.file
             and other.type == one.type
             then a
@@ -367,12 +367,12 @@ export next_to = (a, b) -> match b {
     ... -> a
 }
 
-takes = value -> match value.it {
+takes = value -> value.it {
     syntax.Function(f) -> f.takes.len
     ...                -> 0 - 1
 }
 
-export choices_of = type -> match type.is {
+export choices_of = type -> type.is {
     syntax.Choices(all) -> all.own
 
     syntax.Rows(rows) ->
@@ -384,7 +384,7 @@ export choices_of = type -> match type.is {
 Choices: (Int -> syntax.Choice ?)
 
 # `(...{ Red, Green }, .name = ..)` has choices of its own too.
-new_choices = (all, _, type) -> match type.is {
+new_choices = (all, _, type) -> type.is {
     syntax.Choices(more) ->
         more.own.fold(all, (so_far, _, one) ->
             Choices(so_far.put(so_far.len, one))
@@ -474,7 +474,7 @@ export made_of = (program, of) -> {
         .has_rows  = No
         .is_choice = No
     )
-    whole = match declared.holds.is {
+    whole = declared.holds.is {
         syntax.Product(labels) ->
             Made(
                 .labels = in_order(labels, of.file)
@@ -527,9 +527,9 @@ export has = (map, key) -> {
     ()
 }
 
-is_open = type -> match type {
-    Some(_) -> ()
-    None    -> ?
+is_open = type -> type {
+    Some -> ()
+    None -> ?
 }
 
 with_core = made -> Made(.has_core = Yes, ...made)
@@ -537,15 +537,15 @@ with_rows = made ->
     Made(.has_core = Yes, .has_rows = Yes, ...made)
 
 # What it has already wins.
-taking_in = (program, file, made, type) -> match type.is {
+taking_in = (program, file, made, type) -> type.is {
     syntax.Choices(all) -> if all.puts_in.len == 0
         then Made(.is_choice = Yes, ...made)
         else with_core(made)
 
-    syntax.Mapping(_) -> with_rows(made)
+    syntax.Mapping -> with_rows(made)
 
     syntax.Named(named) ->
-        match type_at(program, file, named.path) {
+        type_at(program, file, named.path) {
             other -> Made(
                 .labels = Labels((
                     ...other.labels
@@ -573,17 +573,17 @@ taking_in = (program, file, made, type) -> match type.is {
 }
 
 type_at = (program, file, path) ->
-    match meaning_of(program, file, path)? {
+    meaning_of(program, file, path)? {
         A_type(of) -> made_of(program, of)?
         ...        -> ?
     }
 
 # What a path stands for in this file.
 export meaning_of = (program, file, path) ->
-    match path.file {
+    path.file {
         None -> file.names(path.name.name)?
 
-        Some(other) -> match file.names(other.name)? {
+        Some(other) -> file.names(other.name)? {
             A_file(name) -> {
                 found = program.files(name)?
                 found.names(path.name.name)?
@@ -600,7 +600,7 @@ export held_by = (program, choice) -> {
     found = choices_of(type.holds).pick((_, one) ->
         one.name.name == choice.name?
     )
-    match found.first? {
+    found.first? {
         one -> one.holds
     }
 }

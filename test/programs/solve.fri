@@ -3,7 +3,7 @@
 # A game has `.moves`, the game after each move, empty when the game is over. It has `.result` too, for the player
 # whose turn it is when the game is over: 1 won, 0 draw, -1 lost.
 
-export score = game -> match game.moves.take {
+export score = game -> game.moves.take {
     row -> row.rest.fold(
         -score(row.value)
         (top, _, next) -> higher(top, -score(next))

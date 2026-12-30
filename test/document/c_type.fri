@@ -6,7 +6,7 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .price = match .size {
+    .price = .size {
         Small -> 20
         Large -> 27.5
     }

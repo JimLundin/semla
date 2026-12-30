@@ -19,7 +19,7 @@ moved = (text, steps) -> text
     .change((_, sign) -> moved_letter(sign, steps))
     .join("")
 
-show = work -> match work() {
+show = work -> work() {
     answer -> Print!("{answer}")
     why?   -> Print!("no: {why}")
 }

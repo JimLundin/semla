@@ -61,36 +61,36 @@ EOF
 Ask!: () -> String
 export main = () -> Ask!()
 EOF
-  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:37 <<'EOF'
+  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:31 <<'EOF'
 Ask!: Int -> Int
-export main = () -> match Ask!(1) { Ask! -> 10 }
+export main = () -> Ask!(1) { Ask! -> 10 }
 EOF
   refuse "can't have \`? String\`" wrong.fri:1:8 <<'EOF'
 export main = () -> "no"?
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:31 <<'EOF'
-export main = () -> match 1 { ...Status(n) -> n }
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
+export main = () -> 1 { ...Status(n) -> n }
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:31 <<'EOF'
-export main = () -> match 1 { ...why? -> 0 }
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
+export main = () -> 1 { ...why? -> 0 }
 EOF
-  refuse 'stands alone in its arm' wrong.fri:1:31 <<'EOF'
-export main = () -> match 1 { ...x | 2 -> x }
+  refuse 'stands alone in its arm' wrong.fri:1:25 <<'EOF'
+export main = () -> 1 { ...x | 2 -> x }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:42 <<'EOF'
-export main = () -> match 1 { ...x -> x, ... -> 0 }
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:36 <<'EOF'
+export main = () -> 1 { ...x -> x, ... -> 0 }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:39 <<'EOF'
-export main = () -> match 1 { 1 -> 0, x -> x }
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:33 <<'EOF'
+export main = () -> 1 { 1 -> 0, x -> x }
 EOF
-  refuse 'there is nothing called `x`' wrong.fri:1:36 <<'EOF'
-export main = () -> match 1 { 1 -> x, ...x -> x }
+  refuse 'there is nothing called `x`' wrong.fri:1:30 <<'EOF'
+export main = () -> 1 { 1 -> x, ...x -> x }
 EOF
-  refuse 'each side of `+` has to be `Number`' wrong.fri:1:50 <<'EOF'
-export main = () -> match "a" { "" -> 0, ...x -> x + 1 }
+  refuse 'each side of `+` has to be `Number`' wrong.fri:1:44 <<'EOF'
+export main = () -> "a" { "" -> 0, ...x -> x + 1 }
 EOF
-  refuse 'no pattern here is for `String`' wrong.fri:1:33 <<'EOF'
-export main = () -> match "x" { (.name = n, ...) -> n, ...v -> v }
+  refuse 'no pattern here is for `String`' wrong.fri:1:27 <<'EOF'
+export main = () -> "x" { (.name = n, ...) -> n, ...v -> v }
 EOF
   echo "$compiler refused invalid programs without writing wasm"
 
@@ -158,13 +158,13 @@ grep -Fq 'needs no `!`' message
 grep -Fq 'the `or` is never used' message
 test "$(grep -c 'marks.fri:2:14' message)" = 2
 compiler=lint.wasm
-refuse 'the other arms leave nothing for `...`' wrong.fri:1:39 <<'EOF'
-export main = () -> match 1 { 1 -> 0, ...x -> x }
+refuse 'the other arms leave nothing for `...`' wrong.fri:1:33 <<'EOF'
+export main = () -> 1 { 1 -> 0, ...x -> x }
 EOF
-refuse 'this arm is never used' wrong.fri:3:43 <<'EOF_HANDLER'
+refuse 'this arm is never used' wrong.fri:3:37 <<'EOF_HANDLER'
 Ask!: () -> Int
 get = () -> 3
-export main = () -> match get() { n -> n, Ask! -> 2 }
+export main = () -> get() { n -> n, Ask! -> 2 }
 EOF_HANDLER
 
 # A test needs the fallback. A second application of use supplies an effectful function.

@@ -8,8 +8,8 @@ from terminal import Print!
 import types
 import whole
 
-export main = () -> match go!() {
-    _    -> ()
+export main = () -> go!() {
+    -> ()
     why? -> Print!(why)
 }
 
@@ -17,7 +17,7 @@ go = () -> {
     path = at_path(Line!()?)
     all = load!(path.folder, path.name)?
     checked = check!(all, path.folder, path.name)?
-    match draw!(checked) {
+    draw!(checked) {
         # As in report, all the types have been worked out.
         known.Applied!(_, _, _) -> types.broken
     }?

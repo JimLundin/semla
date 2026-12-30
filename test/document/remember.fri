@@ -12,7 +12,7 @@ work = () -> {
 
 serve = work -> {
     tickets = New!(1)
-    match work!() {
+    work!() {
         text -> text
         why? -> why
 

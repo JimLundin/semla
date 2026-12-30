@@ -269,7 +269,7 @@ let rows_in f opener =
     let until = if kind f (next - 1) = Comma then next - 2 else next - 1 in
     let is_sign token = f.within.(token) = opener && (kind f token = Gives || kind f token = Is) in
     match List.find_opt is_sign (between (from - 1) until) with
-    | Some sign when can_start from -> Some { from; until; sign }
+    | Some sign when sign <> from && can_start from -> Some { from; until; sign }
     | _ -> None
   in
   let rec go = function
@@ -589,9 +589,16 @@ let rec settle f rounds =
     let shortened = List.filter (fun line -> is_long line && shorten f line) (Array.to_list lines) in
     if rounds > 0 && shortened <> [] then settle f (rounds - 1) else lines
 
-(** Without the brackets that say nothing, as in [(line) -> ..]. *)
+(** Omit redundant patterns and parentheses before laying out the remaining tokens. *)
 let without_spare source (parsed : Parser.parsed) =
-  let is_spare at (token : token) = if parsed.marks.spare.(at) then Some token.place else None in
+  let is_spare at (token : token) =
+    if not parsed.marks.spare.(at) then None
+    else if token.kind = Name "_" && parsed.lexed.tokens.(at + 1).kind = Gives then
+      (* Removing a leading wildcard must leave its arrow at the same indentation as its siblings. *)
+      let rec skip at = if source.[at] = ' ' then skip (at + 1) else at in
+      Some { token.place with stop = skip token.place.stop }
+    else Some token.place
+  in
   let spare = List.filter_map Fun.id (List.mapi is_spare (Array.to_list parsed.lexed.tokens)) in
   let copy (out, from) (place : Source.place) = (out ^ String.sub source from (place.start - from), place.stop) in
   let out, from = List.fold_left copy ("", 0) spare in

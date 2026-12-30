@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const examples = {
   kiosk: { title: "Kiosk", about: "What is on the shelf, what it costs, and what was ordered.", files: { "kiosk.fri": null } },
   words: { title: "Counting words", about: "`group` puts equal words together, and `change` counts them.", files: { "words.fri": null } },
-  channels: { title: "Values, failures and effects", about: "One `match` with an arm for a value, a failure with `?` and an effect with `!`.", files: { "channels.fri": null } },
+  channels: { title: "Values, failures and effects", about: "One computation with arms for a value, a failure with `?` and an effect with `!`.", files: { "channels.fri": null } },
   cafe: {
     title: "Café",
     about: "Reads orders from the three text files. Change them, and run it again.",

@@ -9,17 +9,17 @@ lunch = () -> {
     "{dish} for {price + 5}"
 }
 
-show = work -> match work!() {
+show = work -> work!() {
     answer -> Print!("{answer}")
     why?   -> Print!("? {why}")
 }
 
-first = () -> match lunch!()? {
+first = () -> lunch!()? {
     answer        -> answer
     Pick!(one, _) -> one
 }
 
-nobody = () -> match lunch!()? {
+nobody = () -> lunch!()? {
     answer      -> answer
     Pick!(_, _) -> "nobody could choose"?
 }

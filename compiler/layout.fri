@@ -71,7 +71,7 @@ export arrange = (source, lexed) -> {
     last = lexed.tokens.fold(start, (so_far, at, _) ->
         token(source, lexed, so_far, at)?
     )?
-    match last.top.bracket {
+    last.top.bracket {
         Some(opener) -> Problem(
             .span = lexed.token(opener).span
 
@@ -131,7 +131,7 @@ open = (so_far, at) -> State(
 # Looks at the first token of a line.
 line = (source, lexed, so_far, at) -> {
     now = lexed.token(at)
-    match at {
+    at {
         0 -> if now.column > 0
             then Problem(
                 .span = now.span
@@ -153,9 +153,9 @@ later_line = (source, lexed, so_far, at) -> {
     top = so_far.top
     if opens(lexed.token(at - 1).kind)
         then if_deeper(source, lexed, so_far, at)?
-        else match top.column {
+        else top.column {
             Some(start) ->
-                match compared(now.column, start) {
+                compared(now.column, start) {
                     Before ->
                         astray(source, lexed, so_far, at)?
 
@@ -218,7 +218,7 @@ inside_top = (source, lexed, so_far, at) -> {
 astray = (source, lexed, so_far, at) -> {
     now = lexed.token(at)
     top = so_far.top
-    match top.bracket {
+    top.bracket {
         Some(opener) -> if now.column <= top.base
             then Problem(
                 .span = lexed.token(opener).span
@@ -249,7 +249,7 @@ close = (source, lexed, so_far, at) -> {
     now = lexed.token(at)
     top = so_far.top
     sign = written(source, lexed, at)
-    match top.bracket {
+    top.bracket {
         None -> Problem(
             .span = now.span
             .says = "this `{sign}` closes nothing"
@@ -261,7 +261,7 @@ close = (source, lexed, so_far, at) -> {
                 .put(opener, at)
                 .put(at, opener)
             State(
-                .top = match top.below {
+                .top = top.below {
                     Some(below) -> below
                     None        -> top
                 }

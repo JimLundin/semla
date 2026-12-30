@@ -31,7 +31,7 @@ export start = program -> {
     made = program.files.fold(empty, (all, file, one) ->
         one.types.fold(all, (so_far, name, _) -> {
             of = (.file = file, .name = name)
-            match made_of(program, of) {
+            made_of(program, of) {
                 made -> so_far.put("{file} {name}", made)
                 ?    -> so_far
             }
@@ -173,7 +173,7 @@ export work_out = (here, of, takes) -> {
     one =
         Called(.key = work_key(work), .span = call.at.span)
     Save!(here.calls, Calls(before.put(before.len, one)))
-    match Worked!(work) {
+    Worked!(work) {
         found -> found
 
         why? -> {

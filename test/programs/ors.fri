@@ -14,17 +14,17 @@ load = n -> {
     "ok"
 }
 
-day = name -> match name {
+day = name -> name {
     "sat" | "sun" -> "weekend"
     ...           -> "weekday"
 }
 
-small = n -> match n {
+small = n -> n {
     0 | 1 | 2 -> ()
     ...       -> ?
 }
 
-show = n -> match load(n) {
+show = n -> load(n) {
     page          -> Print!(page)
     Down? | Full? -> Print!("try later")
     ?             -> Print!("broken")

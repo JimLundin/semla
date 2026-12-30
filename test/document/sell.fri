@@ -13,12 +13,12 @@ sell = (shelf, name, n) -> {
     left - n
 }
 
-buy = (shelf, name, n) -> match sell(shelf, name, n) {
+buy = (shelf, name, n) -> sell(shelf, name, n) {
     left -> "{left} left"
     ?    -> "no sale"
 }
 
-ask = (shelf, name, n) -> match sell(shelf, name, n) {
+ask = (shelf, name, n) -> sell(shelf, name, n) {
     left         -> "{left} left"
     Unknown?     -> "no such thing"
     Short(left)? -> "only {left} left"

@@ -7,7 +7,7 @@ from report import Problems, at_place, is_library
 from source import No, Problem, Yes
 from terminal import Print!
 
-export main = () -> match go!() {
+export main = () -> go!() {
     done -> Print!(done)
     why? -> Print!(why)
 }

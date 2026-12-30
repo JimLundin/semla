@@ -7,7 +7,7 @@ from terminal import Print!
 
 export main = () -> {
     source = from_text(0, Read!("source.txt") or "")
-    match read(source) {
+    read(source) {
         lexed -> {
             lexed.tokens.each!((_, token) ->
                 Print!("{shown(source, token.span)} {token.column} {answer(token.first)}")
@@ -25,7 +25,7 @@ export main = () -> {
 shown = (source, span) ->
     "{span.start} {span.stop} {source.slice(span.start, span.stop)}"
 
-answer = yes -> match yes {
+answer = yes -> yes {
     Yes -> "first"
     No  -> "-"
 }

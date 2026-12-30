@@ -4,7 +4,7 @@ first = x -> if x > 1 then x else "first"?
 
 second = x -> if x > 2 then x else "second"?
 
-show = x -> match first(x) and second(x) {
+show = x -> first(x) and second(x) {
     n    -> "{n}"
     why? -> why
 }

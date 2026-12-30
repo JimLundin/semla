@@ -15,7 +15,7 @@ morning = () -> {
     "{ann}, {bo}"
 }
 
-fixed = work -> match work!() {
+fixed = work -> work!() {
     text    -> text
     Ticket! -> 7
 }
@@ -25,7 +25,7 @@ read_number = path -> {
     text.to_int?
 }
 
-on_disk = work -> match work!() {
+on_disk = work -> work!() {
     text -> text
 
     Ticket! -> {
@@ -37,7 +37,7 @@ on_disk = work -> match work!() {
 
 in_memory = work -> {
     next = New!(1)
-    match work!() {
+    work!() {
         text -> text
 
         Ticket! -> {
