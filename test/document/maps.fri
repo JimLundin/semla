@@ -18,14 +18,14 @@ doubled = prices -> prices.change((_, price) -> price * 2)
 
 # what each thing in the order costs
 costs = (order, prices) ->
-    order.build((name, count) -> match prices(name) {
+    order.build((name, count) -> prices(name) {
         price -> ().put(name, count * price)
         ?     -> ()
     })
 
 # every name gets a line
 labels = (order, prices) ->
-    order.change((name, count) -> match prices(name) {
+    order.change((name, count) -> prices(name) {
         price -> "{count * price} kr"
         ?     -> "not sold here"
     })

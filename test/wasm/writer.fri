@@ -102,14 +102,14 @@ shape = one -> {
 }
 
 import_ = one -> {
-    is = match one.is {
+    is = one.is {
         Function(type) -> "00{count(type)}"
         Constant       -> "036f00"
     }
     "{name(one.file)}{name(one.name)}{is}"
 }
 
-instruction = one -> match one {
+instruction = one -> one {
     Whole(n)       -> "42{signed(n)}"
     Get(at)        -> "20{count(at)}"
     Constant_at(n) -> "23{count(n)}"

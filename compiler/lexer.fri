@@ -13,7 +13,6 @@ export Kind: {
     Private
     From
     This
-    Match
     If
     Then
     Else
@@ -122,12 +121,12 @@ in_word = byte ->
 not_a_new_line = byte -> (byte != 10 and byte >= 0)?
 
 # The place after all bytes that fit.
-skip = (source, at, fits) -> match fits(source.byte(at)) {
-    _ -> skip(source, at + 1, fits)
+skip = (source, at, fits) -> fits(source.byte(at)) {
+    -> skip(source, at + 1, fits)
     ? -> at
 }
 
-next = (source, so_far, at) -> match source.sign(at) {
+next = (source, so_far, at) -> source.sign(at) {
     "" -> so_far
 
     "\n" -> next(
@@ -159,11 +158,11 @@ word_or_mark = (source, so_far, at) -> {
             .help =
                 "write `\"` alone, with `\\\\` for `\\` and `{{{{` for `{{`"
         )?
-    match is_digit(byte) {
-        _ -> number(source, so_far, at)?
+    is_digit(byte) {
+        -> number(source, so_far, at)?
 
-        ? -> match byte == 95 or is_letter(byte) {
-            _ -> word(source, so_far, at)?
+        ? -> byte == 95 or is_letter(byte) {
+            -> word(source, so_far, at)?
 
             ? -> if byte == 13 and source.byte(at + 1) == 10
                 then next(source, so_far, at + 1)?
@@ -223,13 +222,13 @@ text = (source, so_far, at) -> {
 }
 
 # The place after the last quote.
-text_end = (source, at) -> match source.sign(at) {
-    "\""      -> at + 1
-    "" | "\n" -> ?
+text_end = (source, at) -> source.sign(at) {
+    "\""         -> at + 1
+    { "", "\n" } -> ?
 
-    "\\" -> match source.sign(at + 1) {
-        "" | "\n" -> ?
-        ...       -> text_end(source, at + 2)?
+    "\\" -> source.sign(at + 1) {
+        { "", "\n" } -> ?
+        ...          -> text_end(source, at + 2)?
     }
 
     ... -> text_end(source, at + 1)?
@@ -267,12 +266,11 @@ word = (source, so_far, at) -> {
     push(source, so_far, kind, at, stop)?
 }
 
-reserved = word -> match word {
+reserved = word -> word {
     "import"  -> Import
     "export"  -> Export
     "private" -> Private
     "from"    -> From
-    "match"   -> Match
     "if"      -> If
     "then"    -> Then
     "else"    -> Else
@@ -295,8 +293,8 @@ named = (source, word, at, stop) -> if source.byte(at) == 95
     else kind_of(source, word, at)
 
 kind_of = (source, word, at) ->
-    match is_capital(source.byte(at), source.byte(at + 1)) {
-        _ -> Capital(word)
+    is_capital(source.byte(at), source.byte(at + 1)) {
+        -> Capital(word)
         ? -> Name(word)
     }
 
@@ -320,7 +318,7 @@ mark = (source, so_far, at) -> {
             .help =
                 "write the numbers, `(0 = 1, 1 = 2)`, or a function that calls itself"
         )?
-    match long_mark(two) {
+    long_mark(two) {
         kind -> {
             size = if kind == Rest then 3 else 2
             push(source, so_far, kind, at, at + size)?
@@ -334,7 +332,7 @@ mark = (source, so_far, at) -> {
     }
 }
 
-long_mark = two -> match two {
+long_mark = two -> two {
     # three of them
     ".." -> Rest
     "->" -> Gives
@@ -347,7 +345,7 @@ long_mark = two -> match two {
     ...  -> ?
 }
 
-short_mark = one -> match one {
+short_mark = one -> one {
     "("  -> Open_round
     ")"  -> Close_round
     "{{" -> Open_curly
@@ -374,10 +372,10 @@ meaningless = (source, sign, at) -> Problem(
     .span = source.span(at, at + 1)
     .says = "`{sign}` means nothing in Rostfri"
 
-    .help = match sign {
+    .help = sign {
         ";" -> "start a new line instead"
 
-        "[" | "]" ->
+        { "[", "]" } ->
             "a map is written with `( )`, and asked with `prices(\"tea\")`"
 
         ... -> ""

@@ -5,7 +5,7 @@ Table: Int -> Int ?
 after = n -> (n * 7919 + 13) % 100003
 
 # puts two rows and takes one away, again and again
-mix = (n, seed, all) -> match n {
+mix = (n, seed, all) -> n {
     0   -> all
     ... -> step(n, after(seed), all)
 }
@@ -22,7 +22,7 @@ show = all ->
     all.fold("", (text, key, item) -> "{text} {key}={item}")
 
 # takes the rows one by one
-drain = (all, text) -> match all.take {
+drain = (all, text) -> all.take {
     row -> drain(row.rest, "{text}{row.key} ")
     ?   -> text
 }

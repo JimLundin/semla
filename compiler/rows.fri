@@ -66,7 +66,7 @@ nothing_yet = So_far(
 # also if others take it in.
 export check = (all, file) -> {
     done = New!(Names(()))
-    file.items.each!((_, item) -> match item.is {
+    file.items.each!((_, item) -> item.is {
         syntax.New_type(type) -> {
             name = type.name
             at = At(
@@ -81,8 +81,8 @@ export check = (all, file) -> {
                 name.name
                 own_inputs(type.inputs)
                 key ->
-                    match Load!(done)(key) {
-                        _ -> No
+                    Load!(done)(key) {
+                        -> No
 
                         ? -> {
                             Save!(
@@ -113,7 +113,7 @@ with_inputs = (names, given) ->
 
 # --- the shape of a type
 
-shape = (at, type) -> match type.is {
+shape = (at, type) -> type.is {
     syntax.Whole  -> "Int"
     syntax.Exact  -> "Number"
     syntax.Words  -> "String"
@@ -125,14 +125,14 @@ shape = (at, type) -> match type.is {
 
     syntax.Rows(of) -> if of.puts_in.len == 0
         then rows_shape(rows_of(at, of))
-        else rows_shape(match inner!(at, type, of) {
+        else rows_shape(inner!(at, type, of) {
             found          -> found
             told.Wrong!(_) -> ()
         })
 
     syntax.Choices(of) -> {
         all = of.own.change((_, one) -> {
-            inside = match one.holds {
+            inside = one.holds {
                 Some(held) -> shape(at, held)
                 None       -> ""
             }
@@ -148,7 +148,7 @@ shape = (at, type) -> match type.is {
     }
 
     syntax.Mapping(of) -> {
-        fails = match of.fails {
+        fails = of.fails {
             Some(why) -> "?{shape(at, why)}"
             None      -> ""
         }
@@ -199,11 +199,11 @@ rows_shape = of -> {
     all = of.written.fold(labels, (so_far, _, one) ->
         Texts(so_far.put(so_far.len, one))
     )
-    open = match of.open {
+    open = of.open {
         Some(one) -> one
         None      -> ""
     }
-    core = match of.core {
+    core = of.core {
         Some(one) -> one
         None      -> ""
     }
@@ -221,7 +221,7 @@ rows_of = (at, of) -> {
             "{key}:{shape(at, row.type)}"
         }))
 
-        .open = match of.open {
+        .open = of.open {
             Some(type) -> Some(shape(at, type))
             None       -> None
         }
@@ -230,11 +230,11 @@ rows_of = (at, of) -> {
     )
 }
 
-key_shape = key -> match key.it {
+key_shape = key -> key.it {
     syntax.Amount(text) -> text
 
-    syntax.Text(all) -> match all(0) {
-        piece -> match piece {
+    syntax.Text(all) -> all(0) {
+        piece -> piece {
             syntax.Plain(text) -> "\"{text}"
             ...                -> "\""
         }
@@ -245,10 +245,10 @@ key_shape = key -> match key.it {
     ... -> "\""
 }
 
-named_shape = (at, path, inputs) -> match input(at, path) {
+named_shape = (at, path, inputs) -> input(at, path) {
     text -> text
 
-    ? -> match type_of(at, path) {
+    ? -> type_of(at, path) {
         of -> {
             all = shapes(at, inputs).join(",")
             "type {of.file}.{of.name}({all})"
@@ -258,13 +258,13 @@ named_shape = (at, path, inputs) -> match input(at, path) {
     }
 }
 
-input = (at, path) -> match path.file {
-    Some(_) -> ?
-    None    -> at.inputs(path.name.name)?
+input = (at, path) -> path.file {
+    Some -> ?
+    None -> at.inputs(path.name.name)?
 }
 
 type_of = (at, path) ->
-    match program.meaning_of(at.program, at.file, path)? {
+    program.meaning_of(at.program, at.file, path)? {
         program.A_type(of) -> of
         ...                -> ?
     }
@@ -277,7 +277,7 @@ own_label = (at, label) -> {
         .name  = label.name.name
         .shape = shape(at, label.type)
 
-        .default = match label.default {
+        .default = label.default {
             Some(e) -> {
                 whole = from_text(file.number, file.text)
                 whole.slice(e.span.start, e.span.stop)
@@ -292,7 +292,7 @@ own_label = (at, label) -> {
 }
 
 add_label = (at, so_far, span, one) ->
-    match so_far.labels(one.name) {
+    so_far.labels(one.name) {
         ? -> So_far(
             .labels = Ones(so_far.labels.put(one.name, one))
             ...so_far
@@ -307,9 +307,9 @@ add_label = (at, so_far, span, one) ->
                         else ""
                 )
             # A row that is written twice is a mistake already.
-            match what == ""
+            what == ""
                 or (is_own(other) and is_own(one)) {
-                    _ -> ()
+                    -> ()
 
                     ? -> {
                         first = giver_name(at, other.giver)
@@ -325,19 +325,19 @@ add_label = (at, so_far, span, one) ->
         }
     }
 
-is_own = one -> match one.giver {
-    None    -> ()
-    Some(_) -> ?
+is_own = one -> one.giver {
+    None -> ()
+    Some -> ?
 }
 
-giver_name = (at, giver) -> match giver {
+giver_name = (at, giver) -> giver {
     Some(name) -> name
     None       -> at.called
 }
 
 set_core = (so_far, span, text) -> {
-    match so_far.core {
-        Some(_) -> wrong!(
+    so_far.core {
+        Some -> wrong!(
             span
             "a type can only be one other thing, and this would make it two"
             "one sum, one text or one number can stand after `...` in it"
@@ -348,7 +348,7 @@ set_core = (so_far, span, text) -> {
     So_far(.core = Some(text), ...so_far)
 }
 
-set_open = (so_far, span, text) -> match so_far.open {
+set_open = (so_far, span, text) -> so_far.open {
     Some(other) -> {
         if other == text
             then ()
@@ -365,14 +365,14 @@ set_open = (so_far, span, text) -> match so_far.open {
 
 # --- what stands after `...`
 
-take_in = (at, so_far, type, is_new) -> match type.is {
+take_in = (at, so_far, type, is_new) -> type.is {
     syntax.Whole  -> set_core!(so_far, type.span, "Int")
     syntax.Exact  -> set_core!(so_far, type.span, "Number")
     syntax.Words  -> set_core!(so_far, type.span, "String")
     syntax.Octets -> set_core!(so_far, type.span, "Bytes")
 
-    syntax.Named(of) -> match input(at, of.path) {
-        _ -> {
+    syntax.Named(of) -> input(at, of.path) {
+        -> {
             wrong!(
                 type.span
                 "nothing says what rows any type has, so it can't be taken in"
@@ -381,7 +381,7 @@ take_in = (at, so_far, type, is_new) -> match type.is {
             so_far
         }
 
-        ? -> match type_of(at, of.path) {
+        ? -> type_of(at, of.path) {
             found -> take_type!(
                 at
                 so_far
@@ -406,9 +406,9 @@ take_in = (at, so_far, type, is_new) -> match type.is {
 }
 
 take_type = (at, so_far, span, found, given, is_new) ->
-    match found.file == "library/memory"
+    found.file == "library/memory"
         and found.name == "Place" {
-            _ -> {
+            -> {
                 wrong!(
                     span
                     "a place can't be taken in"
@@ -418,11 +418,11 @@ take_type = (at, so_far, span, found, given, is_new) ->
             }
 
             ? -> (
-                match has(
+                has(
                     at.doing
                     "{found.file} {found.name}"
                 ) {
-                    _ -> {
+                    -> {
                         wrong!(
                             span
                             "`{at.called}` would take in everything from itself"
@@ -432,7 +432,7 @@ take_type = (at, so_far, span, found, given, is_new) ->
                     }
 
                     ? ->
-                        match at.program.files(found.file) {
+                        at.program.files(found.file) {
                             file -> {
                                 there =
                                     At(.file = file, ...at)
@@ -458,7 +458,7 @@ take_type = (at, so_far, span, found, given, is_new) ->
         }
 
 put_in = (at, before, span, all, giver) -> {
-    with_core = match all.core {
+    with_core = all.core {
         Some(text) -> set_core!(before, span, text)
         None       -> before
     }
@@ -485,7 +485,7 @@ put_in = (at, before, span, all, giver) -> {
 
         ...labels
     )
-    match all.open {
+    all.open {
         Some(text) -> set_open!(with_rows, span, text)
         None       -> with_rows
     }
@@ -497,7 +497,7 @@ inner = (at, type, of) -> {
     all = of.puts_in.fold!(start, (so_far, _, one) ->
         take_in!(at, so_far, one, _ -> No)
     )
-    match all.taken(0) {
+    all.taken(0) {
         one -> {
             giver = giver_name(at, one.giver)
             wrong!(
@@ -517,11 +517,11 @@ inner = (at, type, of) -> {
 # What a type is made of in the end. `.taken` is what it fills in.
 define = (before, name, given, is_new) -> {
     key = "{before.file.name} {name}"
-    match is_new!(key) {
+    is_new!(key) {
         Yes -> define_it!(before, name, given, is_new)
 
         No ->
-            match define_it!(before, name, given, is_new) {
+            define_it!(before, name, given, is_new) {
                 found          -> found
                 told.Wrong!(_) -> ()
             }
@@ -538,7 +538,7 @@ define_it = (before, name, given, is_new) -> {
         ...before
     )
     holds = declared.holds
-    match holds.is {
+    holds.is {
         syntax.Choices(of) -> {
             in_choices!(at, of)
             So_far(
@@ -558,15 +558,15 @@ define_it = (before, name, given, is_new) -> {
             of.written.each!((_, row) ->
                 in_type!(at, row.type)
             )
-            match of.open {
+            of.open {
                 Some(type) -> in_type!(at, type)
                 None       -> ()
             }
             start = rows_of(at, of)
             taken =
                 of.puts_in.fold!(start, (so_far, _, one) ->
-                    match one.is {
-                        syntax.Choices(_) -> so_far
+                    one.is {
+                        syntax.Choices -> so_far
 
                         ... ->
                             take_in!(
@@ -579,7 +579,7 @@ define_it = (before, name, given, is_new) -> {
                 )
             filled = fill_in!(at, taken, declared.fills)
             of.puts_in.fold!(filled, (so_far, _, one) ->
-                match one.is {
+                one.is {
                     syntax.Choices(new) -> {
                         in_choices!(at, new)
                         set_core!(
@@ -594,7 +594,7 @@ define_it = (before, name, given, is_new) -> {
             )
         }
 
-        syntax.Mapping(_) -> {
+        syntax.Mapping -> {
             in_type!(at, holds)
             So_far(
                 .open = Some(shape(at, holds))
@@ -649,22 +649,22 @@ filled_by = (all, name) -> {
     found.first?
 }
 
-is_filled = (all, name) -> match filled_by(all, name)? {
-    _ -> ()
+is_filled = (all, name) -> filled_by(all, name)? {
+    -> ()
 }
 
 is_own_label = (so_far, name) ->
     is_own(so_far.labels(name)?)?
 
 one_fill = (at, so_far, found, fill) ->
-    match filled_by(found, fill.label) {
+    filled_by(found, fill.label) {
         other -> {
-            match other.giver {
+            other.giver {
                 None -> ()
 
                 Some(before) ->
-                    match same_span(other.span, fill.span) {
-                        _ -> ()
+                    same_span(other.span, fill.span) {
+                        -> ()
 
                         ? -> {
                             giver =
@@ -681,9 +681,9 @@ one_fill = (at, so_far, found, fill) ->
         }
 
         ? -> {
-            match so_far.labels(fill.label) {
-                label -> match is_own(label) {
-                    _ -> {
+            so_far.labels(fill.label) {
+                label -> is_own(label) {
+                    -> {
                         giver = giver_name(at, fill.giver)
                         wrong!(
                             label.span
@@ -706,7 +706,7 @@ same_span = (a, b) ->
 
 name_span = at -> {
     found = at.file.items.fold(None, (so_far, _, item) ->
-        match item.is {
+        item.is {
             syntax.New_type(type) -> if type.name.name == at.called
                 then Some(type.name.span)
                 else so_far
@@ -714,7 +714,7 @@ name_span = at -> {
             ... -> so_far
         }
     )
-    match found {
+    found {
         Some(span) -> span
         None       -> Span(.file = 0, .start = 0, .stop = 0)
     }
@@ -730,20 +730,20 @@ in_types = (at, all) ->
 
 in_choices = (at, of) -> {
     of.puts_in.each!((_, one) -> check_sum!(at, one))
-    of.own.each!((_, one) -> match one.holds {
+    of.own.each!((_, one) -> one.holds {
         Some(type) -> in_type!(at, type)
         None       -> ()
     })
 }
 
-in_type = (at, type) -> match type.is {
+in_type = (at, type) -> type.is {
     syntax.Named(of)       -> in_types!(at, of.inputs)
     syntax.Product(labels) -> in_labels!(at, labels)
 
     syntax.Rows(of) -> {
         in_labels!(at, of.labels)
         of.written.each!((_, row) -> in_type!(at, row.type))
-        match of.open {
+        of.open {
             Some(one) -> in_type!(at, one)
             None      -> ()
         }
@@ -754,7 +754,7 @@ in_type = (at, type) -> match type.is {
             else ()
     }
 
-    syntax.Choices(_) -> wrong!(
+    syntax.Choices -> wrong!(
         type.span
         "new choices only stand right after the name of a type"
         "give them a type of their own, `Name: {{ .. }}`"
@@ -765,7 +765,7 @@ in_type = (at, type) -> match type.is {
     syntax.Mapping(of) -> {
         in_types!(at, of.takes)
         in_type!(at, of.gives)
-        match of.fails {
+        of.fails {
             Some(why) -> in_type!(at, why)
             None      -> ()
         }
@@ -784,13 +784,13 @@ check_sum = (at, type) -> if is_sum(at, type, 20)
         "write a choice that holds it, `Sold(Drink)`"
     )
 
-is_sum = (at, type, steps) -> match type.is {
-    syntax.Choices(_) -> ()
-    syntax.Either(_)  -> ()
+is_sum = (at, type, steps) -> type.is {
+    syntax.Choices -> ()
+    syntax.Either  -> ()
 
     syntax.Named(of) -> if steps == 0
         then ?
-        else match type_of(at, of.path) {
+        else type_of(at, of.path) {
             ? -> ()
 
             found -> {
@@ -829,7 +829,7 @@ export is_used = (name, type) -> {
         found.len == 0?
     }
     holds = type.holds
-    left = match holds.is {
+    left = holds.is {
         syntax.Product(labels) -> syntax.Product(
             labels.pick((_, one) -> is_left(one)?)
         )
@@ -848,10 +848,10 @@ export is_used = (name, type) -> {
 }
 
 names_in = type -> parts(type).fold(
-    match type.is {
-        syntax.Named(of) -> match of.path.file {
-            None    -> Texts((0 = of.path.name.name))
-            Some(_) -> Texts(())
+    type.is {
+        syntax.Named(of) -> of.path.file {
+            None -> Texts((0 = of.path.name.name))
+            Some -> Texts(())
         }
 
         ... -> Texts(())
@@ -869,7 +869,7 @@ add = (all, type) -> Types(all.put(all.len, type))
 add_all = (all, more) ->
     more.fold(all, (so_far, _, one) -> add(so_far, one))
 
-add_maybe = (all, type) -> match type {
+add_maybe = (all, type) -> type {
     Some(one) -> add(all, one)
     None      -> all
 }
@@ -879,7 +879,7 @@ add_labels = (all, labels) ->
         add(so_far, one.type)
     )
 
-parts = type -> match type.is {
+parts = type -> type.is {
     syntax.Named(of)       -> Types(of.inputs)
     syntax.Product(labels) -> add_labels(Types(()), labels)
 
@@ -942,13 +942,13 @@ visit = (at, before, itself, file, name, given) -> {
     if before.ends == No or has(before.seen, key)
         then before
         else (
-            match before.seen.len > 200
+            before.seen.len > 200
                 or (
                     file == itself.file
                         and name == itself.name
                         and not text == itself.inputs
                 ) {
-                    _ -> Visited(.ends = No, ...before)
+                    -> Visited(.ends = No, ...before)
 
                     ? -> {
                         home = at.program.files(file)
@@ -983,11 +983,11 @@ visit = (at, before, itself, file, name, given) -> {
 }
 
 inside = (at, itself, type, before) -> {
-    here = match type.is {
-        syntax.Named(of) -> match input(at, of.path) {
-            _ -> before
+    here = type.is {
+        syntax.Named(of) -> input(at, of.path) {
+            -> before
 
-            ? -> match type_of(at, of.path) {
+            ? -> type_of(at, of.path) {
                 found -> visit(
                     at
                     before

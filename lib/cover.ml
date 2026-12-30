@@ -49,11 +49,13 @@ let written_rows c t =
 let record_of c t =
   match base c t with Record labels | Mixed { labels = _ :: _ as labels; _ } -> Some labels | _ -> None
 
-(** The type in front of a pattern such as [Drink(.size = Small, ...)], and what stands in its brackets. *)
+(** The type in front of a pattern such as [Drink(.size -> Small, ...)], and what stands in its brackets. *)
 let of_type c (p : pattern) =
   match p.takes with
-  | Choice_is (path, Some inside) -> (
-      match Program.find c.program path with Some (Type found) -> Some (found.is.id, inside) | _ -> None)
+  | Choice_is (path, inside) -> (
+      match Program.find c.program path with
+      | Some (Type found) -> Some (found.is.id, Option.value inside ~default:{ p with takes = Any })
+      | _ -> None)
   | _ -> None
 
 (** [Card(n)] asks an [Order] only which payment it is, so for that it means [(...Card(n), ...)]. *)
@@ -287,9 +289,8 @@ let show_kind c kind held =
       in
       let name = choice.name.name in
       match held with
-      | [] -> Printf.sprintf "`%s`" name
-      | [ "_" ] -> Printf.sprintf "`%s(_)`" name
-      | held -> Printf.sprintf "`%s(_)` with %s in it" name (String.concat " and " held))
+      | [] | [ "_" ] -> Printf.sprintf "`%s`" name
+      | held -> Printf.sprintf "`%s` with %s in it" name (String.concat " and " held))
   | Length { count = 0; _ }, _ -> "an empty map"
   | Length { count = 1; more = false; others }, _ -> if others then "a map with another key" else "a map with 1 key"
   | Length { count; more; others }, _ ->
@@ -420,6 +421,26 @@ and from_first slots others =
     | _ -> 1
   in
   if others = None_left && List.for_all is_written slots then Some (List.map slot (List.sort in_order slots)) else None
+
+(** Keep the whole value in scope. Coverage already distinguishes nominal types, choice numbers and literals.
+    A pattern on the core of a product must leave the enclosing product intact. *)
+let narrow c (p : pattern) t =
+  let one kind =
+    if is_open kind.part then Some kind.part
+    else
+      match inside c (Some p) kind with
+      | None -> None
+      | Some _ -> (
+          match (kind.test, kind.part) with
+          | Choice_number number, Named (id, inputs) when Program.choices_of (type_named c id).is.definition <> [] ->
+              Some (Some_of (id, inputs, [ number ]))
+          | Written_out _, (Number | Some_number | Int | Text) ->
+              Some (Option.fold (literal c (Some p)) ~none:kind.part ~some:(fun value -> Literal value))
+          | _ -> Some kind.part)
+  in
+  match p.takes with
+  | Any | Named_as _ | Map_is _ -> t
+  | Choice_is _ | Is_number _ | Is_text _ -> join c (List.filter_map one (kinds c [ Some p ] t))
 
 let left c lines t =
   let is_left t = missing c lines [ t ] <> None in

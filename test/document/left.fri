@@ -6,27 +6,27 @@ order = n -> {
     if n > 2 then Closed? else n
 }
 
-one = n -> match order(n) { SoldOut(_)? -> 0 }?
+one = n -> order(n) { SoldOut? -> 0 }?
 
 two = n -> {
-    x = match order(n) {
+    x = order(n) {
         x           -> x + 1
         SoldOut(k)? -> k.len
     }?
     x * 2
 }
 
-three = n -> (match order(n) { SoldOut(_)? -> 0 }) or 7
+three = n -> (order(n) { SoldOut? -> 0 }) or 7
 
-four = n -> (match order(n) { SoldOut(_)? -> 0 }) or ?
+four = n -> (order(n) { SoldOut? -> 0 }) or ?
 
-five = n -> match order(n) {
-    x           -> match order(x) { Late(_)? -> 1 }?
-    SoldOut(_)? -> ?
-    Closed?     -> Closed?
-    ?           -> 0
+five = n -> order(n) {
+    x        -> order(x) { Late? -> 1 }?
+    SoldOut? -> ?
+    Closed?  -> Closed?
+    ?        -> 0
 }
 
 six = n -> if n > 1
-    then match order(n) { Closed? -> 1 }?
+    then order(n) { Closed? -> 1 }?
     else 2

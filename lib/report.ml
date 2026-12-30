@@ -181,7 +181,7 @@ let starts c roots =
               Some
                 (Diagnostic.make place
                    (Printf.sprintf "nothing answers `%s!`" shown)
-                   ~help:"answer it with an arm in a `match`")
+                   ~help:"answer it with an effect arm")
           | _ -> None
         in
         let shown = Show.show_fails c (Show.letters ()) outcome.fails in

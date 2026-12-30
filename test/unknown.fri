@@ -30,7 +30,7 @@ call = shelf -> shelf.low
 
 small = word -> word.len < 5?
 
-apply = (items, start, step) -> match items.take {
+apply = (items, start, step) -> items.take {
     row -> apply(row.rest, step(start, row.value), step)
     ?   -> start
 }
@@ -40,7 +40,7 @@ joined = (shelf, other) -> (...shelf, ...other)
 # a written map has only its own keys
 prices = ("tea" = 20, "pie" = 30.5)
 
-cost = drink -> match drink {
+cost = drink -> drink {
     "tea" -> 20
     "pie" -> 30
 }
@@ -49,7 +49,7 @@ ask = name -> cost(name)
 
 known = name -> prices(name)
 
-other = name -> match name {
+other = name -> name {
     "tea" -> 20
     ...   -> "no {name}"?
 }
@@ -61,14 +61,14 @@ bill = order -> {
     costs.sum
 }
 
-answered = ask -> match file.Read!(ask("tea")) {
+answered = ask -> file.Read!(ask("tea")) {
     text -> "{text}"
     why? -> why
 }
 
 part = n -> Ask!("{n}") + 1
 
-whole = n -> match part!(n) {
+whole = n -> part!(n) {
     answer     -> answer
     Ask!(name) -> name.len
 }

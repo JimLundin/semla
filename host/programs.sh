@@ -15,7 +15,7 @@ run() {
 }
 work=$(mktemp -d)
 cp test/wasm/*.fri examples/priced.fri examples/*.txt "$work"
-for name in calc lits main ors points sides solve sticks stock tasks words; do
+for name in calc lits main narrowing ors points sides solve sticks stock tasks words; do
   cp "test/programs/$name.fri" "$work"
 done
 for name in any_loud any_nested any_pick cell change close func load loud queue ranked remember same sell shape total \

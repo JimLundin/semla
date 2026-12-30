@@ -64,7 +64,7 @@ let answered c place fails =
   if not (Reasons.is_empty left) then
     fault c place
       (fun show -> "nothing takes care of " ^ show (Fails left))
-      ~help:"pass it on with a `?` after it, give another value with `or`, or take care of it in a `match`"
+      ~help:"pass it on with a `?` after it, give another value with `or`, or handle it with a failure arm"
 
 (** Something takes care of all these failures, whatever the reason. *)
 let caught c fails = Reasons.iter (function Open (Some u) -> Hashtbl.replace c.can_fail u () | _ -> ()) fails
@@ -302,6 +302,63 @@ let new_work () =
     seen = Hashtbl.create 64;
     reasons = Hashtbl.create 4;
   }
+
+(** Dots cannot occur in a local name. A path in this environment records a refinement, never a runtime
+    binding. A computed label or a call may give another answer on its next evaluation. *)
+let rec local_path (e : expr) =
+  match e.it with
+  | Name name -> Some name
+  | Access (parent, name) -> Option.map (fun path -> path ^ "." ^ name.name) (local_path parent)
+  | _ -> None
+
+let root_name path = match String.index_opt path '.' with Some at -> String.sub path 0 at | None -> path
+
+let refined (env : Patterns.env) e t =
+  match Option.bind (local_path e) (fun path -> Names.find_opt path env) with Some slot -> slot.ty | None -> t
+
+let stored c t name =
+  let all = parts c t in
+  (* An open parameter can stand for a product here. Calls with concrete inputs
+     check the path again, including whether the label is computed. *)
+  let field = function
+    | Unknown u -> Some (step_from (Field (u, name)))
+    | part -> Option.bind (Cover.record_of c part) (List.assoc_opt name)
+  in
+  let found = List.filter_map field all in
+  if found <> [] && List.compare_lengths all found = 0 then Some (join c found) else None
+
+let rec subject c (env : Patterns.env) (e : expr) =
+  match e.it with
+  | Name name -> Option.map (fun slot -> (name, slot)) (Names.find_opt name env)
+  | Access (parent, name) ->
+      Option.bind (subject c env parent) (fun (path, slot) ->
+          Option.map
+            (fun t -> (path ^ "." ^ name.name, { ty = refined env e t; sent = false }))
+            (stored c slot.ty name.name))
+  | _ -> None
+
+(** Only follow the product's own fields. A choice's payload has its own scope. *)
+let rec refine_pattern c (env : Patterns.env) path t (p : pattern) =
+  let ty = Cover.narrow c p t in
+  let sent = match Names.find_opt path env with Some slot -> slot.sent | None -> false in
+  let env = Names.add path { ty; sent } env in
+  let fields (p : pattern) = match p.takes with Map_is { slots; _ } -> slots | _ -> [] in
+  let slots =
+    match p.takes with
+    | Choice_is (name, Some inside) -> (
+        match (Program.find c.program name, settled c ty) with
+        | Some (Type { is = { id; _ }; _ }), Named (whole, _) when id = whole -> fields inside
+        | _ -> [])
+    | _ -> fields p
+  in
+  let one env = function
+    | At_field name, inside when name.name <> core && not (takes_all inside) -> (
+        match stored c ty name.name with
+        | None -> env
+        | Some held -> refine_pattern c env (path ^ "." ^ name.name) held inside)
+    | _ -> env
+  in
+  List.fold_left one env slots
 
 (** Works out a function for these types, or a value. *)
 let rec work_out c code_ takes =
@@ -760,6 +817,7 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       | Some _ -> good (name_ c env e name.name)
       | None ->
           let t, fails = label c e value (sure c env value) name in
+          let t = refined env e t in
           if has_function c t then
             fault_ c name.at "`%s` is a function, so it can't stand alone" name.name ~help:(handed_on c value name t);
           hint c e.place t ~fails;
@@ -850,7 +908,7 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       let title = if is_whole && Hashtbl.mem c.owners own.value.id then own.title else "this function" in
       Hashtbl.replace c.codes e.id { value = e; title; home = own.home };
       let used = Must.find c.program.used e.id ~why:"every function has its names" in
-      let around = Names.filter (fun name _ -> Program.Name_set.mem name used) env in
+      let around = Names.filter (fun name _ -> Program.Name_set.mem (root_name name) used) env in
       let around = List.map (fun (name, slot) -> (name, { slot with ty = keep c slot.ty })) (Names.bindings around) in
       let f = { id = e.id; around } in
       (frame c).work.made <- f :: (frame c).work.made;
@@ -1507,6 +1565,7 @@ and call c env (e : expr) (f : expr) marked args =
         match (meaning, f.it) with
         | None, Access (value, name) ->
             let t, fails = label c f value (sure c env value) name in
+            let t = refined env f t in
             answered c f.place fails;
             Hashtbl.replace (frame c).work.seen f.id t;
             t
@@ -1670,15 +1729,14 @@ and match_ c env (ask : expr) (answers : arm list) failures effects =
         needless c first.at
           (t = Never && not (Reasons.is_empty fails))
           "this always fails, so the arms for an answer are never used";
-        (* A function that takes its input apart in a `match` only takes what this has arms for. *)
-        let is_input =
-          match ask.it with
-          | Name name ->
-              Option.fold (Names.find_opt name env) ~none:false ~some:(fun (slot : slot) -> slot.sent)
-              && not (List.mem_assoc name (frame c).key.code.around || name = "this")
-          | _ -> false
+        (* Missing cases on a parameter restrict the calls the function accepts. *)
+        let subject, is_input =
+          match subject c env ask with
+          | Some (name, slot) ->
+              (Some name, slot.sent && not (List.mem_assoc name (frame c).key.code.around || name = "this"))
+          | None -> (None, false)
         in
-        arms c ask.place answers env [ t ] ~is_input
+        arms c ask.place answers env [ t ] ?subject ~is_input
   in
   if failures <> [] then Hashtbl.replace (frame c).work.reasons ask.id (reason_type c fails);
   let other, more = otherwise c env ask.place fails failures in
@@ -1812,7 +1870,7 @@ and steps c env = function
 
 (** Works out arms for the values that come in. For a [whole] function, a failure in the last line of an arm has
     nothing left to take care of it. *)
-and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) env types =
+and arms c place all ?subject ?(is_failure = false) ?(whole = false) ?(is_input = whole) env types =
   let lines_of (arm : arm) : Cover.line list =
     if arm.choices = [] then [ List.map (fun _ -> None) types ] else List.map (List.map Option.some) arm.choices
   in
@@ -1846,7 +1904,18 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
   in
   covered c place ~is_failure ~is_input with_lines ordinary (List.mapi learn types);
   let one (arm : arm) =
+    let refine env types patterns =
+      match (subject, types) with
+      | Some name, [ t ] -> (
+          match patterns with
+          | [ p ] -> refine_pattern c env name t p
+          | _ ->
+              let sent = match Names.find_opt name env with Some (slot : slot) -> slot.sent | None -> false in
+              Names.add name { ty = t; sent } env)
+      | _ -> env
+    in
     let bind_all types patterns =
+      let env = refine env types patterns in
       let one (env, fits) (pattern, t) =
         let env, fits' = Patterns.bind c env pattern t ~sent:whole in
         (env, fits && fits')
@@ -1855,17 +1924,23 @@ and arms c place all ?(is_failure = false) ?(whole = false) ?(is_input = whole) 
       if fits then Some env else None
     in
     let together (a : Patterns.env) b =
-      Names.union
-        (fun _ (a : slot) (b : slot) -> Some { a with ty = (if a.ty = b.ty then a.ty else join c [ a.ty; b.ty ]) })
+      (* A fact must hold on every path to a shared body. *)
+      Names.merge
+        (fun _ left right ->
+          match (left, right) with
+          | Some (a : slot), Some (b : slot) ->
+              Some { a with ty = (if a.ty = b.ty then a.ty else join c [ a.ty; b.ty ]) }
+          | _ -> None)
         a b
     in
     let bound =
       match (arm.choices, types) with
-      | [], _ -> [ env ]
-      | choices, [ t ] when arm.is_rest -> (
+      | choices, [ t ] when arm.is_rest && (choices <> [] || subject <> None) -> (
           match Cover.left c (Lazy.force ordinary) t with
+          | left when choices = [] -> [ refine env [ left ] [] ]
           | Never -> []
           | left -> List.filter_map (bind_all [ left ]) choices)
+      | [], _ -> [ env ]
       | choices, _ -> List.filter_map (bind_all types) choices
     in
     (* For failures and remainders, {!covered} knows which choices are left. *)
@@ -1894,12 +1969,17 @@ and covered c place ~is_failure ~is_input all ordinary types =
   | None -> ());
   if not (List.exists (has_any c) types) then
     let one before ((arm : arm), own) =
-      let overlap line = List.exists (fun other -> Cover.both_take c other line types) before in
+      let rec overlap seen = function
+        | [] -> false
+        | line :: rest ->
+            List.exists (fun other -> Cover.both_take c other line types) seen || overlap (line :: seen) rest
+      in
       let takes_some line = Cover.both_take c line line types in
       if is_failure then
         needless c arm.at (own <> [] && not (List.exists takes_some own)) "nothing that comes here fits this arm";
       if not arm.is_rest then (
-        if List.exists overlap own then fault_ c arm.at "this arm takes a value that another arm takes too";
+        if overlap [] own then fault_ c arm.at "two alternatives in this arm take the same value"
+        else if overlap before own then fault_ c arm.at "this arm takes a value that another arm takes too";
         before @ own)
       else
         let others = Lazy.force ordinary in

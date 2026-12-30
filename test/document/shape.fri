@@ -3,13 +3,13 @@ from terminal import Print!
 Shape: (
     ...{ Circle(Number), Square(Number), Dot }
 
-    .describe = match this {
+    .describe = this {
         Circle(width) -> "a circle, {width} wide"
         Square(width) -> "a square, {width} wide"
         Dot           -> "a dot"
     }
 
-    .grow = n -> match this {
+    .grow = n -> this {
         Circle(width) -> Circle(width * n)
         Square(width) -> Square(width * n)
         Dot           -> Dot

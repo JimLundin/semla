@@ -8,12 +8,12 @@ Cell: (
         Nought
     }
 
-    .other = match this {
+    .other = this {
         Cross -> Nought
         ...   -> Cross
     }
 
-    .sign = match this {
+    .sign = this {
         Free   -> "."
         Cross  -> "x"
         Nought -> "o"
@@ -45,7 +45,7 @@ Board: (
         winners = marks
             .pick((_, item) -> full(item)?)
             .change((_, row) -> row(0) or Free)
-        match winners.first {
+        winners.first {
             winner -> Won(winner)
 
             ? -> if .free.len == 0
@@ -54,7 +54,7 @@ Board: (
         }
     }
 
-    .score = player -> match .outcome {
+    .score = player -> .outcome {
         Won(winner) -> if winner == player then 1 else -1
         Draw        -> 0
 
@@ -95,7 +95,7 @@ Board: (
     }
 
     # every way the other player can answer; counts how the games ended for the computer
-    .tally = (computer, turn) -> match .outcome {
+    .tally = (computer, turn) -> .outcome {
         Won(winner) -> {
             won = if winner == computer then 1 else 0
             (
@@ -141,7 +141,7 @@ Board: (
             })
     }
 
-    .play = turn -> match .outcome {
+    .play = turn -> .outcome {
         Going -> {
             choice = .best(turn)
             next = .place(choice.spot, turn)
@@ -163,9 +163,9 @@ full = row -> {
     )?
 }
 
-line_end = spot -> match spot {
-    2 | 5 -> "/"
-    ...   -> ""
+line_end = spot -> spot {
+    { 2, 5 } -> "/"
+    ...      -> ""
 }
 
 add = (a, b) -> (

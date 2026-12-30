@@ -69,8 +69,8 @@ State: (
         )
     }
 
-    .handle = request -> match request.path.split("/") {
-        (0 = "", 1 = "notes") -> match request.verb {
+    .handle = request -> request.path.split("/") {
+        (0 = "", 1 = "notes") -> request.verb {
             "GET"  -> .all
             "POST" -> .add(request.body)?
             ...    -> NotAllowed(request.verb)?
@@ -78,7 +78,7 @@ State: (
 
         (0 = "", 1 = "notes", 2 = written) -> {
             id = read_id(written)?
-            match request.verb {
+            request.verb {
                 "GET" -> .show(id)?
 
                 "PUT" -> .change(
@@ -97,7 +97,7 @@ State: (
     .save = () -> {
         lines =
             .notes.change((id, text) -> "{id} {text}")
-        match Write!(
+        Write!(
             "notes.txt"
             lines.join("\n")
         ) {
@@ -109,7 +109,7 @@ State: (
     # answers one request after another and never ends
     .serve = () -> {
         request = Next!(8080)
-        reply = match .handle(request) {
+        reply = .handle(request) {
             problem? -> (
                 .state  = this
                 .status = problem.status
@@ -138,15 +138,15 @@ Problem: (
         NotAllowed(String)
     }
 
-    .status = match this {
-        Missing(_)    -> 404
-        NoPage        -> 404
-        BadId(_)      -> 400
-        Empty         -> 400
-        NotAllowed(_) -> 405
+    .status = this {
+        Missing    -> 404
+        NoPage     -> 404
+        BadId      -> 400
+        Empty      -> 400
+        NotAllowed -> 405
     }
 
-    .explain = match this {
+    .explain = this {
         Missing(id)      -> "there is no note {id}"
         NoPage           -> "there is no such page"
         NotAllowed(verb) -> "{verb} doesn't work here"

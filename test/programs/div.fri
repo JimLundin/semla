@@ -1,6 +1,6 @@
 from terminal import Print!
 
-gcd = (a, b) -> match a % b {
+gcd = (a, b) -> a % b {
     rest -> gcd(b, rest)
     ?    -> a
 }

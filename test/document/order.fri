@@ -7,7 +7,7 @@ Order: (
     .number -> Int
     .total  -> Number
 
-    .label = match this {
+    .label = this {
         Cash         -> "{.number}: cash"
         Card(last)   -> "{.number}: card {last}"
         Swish(phone) -> "{.number}: swish {phone}"
@@ -15,15 +15,15 @@ Order: (
 )
 
 # asks for a payment, and nothing more
-fee = payment -> match payment {
-    Cash     -> 0
-    Card(_)  -> 1.5
-    Swish(_) -> 2
+fee = payment -> payment {
+    Cash  -> 0
+    Card  -> 1.5
+    Swish -> 2
 }
 
 Receipt: (.paid -> Payment)
 
-free = order -> match order {
+free = order -> order {
     (...Cash, .number = n, ...) -> "{n} is free"
     ...                         -> "a fee"
 }

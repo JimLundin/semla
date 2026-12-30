@@ -53,7 +53,7 @@ export graph = (all, file, name) -> {
 
 read = (all, index, found) -> {
     at = found.len
-    match Load!(index).order(at) {
+    Load!(index).order(at) {
         ? -> found
 
         where -> {
@@ -77,7 +77,7 @@ read = (all, index, found) -> {
 reference = (index, of) -> {
     where = Location(.file = of.file, .name = of.name)
     before = Load!(index)
-    match before.numbers(key(where)) {
+    before.numbers(key(where)) {
         at -> Reference(at)
 
         ? -> {
@@ -102,7 +102,7 @@ Scope: (
 )
 
 bind = (scope, pattern) -> {
-    locals = match pattern.takes {
+    locals = pattern.takes {
         syntax.Any -> scope.locals
 
         syntax.Named_as(one) ->
@@ -119,7 +119,7 @@ bind = (scope, pattern) -> {
 
 # A local can hide an import. A label needs type information
 # to resolve, so don't guess what it refers to.
-qualified = (scope, of) -> match of.value.it {
+qualified = (scope, of) -> of.value.it {
     syntax.Variable(name) -> {
         if program.has(scope.locals, name) then ?
         path = syntax.Path(
@@ -136,20 +136,20 @@ qualified = (scope, of) -> match of.value.it {
     ... -> ?
 }
 
-target = (scope, meaning) -> match meaning {
+target = (scope, meaning) -> meaning {
     program.A_value(of) -> reference!(scope.index, of)
     ...                 -> unsupported("this reference")?
 }
 
-term = (scope, e) -> match e.it {
+term = (scope, e) -> e.it {
     syntax.Amount(n) -> Amount(n)
 
     syntax.Text(words) -> {
         text = words.fold("", (before, _, piece) ->
-            match piece {
+            piece {
                 syntax.Plain(one) -> "{before}{one}"
 
-                syntax.Hole(_) ->
+                syntax.Hole ->
                     unsupported("interpolation")?
             }
         )?
@@ -160,16 +160,16 @@ term = (scope, e) -> match e.it {
         then Nothing
         else unsupported("a record")?
 
-    syntax.Variable(name) -> match scope.locals(name) {
+    syntax.Variable(name) -> scope.locals(name) {
         at -> Local(at)
 
-        ? -> match scope.file.names(name) {
+        ? -> scope.file.names(name) {
             found -> target!(scope, found)?
             ?     -> unsupported("a built-in")?
         }
     }
 
-    syntax.Access(of) -> match qualified(scope, of) {
+    syntax.Access(of) -> qualified(scope, of) {
         found -> target!(scope, found)?
         ?     -> unsupported("a label")?
     }
@@ -186,7 +186,7 @@ term = (scope, e) -> match e.it {
 
     syntax.Block(steps) -> block!(scope, steps, 0)?
 
-    syntax.Call(call) -> match call.reaches {
+    syntax.Call(call) -> call.reaches {
         No -> {
             f = term!(scope, call.f)?
             args = call.args.change!((_, one) ->
@@ -212,7 +212,7 @@ term = (scope, e) -> match e.it {
         .right = term!(scope, of.right)?
     )
 
-    syntax.If(of) -> match of.no {
+    syntax.If(of) -> of.no {
         Some(no) -> If(
             .test = term!(scope, of.test)?
             .yes  = term!(scope, of.yes)?
@@ -225,7 +225,7 @@ term = (scope, e) -> match e.it {
     ... -> unsupported("this expression")?
 }
 
-block = (scope, steps, at) -> match steps(at) {
+block = (scope, steps, at) -> steps(at) {
     syntax.Let(one) -> {
         value = term!(scope, one.value)?
         inside = bind(scope, one.pattern)?

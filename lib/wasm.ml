@@ -76,6 +76,7 @@ type instruction =
   | Try of { gives : type_ list; catch : tag; goes_to : target; body : instruction list }
   | Break of target
   | Break_if of target
+  | Branch_table of target list * target
   | Throw of tag
   | Return
   | Call of string
@@ -121,7 +122,7 @@ type feature = Garbage_collection | Tail_calls | Exceptions | Stack_switching | 
 
 let rec ends all =
   match List.rev all with
-  | (Break _ | Throw _ | Return | Unreachable | Call_last _ | Call_value_last _) :: _ -> true
+  | (Break _ | Branch_table _ | Throw _ | Return | Unreachable | Call_last _ | Call_value_last _) :: _ -> true
   | If (_, a, b) :: _ -> ends a && ends b
   | _ -> false
 
@@ -264,6 +265,7 @@ and instruction w around one =
       "\x1f" ^ block gives ^ many [ "\x00" ^ tag catch ^ label goes_to ] ^ code w (0 :: around) body ^ "\x0b"
   | Break l -> "\x0c" ^ label l
   | Break_if l -> "\x0d" ^ label l
+  | Branch_table (cases, absent) -> "\x0e" ^ many (List.map label cases) ^ label absent
   | Return -> "\x0f"
   | Throw t -> "\x08" ^ tag t
   | Call name -> "\x10" ^ call name

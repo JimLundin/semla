@@ -78,7 +78,13 @@ export link = checked -> {
     )
     second = needs(first, Helper("bytes.len"))
     asked_for = find(needs(second, Helper("bytes.at")), 0)
-    found = with_performing(asked_for, main)
+    ready_to_run = with_performing(asked_for, main)
+    projections =
+        ready_to_run.order.pick((_, symbol) -> symbol {
+            pieces.Without -> ()
+            ...            -> ?
+        })
+    found = with_remainders(ready_to_run, projections)
     # Only now it is known which layouts there are.
     whole = found.order.fold(found, (so_far, _, symbol) ->
         finished(so_far, symbol)
@@ -89,7 +95,7 @@ export link = checked -> {
 # What the world outside does, as far as an arm in the program
 # answers that too.
 performed = state ->
-    state.outside.pick((symbol, _) -> match symbol {
+    state.outside.pick((symbol, _) -> symbol {
         pieces.Outside(of) ->
             has(state.tags, tag_key(of.file, of.name))?
 
@@ -99,7 +105,7 @@ performed = state ->
 with_performing = (state, main) -> {
     all = performed(state)
     with_all = all.fold(state, (so_far, symbol, _) ->
-        match symbol {
+        symbol {
             pieces.Outside(of) ->
                 needs(so_far, pieces.Performs(
                     .file = of.file
@@ -120,9 +126,9 @@ with_performing = (state, main) -> {
 # `main` as something that waits, with the world outside around it.
 runs = (state, all, main) -> {
     symbol = pieces.Runs(main)
-    asked_for = all.fold((), (so_far, one, _) -> match one {
+    asked_for = all.fold((), (so_far, one, _) -> one {
         pieces.Outside(of) ->
-            match emit.signature_in(state.program, of) {
+            emit.signature_in(state.program, of) {
                 found -> pieces.add(
                     so_far
                     emit.by_world(one, of, found)
@@ -145,7 +151,7 @@ runs = (state, all, main) -> {
 
 types_made = all -> all.files.fold((), (found, file, one) ->
     one.types.fold(found, (more, name, _) ->
-        match program.made_of(
+        program.made_of(
             all
             (.file = file, .name = name)
         ) {
@@ -165,7 +171,7 @@ export choice_key = (file, type, name) ->
 
 numbered_choices = all ->
     all.order.fold((), (found, _, name) ->
-        match all.files(name) {
+        all.files(name) {
             file ->
                 file.types.fold(
                     found
@@ -188,9 +194,9 @@ numbered_choices = all ->
         }
     )
 
-needs = (state, symbol) -> match symbol {
-    pieces.Outside(_) -> match state.outside(symbol) {
-        _ -> state
+needs = (state, symbol) -> symbol {
+    pieces.Outside -> state.outside(symbol) {
+        -> state
 
         ? -> State(
             .outside =
@@ -200,8 +206,8 @@ needs = (state, symbol) -> match symbol {
         )
     }
 
-    ... -> match state.numbers(symbol) {
-        _ -> state
+    ... -> state.numbers(symbol) {
+        -> state
 
         ? -> State(
             .order =
@@ -215,11 +221,11 @@ needs = (state, symbol) -> match symbol {
     }
 }
 
-find = (state, at) -> match state.order(at) {
+find = (state, at) -> state.order(at) {
     ? -> state
 
     symbol -> {
-        func = match state.funcs(symbol) {
+        func = state.funcs(symbol) {
             func_there -> func_there
             ?          -> make(state.program, symbol)
         }
@@ -231,10 +237,11 @@ find = (state, at) -> match state.order(at) {
     }
 }
 
-noted = (state, code) -> match code {
-    All(parts) -> parts.fold(state, (so_far, _, part) ->
-        noted(so_far, part)
-    )
+noted = (state, code) -> code {
+    { All(parts), pieces.By_tag(parts) } ->
+        parts.fold(state, (so_far, _, part) ->
+            noted(so_far, part)
+        )
 
     pieces.Function_at(symbol) -> needs(state, symbol)
 
@@ -249,8 +256,8 @@ noted = (state, code) -> match code {
         func.name
     )
 
-    pieces.Layout_at(of) -> match state.layouts(of.is) {
-        _ -> state
+    pieces.Layout_at(of) -> state.layouts(of.is) {
+        -> state
 
         ? -> State(
             .layouts = state.layouts.put(of.is, Laid_out(
@@ -264,8 +271,8 @@ noted = (state, code) -> match code {
         )
     }
 
-    pieces.Text_at(words) -> match state.texts(words) {
-        _ -> state
+    pieces.Text_at(words) -> state.texts(words) {
+        -> state
 
         ? -> State(
             .texts = state.texts.put(words, state.texts.len)
@@ -274,8 +281,8 @@ noted = (state, code) -> match code {
     }
 
     pieces.Global_at(symbol) ->
-        match state.globals(symbol) {
-            _ -> state
+        state.globals(symbol) {
+            -> state
 
             ? -> State(
                 .globals =
@@ -290,8 +297,8 @@ noted = (state, code) -> match code {
 
     pieces.Tag_at(of) -> {
         key = tag_key(of.file, of.name)
-        match state.tags(key) {
-            _ -> state
+        state.tags(key) {
+            -> state
 
             ? -> State(
                 .tags = state.tags.put(key, Tagged(
@@ -321,10 +328,10 @@ as_value = (state, symbol) -> State(
 
 # --- one function
 
-make = (all, symbol) -> match symbol {
+make = (all, symbol) -> symbol {
     pieces.Top(of) ->
-        match value_at(all, of.file, of.name) {
-            found -> match found.value.it {
+        value_at(all, of.file, of.name) {
+            found -> found.value.it {
                 syntax.Function(f) ->
                     emit.function(
                         all
@@ -346,7 +353,7 @@ make = (all, symbol) -> match symbol {
         }
 
     pieces.Wrapped(of) -> {
-        count = match value_at(all, of.file, of.name) {
+        count = value_at(all, of.file, of.name) {
             found -> inputs(found.value)
             ?     -> 0
         }
@@ -359,8 +366,8 @@ make = (all, symbol) -> match symbol {
         ))
     }
 
-    pieces.Fill_of(of) -> match fill_at(all, of) {
-        found -> match found.value.it {
+    pieces.Fill_of(of) -> fill_at(all, of) {
+        found -> found.value.it {
             syntax.Function(f) ->
                 emit.function(
                     all
@@ -376,9 +383,9 @@ make = (all, symbol) -> match symbol {
         ? -> nowhere(symbol)
     }
 
-    pieces.Method_of(of) -> match fill_at(all, of) {
-        found -> match found.value.it {
-            syntax.Function(f) -> match f.body.it {
+    pieces.Method_of(of) -> fill_at(all, of) {
+        found -> found.value.it {
+            syntax.Function(f) -> f.body.it {
                 syntax.Function(inner) -> emit.function(
                     all
                     found.file
@@ -414,6 +421,12 @@ make = (all, symbol) -> match symbol {
             pieces.call(pieces.Apply(of.count))
         ))
 
+    pieces.Without -> pieces.func(
+        symbol
+        1
+        pieces.wasm("get 0 call layout")
+    )
+
     pieces.Apply(count) -> apply(symbol, count)
 
     Helper(name) -> if name == "order"
@@ -424,7 +437,7 @@ make = (all, symbol) -> match symbol {
         else helpers.helper(name)
 
     pieces.Performs(of) ->
-        match emit.signature_in(all, of) {
+        emit.signature_in(all, of) {
             found -> emit.performs(symbol, of, found)
             ?     -> nowhere(symbol)
         }
@@ -438,7 +451,7 @@ mentions = (symbol, all) -> pieces.func(symbol, 0, All(
     all.change((_, one) -> one.code)
 ))
 
-inputs = e -> match e.it {
+inputs = e -> e.it {
     syntax.Function(f) -> f.takes.len
     ...                -> 0
 }
@@ -502,7 +515,7 @@ fills_in = (found, file, type, declared, label, count) -> {
     all = declared.fills.pick((_, one) ->
         one.name.name == label?
     )
-    match all.first {
+    all.first {
         fill -> pieces.add(found, Filled(
             .file  = file
             .type  = type
@@ -522,8 +535,8 @@ fills_in = (found, file, type, declared, label, count) -> {
 }
 
 # with how many values what a fill gives can be called
-inner_inputs = value -> match value.it {
-    syntax.Function(f) -> match f.body.it {
+inner_inputs = value -> value.it {
+    syntax.Function(f) -> f.body.it {
         syntax.Function(inner) -> inner.takes.len
         ...                    -> 0 - 1
     }
@@ -574,7 +587,7 @@ built_in = (
     "String" = "texts"
 )
 
-built = (all, found, type, name, count) -> match value_at(
+built = (all, found, type, name, count) -> value_at(
     all
     "library/runtime"
     name
@@ -599,7 +612,7 @@ larger = (a, b) -> if a > b then a else b
 
 # The numbers that `which` gives for the values of a type.
 numbers_of = (state, of) -> if of.file.contains("library/")
-    then match of.type {
+    then of.type {
         "Map"    -> (0 = 0, 1 = 1)
         "String" -> (0 = 0 - 1)
         "Number" -> (0 = 0 - 2)
@@ -623,8 +636,8 @@ fills_from = (made, of) -> {
 }
 
 with_numbers = (state, all, type) ->
-    match type.made.is_choice {
-        No -> match state.layouts(Of_type(
+    type.made.is_choice {
+        No -> state.layouts(Of_type(
             .file = type.file
             .name = type.name
         )) {
@@ -633,7 +646,7 @@ with_numbers = (state, all, type) ->
         }
 
         Yes -> {
-            match declared_at(state.program, type) {
+            declared_at(state.program, type) {
                 type_there ->
                     choices_of(type_there.holds).fold(
                         all
@@ -667,7 +680,7 @@ Places: (Place -> Numbers ?)
 
 places = (state, label) ->
     state.layouts.fold(Places(()), (all, _, layout) ->
-        match place_in(layout.labels, label) {
+        place_in(layout.labels, label) {
             at -> {
                 place =
                     Place(
@@ -810,10 +823,88 @@ changed = (symbol, count, layout, labels) -> {
     ))
 }
 
+# A remainder may itself be taken apart. Each projection removes
+# at least one field, so the set of layouts eventually closes.
+with_remainders = (state, projections) -> {
+    next = projections.fold(state, (before, _, symbol) ->
+        symbol {
+            pieces.Without(names) -> {
+                func = project(before, symbol, names)
+                noted(
+                    State(
+                        .funcs =
+                            before.funcs.put(symbol, func)
+
+                        ...before
+                    )
+                    func.code
+                )
+            }
+
+            ... -> before
+        }
+    )
+    if next.layouts.len == state.layouts.len
+        then next
+        else with_remainders(next, projections)
+}
+
+project = (state, symbol, names) -> {
+    cases = state.layouts.fold((), (all, _, layout) -> {
+        remaining = layout.labels.pick((_, label) ->
+            not "{names} ".contains(" {label} ")?
+        )
+        removed = layout.labels.fold(
+            ""
+            (so_far, at, label) -> if has(remaining, at)
+                then so_far
+                else "{so_far} {label}"
+        )
+        if removed == names
+            then pieces.add(all, Case(
+                .numbers = (0 = layout.number)
+                .code    = project_fields(layout, remaining)
+            ))
+            else all
+    })
+    by_layout(symbol, 1, cases)
+}
+
+project_fields = (layout, remaining) -> remaining.len {
+    0 -> pieces.nothing
+
+    ... -> {
+        shape = pieces.Fields(layout.labels.len)
+        labels = remaining.fold((), (all, _, label) ->
+            pieces.add(all, label)
+        )
+        names = labels.fold("", (before, _, label) ->
+            "{before} {label}"
+        )
+        fields = remaining.fold((), (all, at, _) ->
+            pieces.add(all, pieces.three(
+                pieces.get(0)
+                pieces.cast(shape)
+                pieces.field(shape, at + 1)
+            ))
+        )
+        pieces.three(
+            pieces.Layout_at(
+                .is     = pieces.With(names)
+                .labels = labels
+            )
+            All(fields)
+            pieces.new(pieces.Fields(labels.len))
+        )
+    }
+}
 # The case with the most numbers comes last, without a test.
 dispatch = (state, symbol, label, count) -> {
     all = besides(state, symbol, label, count)
-    takes = larger(count, 0) + 1
+    by_layout(symbol, larger(count, 0) + 1, all)
+}
+
+by_layout = (symbol, takes, all) -> {
     last = all.fold(
         0
         (best, at, one) -> if one.numbers.len > size_of(all, best)
@@ -832,7 +923,7 @@ dispatch = (state, symbol, label, count) -> {
         ))
     )
     ends = pieces.times(others.len, pieces.end)
-    code = match all(last) {
+    code = all(last) {
         one -> if others.len == 0
             then one.code
             else pieces.All((
@@ -858,7 +949,7 @@ dispatch = (state, symbol, label, count) -> {
     )
 }
 
-size_of = (all, at) -> match all(at) {
+size_of = (all, at) -> all(at) {
     one -> one.numbers.len
     ?   -> 0
 }
@@ -1004,7 +1095,7 @@ order_products = size -> {
 
 finished = (state, symbol) -> {
     written = state.funcs(symbol) or nowhere(symbol)
-    func = match symbol {
+    func = symbol {
         pieces.Label_of(name) ->
             dispatch(state, symbol, name, 0 - 1)
 
@@ -1024,7 +1115,7 @@ finished = (state, symbol) -> {
 }
 
 finished_helper = (state, symbol, name, written) ->
-    match name {
+    name {
         "order" -> order(state, symbol)
 
         "core" -> inside_of(state, symbol, one ->
@@ -1035,7 +1126,7 @@ finished_helper = (state, symbol, name, written) ->
             (is_besides(one) and one.labels.len == 1)?
         )
 
-        "which" | "held" | "text" | "unbox" ->
+        { "which", "held", "text", "unbox" } ->
             through_core(state, written)
 
         ... -> written
@@ -1096,17 +1187,17 @@ inside_of = (state, symbol, is_asked) -> {
 # --- types
 
 # The types that it is made of come before it.
-with_shape = (state, shape) -> match state.shapes(shape) {
-    _ -> state
+with_shape = (state, shape) -> state.shapes(shape) {
+    -> state
 
     ? -> {
-        before = match shape {
+        before = shape {
             Takes(of) -> held_shapes(
                 held_shapes(state, of.takes)
                 of.gives
             )
 
-            pieces.Fields(_) ->
+            pieces.Fields ->
                 with_shape(state, pieces.Base)
 
             pieces.Waits ->
@@ -1151,9 +1242,9 @@ with_tags = state -> state.tags.fold(
 
 with_outside = state -> state.outside.fold(
     with_tags(state)
-    (so_far, symbol, _) -> match symbol {
+    (so_far, symbol, _) -> symbol {
         pieces.Outside(of) ->
-            match emit.signature_in(state.program, of) {
+            emit.signature_in(state.program, of) {
                 found -> with_shape(so_far, Takes(
                     .takes = emit.outside_takes(found)
                     .gives = emit.outside_gives(found)
@@ -1168,7 +1259,7 @@ with_outside = state -> state.outside.fold(
 
 with_shapes = state -> state.order.fold(
     with_outside(state)
-    (so_far, _, symbol) -> match state.funcs(symbol) {
+    (so_far, _, symbol) -> state.funcs(symbol) {
         func -> shapes_in(
             held_shapes(
                 with_shape(so_far, signature(func))
@@ -1189,7 +1280,7 @@ export effect_shape = count -> Takes(
 export fail_shape =
     Takes(.takes = pieces.anythings(1), .gives = "")
 
-shapes_in = (state, code) -> match code {
+shapes_in = (state, code) -> code {
     All(parts) -> parts.fold(state, (so_far, _, part) ->
         shapes_in(so_far, part)
     )

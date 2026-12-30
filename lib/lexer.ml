@@ -8,7 +8,6 @@ type kind =
   | Private
   | From
   | This
-  | Match
   | If
   | Then
   | Else
@@ -65,7 +64,6 @@ let words =
     ("export", Export);
     ("private", Private);
     ("from", From);
-    ("match", Match);
     ("if", If);
     ("then", Then);
     ("else", Else);

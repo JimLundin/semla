@@ -63,14 +63,14 @@ export is_new_line = piece -> (
         and piece.span.start == piece.span.stop
 )?
 
-export is_name = (p, steps) -> match ahead!(p, steps) {
-    Of(lexer.Name(_)) -> ()
-    ...               -> ?
+export is_name = (p, steps) -> ahead!(p, steps) {
+    Of(lexer.Name) -> ()
+    ...            -> ?
 }
 
-export is_capital = (p, steps) -> match ahead!(p, steps) {
-    Of(lexer.Capital(_)) -> ()
-    ...                  -> ?
+export is_capital = (p, steps) -> ahead!(p, steps) {
+    Of(lexer.Capital) -> ()
+    ...               -> ?
 }
 
 # How far it is to the bracket that closes the one that is
@@ -99,14 +99,14 @@ export gives_after_brackets = p -> {
 # brackets and before the part ends.
 export comes = (p, kind) -> comes_from!(p, kind, 0)?
 
-comes_from = (p, kind, steps) -> match ahead!(p, steps) {
-    Next | End -> ?
+comes_from = (p, kind, steps) -> ahead!(p, steps) {
+    { Next, End } -> ?
 
-    Of(found) -> match found == kind {
-        _ -> ()
+    Of(found) -> found == kind {
+        -> ()
 
-        ? -> match lexer.opens(found) {
-            _ -> comes_from!(
+        ? -> lexer.opens(found) {
+            -> comes_from!(
                 p
                 kind
                 partner!(p, steps) + 1
@@ -138,9 +138,9 @@ export is_path = p -> path_length!(p, 0) > 0?
 export advance = p -> {
     now = piece!(p)
     if now.shape != End then Save!(p.at, Load!(p.at) + 1)
-    match now.shape {
-        Of(_)      -> Save!(p.last, now.token)
-        Next | End -> ()
+    now.shape {
+        Of            -> Save!(p.last, now.token)
+        { Next, End } -> ()
     }
     now
 }
@@ -164,14 +164,14 @@ export last_token = p -> p.lexed.token(Load!(p.last))
 
 export unexpected = (p, wanted) -> {
     now = piece!(p)
-    found = match now.shape {
+    found = now.shape {
         End -> p.ending
 
         Next -> if is_new_line(now)
             then "the line ends"
             else "there is a comma"
 
-        Of(_) -> {
+        Of -> {
             text = p.source.slice(
                 now.span.start
                 now.span.stop
@@ -202,17 +202,17 @@ help_for = (p, now) -> {
     )?
 }
 
-word = (p, token) -> match p.lexed.tokens(token) {
+word = (p, token) -> p.lexed.tokens(token) {
     found ->
         p.source.slice(found.span.start, found.span.stop)
 
     ? -> ""
 }
 
-for_token = (p, now) -> match now.shape {
-    Next | End -> ?
+for_token = (p, now) -> now.shape {
+    { Next, End } -> ?
 
-    Of(_) -> (
+    Of -> (
         old_mark(p, now.token)
             or instead(word(p, now.token))
     )?
@@ -220,26 +220,29 @@ for_token = (p, now) -> match now.shape {
 
 # What to write instead of a word from the older forms of the
 # language, or from another one.
-instead = word -> match word {
-    "when" ->
-        "a test is written `if a > b then .. else ..`, and a value is taken apart with `match x {{ .. }}`"
+instead = word -> word {
+    "match" ->
+        "put the arms right after the value, as in `x {{ Small -> 20, Large -> 27 }}`"
 
-    "for" | "while" | "loop" ->
+    "when" ->
+        "a test is written `if a > b then .. else ..`, and a value is taken apart with `x {{ .. }}`"
+
+    { "for", "while", "loop" } ->
         "a map has `each`, `change`, `pick` and `fold` to go through it"
 
     "in" ->
         "`names.contains(name)` asks if a value is there"
 
-    "impl" | "trait" ->
+    { "impl", "trait" } ->
         "a type fills in its labels itself, as in `Drink: (.name -> String, .price = 20)`"
 
-    "let" | "var" | "const" ->
+    { "let", "var", "const" } ->
         "a name gets its value with `price = 5`"
 
     "with" ->
         "what a type fills in stands in its own `( )`, as in `Drink: (.name -> String, .price = 20)`"
 
-    "fn" | "def" -> "write `double = n -> n * 2`"
+    { "fn", "def" } -> "write `double = n -> n * 2`"
 
     "return" ->
         "a function gives the value on its last line"
@@ -251,7 +254,7 @@ instead = word -> match word {
 export old_mark = (p, at) -> {
     first = p.lexed.tokens(at)?
     second = p.lexed.token(at + 1).kind
-    match first.kind {
+    first.kind {
         lexer.Old_arrow ->
             "an arrow is written `->`, and a label or a key in a value has `=`, as in `(.name = \"tea\")`"
 
@@ -267,40 +270,40 @@ export old_mark = (p, at) -> {
     }
 }
 
-for_kind = (shape, last, asked) -> match shape {
-    Next | End -> ?
+for_kind = (shape, last, asked) -> shape {
+    { Next, End } -> ?
 
     Of(kind) -> if asked != ""
         then asked
         else hint(kind, last)?
 }
 
-hint = (kind, last) -> match kind {
+hint = (kind, last) -> kind {
     lexer.Is ->
         "only a name at the start of a step gets a value; `==` compares two values"
 
-    lexer.Then | lexer.Else ->
+    { lexer.Then, lexer.Else } ->
         "a test starts with `if`, as in `if count > 0 then .. else ..`"
 
-    lexer.Capital(_) -> match last {
-        lexer.Capital(_) ->
+    lexer.Capital -> last {
+        lexer.Capital ->
             "the choices of a type stand in `{{ }}`, as in `Size: {{ Small, Large }}`"
 
         ... -> ?
     }
 
     lexer.Gives ->
-        "arms stand in `{{ }}`, as in `match n {{ 0 -> \"none\", ... -> \"some\" }}`"
+        "arms stand in `{{ }}`, as in `n {{ 0 -> \"none\", ... -> \"some\" }}`"
 
-    lexer.Bang -> match last {
-        lexer.Name(_) ->
+    lexer.Bang -> last {
+        lexer.Name ->
             "an effect starts with a capital, as in `Print!`"
 
         ... -> ?
     }
 
-    lexer.Colon -> match last {
-        lexer.Name(_) ->
+    lexer.Colon -> last {
+        lexer.Name ->
             "an input has no type, and a value gets its name with `=`"
 
         ... -> ?
@@ -329,8 +332,8 @@ export bracketed = (p, close, item) -> {
     items!(p, close, item, ())?
 }
 
-items = (p, close, item, found) -> match eat!(p, close) {
-    _ -> found
+items = (p, close, item, found) -> eat!(p, close) {
+    -> found
 
     ? -> {
         if found.len > 0 then comma!(p, close)?
@@ -368,12 +371,12 @@ export deeper = (p, read) -> {
 
 # --- names
 
-export name = (p, wanted) -> match ahead!(p, 0) {
+export name = (p, wanted) -> ahead!(p, 0) {
     Of(lexer.Name(name)) -> named!(p, name)
     ...                  -> unexpected!(p, wanted)?
 }
 
-export capital = (p, wanted) -> match ahead!(p, 0) {
+export capital = (p, wanted) -> ahead!(p, 0) {
     Of(lexer.Capital(name)) -> named!(p, name)
     ...                     -> unexpected!(p, wanted)?
 }

@@ -31,13 +31,13 @@ from types import Types, Union
 export Defined: (.outcome -> Outcome, .is_endless -> Answer)
 
 export define = (here, takes, is_endless) ->
-    match define_here!(here, takes, is_endless) {
+    define_here!(here, takes, is_endless) {
         known.Applied!(there, f, args) ->
             applied!(there, f, args)
     }
 
 applied = (here, f, args) ->
-    match calls.apply!(here, f, args) {
+    calls.apply!(here, f, args) {
         known.Applied!(there, g, more) ->
             applied!(there, g, more)
     }
@@ -45,7 +45,7 @@ applied = (here, f, args) ->
 define_here = (here, takes, is_endless) -> {
     value = here.of.value
     env = Slots(here.of.around)
-    found = match value.it {
+    found = value.it {
         syntax.Function(f) -> {
             all = arms!(here, env, takes, Arms(
                 .span = value.span
@@ -63,8 +63,8 @@ define_here = (here, takes, is_endless) -> {
     too_deep = if types.depth(found) > calls.deepest_result
         then Yes
         else is_endless
-    gives = match too_deep == Yes {
-        _ -> {
+    gives = too_deep == Yes {
+        -> {
             fault!(
                 here
                 place_of(here)
@@ -77,8 +77,8 @@ define_here = (here, takes, is_endless) -> {
         ? -> found
     }
     leaves = Load!(here.leaves)
-    reaches = match value.it {
-        syntax.Function(_) ->
+    reaches = value.it {
+        syntax.Function ->
             still_there!(here, takes, gives, leaves)
 
         # Every function can use what stands at the top of a file.
@@ -105,7 +105,7 @@ define_here = (here, takes, is_endless) -> {
 place_of = here -> {
     of = here.of
     value = of.value
-    match here.all.program.files(of.file) {
+    here.all.program.files(of.file) {
         file -> if is_whole(file, of.home, value.id)
             then file.places(of.home) or value.span
             else value.span
@@ -115,7 +115,7 @@ place_of = here -> {
 }
 
 is_whole = (file, home, id) -> {
-    value = match file.values(home) {
+    value = file.values(home) {
         value -> value
 
         ? -> {
@@ -125,7 +125,7 @@ is_whole = (file, home, id) -> {
             row = type.fills.pick((_, one) ->
                 one.name.name == label?
             )
-            match row.first? {
+            row.first? {
                 one -> one.value
             }
         }
@@ -145,12 +145,12 @@ only_arm = (span, takes, body) ->
 # after it, nobody can see.
 still_there = (here, takes, gives, leaves) -> {
     all = Load!(here.reaches)
-    about = all.pick((_, one) -> match one.on {
-        Some(_) -> ()
-        None    -> ?
+    about = all.pick((_, one) -> one.on {
+        Some -> ()
+        None -> ?
     })
-    match about.len == 0 {
-        _ -> all
+    about.len == 0 {
+        -> all
 
         ? -> {
             start =
@@ -164,7 +164,7 @@ still_there = (here, takes, gives, leaves) -> {
             )
             with_reasons =
                 leaves.fold(with_around, (so_far, _, one) ->
-                    match one {
+                    one {
                         types.Because(type) ->
                             types.with_type(so_far, type)
 
@@ -176,7 +176,7 @@ still_there = (here, takes, gives, leaves) -> {
                 types.with_type(with_reasons, gives)
             )
             loose = Load!(here.all.loose)
-            Reaches(all.pick((_, one) -> match one.on {
+            Reaches(all.pick((_, one) -> one.on {
                 None -> ()
 
                 Some(site) -> {
@@ -221,7 +221,7 @@ data = (here, env, e) -> {
 
 expr = (here, env, e) -> {
     found = of_expr!(here, env, e)
-    match literal_of(here, e) {
+    literal_of(here, e) {
         one -> Found(
             .type  = types.only(one)
             .fails = found.fails
@@ -232,7 +232,7 @@ expr = (here, env, e) -> {
 }
 
 # The value that an expression writes out.
-literal_of = (here, e) -> match e.it {
+literal_of = (here, e) -> e.it {
     syntax.Amount(text) -> fit.number(text)
 
     syntax.Text(all) -> if all.len == 0
@@ -241,23 +241,23 @@ literal_of = (here, e) -> match e.it {
             if all.len == 1 then only_text(all(0)?)? else ?
         )
 
-    syntax.Make(of) -> match of.holds {
-        None    -> cover.choice_literal(here, of.path)?
-        Some(_) -> ?
+    syntax.Make(of) -> of.holds {
+        None -> cover.choice_literal(here, of.path)?
+        Some -> ?
     }
 
     ... -> ?
 }
 
-only_text = piece -> match piece {
+only_text = piece -> piece {
     syntax.Plain(text) -> types.Of_text(text)
     ...                -> ?
 }
 
 of_expr = (here, env, e) -> {
     calling!(here, e, ())
-    match e.it {
-        syntax.Amount(text) -> good(match fit.number(text) {
+    e.it {
+        syntax.Amount(text) -> good(fit.number(text) {
             types.Of_number(n) -> if n.is_whole == Yes
                 then types.whole
                 else types.exact
@@ -274,7 +274,7 @@ of_expr = (here, env, e) -> {
             good(variable!(here, env, e, name))
 
         syntax.Effect_name(path) ->
-            good(match fit.effect_at(here, path) {
+            good(fit.effect_at(here, path) {
                 effect ->
                     types.function(types.Outside(effect))
 
@@ -374,15 +374,15 @@ of_expr = (here, env, e) -> {
         syntax.If(of)      -> if_!(here, env, of)
         syntax.Match(of)   -> match_!(here, env, of)
 
-        syntax.Function(_) ->
+        syntax.Function ->
             good(types.function(types.By_program(inner!(here, env, e))))
 
         syntax.Block(all) -> steps!(here, env, all)
     }
 }
 
-piece = (here, env, one) -> match one {
-    syntax.Plain(_) -> ()
+piece = (here, env, one) -> one {
+    syntax.Plain -> ()
 
     syntax.Hole(of) -> if of.as_data == Yes
         then calls.is_seen!(
@@ -401,9 +401,10 @@ piece = (here, env, one) -> match one {
 # A function inside this one, with what it uses from around it.
 inner = (here, env, e) -> {
     used = names_in(e, Names(()))
-    around = env.pick((name, _) -> has(used, name)?)
+    around =
+        env.pick((name, _) -> has(used, root_name(name))?)
     own = here.of.value
-    is_whole = match own.it {
+    is_whole = own.it {
         syntax.Function(f) -> if f.body.id == e.id
             then Yes
             else No
@@ -429,13 +430,13 @@ inner = (here, env, e) -> {
 
 # A calculation fails as a whole, so what a division in it can't
 # do is passed on.
-operand = (here, env, e) -> match e.it {
-    syntax.Calculate(_) -> expr!(here, env, e)
-    syntax.Negate(_)    -> expr!(here, env, e)
-    ...                 -> good(data!(here, env, e))
+operand = (here, env, e) -> e.it {
+    syntax.Calculate -> expr!(here, env, e)
+    syntax.Negate    -> expr!(here, env, e)
+    ...              -> good(data!(here, env, e))
 }
 
-sign = operator -> match operator {
+sign = operator -> operator {
     syntax.Add       -> "+"
     syntax.Subtract  -> "-"
     syntax.Multiply  -> "*"
@@ -444,19 +445,19 @@ sign = operator -> match operator {
     syntax.Remainder -> "%"
 }
 
-divides = operator -> match operator {
+divides = operator -> operator {
     syntax.Divide    -> ()
     syntax.Rounded   -> ()
     syntax.Remainder -> ()
     ...              -> ?
 }
 
-is_amount = e -> match e.it {
-    syntax.Amount(_) -> ()
+is_amount = e -> e.it {
+    syntax.Amount -> ()
 
-    syntax.Negate(one) -> match one.it {
-        syntax.Amount(_) -> ()
-        ...              -> ?
+    syntax.Negate(one) -> one.it {
+        syntax.Amount -> ()
+        ...           -> ?
     }
 
     ... -> ?
@@ -470,7 +471,7 @@ calculate = (here, env, of) -> {
     want!(here, of.right, b.type, types.exact, what)
     fails = types.both(a.fails, b.fails)
     Found(
-        .type = match of.sign {
+        .type = of.sign {
             syntax.Divide  -> types.exact
             syntax.Rounded -> types.whole
 
@@ -502,15 +503,15 @@ compare = (here, env, e, of) -> {
     can_fail(a.type, types.Plain)
 }
 
-compared = (here, e, of, a, b) -> match of.sign {
+compared = (here, e, of, a, b) -> of.sign {
     syntax.Same      -> same_kind!(here, e, a, b)
     syntax.Different -> same_kind!(here, e, a, b)
     ...              -> in_order!(here, e, of, a, b)
 }
 
 same_kind = (here, e, a, b) ->
-    match not fit.meets!(here, a, b) {
-        _ -> {
+    not fit.meets!(here, a, b) {
+        -> {
             left = shown.quoted!(here, a)
             right = shown.quoted!(here, b)
             fault!(
@@ -532,8 +533,8 @@ is_text = (here, type) -> {
 }
 
 in_order = (here, e, of, a, b) ->
-    match is_text!(here, a) or is_text!(here, b) {
-        _ -> ordered!(
+    is_text!(here, a) or is_text!(here, b) {
+        -> ordered!(
             here
             e
             of
@@ -557,12 +558,12 @@ in_order = (here, e, of, a, b) ->
 ordered = (here, e, of, a, b, wanted, other) -> {
     x = if fit.settles!(here, a, wanted) then Yes else No
     y = if fit.settles!(here, b, wanted) then Yes else No
-    match x == Yes and y == Yes {
-        _ -> ()
+    x == Yes and y == Yes {
+        -> ()
 
-        ? -> match is_other!(here, x, a, other)
+        ? -> is_other!(here, x, a, other)
             or is_other!(here, y, b, other) {
-                _ -> {
+                -> {
                     left = shown.quoted!(here, a)
                     right = shown.quoted!(here, b)
                     fault!(
@@ -602,17 +603,17 @@ path_of = (e, name) -> Path(
 )
 
 # What `file.name` stands for, if the first one is a file.
-in_file = (here, env, of) -> match of.value.it {
-    syntax.Variable(file) -> match has(env, file) {
-        _ -> ?
+in_file = (here, env, of) -> of.value.it {
+    syntax.Variable(file) -> has(env, file) {
+        -> ?
 
         ? -> {
             whole = fit.meaning_at(
                 here
                 path_of(of.value, file)
             )?
-            match whole {
-                program.A_file(_) ->
+            whole {
+                program.A_file ->
                     fit.meaning_at(here, Path(
                         .file = Some(Name(
                             .name = file
@@ -630,14 +631,14 @@ in_file = (here, env, of) -> match of.value.it {
     ... -> ?
 }
 
-variable = (here, env, e, name) -> match env(name) {
+variable = (here, env, e, name) -> env(name) {
     slot -> slot.type
 
-    ? -> match fit.meaning_at(here, path_of(e, name)) {
+    ? -> fit.meaning_at(here, path_of(e, name)) {
         meaning -> at_top!(here, e, meaning)
 
-        ? -> match name == "assert" {
-            _ -> {
+        ? -> name == "assert" {
+            -> {
                 fault!(
                     here
                     e.span
@@ -652,14 +653,14 @@ variable = (here, env, e, name) -> match env(name) {
     }
 }
 
-at_top = (here, e, meaning) -> match meaning {
+at_top = (here, e, meaning) -> meaning {
     program.A_value(of) ->
-        match calls.top_value(here, of.file, of.name) {
+        calls.top_value(here, of.file, of.name) {
             ? -> types.never
 
             value ->
-                match calls.is_function_value(value.value) {
-                    _ -> types.function(types.By_program(value))
+                calls.is_function_value(value.value) {
+                    -> types.function(types.By_program(value))
 
                     ? -> {
                         calling!(here, e, ())
@@ -676,19 +677,78 @@ at_top = (here, e, meaning) -> match meaning {
     ... -> types.never
 }
 
+# Dots cannot occur in local names. Paths in the type environment
+# carry facts about stored fields. They have no runtime binding.
+root_name = name -> if name.contains(".")
+    then name.split(".")(0) or name
+    else name
+
+local_path = e -> e.it {
+    syntax.Variable(name) -> name
+
+    syntax.Access(of) -> {
+        path = local_path(of.value)?
+        "{path}.{of.name.name}"
+    }
+
+    ... -> ?
+}
+
+refined = (env, e, type) -> local_path(e) {
+    path -> env(path) {
+        slot -> slot.type
+        ?    -> type
+    }
+
+    ? -> type
+}
+
+# Every possible receiver must store this label. Calling a
+# computed label again could produce a different value.
+stored = (here, type, name) -> {
+    all = fit.parts!(here, type)
+    fields = all.change!((_, part) -> {
+        labels = fit.labels_of!(here, part)?
+        labels(name)?
+    })?
+    fit.join!(here, fields)
+}
+
+Subject: (.path -> String, .type -> Type)
+
+subject = (here, env, e) -> e.it {
+    syntax.Variable(name) ->
+        Subject(.path = name, .type = (env(name)?).type)
+
+    syntax.Access(of) -> {
+        parent = subject!(here, env, of.value)?
+        type = stored!(here, parent.type, of.name.name)?
+        Subject(
+            .path = "{parent.path}.{of.name.name}"
+            .type = refined(env, e, type)
+        )
+    }
+
+    ... -> ?
+}
+
 access = (here, env, e, of) ->
-    match in_file(here, env, of) {
+    in_file(here, env, of) {
         meaning -> good(at_top!(here, e, meaning))
 
         ? -> {
             type = sure!(here, env, of.value)
-            found = found_in(calls.label!(
+            label = found_in(calls.label!(
                 here
                 e
                 of.value
                 type
                 of.name
             ))
+            found = Found(
+                .type = refined(env, e, label.type)
+                ...label
+            )
             name = of.name
             if calls.has_function!(here, found.type)
                 then fault!(
@@ -710,11 +770,11 @@ access = (here, env, e, of) ->
 # --- making values
 
 make = (here, env, e, of) ->
-    match fit.meaning_at(here, of.path) {
+    fit.meaning_at(here, of.path) {
         ? -> types.never
 
-        meaning -> match meaning {
-            program.A_type(type) -> match of.holds {
+        meaning -> meaning {
+            program.A_type(type) -> of.holds {
                 None -> types.never
 
                 Some(inside) -> making.of_type!(
@@ -727,7 +787,7 @@ make = (here, env, e, of) ->
 
             program.A_choice(choice) -> {
                 whose = fit.type_of_choice(here, choice)
-                match held_type(
+                held_type(
                     here
                     whose
                     choice.name
@@ -745,7 +805,7 @@ make = (here, env, e, of) ->
                         whose
                         choice.name
                         held
-                        given!(here, env, match of.holds {
+                        given!(here, env, of.holds {
                             Some(inside) -> inside
                             None         -> e
                         })
@@ -760,10 +820,10 @@ make = (here, env, e, of) ->
 # What a choice holds, if something is given.
 held_type = (here, whose, name, holds) -> {
     found = cover.choice_named(here, whose, name)?
-    match holds {
+    holds {
         None -> ?
 
-        Some(_) -> match found.value.holds {
+        Some -> found.value.holds {
             Some(type) -> type
             None       -> ?
         }
@@ -771,7 +831,7 @@ held_type = (here, whose, name, holds) -> {
 }
 
 # The types of what stands in the brackets.
-given = (here, env, inside) -> match inside.it {
+given = (here, env, inside) -> inside.it {
     syntax.Record(parts) ->
         making.Parts(given_parts!(here, env, parts))
 
@@ -779,7 +839,7 @@ given = (here, env, inside) -> match inside.it {
 }
 
 given_parts = (here, env, parts) -> making.Partly(
-    parts.change!((_, part) -> match part {
+    parts.change!((_, part) -> part {
         syntax.Field_is(of) -> making.Label_given(
             .names = of.names
             .value = of.value
@@ -790,7 +850,7 @@ given_parts = (here, env, parts) -> making.Partly(
             .key      = of.key
             .key_type = data!(here, env, of.key)
 
-            .literal = match literal_of(here, of.key) {
+            .literal = literal_of(here, of.key) {
                 one -> Some(one)
                 ?   -> None
             }
@@ -808,16 +868,16 @@ given_parts = (here, env, parts) -> making.Partly(
 
 # --- failing
 
-fail = (here, env, value) -> match is_nothing(value) {
-    _ -> {
+fail = (here, env, value) -> is_nothing(value) {
+    -> {
         known.leaving!(here, types.one_reason(types.Plain))
         good(types.never)
     }
 
     ? -> {
         type = data!(here, env, value)
-        all = match type.is {
-            types.Some_of(_) ->
+        all = type.is {
+            types.Some_of ->
                 Union(()).put(type.key, type)
 
             types.Several(some) -> if some_is(
@@ -839,7 +899,7 @@ fail = (here, env, value) -> match is_nothing(value) {
     }
 }
 
-is_nothing = e -> match e.it {
+is_nothing = e -> e.it {
     syntax.Record(parts) -> parts.len == 0?
     ...                  -> ?
 }
@@ -855,13 +915,13 @@ reason_of = type -> if is_any(type)
 pass = (here, env, value) -> {
     found = expr!(here, env, value)
     is_so = never_fails(found.fails)
-    match value.it {
-        syntax.Access(of) -> match in_file(here, env, of) {
-            _ -> no_question!(here, value, is_so)
+    value.it {
+        syntax.Access(of) -> in_file(here, env, of) {
+            -> no_question!(here, value, is_so)
 
             ? -> {
                 name = of.name.name
-                front = match of.value.it {
+                front = of.value.it {
                     syntax.Variable(one) -> one
                     ...                  -> "value"
                 }
@@ -876,11 +936,11 @@ pass = (here, env, value) -> {
             }
         }
 
-        syntax.Calculate(_) ->
+        syntax.Calculate ->
             no_number!(here, value, is_so)
 
-        syntax.Negate(_) -> no_number!(here, value, is_so)
-        ...              -> no_question!(here, value, is_so)
+        syntax.Negate -> no_number!(here, value, is_so)
+        ...           -> no_question!(here, value, is_so)
     }
     known.leaving!(here, found.fails)
     good(found.type)
@@ -906,11 +966,11 @@ no_number = (here, value, is_so) -> needless!(
 
 # --- calls
 
-is_assert = (here, env, f) -> match f.it {
+is_assert = (here, env, f) -> f.it {
     syntax.Variable(name) -> if has(env, name)
         then ?
-        else match fit.meaning_at(here, path_of(f, name)) {
-            _ -> ?
+        else fit.meaning_at(here, path_of(f, name)) {
+            -> ?
             ? -> name == "assert"?
         }
 
@@ -918,9 +978,9 @@ is_assert = (here, env, f) -> match f.it {
 }
 
 call = (here, env, e, of) ->
-    match is_assert(here, env, of.f) {
-        _ -> {
-            match of.args(0) {
+    is_assert(here, env, of.f) {
+        -> {
+            of.args(0) {
                 one -> if of.args.len == 1
                     then only_tested!(here, env, one)
                     else one_test!(here, e)
@@ -932,7 +992,7 @@ call = (here, env, e, of) ->
 
         ? -> {
             type = called_type!(here, env, of.f)
-            match one_key!(here, of, type) {
+            one_key!(here, of, type) {
                 key -> {
                     key_type = data!(here, env, key)
                     calling!(here, e, of.args)
@@ -983,9 +1043,9 @@ one_key = (here, of, type) -> {
 }
 
 # The type of what is called. A label may be a function there.
-called_type = (here, env, f) -> match f.it {
-    syntax.Access(of) -> match in_file(here, env, of) {
-        _ -> sure!(here, env, f)
+called_type = (here, env, f) -> f.it {
+    syntax.Access(of) -> in_file(here, env, of) {
+        -> sure!(here, env, f)
 
         ? -> {
             type = sure!(here, env, of.value)
@@ -997,7 +1057,7 @@ called_type = (here, env, f) -> match f.it {
                 of.name
             )
             answered!(here, f.span, found.fails)
-            found.gives
+            refined(env, f, found.gives)
         }
     }
 
@@ -1005,7 +1065,7 @@ called_type = (here, env, f) -> match f.it {
 }
 
 called = (here, env, e, of, outcome) -> {
-    title = match of.f.it {
+    title = of.f.it {
         syntax.Variable(name) -> "`{name}`"
         syntax.Access(inside) -> "`{inside.name.name}`"
         ...                   -> "this function"
@@ -1017,8 +1077,8 @@ called = (here, env, e, of, outcome) -> {
         outcome.fails
         "write an arm for it, or send only what it has arms for"
     )
-    is_sent = match of.f.it {
-        syntax.Variable(name) -> match env(name) {
+    is_sent = of.f.it {
+        syntax.Variable(name) -> env(name) {
             slot -> slot.is_sent
             ?    -> No
         }
@@ -1096,7 +1156,7 @@ if_ = (here, env, of) -> {
         ""
     )
     yes = expr!(here, env, of.yes)
-    match of.no {
+    of.no {
         Some(e) -> {
             no = expr!(here, env, e)
             Found(
@@ -1110,8 +1170,8 @@ if_ = (here, env, of) -> {
         }
 
         None -> {
-            match fit.gives_nothing!(here, yes.type) {
-                _ -> ()
+            fit.gives_nothing!(here, yes.type) {
+                -> ()
 
                 ? -> {
                     text = shown.quoted!(here, yes.type)
@@ -1131,7 +1191,7 @@ if_ = (here, env, of) -> {
 match_ = (here, env, of) -> {
     ask = of.ask
     found = with_answers!(here, env, of)
-    from_answers = match of.answers.first {
+    from_answers = of.answers.first {
         ? -> good(found.type)
 
         first -> {
@@ -1144,8 +1204,13 @@ match_ = (here, env, of) -> {
                 ""
             )
             arms!(here, env, Types((0 = found.type)), Arms(
-                .span = ask.span
+                .span = of.arms_at
                 .all  = of.answers
+
+                .subject = subject!(here, env, ask) {
+                    one -> Some(one.path)
+                    ?   -> None
+                }
 
                 .kind = if is_input(here, env, ask)
                     then For_input
@@ -1170,9 +1235,9 @@ match_ = (here, env, of) -> {
     )
 }
 
-# A function that takes its input apart in a `match` only takes
+# A function that takes its input apart only takes
 # what this has arms for.
-is_input = (here, env, ask) -> match ask.it {
+is_input = (here, env, ask) -> ask.it {
     syntax.Variable(name) -> {
         slot = env(name)?
         if slot.is_sent == No
@@ -1188,7 +1253,7 @@ is_input = (here, env, ask) -> match ask.it {
 # What the arms for these failures give, or the failures if there
 # are none.
 otherwise = (here, env, span, fails, failures) ->
-    match failures.first {
+    failures.first {
         ? -> Found(.type = types.never, .fails = fails)
 
         first -> {
@@ -1215,7 +1280,7 @@ otherwise = (here, env, span, fails, failures) ->
 
 for_failures =
     (here, env, span, fails, failures, first) -> {
-        match named_reason(first) {
+        named_reason(first) {
             pattern -> needless!(
                 here
                 pattern.span
@@ -1254,9 +1319,9 @@ named_reason = arm -> {
     line = arm.choices(0)?
     if line.len == 1 then () else ?
     pattern = line(0)?
-    match pattern.takes {
-        syntax.Named_as(_) -> pattern
-        ...                -> ?
+    pattern.takes {
+        syntax.Named_as -> pattern
+        ...             -> ?
     }
 }
 
@@ -1278,7 +1343,7 @@ not_taken = (here, all, fails) -> {
         else fails.fold!(
             types.no_reasons
             (so_far, _, reason) ->
-                match reason {
+                reason {
                     types.Because(type) -> {
                         left = types.each_of(cover.left!(here, lines, type))
                         left.fold(so_far, (more, _, one) ->
@@ -1312,8 +1377,8 @@ effect_key = effect -> "{effect.file} {effect.name}"
 
 # Works out what is asked, with the arms that answer its effects.
 with_answers = (here, env, of) ->
-    match of.effects.len == 0 {
-        _ -> expr!(here, env, of.ask)
+    of.effects.len == 0 {
+        -> expr!(here, env, of.ask)
 
         ? -> {
             outer = Load!(here.reaches)
@@ -1325,7 +1390,7 @@ with_answers = (here, env, of) ->
                 of.effects.fold(
                     Answered(())
                     (all, _, one) ->
-                        match fit.effect_at(here, one.path) {
+                        fit.effect_at(here, one.path) {
                             effect ->
                                 with_arm(all, effect, one)
 
@@ -1381,7 +1446,7 @@ answer = (here, env, used, one) -> {
     )
     file = here.all.program.files(effect.file)
         or program.no_file
-    match file.effects(name) {
+    file.effects(name) {
         ? -> ()
 
         declared -> {
@@ -1394,7 +1459,7 @@ answer = (here, env, used, one) -> {
                     ))
             )
             signature = declared.signature
-            match wrong_count(
+            wrong_count(
                 one.arms
                 signature.takes.len
             ) {
@@ -1447,7 +1512,7 @@ answered_by = (here, env, one, signature, inputs) -> {
     inside = Load!(here.leaves)
     Save!(here.leaves, outer)
     answered!(here, one.span, found.fails)
-    match one.arms.first {
+    one.arms.first {
         ? -> ()
 
         arm -> want!(
@@ -1458,7 +1523,7 @@ answered_by = (here, env, one, signature, inputs) -> {
             "the answer to `{name}`"
         )
     }
-    allowed = match signature.fails {
+    allowed = signature.fails {
         Some(type) -> Some(fit.written(here, inputs, type))
         None       -> None
     }
@@ -1467,8 +1532,8 @@ answered_by = (here, env, one, signature, inputs) -> {
             then ?
             else not fit.allows!(here, allowed, reason)?
     )
-    match more.len > 0 {
-        _ -> {
+    more.len > 0 {
+        -> {
             text = shown.show_fails!(here, Reasons(more))
             fault!(
                 here
@@ -1484,8 +1549,8 @@ answered_by = (here, env, one, signature, inputs) -> {
 
 # --- lines
 
-last_of = e -> match e.it {
-    syntax.Block(all) -> match all(all.len - 1) {
+last_of = e -> e.it {
+    syntax.Block(all) -> all(all.len - 1) {
         step -> last_of(value_of(step))
         ?    -> e
     }
@@ -1493,23 +1558,23 @@ last_of = e -> match e.it {
     ... -> e
 }
 
-value_of = step -> match step {
+value_of = step -> step {
     syntax.Let(of) -> of.value
     syntax.Do(e)   -> e
 }
 
-leaves_here = e -> match e.it {
-    syntax.Pass(_) -> ()
-    syntax.Fail(_) -> ()
-    ...            -> ?
+leaves_here = e -> e.it {
+    syntax.Pass -> ()
+    syntax.Fail -> ()
+    ...         -> ?
 }
 
 # Whether it is written to leave the function if something fails,
 # so that its value doesn't matter.
-is_attempt = e -> match e.it {
-    syntax.Pass(_) -> ()
-    syntax.Fail(_) -> ()
-    syntax.Or(of)  -> leaves_here(of.right)?
+is_attempt = e -> e.it {
+    syntax.Pass   -> ()
+    syntax.Fail   -> ()
+    syntax.Or(of) -> leaves_here(of.right)?
 
     syntax.Match(of) -> if of.answers.len == 0
         and of.failures.len > 0
@@ -1521,10 +1586,10 @@ is_attempt = e -> match e.it {
     ... -> ?
 }
 
-ends_in_fits = e -> match e.it {
-    syntax.Fits(_) -> ()
-    syntax.Or(of)  -> ends_in_fits(of.right)?
-    ...            -> ?
+ends_in_fits = e -> e.it {
+    syntax.Fits   -> ()
+    syntax.Or(of) -> ends_in_fits(of.right)?
+    ...           -> ?
 }
 
 # The failures are those of the last line.
@@ -1534,18 +1599,18 @@ steps = (here, env, all) -> {
     with_names = before.fold!(env, (so_far, _, step) ->
         one_step!(here, so_far, step)
     )
-    match all(last) {
+    all(last) {
         step -> expr!(here, with_names, value_of(step))
         ?    -> good(types.nothing)
     }
 }
 
-one_step = (here, env, step) -> match step {
+one_step = (here, env, step) -> step {
     syntax.Do(value) -> {
         type = sure!(here, env, value)
-        match is_attempt(value)
+        is_attempt(value)
             or fit.gives_nothing!(here, type) {
-                _ -> ()
+                -> ()
 
                 ? -> {
                     text = shown.quoted!(here, type)
@@ -1587,13 +1652,18 @@ one_step = (here, env, step) -> match step {
 
 # --- arms
 
-Arms: (.span -> Span, .all -> Int -> Arm ?, .kind -> Kind)
+Arms: (
+    .span    -> Span
+    .all     -> Int -> Arm ?
+    .kind    -> Kind
+    .subject -> Maybe(String) = None
+)
 
 Kind: {
     # Of a function. A failure in the last line of an arm has
     # nothing left to take care of it.
     Whole_function
-    # in a `match` on what a function gets
+    # when dispatching on what a function gets
     For_input
     For_answers
     For_failures
@@ -1616,21 +1686,24 @@ arms = (here, env, takes, of) -> {
     lines = all.fold(Lines(()), (so_far, _, one) ->
         Lines(cover.after(so_far, one.lines))
     )
-    look = match of.kind {
-        For_failures -> patterns.Failures
+    look = of.kind {
+        For_failures   -> patterns.Failures
+        Whole_function -> patterns.All
 
+        # Leave partially handled unions intact for coverage.
+        # No single pattern has to accept every alternative.
         ... -> if some_is(of.all, arm ->
             arm.is_rest == Yes?
         )
             then patterns.All_but_rest
-            else patterns.All
+            else patterns.Only_some
     }
     seen = Types(takes.change!((at, type) ->
         looked_at!(here, column(lines, at), type, look)
     ))
     covered!(here, of, all, lines, seen)
     found = of.all.fold!(Founds(()), (so_far, _, arm) ->
-        match in_arm!(here, env, takes, of.kind, arm, all) {
+        in_arm!(here, env, takes, of, arm, all) {
             one -> Founds(so_far.put(so_far.len, one))
             ?   -> so_far
         }
@@ -1652,7 +1725,7 @@ Founds: (Int -> Found ?)
 
 column = (lines, at) ->
     lines.fold(Patterns(()), (all, _, line) ->
-        match line(at) or None {
+        line(at) or None {
             Some(pattern) ->
                 Patterns(all.put(all.len, pattern))
 
@@ -1665,8 +1738,8 @@ Patterns: (Int -> Pattern ?)
 looked_at = (here, column_there, type, look) -> {
     others =
         patterns.look_at!(here, column_there, type, look)
-    match others.len == 0 {
-        _ -> type
+    others.len == 0 {
+        -> type
 
         ? -> {
             all = fit.parts!(here, type)
@@ -1677,33 +1750,103 @@ looked_at = (here, column_there, type, look) -> {
     }
 }
 
-# A named remainder gets the original input with the choices
-# handled by the other arms ruled out.
-remaining = (here, all, takes) -> {
+# Both the subject and a named remainder exclude the cases
+# handled by the other arms. Keep checking a bare fallback's
+# failures and effects even for calls that cannot reach it.
+remaining = (here, all, takes, arm) -> {
     type = takes(0)?
     left = cover.left!(here, ordinary_lines(all), type)
-    if is_never(left) then ? else Types((0 = left))
+    if is_never(left) and arm.choices.len > 0
+        then ?
+        else Types((0 = left))
 }
 
-in_arm = (here, env, inputs, kind, arm, group) -> {
-    takes = if arm.is_rest == Yes and arm.choices.len > 0
-        then remaining!(here, group, inputs)?
+refine = (here, env, subject, takes, line) -> subject {
+    None -> env
+
+    Some(name) -> {
+        type = takes(0) or types.any
+        line(0) {
+            pattern -> refine_pattern!(
+                here
+                env
+                name
+                type
+                pattern
+            )
+
+            ? -> with_fact(env, name, type)
+        }
+    }
+}
+
+with_fact = (env, name, type) -> {
+    slot = env(name) or patterns.slot(type, No)
+    Slots(env.put(name, Slot(.type = type, ...slot)))
+}
+
+# Only follow the product's own fields. A choice's payload has
+# its own scope.
+refine_pattern = (here, env, path, type, pattern) -> {
+    narrow = cover.narrow!(here, pattern, type)
+    local = with_fact(env, path, narrow)
+    cover.product_slots(here, narrow, pattern) {
+        ? -> local
+
+        slots ->
+            slots.fold!(local, (so_far, _, one) -> one.key {
+                syntax.At_field(name) ->
+                    cover.takes_all(one.takes) {
+                        -> so_far
+
+                        ? -> stored!(
+                            here
+                            narrow
+                            name.name
+                        ) {
+                            ? -> so_far
+
+                            held -> refine_pattern!(
+                                here
+                                so_far
+                                "{path}.{name.name}"
+                                held
+                                one.takes
+                            )
+                        }
+                    }
+
+                ... -> so_far
+            })
+    }
+}
+
+in_arm = (here, env, inputs, of, arm, group) -> {
+    kind = of.kind
+    needs_rest = of.subject {
+        Some -> Yes
+        None -> if arm.choices.len > 0 then Yes else No
+    }
+    takes = if arm.is_rest == Yes and needs_rest == Yes
+        then remaining!(here, group, inputs, arm)?
         else inputs
     is_sent = if kind == Whole_function then Yes else No
     bound = if arm.choices.len == 0
-        then Envs((0 = env))
-        else arm.choices.fold!(Envs(()), (all, _, line) ->
-            match bind_line!(
-                here
-                env
-                line
-                takes
-                is_sent
-            ) {
+        then Envs((0 = refine!(
+            here
+            env
+            of.subject
+            takes
+            Patterns(())
+        )))
+        else arm.choices.fold!(Envs(()), (all, _, line) -> {
+            local =
+                refine!(here, env, of.subject, takes, line)
+            bind_line!(here, local, line, takes, is_sent) {
                 one -> Envs(all.put(all.len, one))
                 ?   -> all
             }
-        )
+        })
     # For failures and remainders, `covered` knows what is left.
     if kind == For_failures or arm.is_rest == Yes
         then ()
@@ -1724,8 +1867,8 @@ in_arm = (here, env, inputs, kind, arm, group) -> {
             together!(here, so_far, one)
         )
     found = expr!(here, whole, arm.body)
-    match kind == Whole_function {
-        _ -> {
+    kind == Whole_function {
+        -> {
             last = last_of(arm.body)
             answered!(here, last.span, found.fails)
         }
@@ -1758,49 +1901,68 @@ bind_line = (here, env, line, takes, is_sent) -> {
     if bound.fits == Yes then bound.env else ?
 }
 
-# The names of two patterns, which stand for one or the other.
+# Only facts shared by all alternatives hold in their body.
 together = (here, a, b) -> {
-    more = b.change!((name, slot) -> match a(name) {
-        ? -> slot
-
-        own -> if own.type.key == slot.type.key
+    shared = b.pick((name, _) -> has(a, name)?)
+    Slots(shared.change!((name, slot) -> {
+        own = a(name) or slot
+        if own.type.key == slot.type.key
             then own
             else Slot(
-                .type = fit.join!(here, (
-                    0 = own.type
-                    1 = slot.type
-                ))
+                .type = fit.join!(
+                    here
+                    (0 = own.type, 1 = slot.type)
+                )
 
                 ...own
             )
-    })
-    Slots((...a, ...more))
+    }))
+}
+
+# A group that handles part of a declared type or union must
+# cover the rest. A value outside its domain is a bad argument.
+covers_some = (here, lines, seen) -> {
+    input = seen(0)?
+    input.is {
+        {
+            types.Named
+            types.Some_of
+            types.Several
+            types.Product
+        } -> {
+            fitting = lines.pick!((_, line) ->
+                cover.both_take!(here, line, line, seen)?
+            )
+            fitting.len > 0?
+        }
+
+        ... -> ?
+    }
 }
 
 # Whether the arms take everything, and no value twice.
 covered = (here, of, all, lines, seen) -> {
-    match cover.missing!(here, lines, seen) {
+    cover.missing!(here, lines, seen) {
         ? -> ()
 
         missing -> {
             text = missing.join(" and ")
-            match of.kind {
-                # Those go on to what stands after the `match`.
+            of.kind {
+                # Those go on to what stands after the arms.
                 For_failures -> ()
 
-                For_answers -> fault!(
-                    here
-                    of.span
-                    "no arm takes {text}"
-                    ""
-                )
-
-                # A function that doesn't take everything is only
-                # wrong where it gets what it doesn't take.
-                ... -> known.leaving!(
-                    here
-                    types.one_reason(types.No_arm(text))
-                )
+                ... -> if of.kind == Whole_function
+                    or (of.kind == For_input
+                        and not covers_some!(here, lines, seen))
+                    then known.leaving!(
+                        here
+                        types.one_reason(types.No_arm(text))
+                    )
+                    else known.uncovered!(
+                        here
+                        of.span
+                        "no arm takes {text}"
+                    )
             }
         }
     }
@@ -1824,8 +1986,8 @@ covered = (here, of, all, lines, seen) -> {
 
 apart = (here, kind, all, seen, before, at, one) -> {
     arm = one.arm
-    match kind == For_failures {
-        _ -> {
+    kind == For_failures {
+        -> {
             some = one.lines.pick!((_, line) ->
                 cover.both_take!(here, line, line, seen)?
             )
@@ -1843,23 +2005,37 @@ apart = (here, kind, all, seen, before, at, one) -> {
 
         ? -> ()
     }
-    match arm.is_rest == No {
-        _ -> {
-            twice = one.lines.pick!((_, line) -> {
-                same = before.pick!((_, other) ->
-                    cover.both_take!(
-                        here
-                        other
+    arm.is_rest == No {
+        -> {
+            one.lines.fold!(
+                before
+                (seen_lines, _, line) -> {
+                    same = seen_lines.pick!((_, other) ->
+                        cover.both_take!(
+                            here
+                            other
+                            line
+                            seen
+                        )?
+                    )
+                    same.take {
+                        ? -> ()
+
+                        row -> if row.key < before.len
+                            then takes_too!(here, arm)
+                            else fault!(
+                                here
+                                arm.span
+                                "two alternatives in this arm take the same value"
+                                ""
+                            )
+                    }
+                    Lines(seen_lines.put(
+                        seen_lines.len
                         line
-                        seen
-                    )?
-                )
-                same.len > 0?
-            })
-            if twice.len > 0
-                then takes_too!(here, arm)
-                else ()
-            Lines(cover.after(before, one.lines))
+                    ))
+                }
+            )
         }
 
         ? -> {
@@ -1893,8 +2069,8 @@ rest = (here, kind, all, seen, at, arm) -> {
     if earlier.len > 0 then takes_too!(here, arm) else ()
     is_so = if others.len == 0
         then No
-        else match cover.missing!(here, others, seen) {
-            _ -> No
+        else cover.missing!(here, others, seen) {
+            -> No
             ? -> Yes
         }
     needless!(

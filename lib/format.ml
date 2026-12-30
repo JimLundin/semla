@@ -210,7 +210,8 @@ let lines f =
     | None -> ()
     | Some { place; _ } when is_spare_comma f token -> written := place.stop
     | Some { place; kind; _ } ->
-        let word = { token = Some token; gap = 0; text = Source.slice f.source place } in
+        let text = if f.parsed.marks.narrowing.(token) then "->" else Source.slice f.source place in
+        let word = { token = Some token; gap = 0; text } in
         (match !previous with
         | Some before when not starts ->
             let gap = Bool.to_int (has_space_between f before token) in
@@ -269,7 +270,7 @@ let rows_in f opener =
     let until = if kind f (next - 1) = Comma then next - 2 else next - 1 in
     let is_sign token = f.within.(token) = opener && (kind f token = Gives || kind f token = Is) in
     match List.find_opt is_sign (between (from - 1) until) with
-    | Some sign when can_start from -> Some { from; until; sign }
+    | Some sign when sign <> from && can_start from -> Some { from; until; sign }
     | _ -> None
   in
   let rec go = function
@@ -565,8 +566,7 @@ let shorten f line =
       bodies is_shorter
       || brackets ~of_pattern:true ~of_call:false ()
       || List.exists (break_after is_shorter) values
-      || List.exists joined
-           [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Bar ]; [ Ampersand ] ]
+      || List.exists joined [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Ampersand ] ]
       || names ()
     in
     if is_last_resort then last_resort ()
@@ -575,7 +575,7 @@ let shorten f line =
       || brackets ~of_call:false ()
       || List.exists (break_after fits) values
       || calls () || brackets ~of_call:true ()
-      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Bar ] ]
+      || List.exists joined [ [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ] ]
   in
   let all = List.init (deepest + 1) Fun.id in
   List.exists (at ~is_last_resort:false) all || List.exists (at ~is_last_resort:true) all
@@ -589,9 +589,16 @@ let rec settle f rounds =
     let shortened = List.filter (fun line -> is_long line && shorten f line) (Array.to_list lines) in
     if rounds > 0 && shortened <> [] then settle f (rounds - 1) else lines
 
-(** Without the brackets that say nothing, as in [(line) -> ..]. *)
+(** Omit redundant patterns and parentheses before laying out the remaining tokens. *)
 let without_spare source (parsed : Parser.parsed) =
-  let is_spare at (token : token) = if parsed.marks.spare.(at) then Some token.place else None in
+  let is_spare at (token : token) =
+    if not parsed.marks.spare.(at) then None
+    else if token.kind = Name "_" && parsed.lexed.tokens.(at + 1).kind = Gives then
+      (* Removing a leading wildcard must leave its arrow at the same indentation as its siblings. *)
+      let rec skip at = if source.[at] = ' ' then skip (at + 1) else at in
+      Some { token.place with stop = skip token.place.stop }
+    else Some token.place
+  in
   let spare = List.filter_map Fun.id (List.mapi is_spare (Array.to_list parsed.lexed.tokens)) in
   let copy (out, from) (place : Source.place) = (out ^ String.sub source from (place.start - from), place.stop) in
   let out, from = List.fold_left copy ("", 0) spare in

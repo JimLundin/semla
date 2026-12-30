@@ -33,9 +33,11 @@ jobs:
       # OCaml only needs to compile this known seed. The current compiler can evolve independently.
       - uses: actions/checkout@v7
         with:
-          ref: f521ac766662d6f848039dd5e4743fe1d88a662f
+          ref: f5344b8b421e38c10885330f015ea94256a5578f
           path: _build/seed
-          sparse-checkout: compiler
+          sparse-checkout: |
+            compiler
+            lib/library
           persist-credentials: false
       - run: opam exec -- dune exec rostfri -- wasm _build/seed/compiler/compile.fri
       - run: host/itself.sh _build/bootstrap _build/seed/compiler/compile.wasm

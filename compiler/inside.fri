@@ -6,7 +6,7 @@ import syntax
 export Names: (String -> () ?)
 
 # All names that stand in an expression.
-export names_in = (e, found) -> match e.it {
+export names_in = (e, found) -> e.it {
     syntax.Variable(name) -> Names(found.put(name, ()))
 
     ... -> inside(e).fold(found, (so_far, _, one) ->
@@ -15,14 +15,14 @@ export names_in = (e, found) -> match e.it {
 }
 
 # The expressions right inside this one.
-export inside = e -> match e.it {
-    syntax.Amount(_)      -> ()
-    syntax.Variable(_)    -> ()
-    syntax.Effect_name(_) -> ()
+export inside = e -> e.it {
+    syntax.Amount      -> ()
+    syntax.Variable    -> ()
+    syntax.Effect_name -> ()
 
     syntax.Text(all) ->
-        all.fold(none, (so_far, _, one) -> match one {
-            syntax.Plain(_) -> so_far
+        all.fold(none, (so_far, _, one) -> one {
+            syntax.Plain    -> so_far
             syntax.Hole(of) -> add(so_far, of.value)
         })
 
@@ -57,7 +57,7 @@ export inside = e -> match e.it {
     syntax.Function(of) -> (0 = of.body)
 
     syntax.Block(all) ->
-        all.fold(none, (so_far, _, one) -> match one {
+        all.fold(none, (so_far, _, one) -> one {
             syntax.Let(of) -> add(so_far, of.value)
             syntax.Do(of)  -> add(so_far, of)
         })
@@ -67,14 +67,14 @@ export Many: (Int -> Expr ?)
 
 none = Many(())
 
-maybe = e -> match e {
+maybe = e -> e {
     Some(one) -> Many((0 = one))
     None      -> none
 }
 
 with_arm = (so_far, _, arm) -> add(so_far, arm.body)
 
-with_part = (so_far, _, part) -> match part {
+with_part = (so_far, _, part) -> part {
     syntax.Field_is(of) -> add(so_far, of.value)
 
     syntax.Key_is(of) ->

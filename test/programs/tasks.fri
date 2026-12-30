@@ -47,7 +47,7 @@ State: (
         State(.tasks = tasks, ...this)
     }
 
-    .run = command -> match command {
+    .run = command -> command {
         Add(title) -> .add(title)
         Finish(id) -> .finish(id)?
 
@@ -66,7 +66,7 @@ State: (
 
     .run_all = lines -> lines.fold!(
         this
-        (now, _, line) -> match now.step!(line) {
+        (now, _, line) -> now.step!(line) {
             problem? -> {
                 Print!(problem)
                 now
@@ -85,7 +85,7 @@ read_command = line -> {
     words = line.split(" ")
     rest = words.skip(1).join(" ")
     name = words.first or ""
-    match name {
+    name {
         "add" -> if rest == ""
             then "add needs a title"?
             else Add(rest)

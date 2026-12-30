@@ -90,8 +90,8 @@ asked = (whole, work, under) -> {
     key = work_key(work)
     entries = Load!(whole.entries)
     ready = Load!(whole.ready)
-    match ready(key) {
-        _ -> match entries(key) {
+    ready(key) {
+        -> entries(key) {
             entry -> {
                 reached!(whole, under, entry.lowest)
                 entry.outcome
@@ -102,10 +102,10 @@ asked = (whole, work, under) -> {
 
         ? -> {
             row = Load!(whole.row)
-            match row(key) {
+            row(key) {
                 waiting -> {
                     reached!(whole, under, waiting.at)
-                    match entries(key) {
+                    entries(key) {
                         entry -> entry.outcome
                         ?     -> not_yet
                     }
@@ -155,8 +155,8 @@ begin = (whole, work, key, under, row) -> {
     Save!(whole.row, row)
     ready = Load!(whole.ready)
     Save!(whole.ready, Keys(ready.put(key, ())))
-    match entry.lowest < at {
-        _ -> {
+    entry.lowest < at {
+        -> {
             reached!(whole, under, entry.lowest)
             now = Load!(whole.open)
             Save!(
@@ -178,7 +178,7 @@ begin = (whole, work, key, under, row) -> {
 # It waits for nobody any more.
 settle = (whole, key) -> {
     entries = Load!(whole.entries)
-    match entries(key) {
+    entries(key) {
         entry -> Save!(whole.entries, Entries(entries.put(
             key
             Entry(.lowest = nobody, ...entry)
@@ -217,7 +217,7 @@ until_same = (whole, work, key, at, open, round) -> {
         Lows(Load!(whole.lows).put(at, nobody))
     )
     here = known.here!(whole.all, work.of)
-    defined = match checker.define!(
+    defined = checker.define!(
         here
         Types(work.takes)
         before.is_endless
@@ -238,10 +238,10 @@ until_same = (whole, work, key, at, open, round) -> {
     Save!(whole.entries, Entries(now.put(key, entry)))
     old_key = outcome_key(before.outcome)
     new_key = outcome_key(entry.outcome)
-    match entry.lowest == at
+    entry.lowest == at
         and round < most_rounds
         and old_key != new_key {
-            _ -> {
+            -> {
                 let_go!(whole, open, one ->
                     forget!(whole, one)
                 )
@@ -282,7 +282,7 @@ export starts_of = (all, name) -> {
     tests = file.values.pick((value, _) -> is_test(value)?)
     start = calls.top_value(here, name, "main")?
     tests.fold(Starts((0 = start)), (so_far, test, _) ->
-        match calls.top_value(here, name, test) {
+        calls.top_value(here, name, test) {
             found -> Starts(so_far.put(so_far.len, found))
             ?     -> so_far
         }

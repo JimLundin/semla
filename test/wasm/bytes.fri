@@ -1,7 +1,7 @@
 # Bytes, the numbers of signs, and whole division.
 from terminal import Print!
 
-say = work -> match work!() {
+say = work -> work!() {
     answer -> Print!("{answer}")
     why?   -> Print!("no: {why}")
 }

@@ -6,38 +6,38 @@ second = x -> if x > 2 then x * 10 else "second {x}"?
 
 or_a = (x, y) -> (first(x) or second(y))?
 
-or_b = (x, y) -> match first(x) {
+or_b = (x, y) -> first(x) {
     v -> v
     ? -> second(y)
 }?
 
 and_a = (x, y) -> (first(x) and second(y))?
 
-and_b = (x, y) -> match first(x) {
-    _ -> second(y)
+and_b = (x, y) -> first(x) {
+    -> second(y)
 }?
 
 not_a = x -> (not first(x))?
 
-not_b = x -> match first(x) {
-    _ -> ?
+not_b = x -> first(x) {
+    -> ?
     ? -> ()
 }
 
 if_a = x -> if first(x) then "yes" else "no"
 
-if_b = x -> match first(x) {
-    _ -> "yes"
+if_b = x -> first(x) {
+    -> "yes"
     ? -> "no"
 }
 
-say = (f, x, y) -> match f(x, y) {
+say = (f, x, y) -> f(x, y) {
     v    -> "{v}"
     why? -> "failed: {why}"
 }
 
-done = (f, x) -> match f(x) {
-    _ -> "went well"
+done = (f, x) -> f(x) {
+    -> "went well"
     ? -> "failed"
 }
 

@@ -9,7 +9,7 @@ Cell: (
         Nought
     }
 
-    .other = match this {
+    .other = this {
         Cross -> Nought
         ...   -> Cross
     }
@@ -76,7 +76,7 @@ export main = () -> {
         7 = Free
         8 = Free
     )
-    match solve.best(Board(
+    solve.best(Board(
         .cells = cells
         .turn  = Cross
     )) {

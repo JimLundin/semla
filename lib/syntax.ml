@@ -88,7 +88,7 @@ and arm = {
   at : place;
   is_rest : bool;  (** [ ... ], [ ...name ] or [?] takes what the other arms leave, wherever it is written. *)
   choices : pattern list list;
-      (** One pattern per value. [1 | 2] has two alternatives, [...] has none and [...name] binds one name. *)
+      (** One pattern per value. [{ 1, 2 }] has two alternatives, [...] has none and [...name] binds one name. *)
   body : expr;
 }
 
@@ -102,7 +102,7 @@ and pattern_is =
   | Named_as of name
   | Is_number of Q.t
   | Is_text of string
-  | Choice_is of path * pattern option  (** also of a type, [Drink(.size = Small, ...)] *)
+  | Choice_is of path * pattern option  (** also of a type, [Drink(.size -> Small, ...)] *)
   | Map_is of { slots : (key_pattern * pattern) list; others : others }
 
 and key_pattern =

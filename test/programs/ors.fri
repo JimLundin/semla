@@ -14,20 +14,20 @@ load = n -> {
     "ok"
 }
 
-day = name -> match name {
-    "sat" | "sun" -> "weekend"
-    ...           -> "weekday"
+day = name -> name {
+    { "sat", "sun" } -> "weekend"
+    ...              -> "weekday"
 }
 
-small = n -> match n {
-    0 | 1 | 2 -> ()
-    ...       -> ?
+small = n -> n {
+    { 0, 1, 2 } -> ()
+    ...         -> ?
 }
 
-show = n -> match load(n) {
-    page          -> Print!(page)
-    Down? | Full? -> Print!("try later")
-    ?             -> Print!("broken")
+show = n -> load(n) {
+    page            -> Print!(page)
+    { Down, Full }? -> Print!("try later")
+    ?               -> Print!("broken")
 }
 
 export main = () -> {

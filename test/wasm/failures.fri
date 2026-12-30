@@ -25,7 +25,7 @@ inside = n -> {
     a
 }
 
-say = (drink, hour) -> match order(drink, hour) {
+say = (drink, hour) -> order(drink, hour) {
     text           -> text
     Closed?        -> "closed"
     SoldOut(what)? -> "no {what}"
@@ -35,7 +35,7 @@ say = (drink, hour) -> match order(drink, hour) {
         else "{n} hours late"
 }
 
-some = (drink, hour) -> match order(drink, hour) {
+some = (drink, hour) -> order(drink, hour) {
     Closed? -> "come back"
 }?
 
@@ -46,8 +46,8 @@ export main = () -> {
     Print!(say("tea", 21))
     Print!(say("tea", 23))
     Print!("{twice(2) or -1} {twice(7) or -1} {twice(12) or -1}")
-    Print!(match past(2) { n -> "{n}", why? -> why })
-    Print!(match past(4) { n -> "{n}", why? -> why })
+    Print!(past(2) { n -> "{n}", why? -> why })
+    Print!(past(4) { n -> "{n}", why? -> why })
     Print!("{inside(1) or 0} {inside(7) or 0} {inside(17) or 0}")
     Print!(some("coffee", 3) or "none")
     Print!(some("tea", 9) or "none")

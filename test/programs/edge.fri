@@ -11,7 +11,7 @@ export main = () -> {
     texts.each!((_, item) -> show!(item))
 }
 
-show = text -> match save!(text) {
+show = text -> save!(text) {
     ...      -> Print!("saved")
     problem? -> Print!(problem)
 }

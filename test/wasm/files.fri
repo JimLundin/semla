@@ -2,7 +2,7 @@
 from terminal import Print!
 from file import Read!
 
-show = name -> match Read!(name) {
+show = name -> Read!(name) {
     text -> Print!(text)
     ?    -> Print!("can't read {name}")
 }

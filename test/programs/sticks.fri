@@ -17,7 +17,7 @@ export main = () -> {
     starts.each!((_, item) -> show!(item))
 }
 
-show = left -> match solve.best(Sticks(left)) {
+show = left -> solve.best(Sticks(left)) {
     next ->
         Print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
 

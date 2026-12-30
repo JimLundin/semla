@@ -19,12 +19,12 @@ keyed = words -> words.build((_, word) ->
 )
 
 keyed_why = words ->
-    words.build((_, word) -> match word.to_int {
+    words.build((_, word) -> word.to_int {
         n    -> ().put(word, "{n}")
         why? -> ().put(word, why)
     })
 
-keyed_arms = ns -> ns.build((_, n) -> match load(n) {
+keyed_arms = ns -> ns.build((_, n) -> load(n) {
     page       -> ().put(n, page)
     Down?      -> ().put(n, -1)
     Status(c)? -> ().put(n, c)
@@ -37,14 +37,14 @@ nested = table ->
     )))
 
 line = n -> {
-    match load(n) {
+    load(n) {
         why? -> Wrapped(why)?
     }
     n
 }
 
 skip = n -> {
-    page = match load(n) {
+    page = load(n) {
         Down?         -> 7
         Status(code)? -> "Status({code})"
     }
@@ -52,7 +52,7 @@ skip = n -> {
 }
 
 deep = n -> {
-    x = match load(n) or load(n + 2) {
+    x = load(n) or load(n + 2) {
         Down?      -> 1
         Status(c)? -> c
     }
@@ -64,15 +64,15 @@ inside = n -> {
     if page > 4 then "yes" else "no"
 }
 
-passed = (n, f) -> match f(n) {
+passed = (n, f) -> f(n) {
     x    -> x
     why? -> why
 }
 
 passed_or = (n, f) -> f(n) or "none"
 
-apart = ns -> match ns.first {
-    first -> match load(first) {
+apart = ns -> ns.first {
+    first -> load(first) {
         why? -> "{why:?}"
     }
 
@@ -96,7 +96,7 @@ export main = () -> {
         2 = 2
     ))
     Print!("{a:?} {b:?} {c:?}")
-    h = match line(0) {
+    h = line(0) {
         why? -> "{why:?}"
     }
     Print!(h)

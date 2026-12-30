@@ -6,7 +6,7 @@ Order: (
     ...Payment
     .number -> Int
 
-    .label = match this {
+    .label = this {
         Cash       -> "{.number}: cash"
         Card(last) -> "{.number}: card {last}"
     }

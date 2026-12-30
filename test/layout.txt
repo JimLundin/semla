@@ -28,16 +28,16 @@ r = a // b % -3
 q = (.a = 1, "b" = 2, ...c)
 
 --- arms on lines
-f = n -> match n {
+f = n -> n {
   0 -> "none"
-  1 | 2 -> "few"
+  { 1, 2 } -> "few"
   ... -> "many"
 }
-g = n -> match n {
+g = n -> n {
   0 -> "none"
   "a long text that is written" -> "much further to the right"
 }
-h = n -> match n {
+h = n -> n {
   0 -> "none"
   12 -> {
     a = 1
@@ -45,18 +45,18 @@ h = n -> match n {
   }
 }
 >>>
-f = n -> match n {
-    0     -> "none"
-    1 | 2 -> "few"
-    ...   -> "many"
+f = n -> n {
+    0        -> "none"
+    { 1, 2 } -> "few"
+    ...      -> "many"
 }
-g = n -> match n {
+g = n -> n {
     0 -> "none"
 
     "a long text that is written" ->
         "much further to the right"
 }
-h = n -> match n {
+h = n -> n {
     0 -> "none"
 
     12 -> {
@@ -66,9 +66,9 @@ h = n -> match n {
 }
 
 --- columns that somebody made stay
-f = n -> match n {
+f = n -> n {
   0      -> "none"
-  1 | 2  -> "few"
+  { 1, 2 }  -> "few"
   ...    -> "many"
 }
 a = Item(
@@ -76,10 +76,10 @@ a = Item(
   .price   = 5
 )
 >>>
-f = n -> match n {
-    0     -> "none"
-    1 | 2 -> "few"
-    ...   -> "many"
+f = n -> n {
+    0        -> "none"
+    { 1, 2 } -> "few"
+    ...      -> "many"
 }
 a = Item(
     .name  = "nut"
@@ -117,12 +117,12 @@ b = (
 
 --- one line stays
 f = a -> if a > 0 then "more" else "none"
-g = xs -> match xs(1) { x -> x, ? -> 2 }
+g = xs -> xs(1) { x -> x, ? -> 2 }
 h = (.a = 1, .b = 2)
 Size: { Small, Large }
 >>>
 f = a -> if a > 0 then "more" else "none"
-g = xs -> match xs(1) { x -> x, ? -> 2 }
+g = xs -> xs(1) { x -> x, ? -> 2 }
 h = (.a = 1, .b = 2)
 Size: { Small, Large }
 
@@ -130,7 +130,7 @@ Size: { Small, Large }
 f = a -> if a > 0
   then "more"
   else "none"
-g = xs -> match xs(1) {
+g = xs -> xs(1) {
   x -> x, ? -> 2 }
 h = (
   .a = 1, .b = 2)
@@ -140,7 +140,7 @@ Size: {
 f = a -> if a > 0
     then "more"
     else "none"
-g = xs -> match xs(1) {
+g = xs -> xs(1) {
     x -> x
     ? -> 2
 }
@@ -201,7 +201,7 @@ T: (Int) -> (Int)
 f = (a, b) -> if a.something_long_to_look_at(b) > 1000 then a.another_long_thing(b) else b.and_the_last_long_thing(a)
 g = xs -> xs.pick((_, x) -> x.something_long_to_look_at(b) > 1000 and x.another_long_thing(b) > 5?)
 h = xs -> xs.something_long_to_look_at(b).and_something_more(b).and_the_last_long_thing(a)
-i = (first, second) -> match first.something_long(second) { answer -> answer + 1, why? -> 0, Ask!(_) -> 5 }
+i = (first, second) -> first.something_long(second) { answer -> answer + 1, why? -> 0, Ask!(_) -> 5 }
 >>>
 f = (a, b) -> if a.something_long_to_look_at(b) > 1000
     then a.another_long_thing(b)
@@ -214,7 +214,7 @@ h = xs -> xs
     .something_long_to_look_at(b)
     .and_something_more(b)
     .and_the_last_long_thing(a)
-i = (first, second) -> match first.something_long(second) {
+i = (first, second) -> first.something_long(second) {
     answer  -> answer + 1
     why?    -> 0
     Ask!(_) -> 5
@@ -259,13 +259,13 @@ h = ( # after a bracket
 )
 
 --- a type that fills in labels
-Size: (...{ Small, Large }, .price = match this { Small -> 20, Large -> 30 }, private .twice = .price * 2, .times = n -> .price * n)
+Size: (...{ Small, Large }, .price = this { Small -> 20, Large -> 30 }, private .twice = .price * 2, .times = n -> .price * n)
 Title: (...stock.Item, .text = .name)
 >>>
 Size: (
     ...{ Small, Large }
 
-    .price         = match this { Small -> 20, Large -> 30 }
+    .price         = this { Small -> 20, Large -> 30 }
     private .twice = .price * 2
     .times         = n -> .price * n
 )
@@ -284,7 +284,7 @@ from a_file_with_a_long_name import something_with_a_long_name,
     something_else, Other
 
 --- not a program
-f = match
+f = if
 >>>
 2: expected a value, but the file ends
 
@@ -349,13 +349,13 @@ k = line_of_the_file -> {
 }
 
 --- long: arms
-f = x -> match x {
+f = x -> x {
     Circle(circle) -> 3.14159 * circle.radius * circle.radius * 1000
     Box(box) -> Box(.style = box.style.thicken(by), .size = 3, ...box)
     Dot -> 0
 }
 >>>
-f = x -> match x {
+f = x -> x {
     Circle(circle) ->
         3.14159 * circle.radius * circle.radius * 1000
 
@@ -414,15 +414,15 @@ g = x -> if x > 1
     else "another text that takes room"
 
 --- a question mark that takes every failure
-f = n -> match g(n) {Down? -> 1,x->x,? ->0}
-g = n -> match g(n) {
+f = n -> g(n) {Down? -> 1,x->x,? ->0}
+g = n -> g(n) {
   x -> x
   why?   -> 1
   ?      -> 0
 }
 >>>
-f = n -> match g(n) { Down? -> 1, x -> x, ? -> 0 }
-g = n -> match g(n) {
+f = n -> g(n) { Down? -> 1, x -> x, ? -> 0 }
+g = n -> g(n) {
     x    -> x
     why? -> 1
     ?    -> 0
@@ -430,40 +430,37 @@ g = n -> match g(n) {
 
 --- a question mark that fails
 f = n -> if g(n)or    ?   then 1 else?
-g = n -> match n { 1->?,2 ->?,... -> {a=1,?}}
+g = n -> n { 1->?,2 ->?,... -> {a=1,?}}
 h = n -> {
   a = f(n)?
   ?
 }
 >>>
 f = n -> if g(n) or ? then 1 else ?
-g = n -> match n { 1 -> ?, 2 -> ?, ... -> { a = 1, ? } }
+g = n -> n { 1 -> ?, 2 -> ?, ... -> { a = 1, ? } }
 h = n -> {
     a = f(n)?
     ?
 }
 
 --- a match that passes its failures on
-f = n -> match g(n) {A?->0}?
+f = n -> g(n) {A?->0}?
 h = n -> {
-  x=match g(n) {  B(k)?->k
+  x=g(n) {  B(k)?->k
   }?
-  y = (match g(n) { A? -> 0 }) or ?
-  if n > 1 then match g(n) { A? -> 1 }? else match g(n) { a_long_name -> a_long_name, A? -> 1 }?
+  y = (g(n) { A? -> 0 }) or ?
+  if n > 1 then g(n) { A? -> 1 }? else g(n) { a_long_name -> a_long_name, A? -> 1 }?
 }
 >>>
-f = n -> match g(n) { A? -> 0 }?
+f = n -> g(n) { A? -> 0 }?
 h = n -> {
-    x = match g(n) {
+    x = g(n) {
         B(k)? -> k
     }?
-    y = (match g(n) { A? -> 0 }) or ?
+    y = (g(n) { A? -> 0 }) or ?
     if n > 1
-        then match g(n) { A? -> 1 }?
-        else match g(n) {
-            a_long_name -> a_long_name
-            A?          -> 1
-        }?
+        then g(n) { A? -> 1 }?
+        else g(n) { a_long_name -> a_long_name, A? -> 1 }?
 }
 
 --- a type with labels and keys
@@ -489,25 +486,52 @@ Long: (
 )
 
 --- collecting and spreading the remainder
-change=words->match words{
+change=words->words{
  (0="say",... rest)->(0="tell",... rest)
  ... other->other
 }
 >>>
-change = words -> match words {
+change = words -> words {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other             -> other
 }
 
 --- only the effect call needs empty parentheses
-f=()->match Ask!(){Ask!()->10}
-g=()->match input.Line!(){
+f=()->Ask!(){Ask!()->10}
+g=()->input.Line!(){
   input.Line ! ->"yes"
   Tell ! (msg)->Print!(msg)
 }
 >>>
-f = () -> match Ask!() { Ask! -> 10 }
-g = () -> match input.Line!() {
+f = () -> Ask!() { Ask! -> 10 }
+g = () -> input.Line!() {
     input.Line! -> "yes"
     Tell!(msg)  -> Print!(msg)
 }
+
+--- omit the ignored payload and the ignored answer
+f = value -> value { Price(_) -> 1, other.Note(_) -> 2 }
+g = n -> read(n) {
+    _  -> 1
+    Error(_)? -> 0
+}
+h = (_, n) -> ask!(n) { _ -> n, Tell!(_) -> () }
+>>>
+f = value -> value { Price -> 1, other.Note -> 2 }
+g = n -> read(n) {
+    -> 1
+    Error? -> 0
+}
+h = (_, n) -> ask!(n) { -> n, Tell!(_) -> () }
+
+--- an arrow tests a field and equals binds it or sets it
+pick = it -> it { Item(.value = Price) -> it.value.twice, ... -> 0 }
+bind = it -> it { Item(.value=v) -> v }
+keep = v -> Item(.value = Price(.amount = v))
+>>>
+pick = it -> it {
+    Item(.value -> Price) -> it.value.twice
+    ...                   -> 0
+}
+bind = it -> it { Item(.value = v) -> v }
+keep = v -> Item(.value = Price(.amount = v))

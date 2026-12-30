@@ -21,7 +21,7 @@ order = name -> {
 
 # takes the value and the failure;
 # the effect goes on to the caller
-bill = name -> match order!(name) {
+bill = name -> order!(name) {
     kronor          -> "{kronor} kr"
     NoDrink(drink)? -> "no {drink} here"
     TooMany(count)? -> "{count} is too many"
@@ -29,11 +29,11 @@ bill = name -> match order!(name) {
 
 export main = () -> {
     # answers the effect; bill can't fail
-    two = match bill!("tea") {
+    two = bill!("tea") {
         How_many!(_) -> 2
     }
     # all three, in another order
-    lots = match order!("coffee") {
+    lots = order!("coffee") {
         kronor       -> "{kronor} kr"
         why?         -> "{why:?}"
         How_many!(_) -> 9

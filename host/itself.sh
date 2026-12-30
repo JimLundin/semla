@@ -3,14 +3,20 @@
 #
 #     NODE=node host/itself.sh [DIRECTORY [SEED.wasm]]
 #
-# A working Rostfri compiler can start the build with Node 27. Without one, build the seed with OCaml.
+# Reuse the last working compiler unless given another seed. Only a cold build needs OCaml.
 
 set -eu
 if [ "$#" -gt 2 ]; then echo "usage: $0 [DIRECTORY [SEED.wasm]]" >&2; exit 2; fi
 out=${1:-$(mktemp -d)}
 mkdir -p "$out"
 out=$(realpath "$out")
-if [ "$#" -eq 2 ]; then seed=$(realpath -e "$2"); fi
+if [ "$#" -eq 2 ]; then
+  seed=$(realpath -e "$2")
+elif [ -s "$out/rostfri.wasm" ]; then
+  seed="$out/rostfri.wasm"
+else
+  seed=
+fi
 cd "$(dirname "$0")/.."
 root=$PWD
 
@@ -45,7 +51,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp compiler/*.fri test/wasm/fib.fri "$work"
 ln -s "$root/compiler/library" "$work/library"
-if [ "$#" -lt 2 ]; then
+if [ -z "$seed" ]; then
   dune build bin
   (cd "$work" && "$root/_build/default/bin/main.exe" wasm compile.fri >/dev/null)
   seed=$work/by-ocaml.wasm
@@ -58,6 +64,6 @@ mv compile.wasm rostfri.wasm
 exercise rostfri.wasm
 compile rostfri.wasm compile
 exercise compile.wasm
-if [ "$#" -lt 2 ]; then mv by-ocaml.wasm "$out/"; fi
+if [ -f by-ocaml.wasm ]; then mv by-ocaml.wasm "$out/"; fi
 mv rostfri.wasm "$out/"
 echo "Both generations ran fib and rejected a type error. Compiler: $out/rostfri.wasm"

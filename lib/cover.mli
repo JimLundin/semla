@@ -37,6 +37,9 @@ val missing : State.checker -> line list -> Types.t list -> string list option
 (** Whether some value fits both lines. *)
 val both_take : State.checker -> line -> line -> Types.t list -> bool
 
+(** The possible types of the original value in an arm with this pattern. *)
+val narrow : State.checker -> Syntax.pattern -> Types.t -> Types.t
+
 (** What is left of the type of one value when these lines have taken theirs. *)
 val left : State.checker -> line list -> Types.t -> Types.t
 

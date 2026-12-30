@@ -20,7 +20,7 @@ swap = change -> Change(
     .after  = change.before
 )
 
-show = work -> match work() {
+show = work -> work() {
     answer -> Print!("{answer}")
     why?   -> Print!("no: {why}")
 }

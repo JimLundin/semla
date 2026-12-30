@@ -11,12 +11,12 @@ parts = (all, shown) ->
         "{so_far} {shown(one)}"
     )
 
-maybe = (one, shown) -> match one {
+maybe = (one, shown) -> one {
     Some(value) -> " {shown(value)}"
     None        -> ""
 }
 
-word_if = (answer, word) -> match answer {
+word_if = (answer, word) -> answer {
     Yes -> " {word}"
     No  -> ""
 }
@@ -27,12 +27,12 @@ export quoted = text -> {
 }
 
 # The later bytes of a sign are written as numbers.
-escaped = (bytes, at, so_far) -> match bytes(at) {
+escaped = (bytes, at, so_far) -> bytes(at) {
     byte -> escaped(bytes, at + 1, "{so_far}{escape(byte)}")
     ?    -> so_far
 }
 
-escape = byte -> match byte {
+escape = byte -> byte {
     10 -> "\\n"
     9  -> "\\t"
     13 -> "\\r"
@@ -53,12 +53,12 @@ numbered = byte -> {
 
 name_of = name -> name.name
 
-path = one -> match one.file {
+path = one -> one.file {
     Some(file) -> "{file.name}.{one.name.name}"
     None       -> one.name.name
 }
 
-type = one -> match one.is {
+type = one -> one.is {
     syntax.Whole  -> "Int"
     syntax.Exact  -> "Number"
     syntax.Words  -> "String"
@@ -96,7 +96,7 @@ type = one -> match one.is {
 rest = one -> group("...", " {type(one)}")
 row = one -> group(expr(one.key), " {type(one.type)}")
 
-choice = one -> match one.holds {
+choice = one -> one.holds {
     Some(holds) -> group(one.name.name, " {type(holds)}")
     None        -> one.name.name
 }
@@ -120,13 +120,13 @@ signature_ = one -> {
     )
 }
 
-pattern = one -> match one.takes {
+pattern = one -> one.takes {
     syntax.Any            -> "_"
     syntax.Named_as(name) -> name.name
     syntax.Is_amount(n)   -> n
     syntax.Is_text(text)  -> quoted(text)
 
-    syntax.Choice_is(found) -> match found.holds {
+    syntax.Choice_is(found) -> found.holds {
         Some(inside) ->
             group(path(found.path), " {pattern(inside)}")
 
@@ -135,7 +135,7 @@ pattern = one -> match one.takes {
 
     syntax.Map_is(map) -> {
         slots = parts(map.slots, slot)
-        others = match map.others {
+        others = map.others {
             syntax.None_left  -> ""
             syntax.Ignored    -> " ..."
             syntax.Kept(name) -> " ...{name.name}"
@@ -145,7 +145,7 @@ pattern = one -> match one.takes {
 }
 
 slot = one -> {
-    key = match one.key {
+    key = one.key {
         syntax.At_field(name) -> name.name
         syntax.At_core        -> "..."
         syntax.At_amount(n)   -> n
@@ -154,7 +154,7 @@ slot = one -> {
     group(key, " {pattern(one.takes)}")
 }
 
-export operator = sign -> match sign {
+export operator = sign -> sign {
     syntax.Add       -> "+"
     syntax.Subtract  -> "-"
     syntax.Multiply  -> "*"
@@ -163,7 +163,7 @@ export operator = sign -> match sign {
     syntax.Remainder -> "%"
 }
 
-export comparison = sign -> match sign {
+export comparison = sign -> sign {
     syntax.Same      -> "=="
     syntax.Different -> "!="
     syntax.Below     -> "<"
@@ -172,13 +172,13 @@ export comparison = sign -> match sign {
     syntax.At_least  -> ">="
 }
 
-expr = one -> match one.it {
+expr = one -> one.it {
     syntax.Amount(n)         -> n
     syntax.Text(pieces)      -> text(pieces)
     syntax.Variable(name)    -> name
     syntax.Effect_name(name) -> "{path(name)}!"
 
-    syntax.Make(made) -> match made.holds {
+    syntax.Make(made) -> made.holds {
         Some(value) ->
             group(path(made.path), " {expr(value)}")
 
@@ -189,7 +189,7 @@ expr = one -> match one.it {
     syntax.Access(of)  -> "{expr(of.value)}.{of.name.name}"
 
     syntax.Call(call) -> {
-        word = match call.reaches {
+        word = call.reaches {
             Yes -> "call!"
             No  -> "call"
         }
@@ -247,13 +247,13 @@ some = (word, all, shown) -> if all.len == 0
     then ""
     else " {group(word, parts(all, shown))}"
 
-text = pieces -> match pieces.len {
+text = pieces -> pieces.len {
     0 -> "\"\""
 
-    1 -> match pieces(0) {
+    1 -> pieces(0) {
         syntax.Plain(plain) -> quoted(plain)
 
-        syntax.Hole(_) ->
+        syntax.Hole ->
             group("text", parts(pieces, piece))
 
         ? -> ""
@@ -262,16 +262,16 @@ text = pieces -> match pieces.len {
     ... -> group("text", parts(pieces, piece))
 }
 
-piece = one -> match one {
+piece = one -> one {
     syntax.Plain(plain) -> quoted(plain)
 
-    syntax.Hole(hole) -> match hole.as_data {
+    syntax.Hole(hole) -> hole.as_data {
         Yes -> group("data", " {expr(hole.value)}")
         No  -> expr(hole.value)
     }
 }
 
-step = one -> match one {
+step = one -> one {
     syntax.Let(let) ->
         group(
             "let"
@@ -281,7 +281,7 @@ step = one -> match one {
     syntax.Do(value) -> expr(value)
 }
 
-part = one -> match one {
+part = one -> one {
     syntax.Field_is(field) -> {
         names = field.names.change((_, name) -> name.name)
         group(names.join("."), " {expr(field.value)}")
@@ -298,7 +298,7 @@ effect_arm = one ->
 
 arm = one -> {
     choices = if one.is_rest == Yes
-        then match one.choices(0) {
+        then one.choices(0) {
             line -> " ...{alternative(line)}"
             ?    -> " ..."
         }
@@ -324,7 +324,7 @@ named = (name, inputs) -> if inputs.len == 0
 
 export show = item -> {
     exported = word_if(item.exported, "export")
-    match item.is {
+    item.is {
         syntax.Import(name) ->
             group("import", " {name.name}")
 
@@ -355,7 +355,7 @@ export show = item -> {
     }
 }
 
-imported = one -> match one.is_effect {
+imported = one -> one.is_effect {
     Yes -> "{one.name.name}!"
     No  -> one.name.name
 }

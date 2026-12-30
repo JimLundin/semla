@@ -15,7 +15,7 @@ World: (
         .put(who, player.put(where, full))
     }
 
-    .end_turn = match this {
+    .end_turn = this {
         World(.turn = turn, ...players) -> World(
             .turn = turn + 1
             ...players.change((_, player) ->
@@ -25,7 +25,7 @@ World: (
     }
 
     .show_harvest = (who, where) -> {
-        text = match .harvest(who, where, 7) {
+        text = .harvest(who, where, 7) {
             next     -> "{next.end_turn:?}"
             problem? -> problem
         }
@@ -37,7 +37,7 @@ Player: (
     .gold     -> Int
     ...String -> City ?
 
-    .end_turn = match this {
+    .end_turn = this {
         Player(.gold = gold, ...cities) -> Player(
             .gold = gold
             ...cities.change((_, city) -> city.end_turn)
@@ -73,7 +73,7 @@ Work: (
         Training(.unit -> String, .left -> Int)
     }
 
-    .end_turn = match this {
+    .end_turn = this {
         Idle -> Idle
 
         Building(project) -> {

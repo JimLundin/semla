@@ -39,7 +39,7 @@ export Symbol: {
     Wrapped(.file -> String, .name -> String)
     # a function inside another one
     Lambda(.file -> String, .id -> Int)
-    # the arms of a `match` for one effect
+    # the arms for one effect
     Answer(.file -> String, .id -> Int, .effect -> String)
     # Asks an effect of the world outside that is answered in the
     # program, and runs `main` to answer the rest.
@@ -60,6 +60,8 @@ export Symbol: {
     # Finds a label in whichever type a value has. The second
     # one also calls what is there, with so many values.
     Label_of(String)
+    # The anonymous product left after collecting these fields.
+    Without(String)
     Method(.label -> String, .count -> Int)
     # calls a function value or a map
     Apply(Int)
@@ -97,6 +99,8 @@ export Code: {
         .name -> String
     )
     Layout_at(.is -> Layout, .labels -> Int -> String ?)
+    # A branch table indexed by a choice or a layout number.
+    By_tag(Int -> Code ?)
     # A function of the world outside. `Function_at` is the one
     # that asks the program first.
     World_at(Symbol)
@@ -152,7 +156,7 @@ export together = parts ->
 
 Parts: (Int -> Bytes ?)
 
-between = (parts, start, stop) -> match stop - start {
+between = (parts, start, stop) -> stop - start {
     0 -> no_bytes
     1 -> parts(start) or no_bytes
 
@@ -185,6 +189,18 @@ export two = (a, b) -> All((0 = a, 1 = b))
 export three = (a, b, c) -> All((0 = a, 1 = b, 2 = c))
 export four = (a, b, c, d) ->
     All((0 = a, 1 = b, 2 = c, 3 = d))
+
+export branch_table = (depths, absent) -> octet(14)
+    .add(count(depths.len))
+    .add(together(depths.change((_, depth) ->
+        count(depth)
+    )))
+    .add(count(absent))
+
+export by_index = size -> Raw(branch_table(
+    times(size, 0).change((at, _) -> at)
+    size
+))
 
 export op = n -> Raw(octet(n))
 export get = at -> Raw(octet(32).add(count(at)))
@@ -235,7 +251,7 @@ export any_block = Raw(octets((0 = 2, 1 = 110)))
 export plain_block = Raw(octets((0 = 2, 1 = 64)))
 
 # the highest local that something is kept in, or -1
-export highest = code -> match code {
+export highest = code -> code {
     All(parts) -> parts.fold(0 - 1, (most, _, part) ->
         larger(most, highest(part))
     )
@@ -266,7 +282,7 @@ export func = (name, takes, code) -> Func(
 # `library/runtime.fri`.
 export wasm = words -> read(words.split(" "), 0, ())
 
-read = (words, at, made) -> match words(at) {
+read = (words, at, made) -> words(at) {
     word -> if word == ""
         then read(words, at + 1, made)
         else read_one(words, at, made, word)
@@ -277,10 +293,10 @@ read = (words, at, made) -> match words(at) {
 read_one = (words, at, made, word) -> {
     next = words(at + 1) or ""
     last = words(at + 2) or ""
-    match by_itself(word) {
+    by_itself(word) {
         code -> read(words, at + 1, add(made, code))
 
-        ? -> match with_one(word, next) {
+        ? -> with_one(word, next) {
             code -> read(words, at + 2, add(made, code))
 
             ? -> {
@@ -293,7 +309,7 @@ read_one = (words, at, made, word) -> {
 
 whole = text -> text.to_int or 0
 
-with_one = (word, next) -> match word {
+with_one = (word, next) -> word {
     "get"  -> get(whole(next))
     "set"  -> Raw(octet(33).add(count(whole(next))))
     "tee"  -> Raw(octet(34).add(count(whole(next))))
@@ -315,12 +331,12 @@ export runtime = name -> Top(
     .name = name
 )
 
-with_two = (word, next, last) -> match word {
+with_two = (word, next, last) -> word {
     "field" -> field(shape(next), whole(last))
     ...     -> stop
 }
 
-shape = name -> match name {
+shape = name -> name {
     "boxed"   -> Boxed
     "holding" -> Holding
     "base"    -> Base
@@ -328,7 +344,7 @@ shape = name -> match name {
     ...       -> Cell
 }
 
-by_itself = word -> match word {
+by_itself = word -> word {
     "save"        -> set_field(Cell)
     "octets.new"  -> on_octets(7)
     "octets.one"  -> two(on_octets(8), Raw(count(1)))

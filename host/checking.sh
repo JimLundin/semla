@@ -1,9 +1,13 @@
 #!/bin/sh
 # Checks the compiler made by host/itself.sh, including programs it must refuse.
 #
-#     NODE=node host/checking.sh DIRECTORY
+#     NODE=node host/checking.sh DIRECTORY [--programs-only]
 
 set -eu
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || { [ "$#" -eq 2 ] && [ "$2" != --programs-only ]; }; then
+  echo "usage: $0 DIRECTORY [--programs-only]" >&2
+  exit 2
+fi
 out=$(realpath "$1")
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -27,10 +31,9 @@ refuse() {
   fi
 }
 
-# A cold build also produced a compiler from these sources with OCaml.
-set -- "$out/rostfri.wasm"
-if [ -f "$out/by-ocaml.wasm" ]; then set -- "$@" "$out/by-ocaml.wasm"; fi
-for compiler do
+# The seed only has to build the compiler. Check today's language with that compiler.
+compiler="$out/rostfri.wasm"
+check_programs() {
   refuse 'there is nothing called `missing`' wrong.fri:1:21 <<'EOF'
 export main = () -> missing()
 EOF
@@ -61,36 +64,141 @@ EOF
 Ask!: () -> String
 export main = () -> Ask!()
 EOF
-  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:37 <<'EOF'
+  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:31 <<'EOF'
 Ask!: Int -> Int
-export main = () -> match Ask!(1) { Ask! -> 10 }
+export main = () -> Ask!(1) { Ask! -> 10 }
 EOF
   refuse "can't have \`? String\`" wrong.fri:1:8 <<'EOF'
 export main = () -> "no"?
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:31 <<'EOF'
-export main = () -> match 1 { ...Status(n) -> n }
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
+export main = () -> 1 { ...Status(n) -> n }
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:31 <<'EOF'
-export main = () -> match 1 { ...why? -> 0 }
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
+export main = () -> 1 { ...why? -> 0 }
 EOF
-  refuse 'stands alone in its arm' wrong.fri:1:31 <<'EOF'
-export main = () -> match 1 { ...x | 2 -> x }
+  refuse 'put alternative patterns in braces' wrong.fri:1:27 <<'EOF'
+export main = () -> 1 { 1 | 2 -> 3, ... -> 0 }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:42 <<'EOF'
-export main = () -> match 1 { ...x -> x, ... -> 0 }
+  refuse 'a narrowing arrow needs a type or choice' wrong.fri:1:25 <<'EOF'
+f = n -> n { (.value -> x) -> x }
+export main = () -> ()
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:39 <<'EOF'
-export main = () -> match 1 { 1 -> 0, x -> x }
+  refuse 'stands alone in its arm' wrong.fri:1:27 <<'EOF'
+export main = () -> 1 { { ...x, 2 } -> x }
 EOF
-  refuse 'there is nothing called `x`' wrong.fri:1:36 <<'EOF'
-export main = () -> match 1 { 1 -> x, ...x -> x }
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:36 <<'EOF'
+export main = () -> 1 { ...x -> x, ... -> 0 }
 EOF
-  refuse 'each side of `+` has to be `Number`' wrong.fri:1:50 <<'EOF'
-export main = () -> match "a" { "" -> 0, ...x -> x + 1 }
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:33 <<'EOF'
+export main = () -> 1 { 1 -> 0, x -> x }
 EOF
-  refuse 'no pattern here is for `String`' wrong.fri:1:33 <<'EOF'
-export main = () -> match "x" { (.name = n, ...) -> n, ...v -> v }
+  refuse 'there is nothing called `x`' wrong.fri:1:30 <<'EOF'
+export main = () -> 1 { 1 -> x, ...x -> x }
+EOF
+  refuse 'each side of `+` has to be `Number`' wrong.fri:1:44 <<'EOF'
+export main = () -> "a" { "" -> 0, ...x -> x + 1 }
+EOF
+  refuse 'no pattern here is for `String`' wrong.fri:1:27 <<'EOF'
+export main = () -> "x" { (.name = n, ...) -> n, ...v -> v }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:31 <<'EOF'
+export main = () -> 1 { -> 3, 1 -> 5 }
+EOF
+  refuse 'two alternatives in this arm take the same value' wrong.fri:2:14 <<'EOF'
+Pair: (.left -> Int, .right -> Int)
+f = p -> p { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
+export main = () -> f(Pair(.left = 1, .right = 2))
+EOF
+  # Both callers pass a valid Item. Report the missing case once, at the opening brace.
+  refuse 'no arm takes `Item` with `Count` in `value`' wrong.fri:5:24 <<'EOF'
+Price: (.amount -> Int)
+Note: (.text -> String)
+Count: (.twice -> Int)
+Item: (.value -> { Price, Note, Count })
+measure = item -> item {
+    Item(.value -> Price) -> item.value.amount
+    Item(.value -> Note) -> item.value.text.len
+}
+export main = () -> measure(Item(.value = Price(.amount = 7)))
+test_note = () -> measure(Item(.value = Note(.text = "tea")))
+EOF
+  test "$(grep -c '^error:' message)" = 1
+  refuse 'no arm takes `Count`' wrong.fri:5:30 <<'EOF'
+Price: (.amount -> Int)
+Note: (.text -> String)
+Count: (.twice -> Int)
+Item: (.value -> { Price, Note, Count })
+measure = item -> item.value {
+    Price -> item.value.amount
+    Note -> item.value.text.len
+}
+export main = () -> measure(Item(.value = Price(.amount = 7)))
+EOF
+  # A specific argument outside the function's domain is still a call error.
+  refuse '`price` has no arm for `Large`' wrong.fri:3:21 <<'EOF'
+Size: { Small, Large }
+price = size -> size { Small -> 20 }
+export main = () -> price(Large)
+EOF
+  refuse 'has no label `twice`' wrong.fri:4:42 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Box: (.value -> { Price, Note })
+f = value -> value { Price(data) -> data.twice, Note -> 0 }
+export main = () -> f(Box(.value = Price(.amount = 7)).value)
+EOF
+  refuse 'has no label `twice`' wrong.fri:6:40 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> Price) -> 1
+    Item(.value -> Note) -> item.value.twice
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
+  refuse 'has no label `twice`' wrong.fri:5:51 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> { Price, Note }) -> item.value.twice
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
+  refuse 'has no label `twice`' wrong.fri:5:25 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.stored -> { Price, Note }, .value = .stored)
+f = item -> item.value {
+    Price -> item.value.twice
+    Note -> 0
+}
+export main = () -> f(Item(.stored = Note(.text = "tea")))
+EOF
+  refuse 'two alternatives in this arm take the same value' wrong.fri:5:5 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> item {
+    Item(.value -> { Price, Price }) -> 1
+    Item(.value -> Note) -> 2
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
+EOF
+  refuse 'has no label `twice`' wrong.fri:9:16 <<'EOF'
+Price: (.amount -> Int, .twice = .amount * 2)
+Note: (.text -> String)
+Item: (.value -> { Price, Note })
+f = item -> {
+    n = item {
+        Item(.value -> Price) -> item.value.twice
+        Item(.value -> Note) -> 2
+    }
+    item.value.twice + n
+}
+export main = () -> f(Item(.value = Note(.text = "tea")))
 EOF
   echo "$compiler refused invalid programs without writing wasm"
 
@@ -111,7 +219,21 @@ tell tea now
 keep this
 EOF
   rm remainder.wasm
-done
+
+  # A request can recur before either terminal outcome.
+  run "$compiler" "$root/test/selfhost/outcomes"
+  test -s outcomes.wasm
+  run outcomes.wasm '' >result
+  diff -u - result <<'EOF'
+request
+request
+result 20
+request
+failure stopped
+EOF
+}
+check_programs
+if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
 for tool in check graph lint identity; do
@@ -158,13 +280,13 @@ grep -Fq 'needs no `!`' message
 grep -Fq 'the `or` is never used' message
 test "$(grep -c 'marks.fri:2:14' message)" = 2
 compiler=lint.wasm
-refuse 'the other arms leave nothing for `...`' wrong.fri:1:39 <<'EOF'
-export main = () -> match 1 { 1 -> 0, ...x -> x }
+refuse 'the other arms leave nothing for `...`' wrong.fri:1:33 <<'EOF'
+export main = () -> 1 { 1 -> 0, ...x -> x }
 EOF
-refuse 'this arm is never used' wrong.fri:3:43 <<'EOF_HANDLER'
+refuse 'this arm is never used' wrong.fri:3:37 <<'EOF_HANDLER'
 Ask!: () -> Int
 get = () -> 3
-export main = () -> match get() { n -> n, Ask! -> 2 }
+export main = () -> get() { n -> n, Ask! -> 2 }
 EOF_HANDLER
 
 # A test needs the fallback. A second application of use supplies an effectful function.

@@ -31,7 +31,7 @@ export start = program -> {
     made = program.files.fold(empty, (all, file, one) ->
         one.types.fold(all, (so_far, name, _) -> {
             of = (.file = file, .name = name)
-            match made_of(program, of) {
+            made_of(program, of) {
                 made -> so_far.put("{file} {name}", made)
                 ?    -> so_far
             }
@@ -73,9 +73,10 @@ export Here: (
 export Call: (.at -> Expr, .sent -> Int -> Expr ?)
 
 export Fault: (
-    .span -> Span
-    .says -> String
-    .help -> String
+    .span          -> Span
+    .says          -> String
+    .help          -> String
+    .at_definition -> Answer = No
 )
 
 export Faults: (Int -> Fault ?)
@@ -148,9 +149,22 @@ export call_now = here -> Load!(here.call)
 export calling = (here, at, sent) ->
     Save!(here.call, Call(.at = at, .sent = sent))
 
-export fault = (here, span, says, help) -> {
+export fault = (here, span, says, help) ->
+    record_fault!(
+        here
+        Fault(.span = span, .says = says, .help = help)
+    )
+
+export uncovered = (here, span, says) ->
+    record_fault!(here, Fault(
+        .span          = span
+        .says          = says
+        .help          = "add an arm for the missing case"
+        .at_definition = Yes
+    ))
+
+record_fault = (here, one) -> {
     before = Load!(here.faults)
-    one = Fault(.span = span, .says = says, .help = help)
     Save!(here.faults, Faults(before.put(before.len, one)))
 }
 
@@ -173,7 +187,7 @@ export work_out = (here, of, takes) -> {
     one =
         Called(.key = work_key(work), .span = call.at.span)
     Save!(here.calls, Calls(before.put(before.len, one)))
-    match Worked!(work) {
+    Worked!(work) {
         found -> found
 
         why? -> {

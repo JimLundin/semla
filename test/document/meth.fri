@@ -11,7 +11,7 @@ Point: (
 Cell: (
     ...{ Free, Cross, Nought }
 
-    .sign = match this {
+    .sign = this {
         Free   -> "."
         Cross  -> "x"
         Nought -> "o"

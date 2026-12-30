@@ -7,13 +7,13 @@ Token: (
         Sign(String)
     }
 
-    .name = match this {
-        Num(_)  -> "number"
+    .name = this {
+        Num     -> "number"
         Sign(s) -> s
     }
 )
 
-read_tokens = chars -> match chars.take {
+read_tokens = chars -> chars.take {
     row -> read_from(
         row.key
         row.value
@@ -23,10 +23,10 @@ read_tokens = chars -> match chars.take {
     ? -> ()
 }
 
-read_from = (at, c, rest) -> match c {
+read_from = (at, c, rest) -> c {
     " " -> read_tokens(rest)
 
-    ... -> match c.to_int {
+    ... -> c.to_int {
         digit -> read_number(at, digit, rest)
         ?     -> read_tokens(rest).put(at, Sign(c))
     }
@@ -35,7 +35,7 @@ read_from = (at, c, rest) -> match c {
 # goes on with a number for as long as there are digits
 read_number = (at, n, chars) -> {
     next = chars.first or ""
-    match next.to_int {
+    next.to_int {
         digit -> read_number(
             at
             n * 10 + digit
@@ -46,7 +46,7 @@ read_number = (at, n, chars) -> {
     }
 }
 
-next_name = tokens -> match tokens.first {
+next_name = tokens -> tokens.first {
     token -> token.name
     ?     -> "end"
 }
@@ -54,7 +54,7 @@ next_name = tokens -> match tokens.first {
 single = tokens -> {
     row = tokens.take
         or "something is missing at the end"?
-    match row.value {
+    row.value {
         Num(n) -> (.value = n, .rest = row.rest)
 
         Sign(s) -> read_inside(s, row.rest)?
@@ -73,7 +73,7 @@ read_inside = (sign, tokens) -> {
         else "a ) is missing"?
 }
 
-more_products = left -> match next_name(left.rest) {
+more_products = left -> next_name(left.rest) {
     "*" -> {
         right = single(left.rest.skip(1))?
         more_products((
@@ -90,7 +90,7 @@ products = tokens -> {
     more_products(left)?
 }
 
-more_sums = left -> match next_name(left.rest) {
+more_sums = left -> next_name(left.rest) {
     "+" -> {
         right = products(left.rest.skip(1))?
         more_sums((
@@ -117,7 +117,7 @@ sums = tokens -> {
 
 calculate = written -> {
     result = sums(read_tokens(written.chars))?
-    match result.rest.first {
+    result.rest.first {
         token -> "did not expect {token.name}"?
         ?     -> result.value
     }
@@ -134,7 +134,7 @@ export main = () -> {
     all.each!((_, item) -> show!(item))
 }
 
-show = written -> match calculate(written) {
+show = written -> calculate(written) {
     value    -> Print!("{written} = {value}")
     problem? -> Print!("{written}: {problem}")
 }

@@ -1,7 +1,7 @@
 import stock
 from terminal import Print!
 
-report = (shop, name, n) -> match shop.take(name, n) {
+report = (shop, name, n) -> shop.take(name, n) {
     left               -> "stock is now worth {left.value}"
     stock.Unknown?     -> "there is no {name}"
     stock.Short(have)? -> "only {have} left"
@@ -39,7 +39,7 @@ export main = () -> {
 }
 
 test_unknown_item = () ->
-    match stock.Stock().take("gear", 1) {
+    stock.Stock().take("gear", 1) {
         ...    -> "there is no gear"?
         error? -> assert(error == stock.Unknown)
     }

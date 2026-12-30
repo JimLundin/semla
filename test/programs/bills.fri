@@ -32,7 +32,7 @@ LineError: (
         Nobody(String)
     }
 
-    .explain = match this {
+    .explain = this {
         Shape(line) ->
             "a line needs payer;amount;sharers: {line}"
 
@@ -58,7 +58,7 @@ Balances: (
         )))
         sorted = people.sort((a, b) -> a.sum < b.sum?)
         last = sorted.skip(sorted.len - 1)
-        match last.first {
+        last.first {
             high -> {
                 low = sorted.first or high
                 amount = if -low.sum < high.sum
@@ -137,7 +137,7 @@ export main = () -> {
     files.each!((_, item) -> show!(item))
 }
 
-show = lines -> match report!(lines) {
+show = lines -> report!(lines) {
     ...      -> ()
     problem? -> Print!(problem.explain)
 }

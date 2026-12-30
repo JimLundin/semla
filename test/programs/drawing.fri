@@ -55,7 +55,7 @@ Shape: (
     }
 
     # the same change for every kind of shape, also inside groups
-    .paint = color -> match this {
+    .paint = color -> this {
         Circle(circle) -> Circle(
             .style.fill = color
             ...circle
@@ -69,7 +69,7 @@ Shape: (
         ))
     }
 
-    .thicken = by -> match this {
+    .thicken = by -> this {
         Circle(circle) -> Circle(
             .style = circle.style.thicken(by)
             ...circle
@@ -80,19 +80,19 @@ Shape: (
             ...box
         )
 
-        Label(_) -> this
+        Label -> this
 
         Group(shapes) -> Group(shapes.change((_, inner) ->
             inner.thicken(by)
         ))
     }
 
-    .area = match this {
+    .area = this {
         Circle(circle) ->
             3.14159 * circle.radius * circle.radius
 
         Box(box) -> box.width * box.height
-        Label(_) -> 0
+        Label    -> 0
 
         Group(shapes) -> {
             areas = shapes.change((_, inner) -> inner.area)

@@ -21,7 +21,7 @@ node = (low, item, high) -> Node(
     .high = high
 )
 
-add = (tree, new) -> match tree {
+add = (tree, new) -> tree {
     Leaf -> node(Leaf, new, Leaf)
 
     Node(.low = low, .item = item, .high = high) -> {
@@ -32,14 +32,14 @@ add = (tree, new) -> match tree {
     }
 }
 
-first = tree -> match tree {
+first = tree -> tree {
     Leaf -> Empty?
 
     Node(.low = low, .item = item, .high = _) ->
         first(low) or item
 }
 
-show = work -> match work() {
+show = work -> work() {
     answer       -> Print!("{answer}")
     Twice(item)? -> Print!("{item} is there twice")
     Empty?       -> Print!("the tree is empty")

@@ -10,7 +10,6 @@ type kind =
   | Private
   | From
   | This
-  | Match
   | If
   | Then
   | Else

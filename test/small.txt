@@ -19,13 +19,13 @@ export main = () -> {
 
 --- text as numbers, and what isn't one
 read = word -> {
-    whole = match word.to_int { n -> "{n}", why? -> why }
-    any = match word.to_number { n -> "{n}", why? -> why }
+    whole = word.to_int { n -> "{n}", why? -> why }
+    any = word.to_number { n -> "{n}", why? -> why }
     "{whole}, {any}"
 }
 export main = () -> {
     "12,-3,2.5,,1.,+1,1 ,007".split(",").each!((_, word) -> Print!(read(word)))
-    Print!(match 1 / (3 - 3) { n -> "{n}", ? -> "divided by zero" })
+    Print!(1 / (3 - 3) { n -> "{n}", ? -> "divided by zero" })
     Print!("{7 / 2} {(-7) % 2}")
 }
 >>>
@@ -147,7 +147,7 @@ half = n ->
     if n % 2 == 0 then n / 2 else "{n} is odd"?
 quarter = n -> half(half(n)?)?
 export main = () -> {
-    (0 = 8, 1 = 6).each!((_, n) -> match quarter(n) {
+    (0 = 8, 1 = 6).each!((_, n) -> quarter(n) {
         part -> Print!("{part}")
         why? -> Print!(why)
     })
@@ -168,16 +168,16 @@ load = n -> {
     n != 2 or Status(500)?
     n
 }
-name = n -> match load(n) {
+name = n -> load(n) {
     page         -> "page {page}"
     Down?        -> "down"
     Status(code)? -> "status {code}"
 }
-short = n -> match load(n) {
+short = n -> load(n) {
     page -> "fine"
     ? -> "not there"
 }
-wrapped = n -> match load(n) {
+wrapped = n -> load(n) {
     page -> page
     why? -> (.n = n, .why = why)?
 }
@@ -186,11 +186,11 @@ export main = () -> {
     Print!("{numbers.change((_, n) -> name(n)):?}")
     Print!("{numbers.change((_, n) -> short(n)):?}")
     Print!("{numbers.pick((_, n) -> not load(n)?):?}")
-    last = match load(0) or load(2) { n -> "{n}", why? -> "{why:?}" }
-    outer = match wrapped(0) { n -> "{n}", why? -> "{why:?}" }
-    both = match load(1) and load(2) { n -> "{n}", why? -> "{why:?}" }
+    last = load(0) or load(2) { n -> "{n}", why? -> "{why:?}" }
+    outer = wrapped(0) { n -> "{n}", why? -> "{why:?}" }
+    both = load(1) and load(2) { n -> "{n}", why? -> "{why:?}" }
     Print!("{last} {outer} {both}")
-    half = match load(0) {
+    half = load(0) {
         n -> n
         Down? -> 4
         ? -> 5
@@ -205,7 +205,7 @@ Status(500) (.n = 0, .why = Down) Status(500)
 8
 
 --- `or` binds tighter than `and`, and `?` comes last
-shelf = name -> match name { "tea" -> 3, ... -> "no {name}"? }
+shelf = name -> name { "tea" -> 3, ... -> "no {name}"? }
 export main = () -> {
     a = 10 - shelf("milk") or 7
     b = 10 - shelf("tea") or 7
@@ -231,17 +231,17 @@ order = name -> {
     count * 10
 }
 export main = () -> {
-    a = match order!("tea") {
+    a = order!("tea") {
         n -> "{n}"
         why? -> "{why:?}"
         How_many!(_) -> 2
     }
-    b = match order!("tea") {
+    b = order!("tea") {
         How_many!(_) -> 9
         why? -> "{why:?}"
         n -> "{n}"
     }
-    c = match order!("tea") {
+    c = order!("tea") {
         n -> "{n}"
         How_many!(name) -> if name == "tea" then 1 else name.len
         TooMany(count)? -> "{count}"
@@ -257,22 +257,22 @@ load = name -> {
     text = Read!(name)?
     "{name}: {text}"
 }
-inner = () -> match load!("a") {
+inner = () -> load!("a") {
     text -> text
     why? -> "inner {why}"
     Read!(name) ->
         if name == "a" then Read!("b")? else "other {name}"
 }
 export main = () -> {
-    Print!(match load!("x") {
+    Print!(load!("x") {
         text -> text
         why? -> "no: {why}"
         Read!(name) -> "not {name}"?
     })
-    Print!(match load!("bo.txt") { text -> text, why? -> why })
-    Print!(match load!("dan.txt") { text -> text, why? -> why })
-    Print!(match inner!() { text -> text, Read!(name) -> "outer {name}" })
-    Print!(match inner!() { text -> text, Read!(_) -> "gone"? })
+    Print!(load!("bo.txt") { text -> text, why? -> why })
+    Print!(load!("dan.txt") { text -> text, why? -> why })
+    Print!(inner!() { text -> text, Read!(name) -> "outer {name}" })
+    Print!(inner!() { text -> text, Read!(_) -> "gone"? })
 }
 >>>
 no: not x
@@ -285,8 +285,8 @@ inner gone
 Ask!: Int -> Int
 export main = () -> {
     each = () -> (0 = 0, 1 = 1, 2 = 2, 3 = 3).change!((_, n) -> Ask!(n))
-    doubled = match each!() { all -> all, Ask!(n) -> n * 2 }
-    squares = match each!() { all -> all, Ask!(n) -> n * n }
+    doubled = each!() { all -> all, Ask!(n) -> n * 2 }
+    squares = each!() { all -> all, Ask!(n) -> n * n }
     Print!("{doubled:?} {squares:?}")
 }
 >>>
@@ -303,7 +303,7 @@ export main = () -> {
         b = load!(1)?
         a + b
     }
-    match both!() {
+    both!() {
         sum -> Print!("{sum}")
         why? -> Print!(why)
     }
@@ -319,13 +319,13 @@ not both
 
 --- arms with several values
 Light: { Red, Green }
-next = (light, count) -> match (.light = light, .n = count) {
-    (.light = Red, .n = n) -> "red {n}"
-    (.light = Green, .n = 0) -> "green, and none"
+next = (light, count) -> (.light = light, .n = count) {
+    (.light -> Red, .n = n) -> "red {n}"
+    (.light -> Green, .n = 0) -> "green, and none"
     ... -> "green {count}"
 }
-few = n -> match n {
-    0 | 1 -> "few"
+few = n -> n {
+    { 0, 1 } -> "few"
     ... -> "many"
 }
 export main = () ->
@@ -335,17 +335,17 @@ red 1, green, and none, green 2, few, many
 
 --- patterns for maps
 Prices: String -> Int ?
-read = prices -> match prices {
+read = prices -> prices {
     ("tea" = n) -> "only tea, {n}"
     ("tea" = n, "pie" = _) -> "tea, {n}, and pie"
-    ... -> match prices("tea") { n -> "tea, {n}, and {prices.len - 1} more", ? -> "no tea" }
+    ... -> prices("tea") { n -> "tea, {n}, and {prices.len - 1} more", ? -> "no tea" }
 }
-one = prices -> match prices.take {
+one = prices -> prices.take {
     (.value = n, .rest = (), ...) -> "one, {n}"
     ... -> "not one"
     ? -> "none"
 }
-pair = map -> match map {
+pair = map -> map {
     (.before = a, .after = b) -> "{a} and {b}"
 }
 export main = () -> {
@@ -381,7 +381,7 @@ export main = () -> {
     parts = "a=b=c".cut("=") or (.before = "", .after = "")
     prices = ("x" = 1.5, "y" = 2)
     Print!("{parts:?} {prices.sum}")
-    Print!(match "abc".cut("=") { _ -> "cut", why? -> why })
+    Print!("abc".cut("=") { _ -> "cut", why? -> why })
     Print!("{prices.fold(1, (all, _, price) -> all * price)}")
 }
 >>>
@@ -458,7 +458,7 @@ Cell: (
         Cross
     }
 
-    .text = match this {
+    .text = this {
         Free -> "."
         Cross -> "x"
     }
@@ -492,9 +492,9 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .price = match this {
-        Drink(.size = Small, ...) -> 20
-        Drink(.size = Large, ...) -> 27.5
+    .price = this {
+        Drink(.size -> Small, ...) -> 20
+        Drink(.size -> Large, ...) -> 27.5
     }
     .twice = .price * 2
 )
@@ -526,8 +526,8 @@ export main = () -> {
     Print!(Line!() or "none")
     Write!("a.txt", "hello") or ()
     Print!(Read!("a.txt") or "gone")
-    Print!(match Get!("a.com") { page -> page, why? -> why })
-    Print!(match Get!("b.com") { page -> page, why? -> why })
+    Print!(Get!("a.com") { page -> page, why? -> why })
+    Print!(Get!("b.com") { page -> page, why? -> why })
     ask = Next!(80)
     Answer!(ask, 404, "no {ask.path}")
 }
@@ -551,9 +551,9 @@ It stops:
 
 --- a failure without a reason
 Size: { Small, Large }
-small = size -> match size { Small -> 1, Large -> ? }
+small = size -> size { Small -> 1, Large -> ? }
 large = size -> if size == Large then 2 else ?
-other = size -> match small(size) { n -> n + 1 }?
+other = size -> small(size) { n -> n + 1 }?
 last = size -> {
     n = small(size) or large(size) or ?
     n > 1 or ?
@@ -577,39 +577,39 @@ order = n -> {
     if n > 5 then SoldOut("tea")?
     if n > 2 then Closed? else n
 }
-one = n -> match order(n) { SoldOut(_)? -> 0 }?
-tea = n -> match order(n) { SoldOut("tea")? -> 0 }?
-two = n -> match one(n) { Closed? -> 2 }?
-none = n -> match two(n) { Late(k)? -> k }
-rest = n -> match order(n) {
+one = n -> order(n) { SoldOut? -> 0 }?
+tea = n -> order(n) { SoldOut("tea")? -> 0 }?
+two = n -> one(n) { Closed? -> 2 }?
+none = n -> two(n) { Late(k)? -> k }
+rest = n -> order(n) {
     Closed?  -> "closed"
     m        -> "{m}"
     SoldOut(what)? -> what
-    Late(_)? -> "late"
+    Late? -> "late"
 }
-say = why -> match why {
+say = why -> why {
     SoldOut(what) -> what
     Closed        -> "closed"
     Late(k)       -> "late {k}"
 }
-arms = n -> match one(n) {
+arms = n -> one(n) {
     m       -> if m == 1 then order(7)? else m
     Closed? -> 5
 }?
-own = n -> match one(n) { m -> order(m + 7), Closed? -> 5 }?
-count = n -> match one(1) {
+own = n -> one(n) { m -> order(m + 7), Closed? -> 5 }?
+count = n -> one(1) {
     _       -> if n == 0 then Late(7)? else count(n - 1)
     Closed? -> 5
 }?
 export main = () -> {
     Print!("{rest(1)} {rest(3)} {rest(7)}")
     Print!("{none(1)} {none(3)} {none(7)} {none(12)}")
-    Print!(match one(11) { m -> "{m}", why? -> say(why) })
-    Print!(match tea(3) { m -> "{m}", why? -> say(why) })
-    Print!(match arms(1) { m -> "{m}", why? -> say(why) })
-    Print!(match own(1) { m -> "{m}", why? -> say(why) })
-    Print!(match count(200000) { m -> "{m}", why? -> say(why) })
-    or_eight = (match one(11) { Closed? -> 1 }) or 8
+    Print!(one(11) { m -> "{m}", why? -> say(why) })
+    Print!(tea(3) { m -> "{m}", why? -> say(why) })
+    Print!(arms(1) { m -> "{m}", why? -> say(why) })
+    Print!(own(1) { m -> "{m}", why? -> say(why) })
+    Print!(count(200000) { m -> "{m}", why? -> say(why) })
+    or_eight = (one(11) { Closed? -> 1 }) or 8
     Print!("{or_eight}")
 }
 >>>
@@ -648,7 +648,7 @@ Shop: { Closed, Open(.name -> String, ...String -> Int ?), Full(String -> Int ?)
 Only: (.name -> String, 1 -> String)
 cafe = Cafe(.name = "Rost", "tea" = 5)
 stock = Stock("tea" = 5, "pie" = 1)
-kind = c -> match c {
+kind = c -> c {
     Cafe(.name = name) -> "{name} is empty"
     Cafe(.name = _, "tea" = n) -> "only {n} tea"
     ... -> {
@@ -692,7 +692,7 @@ export main = () -> {
     q = o(1)
     Print!("{q}")
     s = Open(.name = "s", "k" = 2)
-    Print!(match s { Closed -> "c", Open(.name = n, ...items) -> "{n} {items:?}", Full(_) -> "f" })
+    Print!(s { Closed -> "c", Open(.name = n, ...items) -> "{n} {items:?}", Full -> "f" })
 }
 >>>
 only 5 tea
@@ -728,7 +728,7 @@ Payment: (
 
     .fee   = 1
     .total = .fee + .taken
-    .taken = match this { Cash -> 0, Card(n) -> n }
+    .taken = this { Cash -> 0, Card(n) -> n }
 )
 Order: (...Payment, .number -> Int, .fee = 3)
 show = drink -> drink.shown
@@ -751,7 +751,7 @@ read = text -> {
     Print!("reading {text}")
     text
 }
-escape = text -> match read!(text) {
+escape = text -> read!(text) {
     ...other -> () -> other
     "<" -> () -> "&lt;"
 }
@@ -769,7 +769,7 @@ x
 Size: { Small, Large }
 Drink: (.size -> Size)
 large_price = (Large) -> 27
-price = drink -> match drink.size {
+price = drink -> drink.size {
     ...size -> large_price(size)
     Small -> 20
 }
@@ -782,7 +782,7 @@ export main = () -> {
 27
 
 --- collect the other entries, or collect the whole input
-change = words -> match words {
+change = words -> words {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other -> other
 }
@@ -796,7 +796,7 @@ keep this
 
 --- the named remainder collects only successful answers
 read = word -> if word == "" then ? else word
-send = word -> match read(word) {
+send = word -> read(word) {
     ...value -> value
     "x" -> "x!"
     ? -> "no"
@@ -813,7 +813,7 @@ no
 
 --- the named remainder can keep a known literal
 one = (1) -> "one"
-name = n -> match (if n == 0 then 0 else 1) {
+name = n -> (if n == 0 then 0 else 1) {
     ...x -> one(x)
     0 -> "zero"
 }
@@ -834,7 +834,7 @@ work = () -> {
     n + 1
 }
 export main = () -> {
-    answer = match work!() {
+    answer = work!() {
         result -> result * 2
         Ask! -> 10
         Tell!(n) -> Print!(n)

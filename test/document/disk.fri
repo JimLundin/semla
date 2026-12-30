@@ -14,7 +14,7 @@ morning = () -> {
     "{ann}, {bo}"
 }
 
-on_disk = (work, path) -> match work!() {
+on_disk = (work, path) -> work!() {
     text -> text
 
     Ticket! -> {
@@ -25,7 +25,7 @@ on_disk = (work, path) -> match work!() {
     }
 }?
 
-show = path -> match on_disk!(morning, path) {
+show = path -> on_disk!(morning, path) {
     text -> Print!(text)
     why? -> Print!("No numbers today: {why}")
 }

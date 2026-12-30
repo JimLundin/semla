@@ -109,6 +109,7 @@ export Expr_is: {
     If(.test -> Expr, .yes -> Expr, .no -> Maybe(Expr))
     Match(
         .ask      -> Expr
+        .arms_at  -> Span
         .answers  -> Int -> Arm ?
         .failures -> Int -> Arm ?
         .effects  -> Int -> Effect_arm ?
@@ -151,14 +152,14 @@ export Part: {
     Spread(Expr)
 }
 
-# `Read!(name) -> ..` in a match
+# `Read!(name) -> ..` in an arm group
 export Effect_arm: (.path -> Path, .arm -> Arm)
 
 export Arm: (
     .span -> Span
     # A remainder takes what the other arms leave, even if first.
     .is_rest -> Answer
-    # One pattern per value. `1 | 2` has two alternatives, `...`
+    # One pattern per value. `{ 1, 2 }` has two alternatives, `...`
     # has none and `...name` binds one name.
     .choices -> Int -> Int ? -> Pattern ?
     .body    -> Expr
@@ -179,7 +180,7 @@ export Pattern_is: {
     Named_as(Name)
     Is_amount(String)
     Is_text(String)
-    # also of a type, `Drink(.size = Small, ...)`
+    # also of a type, `Drink(.size -> Small, ...)`
     Choice_is(.path -> Path, .holds -> Maybe(Pattern))
     Map_is(.slots -> Int -> Slot ?, .others -> Others)
 }

@@ -15,7 +15,7 @@ Prices(Item): (
     .find = key -> this(key) or "no {key}"?
 )
 
-show = work -> match work() {
+show = work -> work() {
     answer -> Print!("{answer}")
     why?   -> Print!("? {why:?}")
 }

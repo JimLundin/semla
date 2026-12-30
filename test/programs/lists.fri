@@ -28,12 +28,12 @@ words = line -> {
     line.split(" ")
 }
 
-run = line -> match words(line) {
+run = line -> words(line) {
     found    -> told(found)
     problem? -> "failed: {problem}"
 }
 
-told = words -> match words {
+told = words -> words {
     (0 = command) -> "only {command}"
     ()            -> "nothing"
 
@@ -45,7 +45,7 @@ told = words -> match words {
     }
 }
 
-ends = other -> match other {
+ends = other -> other {
     (0 = a, 1 = c, ...rest) -> {
         b = last(rest) or c
         n = c + rest.sum - b

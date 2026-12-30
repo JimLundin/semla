@@ -822,11 +822,8 @@ and pattern r ?from scope (p : pattern) : scope =
   | Choice_is (path, inside) ->
       let name = path.name.name in
       (match (look_up r.program path, inside) with
-      | Some (Choice { is = { holds = Some _; _ }; _ }), None ->
-          error_ r.program p.from "`%s` holds a value" name
-            ~help:(Printf.sprintf "write `%s(_)` if you don't need it" name)
       | Some (Choice { is = { holds = None; _ }; _ }), Some _ -> error_ r.program p.from "`%s` holds nothing" name
-      | Some (Type { is = { definition; _ }; _ }), inside when choices_of definition <> [] || inside = None ->
+      | Some (Type { is = { definition; _ }; _ }), _ when choices_of definition <> [] ->
           error_ r.program p.from "`%s` is a type, not a choice" name
       | _ -> ());
       Option.fold inside ~none:scope ~some:(pattern r scope)

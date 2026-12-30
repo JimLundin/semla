@@ -7,7 +7,7 @@ Problem: (
 
 apply = (n, change) -> change(n)
 
-parse = (line, word) -> match word.to_int {
+parse = (line, word) -> word.to_int {
     about? -> Problem(
         .line  = line
         .about = about
@@ -26,12 +26,12 @@ try_twice = step -> step!() or step!()?
 
 busy = n -> if n > 0 then 404? else n
 
-show_parsed = word -> match parse(3, word) {
+show_parsed = word -> parse(3, word) {
     n  -> Print!("read {n}")
     p? -> Print!("line {p.line}: {p.about}")
 }
 
-show_share = people -> match share(10, people) {
+show_share = people -> share(10, people) {
     each     -> Print!("{each}")
     problem? -> Print!(problem)
 }
@@ -59,7 +59,7 @@ export main = () -> {
         n = busy(1)?
         n
     }
-    match try_twice!(attempt) {
+    try_twice!(attempt) {
         n     -> Print!("{n}")
         code? -> Print!("error {code}")
     }

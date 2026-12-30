@@ -176,6 +176,30 @@ gear: 7
 nut: 3
 all map checks passed
 
+--- programs/narrowing.fri
+20 20 27
+7
+77
+3 3 tea
+8 4 hot
+15 14 14 14
+4 3 3 3
+fast
+fast
+ordinary
+bulk
+14 21 14
+3 3 3
+1 1 1
+2 2 2
+missing missing
+other other
+server server
+down down
+other other
+tea now 1
+unchanged 1
+
 --- programs/notes.fri
 GET /notes 200 
 <notes.txt: 1 milk>

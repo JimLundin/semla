@@ -1,26 +1,26 @@
 --- wasm/big.fri
-3672 bytes, garbage collection, tail calls, texts
+4428 bytes, garbage collection, tail calls, texts
 
 --- wasm/bytes.fri
-3895 bytes, garbage collection, tail calls, exceptions, texts
+4376 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/compared.fri
-3344 bytes, garbage collection, tail calls, exceptions, texts
+3902 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/count.fri
-498 bytes, tail calls, texts
+495 bytes, tail calls, texts
 
 --- wasm/effects.fri
-859 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+853 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/failures.fri
-1259 bytes, garbage collection, tail calls, exceptions, texts
+1304 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/fib.fri
 139 bytes
 
 --- wasm/files.fri
-174 bytes, tail calls, exceptions, texts
+171 bytes, tail calls, exceptions, texts
 
 --- wasm/functions.fri
 711 bytes, garbage collection, tail calls, texts
@@ -29,25 +29,25 @@
 74 bytes, texts
 
 --- wasm/lexer.fri
-6831 bytes, garbage collection, tail calls, exceptions, texts
+8138 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/many.fri
-2641 bytes, garbage collection, tail calls, texts
+3235 bytes, garbage collection, tail calls, texts
 
 --- wasm/maps.fri
-6212 bytes, garbage collection, tail calls, exceptions, texts
+6917 bytes, garbage collection, tail calls, exceptions, texts
 
 --- wasm/mixed.fri
-2207 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+2376 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- wasm/remainder.fri
-3023 bytes, garbage collection, tail calls, texts
+3662 bytes, garbage collection, tail calls, texts
 
 --- wasm/shapes.fri
-1198 bytes, garbage collection, tail calls, texts
+1553 bytes, garbage collection, tail calls, texts
 
 --- wasm/signs.fri
-2470 bytes, garbage collection, tail calls, texts
+2907 bytes, garbage collection, tail calls, texts
 
 --- wasm/units.fri
 error: this file has no `main`
@@ -58,7 +58,7 @@ error: this file has no `main`
   = help: a program starts with `export main = () -> { .. }`
 
 --- wasm/writer.fri
-4353 bytes, garbage collection, tail calls, texts
+4982 bytes, garbage collection, tail calls, texts
 
 --- programs/points.fri
 454 bytes, garbage collection, tail calls, texts
@@ -86,28 +86,28 @@ error: `:?` can't become wasm yet
    |           ^^^
 
 --- programs/tasks.fri
-4144 bytes, garbage collection, tail calls, exceptions, texts
+4749 bytes, garbage collection, tail calls, exceptions, texts
 
 --- programs/words.fri
-3340 bytes, garbage collection, tail calls, exceptions, texts
+3821 bytes, garbage collection, tail calls, exceptions, texts
 
 --- document/any_loud.fri
 238 bytes, garbage collection, texts
 
 --- document/any_nested.fri
-910 bytes, garbage collection, tail calls, texts
+1020 bytes, garbage collection, tail calls, texts
 
 --- document/any_pick.fri
-588 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+585 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- document/cell.fri
 395 bytes, garbage collection, tail calls, texts
 
 --- document/close.fri
-664 bytes, garbage collection, tail calls, exceptions, stack switching, texts
+661 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- document/load.fri
-715 bytes, garbage collection, tail calls, exceptions, texts
+849 bytes, garbage collection, tail calls, exceptions, texts
 
 --- document/loud.fri
 282 bytes, garbage collection, tail calls, texts
@@ -133,5 +133,5 @@ error: labels and keys in one value can't become wasm yet
 572 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
 --- document/tree.fri
-873 bytes, garbage collection, tail calls, exceptions, texts
+1025 bytes, garbage collection, tail calls, exceptions, texts
 

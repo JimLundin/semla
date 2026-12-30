@@ -90,7 +90,7 @@ Delivery: (
         )
     }
 
-    .delay = (tracking, days) -> match this {
+    .delay = (tracking, days) -> this {
         Sent(parcel) -> if parcel.tracking == tracking
             then Sent(
                 .days = parcel.days + days
@@ -101,12 +101,12 @@ Delivery: (
         ... -> this
     }
 
-    .refund = match this {
+    .refund = this {
         Returned(back) -> back.refund
         ...            -> 0
     }
 
-    .describe = match this {
+    .describe = this {
         Waiting -> "is waiting"
 
         Sent(parcel) ->
@@ -130,7 +130,7 @@ Payment: (
         )
     }
 
-    .describe = match this {
+    .describe = this {
         Unpaid -> "not paid"
 
         Card(card) ->
@@ -197,7 +197,7 @@ export main = () -> {
         Print!(line.describe)
     )
     Print!("{changed.customer.address.town.postcode}, {changed.total} to pay")
-    match changed.remind {
+    changed.remind {
         reminded -> Print!(reminded.payment.describe)
         problem? -> Print!(problem)
     }

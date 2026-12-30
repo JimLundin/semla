@@ -1077,48 +1077,58 @@ and rows_pattern m around ~missed ~sure value (p : Syntax.pattern) slots others 
 (** The arms for these values, each in the form [want]. [otherwise] is what happens if none takes them, and [None] if the
     checker has found that one always does. *)
 and arms m around want (values : named list) (all : arm list) otherwise =
-  let rest, others = List.partition (fun (arm : arm) -> arm.is_rest) all in
+  let rest, ordinary = List.partition (fun (arm : arm) -> arm.is_rest) all in
   let done_ = new_label () in
-  let one ~sure (arm : arm) =
-    let fits missed ~sure patterns names =
+  let row ~sure (patterns, body) =
+    let missed = new_label () in
+    let test, names =
       List.fold_left2
         (fun (code, names) value p ->
           let more, names = pattern m { around with names } ~missed ~sure value p in
           (code @ more, names))
-        ([], names) values patterns
+        ([], around.names) values patterns
     in
-    let missed = new_label () in
-    let test, names =
-      match arm.choices with
-      | [] -> ([], around.names)
-      | [ patterns ] -> fits missed ~sure patterns around.names
-      | several when sure && List.for_all (List.for_all (fun p -> not (has_names p))) several -> ([], around.names)
-      | several ->
-          let hit = new_label () in
-          let alternative patterns =
-            if List.exists has_names patterns then refuse arm.at "names in an arm with `|`";
-            let next = new_label () in
-            let code, _ = fits next ~sure:false patterns around.names in
-            Block (next, [], code @ [ Break hit ])
-          in
-          ( [ Block (hit, [], List.map alternative several @ if sure then [ Unreachable ] else [ Break missed ]) ],
-            around.names )
-    in
-    let body = expr m { around with names } want arm.body in
-    (missed, test, body)
+    (missed, test, expr m { around with names } want body)
   in
-  let rec go = function
+  let sure line =
+    let _, bind, body = row ~sure:true line in
+    bind @ body
+  in
+  let absent () =
+    match rest with
     | [] -> Option.value otherwise ~default:[ Unreachable ]
-    | [ last ] when otherwise = None ->
-        let _, test, body = one ~sure:true last in
-        test @ body
-    | first :: rest ->
-        let missed, test, body = one ~sure:false first in
-        let after = go rest in
-        if test = [] then body
-        else Block (missed, [], (test @ body) @ if ends body then [] else [ Break done_ ]) :: after
+    | [ { choices = []; body; _ } ] -> expr m around want body
+    | [ { choices = [ patterns ]; body; _ } ] -> sure (patterns, body)
+    | _ -> Must.broken "one remainder per lookup"
   in
-  match go (others @ rest) with Block _ :: _ as code -> [ Block (done_, types_of want, code) ] | code -> code
+  let rows =
+    List.concat_map (fun (arm : arm) -> List.map (fun patterns -> (patterns, arm.body)) arm.choices) ordinary
+  in
+  let finish code = if ends code then code else code @ [ Break done_ ] in
+  match rows with
+  | [] -> absent ()
+  | [ line ] when rest = [] && otherwise = None -> sure line
+  | [ line ] ->
+      let missed, test, body = row ~sure:false line in
+      [ Block (done_, types_of want, Block (missed, [], test @ finish body) :: absent ()) ]
+  | _ ->
+      (* A row owns its bindings. Resolve the unique row before jumping to a body, even for
+         alternatives of one arm. Zero denotes the complement of all ordinary patterns. *)
+      let selected = local around.making I32 and missing = new_label () in
+      let entry at line =
+        let missed, test, body = row ~sure:false line in
+        let record = [ Get selected; If ([], [ Unreachable ], []); Number_i32 (at + 1); Set selected ] in
+        (Block (missed, [], test @ record), new_label (), finish body)
+      in
+      let entries = List.mapi entry rows in
+      let tests = List.map (fun (test, _, _) -> test) entries in
+      let labels = List.map (fun (_, label, _) -> label) entries in
+      let lookup =
+        [ Number_i32 0; Set selected ] @ tests @ [ Get selected; Branch_table (missing :: labels, missing) ]
+      in
+      let target code (_, label, body) = Block (label, [], code) :: body in
+      let cases = List.fold_left target lookup entries in
+      [ Block (done_, types_of want, Block (missing, [], cases) :: absent ()) ]
 
 and has_names (p : Syntax.pattern) =
   match p.takes with
@@ -1180,7 +1190,7 @@ and answering m around ~is_free form (ask : Syntax.expr) effects =
   let rec leaves (e : Syntax.expr) =
     match e.it with
     | Function _ -> ()
-    | Pass _ | Fail _ -> refuse e.place "a `?` in a match that answers effects"
+    | Pass _ | Fail _ -> refuse e.place "a `?` in an expression with effect arms"
     | _ -> List.iter leaves (Syntax.inside e)
   in
   (* An exception goes through all stacks, so it does where nothing here would catch it. *)
