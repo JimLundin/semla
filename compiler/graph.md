@@ -9,6 +9,8 @@ The question this graph answers is “what did the checker need to know for this
 
 The linker has a separate job. A call through a label may need a dispatch function, and the runtime provides helpers that have no call in the source. The linker follows the symbols in `pieces.fri` from `main`. Using the checker's edges alone would miss those dependencies and could include tests in the executable.
 
+One [embedding experiment](embedding.md) would start the graph at an exported function with argument types supplied by its host.
+
 ## What would survive an edit?
 
 [Unison identifies definitions by their contents](https://www.unison-lang.org/docs/language-reference/hashes/) and keeps names separately. Rostfri's work keys include file names and parser-assigned expression numbers. Inserting a definition earlier in a file can change the keys. Persisting the current keys would also let an edit to a body keep the same key and return a stale answer.

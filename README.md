@@ -142,6 +142,8 @@ dot -Tsvg "$out/effects.dot" -o "$out/effects.svg"
 
 Boxes mark the entry points. Each arrow is a call the checker followed. In this example, `deep(3)` leads to `deep(Int)`, which calls itself. Each node shows what comes back, how it can fail and which effects still need answers. See [the graph and definition identity](compiler/graph.md) for what can be reused across builds.
 
+An open research question is [how a host could call exported Rostfri functions with typed arguments](compiler/embedding.md) while keeping `main()` as the standalone default.
+
 ## How it is built
 
 A program goes through these files in `lib/`, from top to bottom:
