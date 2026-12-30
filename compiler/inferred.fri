@@ -1,0 +1,223 @@
+from archive import node
+import calls
+import fit
+import program
+from source import None, Some, Yes
+import syntax
+import types
+
+Owners: (String -> Int ?)
+
+export owners = all -> [
+    file = all.files("graph") or program.no_file
+    file.items.fold(Owners(()), (found, _, item) -> item.is {
+        syntax.New_type(of) ->
+            Owners(found.put(of.name.name, item.span.start))
+
+        ... -> found
+    })
+]
+
+export send = (here, owners, entry) -> [
+    context = (.here = here, .owners = owners)
+    closure!(context, entry.work.of)
+    signature!(context, entry.work.takes, entry.outcome)
+]
+
+capture_path = (parts, at) -> [
+    part = parts(at) or ""
+    if at == 0
+        then node!("local", part, 0)
+        else [
+            node!("select", part, 1)
+            capture_path!(parts, at - 1)
+        ]
+]
+
+captures = (context, f) -> [
+    node!("product", "", f.around.len)
+    f.around.each!((name, slot) -> [
+        if f.file == "graph"
+            then [
+                node!("entry", "", 2)
+                parts = name.split(".")
+                capture_path!(parts, parts.len - 1)
+            ]
+            else node!("field", name, 1)
+        domain!(context, slot.type)
+    ])
+]
+
+signature = (context, takes, result) -> [
+    node!("signature", "", 4)
+    node!("field", "inputs", 1)
+    node!("inputs", "", takes.len)
+    takes.each!((_, type) -> domain!(context, type))
+    node!("field", "result", 1)
+    domain!(context, result.gives)
+    node!("field", "failures", 1)
+    failures = calls.without_arms(result.fails)
+    domain!(context, types.joined(failures.change((_, reason) -> reason {
+        types.Plain         -> types.empty_product
+        types.Because(type) -> type
+        ...                 -> types.any
+    })))
+    node!("field", "effects", 1)
+    node!("effects", "", result.reaches.len)
+    result.reaches.each!((_, reach) -> reach.on {
+        None -> effect!(reach.effect)
+        Some(place) -> [
+            node!("on", "", 2)
+            effect!(reach.effect)
+            site!(context, place)
+        ]
+    })
+]
+
+effect = of -> [
+    module = program.at_path(of.file).name
+    node!("external", "{module}.{of.name}", 0)
+]
+
+site = (context, place) -> [
+    node!("site", "", 2)
+    if place.file == "graph"
+        then node!("target", place.at, 0)
+        else node!("library_site", program.at_path(place.file).name, 0)
+    domain!(context, place.start)
+]
+
+owner = (context, whose) -> [
+    if whose.is_inner == Yes then node!("inner", "", 1)
+    if whose.file == "graph"
+        then node!("target", context.owners(whose.name) or -1, 0)
+        else [
+            module = program.at_path(whose.file).name
+            node!("library_type", "{module}.{whose.name}", 0)
+        ]
+]
+
+named = (context, of) -> [
+    if of.inputs.len > 0
+        then node!("instance", "", of.inputs.len + 1)
+    owner!(context, of.whose)
+    of.inputs.each!((_, type) -> domain!(context, type))
+]
+
+literal = (context, one) -> one {
+    types.Of_text(s)   -> node!("text", s, 0)
+    types.Of_number(n) -> node!("amount", n.text, 0)
+
+    types.Of_choice(of) -> [
+        node!("choice", of.choice.name, 1)
+        owner!(context, of.whose)
+    ]
+}
+
+items = (context, all) ->
+    all.each!((_, one) -> [
+        node!("entry", "", 2)
+        literal!(context, one.key)
+        domain!(context, one.type)
+    ])
+
+pair = (context, tag, of) -> [
+    node!(tag, "", 2)
+    domain!(context, of.key)
+    domain!(context, of.item)
+]
+
+product = (context, rows) -> [
+    extra = rows.others { None -> 0, Some -> 1 }
+    node!("product", "", rows.labels.len + rows.keys.len + extra)
+    rows.labels.each!((name, type) -> [
+        node!("field", name, 1)
+        domain!(context, type)
+    ])
+    items!(context, rows.keys)
+    rows.others {
+        Some(of) -> pair!(context, "open", of)
+        None -> ()
+    }
+]
+
+closure = (context, f) -> [
+    node!("closure", "", 2)
+    if f.file == "graph"
+        then node!("target", f.value.span.start, 0)
+        else [
+            module = program.at_path(f.file).name
+            node!("library_function", "{module}.{f.home}", 0)
+        ]
+    captures!(context, f)
+]
+
+code = (context, one) -> one {
+    types.By_program(f) -> closure!(context, f)
+
+    types.By_language(f) -> [
+        node!("method", f.name, 1)
+        domain!(context, f.about)
+    ]
+
+    types.Outside(of) -> effect!(of)
+
+    types.By_type(of) -> [
+        here = context.here
+        takes = of.signature.takes.change((_, type) ->
+            fit.written(here, of.inputs, type)
+        )
+        signature!(context, takes, types.Outcome(
+            .reaches = calls.effects_of(here, of.signature)
+            ...calls.promised(here, of.inputs, of.signature)
+        ))
+    ]
+}
+
+domain = (context, type) -> type.is {
+    types.Whole  -> node!("int", "", 0)
+    types.Exact  -> node!("number", "", 0)
+    types.Words  -> node!("string", "", 0)
+    types.Octets -> node!("bytes", "", 0)
+    types.Any    -> node!("unknown", "", 0)
+    types.Rigid(name) -> node!("rigid", name, 0)
+    types.Only(one) -> literal!(context, one)
+    types.Named(of) -> named!(context, of)
+    types.Made_at(place) -> site!(context, place)
+    types.Total(of) -> pair!(context, "total", of)
+
+    types.Mapping(of) -> if type.key == types.empty_product.key
+        then node!("product", "", 0)
+        else pair!(context, "mapping", of)
+
+    types.Product(rows) -> product!(context, rows)
+
+    types.Written(all) -> [
+        node!("product", "", all.len)
+        items!(context, all)
+    ]
+
+    types.Some_of(of) -> [
+        node!("subset", "", of.choices.len + 1)
+        named!(context, of)
+        of.choices.each!((_, choice) ->
+            node!("tag", choice.name, 0)
+        )
+    ]
+
+    types.Several(all) -> [
+        tag = if all.len == 0 then "sum" else "union"
+        node!(tag, "", all.len)
+        all.each!((_, part) -> domain!(context, part))
+    ]
+
+    types.Cell(inside) -> [
+        node!("cell", "", 1)
+        domain!(context, inside)
+    ]
+
+    types.Functions(codes) -> [
+        if codes.len != 1 then node!("union", "", codes.len)
+        codes.each!((_, one) -> code!(context, one))
+    ]
+}

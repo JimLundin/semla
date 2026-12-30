@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { accessSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
 const format = "rostfri-graph-1";
@@ -18,35 +19,44 @@ function number(value) {
 const identity = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const expressionId = ({ kind, value, operands }) => identity(["rostfri-expression-1", kind, value, operands]);
 
-function decode(data) {
-  const count = number(data[1]);
-  const expressions = new Map(), members = [];
-  let cursor = 2, position = 0;
-  function read(targets) {
-    const kind = data[cursor++];
-    const value = data[cursor++];
-    const arity = number(data[cursor++]);
+function stream(data, unordered = new Set()) {
+  const expressions = new Map();
+  let cursor = 1, position = 0;
+  function next() {
+    if (cursor >= data.length) throw Error("truncated graph");
+    return data[cursor++];
+  }
+  function read(resolve) {
+    const kind = next(), value = next(), arity = number(next());
     ++position;
-    if (kind === "ref") {
-      const target = number(value);
-      if (target >= count || arity !== 0) throw Error("invalid reference");
-      targets.push(target);
-    }
+    const scalar = resolve(kind, value, arity);
     const operands = [];
-    for (let i = 0; i < arity; ++i) operands.push(read(targets));
-    const expression = { kind, value: kind === "ref" ? "" : value, operands };
+    for (let i = 0; i < arity; ++i) operands.push(read(resolve));
+    const children = unordered.has(kind) ? [...new Set(operands)].sort() : operands;
+    const expression = { kind, value: scalar, operands: children };
     const id = expressionId(expression);
     if (!expressions.has(id)) expressions.set(id, expression);
     return id;
   }
+  return { expressions, next, read, done: () => cursor === data.length, position: () => position };
+}
+
+function decode(data) {
+  const input = stream(data);
+  const count = number(input.next()), members = [];
   for (let i = 0; i < count; ++i) {
-    const targets = [];
-    const start = position;
-    const body = read(targets);
-    members.push({ body, position: start, targets });
+    const targets = [], position = input.position();
+    const body = input.read((kind, value, arity) => {
+      if (kind !== "ref") return value;
+      const target = number(value);
+      if (target >= count || arity !== 0) throw Error("invalid reference");
+      targets.push(target);
+      return "";
+    });
+    members.push({ body, position, targets });
   }
-  if (!count || cursor !== data.length) throw Error("invalid graph boundary");
-  return { expressions, members };
+  if (!count || !input.done()) throw Error("invalid graph boundary");
+  return { expressions: input.expressions, members };
 }
 
 function definitionId(members, root) {
@@ -81,13 +91,7 @@ function expressionReader(db) {
   };
 }
 
-function save(db, data) {
-  const id = identity(data);
-  if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, format).changes) {
-    load(db, id);
-    return id;
-  }
-  const { expressions, members } = decode(data);
+function saveExpressions(db, expressions) {
   const readExpression = expressionReader(db);
   const node = db.prepare("INSERT INTO expression VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING");
   const edge = db.prepare("INSERT INTO operand VALUES (?, ?, ?)");
@@ -98,7 +102,16 @@ function save(db, data) {
       readExpression(key);
     }
   }
+}
 
+function save(db, data) {
+  const id = identity(data);
+  if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, format).changes) {
+    load(db, id);
+    return id;
+  }
+  const { expressions, members } = decode(data);
+  saveExpressions(db, expressions);
   const definition = db.prepare("INSERT INTO definition VALUES (?, ?) ON CONFLICT(id) DO NOTHING");
   const readBody = db.prepare("SELECT body FROM definition WHERE id = ?");
   const member = db.prepare("INSERT INTO member VALUES (?, ?, ?, ?)");
@@ -161,7 +174,7 @@ function load(db, id) {
     if (definitionId(members, member) !== definition) throw Error("definition identity mismatch");
   });
   if (identity(data) !== id) throw Error("graph identity mismatch");
-  return { data, occurrences };
+  return { data, occurrences, members };
 }
 
 function transaction(db, change) {
@@ -192,7 +205,7 @@ function checkSchema(db, importing = false) {
   if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
     db.exec(schema);
   } else if (app !== 0x524F5354) throw Error("not a Rostfri codebase");
-  else if (version !== 2) throw Error("unsupported codebase version");
+  else if (version !== 3) throw Error("unsupported codebase version, reimport into a fresh database");
 }
 
 function publish(db, name, data, previous) {
@@ -211,55 +224,87 @@ function publish(db, name, data, previous) {
   });
 }
 
-function recordCheck(db, id, occurrences, values) {
-  const call = db.prepare("INSERT INTO checked_call VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-  const edge = db.prepare("INSERT INTO call_edge VALUES (?, ?, ?, ?)");
+function targetKeys(members) {
+  const counts = new Map();
+  const keys = members.map(({ definition, position }) => {
+    const ordinal = counts.get(definition) ?? 0;
+    counts.set(definition, ordinal + 1);
+    return at => identity(["rostfri-target-1", definition, ordinal, at - position]);
+  });
+  return (member, at) => keys[member](at);
+}
+
+function recordCheck(db, id, { occurrences, members }, values) {
+  const input = stream(values, new Set(["union", "effects"]));
+  const key = targetKeys(members);
+  const targets = new Map(), calls = new Map(), edges = [];
   const occurrence = db.prepare(`
     INSERT INTO checked_occurrence VALUES (?, ?, ?, ?) ON CONFLICT(graph, position) DO NOTHING
   `);
-  function recordPosition(value) {
-    const position = number(value);
+  function recordPosition(position) {
     const node = occurrences[position];
     if (!node) throw Error("invalid checked occurrence");
     occurrence.run(id, position, node.member, node.expression);
-    return position;
+    return node.member;
   }
-  const local = new Set(), edges = [];
+  function resolve(kind, value, arity) {
+    if (kind === "ref") throw Error("unresolved domain reference");
+    if (kind !== "target") return value;
+    if (arity !== 0) throw Error("invalid target");
+    const position = number(value);
+    const target = key(recordPosition(position), position);
+    targets.set(target, position);
+    return target;
+  }
   db.prepare("DELETE FROM checked_call WHERE graph = ?").run(id);
   db.prepare("DELETE FROM checked_occurrence WHERE graph = ?").run(id);
-  for (let at = 1; at < values.length;) {
-    const tag = values[at++];
+  while (!input.done()) {
+    const tag = input.next();
     if (tag === "call") {
-      const [key, root, ns, name, pos, inputs, result, failures, effects] = values.slice(at, at + 9);
-      at += 9;
-      if (ns === "graph") local.add(key);
-      call.run(id, number(key), number(root), ns, name, local.has(key) ? recordPosition(pos) : null,
-        inputs, result, failures, effects);
+      const index = number(input.next()), root = number(input.next());
+      const callee = input.read(resolve), signature = input.read(resolve);
+      const closure = input.expressions.get(callee);
+      if (calls.has(index) || closure.kind !== "closure" || input.expressions.get(signature).kind !== "signature") {
+        throw Error("invalid checked call");
+      }
+      const local = input.expressions.get(closure.operands[0]).kind === "target";
+      calls.set(index, { root, callee, signature, local });
     } else if (tag === "edge") {
-      edges.push(values.slice(at, at + 3));
-      at += 3;
+      edges.push([number(input.next()), number(input.next()), number(input.next())]);
     } else throw Error("invalid check record");
   }
+  saveExpressions(db, input.expressions);
+  const target = db.prepare("INSERT INTO checked_target VALUES (?, ?, ?)");
+  for (const [value, position] of targets) {
+    target.run(id, expressionId({ kind: "target", value, operands: [] }), position);
+  }
+  const call = db.prepare("INSERT INTO checked_call VALUES (?, ?, ?, ?, ?)");
+  for (const [index, { root, callee, signature }] of calls) call.run(id, index, root, callee, signature);
+  const edge = db.prepare("INSERT INTO call_edge VALUES (?, ?, ?, ?)");
   for (const [caller, callee, site] of edges) {
-    edge.run(id, number(caller), number(callee), local.has(caller) ? recordPosition(site) : null);
+    const local = calls.get(caller)?.local;
+    if (local) recordPosition(site);
+    edge.run(id, caller, callee, local ? site : null);
   }
 }
 
 function signatures(db, id, name) {
-  const rows = db.prepare(`
-    SELECT c.*, m.slot FROM checked_call c
-    LEFT JOIN member m ON m.graph = c.graph AND m.position = c.position
-    WHERE c.graph = ? ORDER BY c.number
-  `).all(id);
+  const rows = db.prepare("SELECT * FROM checked_call WHERE graph = ? ORDER BY number").all(id);
   if (!rows.length) throw Error("no checked calls available, build this definition first");
-  for (const row of rows) {
-    let label = row.namespace + "." + row.name;
-    if (row.root) label = name;
-    else if (row.slot !== null) label = "@" + row.slot;
-    else if (row.position !== null) label = "term" + row.position;
-    const why = row.failures ? " " + row.failures : "";
-    const effects = row.effects ? " ! " + row.effects : "";
-    console.log(label + ": " + row.inputs + " -> " + row.result + why + effects);
+  const members = db.prepare("SELECT definition, position FROM member WHERE graph = ? ORDER BY slot").all(id);
+  const key = targetKeys(members);
+  const targets = new Map();
+  for (const { target, position, member } of db.prepare(`
+    SELECT t.target, t.position, o.member FROM checked_target t
+    JOIN checked_occurrence o ON o.graph = t.graph AND o.position = t.position WHERE t.graph = ?
+  `).all(id)) {
+    const expected = expressionId({ kind: "target", value: key(member, position), operands: [] });
+    if (target !== expected) throw Error("checked target identity mismatch");
+    targets.set(target, members[member].position === position ? "@" + member : "term" + position);
+  }
+  const render = renderSignature(expressionReader(db), targets);
+  for (const { root, callee, signature } of rows) {
+    console.log(render(callee, signature, root ? name : undefined));
   }
 }
 
@@ -294,7 +339,7 @@ async function invoke(tool, input) {
     }
     return values[0];
   }
-  if (!wasm || values[0] !== "rostfri-check-1" || cursor !== input.length) {
+  if (!wasm || values[0] !== "rostfri-check-2" || cursor !== input.length) {
     throw Error(values.join("\n") || "build failed");
   }
   return { wasm, values };
@@ -349,9 +394,9 @@ async function main([file, command, ...args]) {
         break;
       case "build": {
         const id = lookup(db, arg ? number(arg) : latest(db), name);
-        const { data, occurrences } = load(db, id);
-        const { wasm: bytes, values } = await invoke(tool, ["build", ...data]);
-        transaction(db, () => recordCheck(db, id, occurrences, values));
+        const graph = load(db, id);
+        const { wasm: bytes, values } = await invoke(tool, ["build", ...graph.data]);
+        transaction(db, () => recordCheck(db, id, graph, values));
         writeFileSync(path, bytes, { flag: "wx" });
         console.log(`${path}: ${bytes.length} bytes`);
       }

@@ -73,7 +73,7 @@ export Rows: (
 
 # The `New!` that makes some places, and the type that they start
 # with.
-export Site: (.at -> String, .start -> Type)
+export Site: (.file -> String, .at -> Int, .start -> Type)
 
 export Code: {
     By_program(Callee)
@@ -238,7 +238,7 @@ export made_at = site -> Type(
     .key = "r({site_key(site)})"
 )
 
-export site_key = site -> "{site.at} {site.start.key}"
+export site_key = site -> "{site.file} {site.at} {site.start.key}"
 
 export rigid = name ->
     Type(.is = Rigid(name), .key = "s{name};")

@@ -21,13 +21,13 @@ import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("unrelated.db");
 db.exec("PRAGMA user_version = 2");
 db.close();
-const old = new DatabaseSync("version-1.db");
-old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 1");
+const old = new DatabaseSync("version-2.db");
+old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 2");
 old.close();
 JS
 if "$root/host/codebase" unrelated.db import maths maths.fri add >message 2>&1; then exit 1; fi
 grep -Fq 'not a Rostfri codebase' message
-if "$root/host/codebase" version-1.db import maths maths.fri add >message 2>&1; then exit 1; fi
+if "$root/host/codebase" version-2.db import maths maths.fri add >message 2>&1; then exit 1; fi
 grep -Fq 'unsupported codebase version' message
 
 cat >first.fri <<'SOURCE'
@@ -154,7 +154,14 @@ assert.equal(count("revision"), 7);
 assert.equal(count("graph"), 5);
 assert.ok(count("call_edge WHERE caller = callee"));
 assert.ok(count("reference WHERE member = target"));
-assert.ok(count("checked_call WHERE root AND effects = 'Print'"));
+assert.ok(count(`checked_call c
+  JOIN operand row ON row.expression = c.signature
+  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value = 'effects'
+  JOIN operand list ON list.expression = field.id
+  JOIN operand reach ON reach.expression = list.child
+  JOIN expression effect ON effect.id = reach.child
+  WHERE c.root AND effect.kind = 'external' AND effect.value = 'terminal.Print'`));
+assert.equal(count("expression WHERE kind = 'external' AND value = 'terminal.Print'"), 1);
 const members = db.prepare(`
   SELECT m.definition, d.body
   FROM binding b JOIN member m ON b.graph = m.graph JOIN definition d ON d.id = m.definition
@@ -170,6 +177,7 @@ assert.notEqual(original[1].definition, revised[1].definition);
 assert.equal(count("expression WHERE kind = 'ref'"), 1);
 db.exec("DELETE FROM checked_call; DELETE FROM checked_occurrence");
 assert.equal(count("call_edge"), 0);
+assert.equal(count("checked_target"), 0);
 db.close();
 JS
 codebase build fib rebuilt.wasm
@@ -253,7 +261,9 @@ const sites = db.prepare(`
   FROM call_edge e
   JOIN checked_occurrence o ON o.graph = e.graph AND o.position = e.site
   JOIN checked_call c ON c.graph = e.graph AND c.number = e.callee
-  JOIN member m ON m.graph = c.graph AND m.position = c.position
+  JOIN operand owner ON owner.expression = c.callee AND owner.slot = 0
+  JOIN checked_target t ON t.graph = c.graph AND t.target = owner.child
+  JOIN member m ON m.graph = c.graph AND m.position = t.position
   WHERE e.graph = ? AND o.member = 0 ORDER BY e.site
 `);
 for (const [name, targets] of Object.entries({ first: [1, 2], second: [1, 2], repeat: [1, 1], split: [1, 2] })) {
@@ -285,6 +295,42 @@ for bad in wrong-reference.db wrong-definition.db; do
   test ! -e invalid.wasm
   grep -Fq 'definition identity mismatch' message
 done
+
+cat >functions.fri <<'SOURCE'
+from terminal import Print!
+make = fee -> n -> fee + n
+inc = x -> x + 1
+double = x -> x * 2
+apply = f -> 10 |> f
+export first = () -> [
+    inc |> apply |> Print!
+    double |> apply |> Print!
+    f = if 2 == 3 then inc else double
+    f |> apply |> Print!
+    add = 5 |> make
+    add |> apply |> Print!
+    add6 = 6 |> make
+    add6 |> apply |> Print!
+]
+export second = () -> [
+    double |> apply |> Print!
+    inc |> apply |> Print!
+    f = if 2 == 3 then inc else double
+    f |> apply |> Print!
+    add = 5 |> make
+    add |> apply |> Print!
+]
+SOURCE
+codebase import functions functions.fri first
+codebase import reordered functions.fri second
+rm functions.fri
+codebase build functions functions.wasm
+codebase build reordered reordered.wasm
+ROSTFRI_CODEBASE=/absent codebase calls functions >calls
+grep -Fxq '@1: @2 -> Int' calls
+grep -Fxq '@1: @3 -> Int' calls
+grep -Eq '^@1: term[0-9]+\(\$0 = 5\) -> Int$' calls
+grep -Eq '^@1: term[0-9]+\(\$0 = 6\) -> Int$' calls
 
 cat >domains.fri <<'SOURCE'
 Unit: ()
@@ -375,6 +421,56 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("store.db");
+const bindings = db.prepare("SELECT graph FROM binding WHERE name = ? ORDER BY revision DESC LIMIT 1");
+const graph = name => bindings.get(name).graph;
+db.exec(`
+  CREATE TEMP VIEW arguments AS
+  SELECT c.graph, c.callee, c.signature, value.kind, value.id
+  FROM checked_call c
+  JOIN operand row ON row.expression = c.signature
+  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value = 'inputs'
+  JOIN operand inputs ON inputs.expression = field.id
+  JOIN operand argument ON argument.expression = inputs.child
+  JOIN expression value ON value.id = argument.child
+`);
+const applied = db.prepare(`
+  SELECT a.signature, a.id AS closure, owner.position
+  FROM arguments a
+  JOIN operand body ON body.expression = a.id AND body.slot = 0
+  JOIN checked_target owner ON owner.graph = a.graph AND owner.target = body.child
+  WHERE a.graph = ? AND a.kind = 'closure'
+`);
+const calls = applied.all(graph("functions"));
+const reordered = applied.all(graph("reordered"));
+assert.equal(calls.length, 4);
+assert.equal(reordered.length, 3);
+const signatures = new Set(calls.map(c => c.signature));
+assert.equal(signatures.size, 4);
+assert.equal(new Set(calls.map(c => c.closure)).size, 4);
+assert.equal(new Set(calls.map(c => c.position)).size, 3);
+for (const call of reordered) {
+  const same = calls.find(c => c.closure === call.closure);
+  assert.equal(call.signature, same.signature);
+  assert.notEqual(call.position, same.position);
+}
+const alternatives = db.prepare("SELECT signature FROM arguments WHERE graph = ? AND kind = 'union'");
+const full = alternatives.all(graph("functions"));
+assert.equal(full.length, 1);
+assert.deepEqual(alternatives.all(graph("reordered")), full);
+const tags = db.prepare(`
+  SELECT DISTINCT c.signature, t.position
+  FROM arguments c JOIN operand owner ON owner.expression = c.id
+  JOIN checked_target t ON t.graph = c.graph AND t.target = owner.child
+  WHERE c.graph = ? AND c.kind = 'choice'
+`).all(graph("tags"));
+assert.equal(new Set(tags.map(t => t.signature)).size, 2);
+assert.equal(new Set(tags.map(t => t.position)).size, 2);
+const empty = db.prepare(`
+  SELECT e.kind, count(*) AS copies FROM expression e
+  WHERE e.kind IN ('sum', 'product') AND NOT EXISTS (SELECT 1 FROM operand WHERE expression = e.id)
+  GROUP BY e.kind ORDER BY e.kind
+`).all();
+assert.deepEqual(empty.map(e => [e.kind, e.copies]), [["product", 1], ["sum", 1]]);
 const prices = db.prepare(`
   SELECT m.position, m.definition, d.body, e.kind
   FROM binding b JOIN member m ON b.graph = m.graph JOIN definition d ON d.id = m.definition

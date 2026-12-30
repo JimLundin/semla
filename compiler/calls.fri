@@ -209,7 +209,7 @@ or_text = type ->
     types.may_fail(type, types.Because(types.words))
 
 # What a written type of a function says about a call.
-promised = (here, inputs, signature) -> Outcome(
+export promised = (here, inputs, signature) -> Outcome(
     .gives = fit.held(here, inputs, signature.gives)
 
     .fails = signature.fails {
@@ -233,7 +233,7 @@ one_effect = (effect, on) -> types.with_reach(
     types.Reach(.effect = effect, .on = on)
 )
 
-effects_of = (here, signature) ->
+export effects_of = (here, signature) ->
     signature.reaches.fold(
         types.no_reaches
         (all, _, path) ->
@@ -1177,7 +1177,8 @@ on_place = (here, effect, args) -> {
             is_data!(here, e, first)
             at = call_at!(here)
             site = types.Site(
-                .at = "{here.of.file} {at.id}"
+                .file = here.of.file
+                .at   = at.id
 
                 .start =
                     fit.join_general!(here, (0 = first))

@@ -3,6 +3,7 @@ import archive
 from checked import check
 from compile import build
 import definitions
+import inferred
 from graph import visit
 from identity import render, resolve
 from input import Line!
@@ -32,26 +33,21 @@ go = () -> Line!()? {
         all = restore.read!()?
         checked = check!(all, "", "graph")?
         _ = build!(checked, "", "graph")?
-        Print!("rostfri-check-1")
-        visit!(checked, node, edge)?
+        Print!("rostfri-check-2")
+        owners = inferred.owners(all)
+        record = (id, root, here, entry) ->
+            call!(id, root, here, owners, entry)
+        visit!(checked, record, edge)?
     }
     ... -> "unknown codebase operation"?
 }
 
-# Checked calls are observations. Keep their local numbers and
-# rendered types out of definition identity.
-node = (id, root, of, sig) -> {
+call = (id, root, here, owners, entry) -> [
     Print!("call")
     Print!(id)
     Print!(root)
-    Print!(of.file)
-    Print!(of.home)
-    Print!(of.value.span.start)
-    Print!(sig.inputs)
-    Print!(sig.result)
-    Print!(sig.fails)
-    Print!(sig.effects)
-}
+    inferred.send!(here, owners, entry)
+]
 
 edge = (caller, callee, span) -> {
     Print!("edge")

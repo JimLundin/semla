@@ -18,7 +18,9 @@ go = () -> {
     all = load!(path.folder, path.name)?
     checked = check!(all, path.folder, path.name)?
     Print!("digraph calls {{")
-    visit!(checked, draw_node, draw_edge)?
+    visit!(checked, draw_node, draw_edge) {
+        known.Applied!(_, _, _) -> types.broken
+    }?
     Print!("}}")
 }
 
@@ -26,12 +28,7 @@ Ids: (String -> Int ?)
 
 # Work keys have meaning within this check. Number them once so
 # different specializations of a definition have distinct edges.
-export visit = (checked, node, edge) ->
-    visit_all!(checked, node, edge) {
-        known.Applied!(_, _, _) -> types.broken
-    }?
-
-visit_all = (checked, node, edge) -> {
+export visit = (checked, node, edge) -> {
     here = known.here!(checked.known, whole.no_function)
     ids = checked.entries.fold(Ids(()), (all, key, _) ->
         all.put(key, all.len)
@@ -39,7 +36,7 @@ visit_all = (checked, node, edge) -> {
     checked.entries.each!((key, entry) -> {
         id = ids(key) or "missing node"?
         root = if has(checked.roots, key) then 1 else 0
-        node!(id, root, entry.work.of, signature!(here, entry))
+        node!(id, root, here, entry)
         entry.calls.each!((_, call) -> {
             to_id = ids(call.key) or "missing call"?
             edge!(id, to_id, call.span)
@@ -57,7 +54,9 @@ signature = (here, entry) -> {
     )
 }
 
-draw_node = (id, root, of, sig) -> {
+draw_node = (id, root, here, entry) -> {
+    of = entry.work.of
+    sig = signature!(here, entry)
     why = if sig.fails == "" then "" else " {sig.fails}"
     effects = if sig.effects == "" then "" else " ! {sig.effects}"
     label = quoted(

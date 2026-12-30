@@ -62,19 +62,22 @@ CREATE TABLE checked_occurrence (
     FOREIGN KEY (graph, member) REFERENCES member(graph, slot)
 ) STRICT;
 
+CREATE TABLE checked_target (
+    graph TEXT NOT NULL,
+    target TEXT NOT NULL REFERENCES expression(id),
+    position INTEGER NOT NULL,
+    PRIMARY KEY (graph, target),
+    UNIQUE (graph, position),
+    FOREIGN KEY (graph, position) REFERENCES checked_occurrence(graph, position) ON DELETE CASCADE
+) STRICT;
+
 CREATE TABLE checked_call (
     graph TEXT NOT NULL REFERENCES graph(id),
     number INTEGER NOT NULL,
     root INTEGER NOT NULL CHECK (root IN (0, 1)),
-    namespace TEXT NOT NULL,
-    name TEXT NOT NULL,
-    position INTEGER,
-    inputs TEXT NOT NULL,
-    result TEXT NOT NULL,
-    failures TEXT NOT NULL,
-    effects TEXT NOT NULL,
-    PRIMARY KEY (graph, number),
-    FOREIGN KEY (graph, position) REFERENCES checked_occurrence(graph, position)
+    callee TEXT NOT NULL REFERENCES expression(id),
+    signature TEXT NOT NULL REFERENCES expression(id),
+    PRIMARY KEY (graph, number)
 ) STRICT;
 
 CREATE TABLE call_edge (
@@ -88,4 +91,4 @@ CREATE TABLE call_edge (
 ) STRICT;
 
 PRAGMA application_id = 0x524F5354;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;

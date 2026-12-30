@@ -32,8 +32,9 @@ Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The renam
 - `expression` stores an operation and its scalar value. `operand` stores the ordered child expression IDs. The expression ID hashes the format tag, operation, value and ordered child IDs. Each reference is a placeholder in the expression and takes its target from a separate row. A definition's body is its root expression. Independent graphs can share bodies and their subexpressions.
 - `definition` identifies a body with its resolved references. To calculate the ID of any member, the store starts at that member and numbers its reachable targets in order of first mention. It hashes the format tag and the resulting list of body IDs and ordered reference targets. Each member gets a number before the traversal follows its references, so self and mutual recursion work without unrolling. The ID also records whether two references reach the same member or distinct members with equal bodies. Changing a callee can change the caller's definition ID while leaving its body ID intact. Renumbering members in the enclosing graph preserves the definition ID.
 - `graph` identifies the rooted graph in the compiler's wire format. `member` records each local slot, definition ID and starting preorder position. The selected root is slot zero. `reference` maps each member's reference placeholders in preorder to target slots in that graph. The [host](../host/codebase.mjs) reconstructs the [exporter's](archive.fri) preorder stream and checks the graph, expression and definition IDs when loading it. All three IDs hash UTF-8 JSON with SHA-256.
-- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. To move a version 1 codebase to schema version 2, reimport the source into a new database.
-- `checked_call` and `call_edge` store the calls from the most recent successful check for that graph. A local call or call site links to a `checked_occurrence` by its graph and preorder position. Two occurrences can point to the same expression and have different positions or resolved targets. Different checked calls can point to one occurrence and have different inputs, results, failures or effects. The occurrence, call and edge rows can be rebuilt from the graph. Every build checks its calls anew.
+- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. Schema version 3 requires a fresh database. Keep earlier databases and reimport the sources you need. Reimporting a source creates a new history.
+- `checked_call` points to a callee and a signature in the same expression store. A `call_edge` links one checked call to another. Its site is a `checked_occurrence`, which locates an expression within one member of a graph. Two uses can share an expression and still have different sites.
+- `checked_target` resolves a local target in a callee or domain to a checked occurrence. Its key depends on the resolved definition, the position within that definition and the ordinal among members with that same definition ID. This keeps two nominal declarations with identical bodies distinct in one graph. Moving unrelated members leaves the target unchanged. The ordinal has meaning only among those copies.
 
 This first format is experimental. It can store recursive functions, captured bindings, sequences, literal-key entries, operators, simple value and failure arms, remainders and external library effects. It also stores [closed products and sums](core.md), their constructors, label selection and simple constructor patterns. Spreads, interpolated text, user effects and effect handlers still need representations. Keep the original source when importing a project that needs these features or its presentation metadata.
 
@@ -41,7 +42,7 @@ A new graph still stores all its member slots and reference targets. The store t
 
 ## Follow a type edit in SQLite
 
-The [row model](core.md) gives a product and a sum the same kind of child. In [schema version 2](../host/codebase.sql) each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands.
+The [row model](core.md) gives a product and a sum the same kind of child. In [schema version 3](../host/codebase.sql) each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands.
 
 Use [this example](../test/selfhost/rows.fri) with the self-hosted tools. The commands create a new database and edit a disposable copy of the example.
 
@@ -95,6 +96,38 @@ ORDER BY b.revision, entry.slot;
 
 For `Nat`, the payload of `Succ` points to a `ref` expression. The only reference in that graph has `member = 0`, `ordinal = 0` and `target = 0`. The edge points back to the declaration itself. No expression contains a copy of the declaration.
 
+## Inspect an inferred call
+
+The [compiler adapter](inferred.fri) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. The `inputs` row preserves argument order and arity, including the difference between zero inputs and one input of type `()`. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
+
+The `result` and `failures` rows both point to domains. A function that can only fail with text has `{}` as its result and `String` as its failure domain. A successful function that cannot fail has `{}` in the failure row. A plain `?` carries `()`. The store sorts inferred union members and effects by expression ID because their order has no meaning. The order of choices in a declared sum remains part of its definition.
+
+For example, `host/codebase "$db" calls demo.price 1` prints this view of the first revision.
+
+```text
+demo.price: () -> () ! Print
+@1: @3 -> Int
+```
+
+The [renderer](../host/signatures.mjs) reads the binding and the stored nodes. It can run with the compiler and the original documents removed. Here `@1` refers to `price` and `@3` refers to `Size`. To inspect what the checker found, follow each signature row to its domain.
+
+```sql
+SELECT c.root, field.value AS channel, domain.kind,
+       substr(domain.id, 1, 8) AS domain_id
+FROM binding AS b
+JOIN checked_call AS c ON c.graph = b.graph
+JOIN operand AS row ON row.expression = c.signature
+JOIN expression AS field ON field.id = row.child
+JOIN operand AS payload ON payload.expression = field.id
+JOIN expression AS domain ON domain.id = payload.child
+WHERE b.revision = 1 AND b.name = 'demo.price'
+ORDER BY c.root DESC, row.slot;
+```
+
+Follow the nonempty `inputs` node through its first operand. The child is a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
+
+The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's call and occurrence records in a transaction. Deleting those records also removes the target links and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. Every build checks its calls anew.
+
 ## The data model
 
 Suppose `double = n -> n + n` is published as `prices.double`. A second namespace could bind `twice` to the same definition. A rename changes a binding. Changing the body creates a new definition. Each caller that adopts the change gets a new version because its resolved reference changed. Other callers can keep using the previous version.
@@ -110,7 +143,7 @@ Keep the information needed to recreate a view, including names, comments and do
 | Namespace binding | A namespace revision, name and visibility to a definition | Until a rename, move, export change or edit |
 | Source occurrence | A document revision and span to a definition and a position in its body | Until that document changes |
 | Entry point | A role such as `main` or a test, a definition and input types | For the requested check or build |
-| Checked call | A definition with captured and argument types to a result type, failures and effects | Full types within a check, display fields retained per stored graph |
+| Checked call | A definition with captured and argument types to a result type, failures and effects | Shared expressions reachable from the last successful check of that graph |
 | Pattern and body | A subject, a result channel, disjoint tests, bindings and a body | Part of the semantic definition, with simple patterns in the identity experiment |
 | Coverage check | A checked call and arm group, the alternatives tested and any missing case | While the patterns and the possible inputs agree |
 | Dispatch plan | Checked patterns and input types to tests, projections and targets | Derived for a particular backend |
@@ -178,7 +211,7 @@ A separate, more general signature could express the requirement on `.twice` and
 
 [Each entry](whole.fri) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the [checker's environment](checker.fri) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
 
-The [subunion example](../test/selfhost/subunion.fri) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Ok, Created } -> String`. With the map argument the [checker](calls.fri) looks up the two keys and joins the types of just those rows. A stored check would need to record which keys and row types it used. The definition can keep a single application in both cases.
+The [subunion example](../test/selfhost/subunion.fri) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Ok, Created } -> String`. With the map argument the [checker](calls.fri) looks up the two keys and joins the types of just those rows. The stored input preserves the keys and their individual domains. Tracking which rows the lookup actually read is still work for incremental checking. The definition can keep a single application in both cases.
 
 For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. If its checked contract and the other facts used by `double` are unchanged, a future compiler could reuse the caller's type check. An optimizer that inlines the arithmetic would also depend on the body. Today each invocation checks from scratch.
 

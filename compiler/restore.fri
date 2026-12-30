@@ -214,11 +214,11 @@ expression = (reader, depth, one) -> syntax.Expr(
 
 binding = (span, at) -> syntax.Pattern(
     .span = span
-    .takes = syntax.Named_as(name(span, "local{at}"))
+    .takes = syntax.Named_as(name(span, "{at}"))
 )
 
 inside = (reader, depth, one) -> one.tag {
-    "local" -> syntax.Variable("local{one.value}")
+    "local" -> syntax.Variable(one.value)
     "ref" -> syntax.Variable(top(one.value.to_int?))
     "external" -> external!(reader, one)?
     "amount" -> syntax.Amount(one.value)
