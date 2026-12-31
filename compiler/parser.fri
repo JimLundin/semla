@@ -559,12 +559,76 @@ chain = (p, start, takes) -> {
         then chain!(p, first, next)?
         else only_one!(p, first, next)?
     signature = syntax.Signature(
-        .takes   = takes
+        .takes   = (0 = one_type(since!(p, start), takes, ()))
         .gives   = gives
         .fails   = fails
         .reaches = reaches
     )
     plain_type!(p, start, syntax.Mapping(signature))
+}
+
+# Several values in order are one product until the sources no
+# longer have them.
+one_type = (span, takes, names) -> if takes.len == 1
+    then takes(0) or plain_unit(span)
+    else syntax.Type(
+        .span = span
+
+        .is = syntax.Product(takes.change((at, type) ->
+            syntax.Label(
+                .name       = place_name(type.span, names, at)
+                .type       = type
+                .default    = None
+                .is_private = No
+            )
+        ))
+    )
+
+plain_unit = span ->
+    syntax.Type(.span = span, .is = syntax.Product(()))
+
+place_name = (span, names, at) ->
+    syntax.Name(.name = names(at) or "{at}", .span = span)
+
+# What the effects of the library call their parts.
+part_names = name -> name {
+    "Write"       -> (0 = "path", 1 = "text")
+    "Write_bytes" -> (0 = "path", 1 = "bytes")
+    "Save"        -> (0 = "place", 1 = "value")
+    "Answer" -> (0 = "request", 1 = "status", 2 = "body")
+    "put"         -> (0 = "key", 1 = "value")
+    ...           -> ()
+}
+
+one_pattern = (span, takes, names) -> takes.len {
+    0 -> syntax.unit_pattern(span)
+    1 -> takes(0) or syntax.unit_pattern(span)
+
+    ... -> syntax.Pattern(
+        .span = span
+
+        .takes = syntax.Map_is(
+            .slots = takes.change((at, one) -> syntax.Slot(
+                .key = syntax.At_field(
+                    place_name(one.span, names, at)
+                )
+
+                .takes = one
+            ))
+
+            .others = syntax.None_left
+        )
+    )
+}
+
+names_for = f -> f.it {
+    syntax.Effect_name(path) -> part_names(path.name.name)
+
+    syntax.Access(of) -> if of.name.name == "put"
+        then part_names("put")
+        else ()
+
+    ... -> ()
 }
 
 after_arrow = (p, first) -> if is!(p, lexer.Open_round)
@@ -2026,10 +2090,17 @@ pipe_fallback = (p, start, left) -> {
     more_pipes!(p, start, value)?
 }
 
-call_inputs = (p, start, f, args) ->
-    if args.len == 0 and not is_effect_value(f)
-        then (0 = make!(p, start, syntax.Record(())))
-        else args
+call_inputs = (p, start, f, args) -> if args.len == 1
+    then args
+    else (0 = one_product!(p, start, names_for(f), args))
+
+one_product = (p, start, names, args) ->
+    make!(p, start, syntax.Record(args.change((at, one) ->
+        syntax.Field_is(
+            .names = (0 = place_name(one.span, names, at))
+            .value = one
+        )
+    )))
 
 send = (p, start, args) -> {
     f = pipe_target!(p)?
@@ -2307,14 +2378,27 @@ starts_effect = p -> {
 effect_head = p -> {
     path = path!(p, "an effect")?
     bang!(p, "the effect")?
-    takes = if is!(p, lexer.Open_round)
-        then bracketed!(p, lexer.Close_round, () ->
-            alternatives!(p)?
-        )?
-        else ()
+    span = path.name.span
+    ignored = syntax.Pattern(.span = span, .takes = syntax.Any)
+    lines = if is!(p, lexer.Open_round)
+        then (
+            if at_slot!(p, 1)
+                then (0 = (0 = pattern!(p)?))
+                else combinations(
+                    span
+                    bracketed!(p, lexer.Close_round, () ->
+                        alternatives!(p)?
+                    )?
+                )?
+        )
+        else (0 = (0 = ignored))
+    names = part_names(path.name.name)
     An_effect(
-        .path  = path
-        .lines = combinations(path.name.span, takes)?
+        .path = path
+
+        .lines = Lines(lines.change((_, line) ->
+            Patterns((0 = one_pattern(span, line, names)))
+        ))
     )
 }
 
@@ -2380,9 +2464,7 @@ function = p -> {
         p
         start
         syntax.Function(
-            .takes = if takes.len == 0
-                then (0 = syntax.unit_pattern(start))
-                else takes
+            .takes = (0 = one_pattern(start, takes, ()))
             .body = body
         )
     )
@@ -2682,7 +2764,7 @@ effect_item = p -> {
         syntax.Mapping(signature) -> syntax.New_effect(
             .name      = name
             .inputs    = inputs
-            .signature = signature
+            .signature = named_parts(name.name, signature)
         )
 
         ... -> wrong(
@@ -2690,6 +2772,37 @@ effect_item = p -> {
             "an effect needs the type of a function"
             "write it as `String -> Int`"
         )?
+    }
+}
+
+named_parts = (name, signature) -> {
+    names = part_names(name)
+    one = signature.takes(0) or signature.gives
+    one.is {
+        syntax.Product(labels) -> if names.len == labels.len
+            and names.len > 0
+            then syntax.Signature(
+                .takes = (0 = syntax.Type(
+                    .span = one.span
+
+                    .is = syntax.Product(labels.change((at, label) ->
+                        syntax.Label(
+                            .name = place_name(
+                                label.name.span
+                                names
+                                at
+                            )
+
+                            ...label
+                        )
+                    ))
+                ))
+
+                ...signature
+            )
+            else signature
+
+        ... -> signature
     }
 }
 

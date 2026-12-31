@@ -270,7 +270,15 @@ bind_about = (here, env, pattern, type, is_sent, about) ->
             }
 
         syntax.Map_is(of) ->
-            bind_map!(here, env, pattern, type, of, about)
+            bind_map!(
+                here
+                env
+                pattern
+                type
+                of
+                about
+                is_sent
+            )
     }
 
 # A pattern for what a type is besides its labels means a product.
@@ -372,7 +380,15 @@ bind_type = (here, env, holds, type, whose) -> holds {
     }
 }
 
-bind_map = (here, env, pattern, type, of, about) -> {
+bind_map = (
+    here
+    env
+    pattern
+    type
+    of
+    about
+    is_sent
+) -> {
     all = fit.parts!(here, type)
     mine = all.pick!((_, part) -> if is_any(part)
         then ()
@@ -394,6 +410,7 @@ bind_map = (here, env, pattern, type, of, about) -> {
                 type
                 of
                 about
+                is_sent
             )
             fits
         )
@@ -446,7 +463,15 @@ keep = (env, others, rest) -> others {
 
 # `(.count = n, "tea" = tea, ...rest)`, for what has labels or
 # keys that are always there.
-bind_fields = (here, env, pattern, type, of, about) -> {
+bind_fields = (
+    here
+    env
+    pattern
+    type
+    of
+    about
+    is_sent
+) -> {
     all = fit.parts!(here, type)
     with_slots = of.slots.fold!(env, (so_far, _, one) -> {
         found = all.fold!(Union(()), (some, key, part) ->
@@ -464,7 +489,7 @@ bind_fields = (here, env, pattern, type, of, about) -> {
         held = fit.join!(here, found)
         look_at!(here, (0 = one.takes), held, Only_some)
             .each((_, _) -> ())
-        more = bind!(here, so_far, one.takes, held, No)
+        more = bind!(here, so_far, one.takes, held, is_sent)
         more.env
     })
     of.others {

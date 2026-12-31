@@ -10,7 +10,7 @@ import pieces
 from program import File, Program, choices_of
 import program
 from program import has
-from source import No, Problem, Yes
+from source import No, Problem, Yes, None, Some
 from syntax import Expr
 import syntax
 
@@ -337,7 +337,7 @@ make = (all, symbol) -> symbol {
                         all
                         found.file
                         symbol
-                        f.takes
+                        parts_in(f.takes)
                         f.body
                     )
 
@@ -353,12 +353,14 @@ make = (all, symbol) -> symbol {
         }
 
     pieces.Wrapped(of) -> {
-        count = value_at(all, of.file, of.name) {
-            found -> inputs(found.value)
-            ?     -> 0
+        labels = value_at(all, of.file, of.name) {
+            found -> program.labels(found.value)
+            ?     -> ()
         }
-        pieces.func(symbol, count + 1, pieces.two(
-            gets(1, count)
+        pieces.func(symbol, 2, pieces.two(
+            if labels.len == 0
+                then pieces.get(1)
+                else emit.labels_of_local(1, labels)
             pieces.call_last(pieces.Top(
                 .file = of.file
                 .name = of.name
@@ -390,7 +392,7 @@ make = (all, symbol) -> symbol {
                     all
                     found.file
                     symbol
-                    inner.takes.fold(
+                    parts_in(inner.takes).fold(
                         f.takes
                         (so_far, _, one) ->
                             pieces.add(so_far, one)
@@ -410,15 +412,16 @@ make = (all, symbol) -> symbol {
     # These are written in the end. Here it only matters what
     # they may call.
     pieces.Label_of(name) ->
-        mentions(symbol, fills(all, name, 0 - 1))
+        mentions(symbol, fills(all, name, None))
 
     pieces.Method(of) ->
-        pieces.func(symbol, of.count + 1, pieces.two(
+        pieces.func(symbol, sent_size(Some(of.sent)), pieces.three(
             mentions(
                 symbol
-                fills(all, of.label, of.count)
+                fills(all, of.label, Some(of.sent))
             ).code
-            pieces.call(pieces.Apply(of.count))
+            as_asked(of.sent, ())
+            pieces.call(pieces.Apply(1))
         ))
 
     pieces.Without -> pieces.func(
@@ -451,9 +454,39 @@ mentions = (symbol, all) -> pieces.func(symbol, 0, All(
     all.change((_, one) -> one.code)
 ))
 
+parts_in = takes -> takes(0) {
+    one -> syntax.apart(one)
+    ?   -> syntax.Parts_of(())
+}
+
 inputs = e -> e.it {
-    syntax.Function(f) -> f.takes.len
+    syntax.Function(f) -> parts_in(f.takes).len
     ...                -> 0
+}
+
+# How many values a dispatcher gets, with the one before the dot.
+sent_size = sent -> sent {
+    None         -> 1
+    Some(labels) -> larger(labels.len, 1) + 1
+}
+
+# What was sent is in the locals from 1 on, by its labels or as
+# one value. This gives what a function wants, by its own labels
+# or as one value.
+as_asked = (sent, wanted) -> wanted.len == 0 {
+    -> if sent.len == 0
+        then pieces.get(1)
+        else emit.packed(1, sent)
+
+    ? -> if sent.len == 0
+        then emit.labels_of_local(1, wanted)
+        else All(wanted.change((_, name) -> {
+            found = sent.pick((_, one) -> one == name?)
+            found.take {
+                row -> pieces.get(1 + row.key)
+                ?   -> pieces.stop
+            }
+        }))
 }
 
 value_at = (all, file, name) -> {
@@ -491,9 +524,9 @@ Filled: (
     .code  -> Code
 )
 
-# Everything that fills in this label. A count of -1 asks for the
-# label itself, and another one also calls it.
-fills = (all, label, count) -> {
+# Everything that fills in this label. Without `sent` it asks for
+# the label itself, and with it also calls that.
+fills = (all, label, sent) -> {
     own = all.files.fold((), (found, name, file) ->
         file.types.fold(found, (more, type, declared) ->
             fills_in(
@@ -502,16 +535,16 @@ fills = (all, label, count) -> {
                 type
                 declared
                 label
-                count
+                sent
             )
         )
     )
     built_in.fold(own, (found, type, name) ->
-        built(all, found, type, "{name}_{label}", count)
+        built(all, found, type, "{name}_{label}", sent)
     )
 }
 
-fills_in = (found, file, type, declared, label, count) -> {
+fills_in = (found, file, type, declared, label, sent) -> {
     all = declared.fills.pick((_, one) ->
         one.name.name == label?
     )
@@ -526,7 +559,7 @@ fills_in = (found, file, type, declared, label, count) -> {
                 type
                 label
                 inner_inputs(fill.value)
-                count
+                sent
             )
         ))
 
@@ -534,50 +567,48 @@ fills_in = (found, file, type, declared, label, count) -> {
     }
 }
 
-# with how many values what a fill gives can be called
+# The labels that what a fill gives takes, if it is a function.
 inner_inputs = value -> value.it {
     syntax.Function(f) -> f.body.it {
-        syntax.Function(inner) -> inner.takes.len
-        ...                    -> 0 - 1
+        syntax.Function -> Some(program.labels(f.body))
+        ...             -> None
     }
 
-    ... -> 0 - 1
+    ... -> None
 }
 
-filled = (file, type, label, inner, count) -> {
+filled = (file, type, label, inner, sent) -> {
     whole = pieces.Fill_of(
         .file  = file
         .type  = type
         .label = label
     )
-    if count < 0
-        then pieces.two(
+    sent {
+        None -> pieces.two(
             pieces.get(0)
             pieces.call_last(whole)
         )
-        else called(file, type, label, inner, count)
-}
 
-called =
-    (file, type, label, inner, count) -> if inner == count
-        then pieces.two(
-            gets(0, count + 1)
-            pieces.call_last(pieces.Method_of(
-                .file  = file
-                .type  = type
-                .label = label
-            ))
-        )
-        else pieces.four(
-            pieces.get(0)
-            pieces.call(pieces.Fill_of(
-                .file  = file
-                .type  = type
-                .label = label
-            ))
-            gets(1, count)
-            pieces.call_last(pieces.Apply(count))
-        )
+        Some(labels) -> inner {
+            Some(wanted) -> pieces.three(
+                pieces.get(0)
+                as_asked(labels, wanted)
+                pieces.call_last(pieces.Method_of(
+                    .file  = file
+                    .type  = type
+                    .label = label
+                ))
+            )
+
+            None -> pieces.four(
+                pieces.get(0)
+                pieces.call(whole)
+                as_asked(labels, ())
+                pieces.call_last(pieces.Apply(1))
+            )
+        }
+    }
+}
 
 # The names in `library/runtime.fri` for what is built in.
 built_in = (
@@ -587,23 +618,45 @@ built_in = (
     "String" = "texts"
 )
 
-built = (all, found, type, name, count) -> value_at(
+# A label is asked from one value alone.
+is_for = (sent, count) -> sent {
+    None -> count == 1?
+    Some -> count > 1?
+}
+
+# The first part is what stands before the dot.
+built = (all, found, type, name, sent) -> value_at(
     all
     "library/runtime"
     name
 ) {
-    value -> if inputs(value.value) == larger(count, 0) + 1
-        then pieces.add(found, Filled(
-            .file  = "library/runtime"
-            .type  = type
-            .label = name
-
-            .code = pieces.two(
-                gets(0, larger(count, 0) + 1)
-                pieces.call_last(pieces.runtime(name))
+    value -> {
+        count = inputs(value.value)
+        wanted = if count < 3
+            then ()
+            else (0 = "key", 1 = "value")
+        code = sent {
+            None         -> pieces.get(0)
+            Some(labels) -> pieces.two(
+                pieces.get(0)
+                as_asked(labels, wanted)
             )
-        ))
-        else found
+        }
+        is_for(sent, count) {
+            -> pieces.add(found, Filled(
+                .file  = "library/runtime"
+                .type  = type
+                .label = name
+
+                .code = pieces.two(
+                    code
+                    pieces.call_last(pieces.runtime(name))
+                )
+            ))
+
+            ? -> found
+        }
+    }
 
     ? -> found
 }
@@ -704,7 +757,7 @@ place_in = (labels, label) -> {
     row.key
 }
 
-cases = (state, label, count) -> {
+cases = (state, label, sent) -> {
     kept = places(state, label).fold(
         ()
         (all, place, numbers) ->
@@ -720,16 +773,18 @@ cases = (state, label, count) -> {
                             place.at + 1
                         )
                     )
-                    if count < 0
-                        then pieces.empty
-                        else pieces.two(
-                            gets(1, count)
-                            pieces.call_last(pieces.Apply(count))
+                    sent {
+                        None -> pieces.empty
+
+                        Some(labels) -> pieces.two(
+                            as_asked(labels, ())
+                            pieces.call_last(pieces.Apply(1))
                         )
+                    }
                 )
             ))
     )
-    fills(state.program, label, count).fold(
+    fills(state.program, label, sent).fold(
         kept
         (all, _, one) -> {
             numbers = numbers_of(state, one)
@@ -751,8 +806,8 @@ is_besides = layout -> layout.labels(0) or "-" == ""?
 
 # A value that is something else too can do what that can. What
 # changes a map gives the whole value with the new one.
-besides = (state, symbol, label, count) -> {
-    found = cases(state, label, count)
+besides = (state, symbol, label, sent) -> {
+    found = cases(state, label, sent)
     known = found.fold((), (all, _, one) ->
         one.numbers.fold(all, (more, _, n) ->
             more.put(n, ())
@@ -766,7 +821,7 @@ besides = (state, symbol, label, count) -> {
         else if_changing(
             symbol
             label
-            count
+            sent_size(sent) - 1
             found
             others
         )
@@ -778,9 +833,7 @@ if_changing = (
     count
     found
     others
-) -> if label == "put"
-    and count == 2 or label == "remove"
-    and count == 1
+) -> if count > 0 and (label == "put" or label == "remove")
     then others.fold(found, (all, layout, one) ->
         pieces.add(all, Case(
             .numbers = (0 = one.number)
@@ -899,9 +952,9 @@ project_fields = (layout, remaining) -> remaining.len {
     }
 }
 # The case with the most numbers comes last, without a test.
-dispatch = (state, symbol, label, count) -> {
-    all = besides(state, symbol, label, count)
-    by_layout(symbol, larger(count, 0) + 1, all)
+dispatch = (state, symbol, label, sent) -> {
+    all = besides(state, symbol, label, sent)
+    by_layout(symbol, sent_size(sent), all)
 }
 
 by_layout = (symbol, takes, all) -> {
@@ -1097,10 +1150,10 @@ finished = (state, symbol) -> {
     written = state.funcs(symbol) or nowhere(symbol)
     func = symbol {
         pieces.Label_of(name) ->
-            dispatch(state, symbol, name, 0 - 1)
+            dispatch(state, symbol, name, None)
 
         pieces.Method(of) ->
-            dispatch(state, symbol, of.label, of.count)
+            dispatch(state, symbol, of.label, Some(of.sent))
 
         pieces.Apply(count) -> if count == 1
             then through_core(state, written)

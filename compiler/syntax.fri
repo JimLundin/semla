@@ -195,6 +195,63 @@ export is_unit_pattern = pattern -> pattern.takes {
     ...        -> ?
 }
 
+# The labels of a product that a pattern takes apart, in the order
+# that they are written. A function with such an input gets the
+# parts one by one in wasm.
+export labels_in = pattern -> pattern.takes {
+    Map_is(of) -> {
+        all = of.slots.fold(Labels(()), (so_far, at, one) ->
+            one.key {
+                At_field(name) ->
+                    Labels(so_far.put(at, name.name))
+
+                ... -> so_far
+            }
+        )
+        if of.others == None_left
+            and all.len == of.slots.len
+            then all
+            else Labels(())
+    }
+
+    ... -> Labels(())
+}
+
+export Labels: (Int -> String ?)
+
+export Parts_of: (Int -> Pattern ?)
+
+# The parts that such a function gets.
+export apart = pattern -> pattern.takes {
+    Map_is(of) -> if labels_in(pattern).len > 0
+        then Parts_of(of.slots.change((_, one) -> one.takes))
+        else Parts_of((0 = pattern))
+
+    ... -> Parts_of((0 = pattern))
+}
+
+# The labels of a product that is written out, in that order.
+export labels_written = e -> e.it {
+    Record(parts) -> {
+        all = parts.fold(Labels(()), (so_far, at, part) ->
+            part {
+                Field_is(of) -> of.names(0) {
+                    name -> if of.names.len == 1
+                        then Labels(so_far.put(at, name.name))
+                        else so_far
+
+                    ? -> so_far
+                }
+
+                ... -> so_far
+            }
+        )
+        if all.len == parts.len then all else Labels(())
+    }
+
+    ... -> Labels(())
+}
+
 export Pattern: (.span -> Span, .takes -> Pattern_is)
 
 export Pattern_is: {

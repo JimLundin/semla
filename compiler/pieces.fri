@@ -58,11 +58,12 @@ export Symbol: {
         .label -> String
     )
     # Finds a label in whichever type a value has. The second
-    # one also calls what is there, with so many values.
+    # one also calls what is there.
     Label_of(String)
     # The anonymous product left after collecting these fields.
     Without(String)
-    Method(.label -> String, .count -> Int)
+    # Sent with these labels, or without any as one value.
+    Method(.label -> String, .sent -> Int -> String ?)
     # calls a function value or a map
     Apply(Int)
     # written in wasm

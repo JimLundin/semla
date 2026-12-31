@@ -757,12 +757,7 @@ access = (here, env, e, of) ->
                     here
                     name.span
                     "`{name.name}` is a function, so it can't stand alone"
-                    calls.handed_on!(
-                        here
-                        of.value
-                        name.name
-                        found.type
-                    )
+                    calls.handed_on(of.value, name.name)
                 )
                 else ()
             found

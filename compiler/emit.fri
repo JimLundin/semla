@@ -46,7 +46,7 @@ outer = (all, file, next) -> Env(
     .at_end  = Yes
 )
 
-# A function with these patterns for what it takes.
+# A function with these patterns for the parts that it takes.
 export function = (all, file, name, takes, body) -> {
     env = with_inputs(outer(all, file, takes.len), takes, 0)
     inner = value(env.env, body, Out)
@@ -338,7 +338,7 @@ top_value = of -> if of.takes < 0
             .file = of.file
             .name = of.name
         ))
-        pieces.new(Closure(of.takes))
+        pieces.new(Closure(1))
     )
 
 # The value in another file, if that is what `lexer.read` is.
@@ -556,15 +556,15 @@ called = (env, e, of, miss) -> of.f.it {
 
         ? -> pieces.three(
             value(inner(env), inside.value, miss)
-            arguments(inner(env), of.args, miss)
+            sent_apart(inner(env), of.args, miss)
             calls(
                 env
                 miss
                 pieces.Method(
                     .label = inside.name.name
-                    .count = of.args.len
+                    .sent  = sent_labels(of.args)
                 )
-                of.args.len + 1
+                larger(sent_labels(of.args).len, 1) + 1
             )
         )
     }
@@ -582,13 +582,101 @@ called = (env, e, of, miss) -> of.f.it {
     ... -> to_value(env, of, miss)
 }
 
-to_top =
-    (env, of, found, miss) -> if found.takes == of.args.len
-        then pieces.two(
-            arguments(inner(env), of.args, miss)
-            calls(env, miss, top(found), of.args.len)
+to_top = (env, of, found, miss) -> if found.takes == 1
+    then pieces.two(
+        in_parts(inner(env), of.args, found.labels, miss)
+        calls(
+            env
+            miss
+            top(found)
+            larger(found.labels.len, 1)
         )
-        else to_value(env, of, miss)
+    )
+    else to_value(env, of, miss)
+
+larger = (a, b) -> if a > b then a else b
+
+sent_labels = args -> args(0) {
+    one -> syntax.labels_written(one)
+    ?   -> syntax.Labels(())
+}
+
+# A product that is written out goes part by part, as it stands.
+sent_apart = (env, args, miss) ->
+    if sent_labels(args).len == 0
+        then arguments(env, args, miss)
+        else pieces.All(
+            parts_sent(args).change((_, one) ->
+                value(env, one, miss)
+            )
+        )
+
+Values: (Int -> Expr ?)
+
+parts_sent = args -> args(0) {
+    one -> one.it {
+        syntax.Record(parts) -> parts.fold(
+            Values(())
+            (all, at, part) -> part {
+                syntax.Field_is(of) ->
+                    Values(all.put(at, of.value))
+
+                ... -> all
+            }
+        )
+
+        ... -> Values(())
+    }
+
+    ? -> Values(())
+}
+
+# The parts that a function takes, in the order of its own
+# labels. They are worked out in the order that they are written.
+in_parts = (env, args, labels, miss) -> {
+    sent = sent_labels(args)
+    if labels.len == 0 or sent == labels
+        then sent_as_is(env, args, labels, miss)
+        else (
+            if sent.len == labels.len
+                then reordered(env, args, labels, miss)
+                else taken_apart(env, args, labels, miss)
+        )
+}
+
+sent_as_is = (env, args, labels, miss) -> if labels.len == 0
+    then arguments(env, args, miss)
+    else sent_apart(env, args, miss)
+
+reordered = (env, args, labels, miss) -> args(0) {
+    ? -> pieces.stop
+
+    one -> {
+        parts = one.it {
+            syntax.Record(parts) -> parts
+            ...                  -> ()
+        }
+        all = written(env, parts, miss)
+        pieces.two(
+            pieces.All(all.code)
+            pieces.All(labels.change((_, name) ->
+                all.fields(name) or pieces.stop
+            ))
+        )
+    }
+}
+
+taken_apart = (env, args, labels, miss) -> pieces.three(
+    arguments(env, args, miss)
+    Keep(env.next)
+    labels_of_local(env.next, labels)
+)
+
+export labels_of_local = (slot, labels) ->
+    pieces.All(labels.change((_, name) -> pieces.two(
+        pieces.get(slot)
+        pieces.call(pieces.Label_of(name))
+    )))
 
 to_value = (env, of, miss) -> pieces.two(
     if of.piped == Yes
@@ -628,13 +716,27 @@ asked = (env, e, path, args, miss) -> {
     all = arguments(inner(env), args, miss)
     meaning_of(env.program, env.file, path) {
         program.An_effect(of) -> if of.file == "library/memory"
-            then pieces.two(all, on_place(of.name))
+            then pieces.two(
+                if of.name == "Save"
+                    then in_parts(
+                        inner(env)
+                        args
+                        (0 = "place", 1 = "value")
+                        miss
+                    )
+                    else all
+                on_place(of.name)
+            )
             else own_or_outside(env, e, of, args, all, miss)
 
         ... -> refused(e.span, "this effect")
 
-        # what `library/runtime.fri` asks is written by hand
-        ? -> pieces.two(all, helper(path.name.name))
+        # What `library/runtime.fri` asks is written by hand. It
+        # gets the parts in the order that they are written.
+        ? -> pieces.two(
+            sent_apart(inner(env), args, miss)
+            helper(path.name.name)
+        )
     }
 }
 
@@ -650,15 +752,15 @@ own_or_outside = (
     else pieces.two(all, guarded(
         env
         miss
-        pieces.anythings(args.len)
+        pieces.anythings(1)
         "a"
-        asks_for(of, args.len)
+        asks_for(of)
     ))
 
 # Whoever answers this effect goes on, and gives an answer back.
-export asks_for = (of, count) -> pieces.two(
+export asks_for = of -> pieces.two(
     pieces.op(226)
-    Tag_at(.file = of.file, .name = of.name, .count = count)
+    Tag_at(.file = of.file, .name = of.name, .count = 1)
 )
 
 on_place = name -> name {
@@ -675,14 +777,11 @@ on_place = name -> name {
 outside = (env, e, of, args, miss) -> {
     signature_in(env.program, of) {
         found -> pieces.three(
-            pieces.All(args.change((at, one) -> pieces.two(
-                value(inner(env), one, miss)
-                as_outside(found.takes, at)
-            )))
+            to_outside(inner(env), args, world_inputs(found), miss)
             guarded(
                 env
                 miss
-                all_outside(found.takes)
+                outside_takes(found)
                 given_outside(found.gives)
                 pieces.call(pieces.Outside(
                     .file = of.file
@@ -724,9 +823,75 @@ as_outside = (types, at) -> types(at) {
     ? -> pieces.empty
 }
 
+# The world outside gets the parts of a product one by one, and
+# nothing for `()`.
+World_inputs: (
+    .labels -> Int -> String ?
+    .types  -> Int -> syntax.Type ?
+)
+
+world_inputs = signature -> signature.takes(0) {
+    ? -> World_inputs(.labels = (), .types = ())
+
+    one -> one.is {
+        syntax.Product(labels) -> World_inputs(
+            .labels = labels.change((_, label) ->
+                label.name.name
+            )
+
+            .types = labels.change((_, label) -> label.type)
+        )
+
+        ... -> World_inputs(.labels = (), .types = (0 = one))
+    }
+}
+
+to_outside = (env, args, inputs, miss) ->
+    if inputs.types.len == 0
+        then pieces.two(arguments(env, args, miss), pieces.drop)
+        else if_labels(env, args, inputs, miss)
+
+if_labels = (env, args, inputs, miss) -> if inputs.labels.len == 0
+    then pieces.two(
+        arguments(env, args, miss)
+        as_outside(inputs.types, 0)
+    )
+    else (
+        if sent_labels(args) == syntax.Labels(inputs.labels)
+            then pieces.All(
+                parts_sent(args).change((at, one) -> pieces.two(
+                    value(env, one, miss)
+                    as_outside(inputs.types, at)
+                ))
+            )
+            else pieces.three(
+                arguments(env, args, miss)
+                Keep(env.next)
+                local_outside(env.next, inputs)
+            )
+    )
+
+# What is in a local, as the world outside takes it.
+local_outside = (slot, inputs) -> if inputs.labels.len == 0
+    then (
+        if inputs.types.len == 0
+            then pieces.empty
+            else pieces.two(
+                pieces.get(slot)
+                as_outside(inputs.types, 0)
+            )
+    )
+    else pieces.All(inputs.labels.change((at, name) ->
+        pieces.three(
+            pieces.get(slot)
+            pieces.call(pieces.Label_of(name))
+            as_outside(inputs.types, at)
+        )
+    ))
+
 # the same for a whole effect
 export outside_takes = signature ->
-    all_outside(signature.takes)
+    all_outside(world_inputs(signature).types)
 export outside_gives = signature ->
     given_outside(signature.gives)
 
@@ -734,7 +899,7 @@ export outside_gives = signature ->
 export by_world = (symbol, of, signature) -> Asked(
     .file  = of.file
     .name  = of.name
-    .count = signature.takes.len
+    .count = 1
 
     .by = By_world(.symbol = symbol, .signature = signature)
 )
@@ -763,16 +928,39 @@ main_task = file -> {
     )
 }
 
+from_outside = inputs -> if inputs.labels.len > 0
+    then packed(0, inputs.labels)
+    else (
+        if inputs.types.len == 0
+            then pieces.nothing
+            else pieces.get(0)
+    )
+
+# Puts what is in the locals from the first one on together to a
+# product with these labels.
+export packed = (first, labels) -> {
+    all = labels.fold(Fields(()), (so_far, at, name) ->
+        Fields(so_far.put(name, pieces.get(first + at)))
+    )
+    product(all)
+}
+
+product = all -> pieces.three(
+    Layout_at(.is = With(names_of(all)), .labels = keys(all))
+    pieces.All(listed(all))
+    pieces.new(pieces.Fields(all.len))
+)
+
 # Takes and gives what the world outside would.
 export performs = (symbol, of, signature) -> pieces.Func(
     .name   = symbol
-    .takes  = all_outside(signature.takes)
+    .takes  = outside_takes(signature)
     .gives  = given_outside(signature.gives)
     .locals = ""
 
     .code = pieces.three(
-        locals(0, signature.takes.len)
-        asks_for(of, signature.takes.len)
+        from_outside(world_inputs(signature))
+        asks_for(of)
         given_outside(signature.gives) {
             ""  -> pieces.drop
             "t" -> pieces.wasm("as_words")
@@ -1257,14 +1445,7 @@ record = (env, e, parts, miss) -> parts(0) {
         syntax.Field_is -> {
             all = written(env, parts, miss)
             code = if all.others.len == 0
-                then pieces.three(
-                    Layout_at(
-                        .is     = With(names_of(all.fields))
-                        .labels = keys(all.fields)
-                    )
-                    pieces.All(listed(all.fields))
-                    pieces.new(pieces.Fields(all.fields.len))
-                )
+                then product(all.fields)
                 else refused(e.span, "`...` without a type")
             pieces.two(pieces.All(all.code), code)
         }
@@ -1441,10 +1622,7 @@ Groups: (String -> Group ?)
 # whoever asked.
 by_arms = (env, e, group) -> {
     of = (.file = group.file, .name = group.name)
-    count = signature_in(env.program, of) {
-        signature -> signature.takes.len
-        ?         -> 0
-    }
+    count = 1
     used = group.arms.fold(Names(()), (all, _, arm) ->
         names_in(arm.body, all)
     )
@@ -1490,19 +1668,13 @@ answer = (env, one, first, miss) -> one.by {
     )
 
     By_world(by) -> {
-        takes = by.signature.takes
         gives = given_outside(by.signature.gives)
         pieces.three(
-            pieces.All(takes.change((place, _) ->
-                pieces.two(
-                    pieces.get(first + place)
-                    as_outside(takes, place)
-                )
-            ))
+            local_outside(first, world_inputs(by.signature))
             guarded(
                 env
                 miss
-                all_outside(takes)
+                outside_takes(by.signature)
                 gives
                 pieces.two(
                     pieces.op(16)

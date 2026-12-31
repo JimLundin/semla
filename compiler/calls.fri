@@ -210,6 +210,65 @@ sent_as = (here, at) -> {
     call.sent(at) or call.at
 }
 
+# The part with this label, if the product is written out there.
+part_sent = (here, at, name) -> {
+    whole = sent_as!(here, at)
+    whole.it {
+        syntax.Record(parts) -> parts.fold(whole, (so_far, _, part) ->
+            part {
+                syntax.Field_is(of) -> of.names(0) {
+                    one -> if one.name == name
+                        then of.value
+                        else so_far
+
+                    ? -> so_far
+                }
+
+                ... -> so_far
+            }
+        )
+
+        ... -> whole
+    }
+}
+
+Two: (.first -> Type, .second -> Type)
+
+# What is built in and takes two parts: one with this name, and
+# `.value`.
+two_parts = (here, type, name) -> parts_of_two!(here, type, name) {
+    two -> two
+
+    ? -> {
+        call = known.call_now!(here)
+        text = shown.quoted!(here, type)
+        fault!(
+            here
+            call.at.span
+            "this takes `(.{name} = .., .value = ..)`, but gets {text}"
+            ""
+        )
+        Two(.first = types.any, .second = types.any)
+    }
+}
+
+parts_of_two = (here, type, name) -> {
+    base = fit.base!(here, type)
+    base.is {
+        types.Any -> Two(.first = type, .second = type)
+
+        types.Product(rows) -> if rows.labels.len == 2
+            and types.only_labels(rows)
+            then Two(
+                .first  = rows.labels(name)?
+                .second = rows.labels("value")?
+            )
+            else ?
+
+        ... -> ?
+    }
+}
+
 sure = type -> gives(type)
 
 or_text = type ->
@@ -260,7 +319,7 @@ export effects_of = (here, signature) ->
 # How many values a function takes, without the one before the
 # dot.
 takes_more = name -> name {
-    "map.put"       -> 2
+    "map.put"       -> 1
     "map.remove"    -> 1
     "text.split"    -> 1
     "text.contains" -> 1
@@ -358,10 +417,11 @@ literal_type = type -> type.is {
 
 put = (here, args) -> {
     whole = args(0) or types.any
-    new_key = args(1) or types.any
-    new_item = args(2) or types.any
-    is_data!(here, sent_as!(here, 1), new_key)
-    is_data!(here, sent_as!(here, 2), new_item)
+    row = two_parts!(here, args(1) or types.any, "key")
+    new_key = row.first
+    new_item = row.second
+    is_data!(here, part_sent!(here, 1, "key"), new_key)
+    is_data!(here, part_sent!(here, 1, "value"), new_item)
     pair = patterns.items!(here, whole)
     mixed_rows!(here, whole) {
         rows ->
@@ -1008,23 +1068,24 @@ type_name = type -> type.is {
 }
 
 put_in = (here, whole, first, args) -> {
-    right_count!(here, 2, args.len) {
+    right_count!(here, 1, args.len) {
         ? -> ()
 
         -> {
-            new_key = args(0) or types.any
+            row = two_parts!(here, args(0) or types.any, "key")
+            new_key = row.first
             pair = place_in!(here, whole, first, new_key)
             want!(
                 here
-                sent_as!(here, 1)
+                part_sent!(here, 1, "key")
                 new_key
                 pair.key
                 "the key in `{type_name(whole)}`"
             )
             want!(
                 here
-                sent_as!(here, 2)
-                args(1) or types.any
+                part_sent!(here, 1, "value")
+                row.second
                 pair.item
                 "what `{type_name(whole)}` holds"
             )
@@ -1049,7 +1110,7 @@ place_in = (here, whole, first, new_key) -> first.is {
             Some(pair) -> pair
 
             None -> {
-                at = sent_as!(here, 1)
+                at = part_sent!(here, 1, "key")
                 fault!(
                     here
                     at.span
@@ -1186,8 +1247,12 @@ asks_outside = (here, effect, declared, args) -> {
 }
 
 on_place = (here, effect, args) -> {
-    first = args(0) or types.any
-    e = sent_as!(here, 0)
+    sent = args(0) or types.any
+    both = if effect.name == "Save"
+        then two_parts!(here, sent, "place")
+        else Two(.first = sent, .second = sent)
+    first = both.first
+    e = part_sent!(here, 0, "place")
     effect.name {
         "New" -> {
             is_data!(here, e, first)
@@ -1218,8 +1283,8 @@ on_place = (here, effect, args) -> {
 
         ... -> {
             held = held_in!(here, e, first)
-            type = args(1) or types.any
-            value = sent_as!(here, 1)
+            type = both.second
+            value = part_sent!(here, 0, "value")
             is_data!(here, value, type)
             fit.write_to!(here, held, type)
             types
@@ -1792,30 +1857,10 @@ export filled = (here, fill, part) -> {
 
 # How a function can go somewhere else together with the value it
 # is about.
-export handed_on = (here, value, name, type) -> {
-    plain = fit.settled!(here, type)
-    takes = plain.is {
-        types.Functions(codes) -> codes.first {
-            code -> code {
-                types.By_program(f)  -> count_of(f.value)
-                types.By_language(f) -> takes_more(f.name)
-                ...                  -> 1
-            }
-
-            ? -> 1
-        }
-
-        ... -> 1
-    }
-    sent = takes {
-        1   -> "x"
-        2   -> "x, y"
-        ... -> "x, y, z"
-    }
-    front = if takes == 1 then sent else "({sent})"
+export handed_on = (value, name) -> {
     of = value.it {
         syntax.Variable(one) -> one
         ...                  -> "value"
     }
-    "to hand it on, write `{front} -> {of}.{name}({sent})`"
+    "to hand it on, write `x -> {of}.{name}(x)`"
 }

@@ -138,7 +138,8 @@ at_top = (around, all, item) -> {
             add_top!(all, name, program.A_value(
                 .file  = file
                 .name  = name.name
-                .takes = 0
+                .takes  = 0
+                .labels = ()
             ))
         }
     }
