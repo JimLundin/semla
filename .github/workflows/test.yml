@@ -11,7 +11,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Building the seed takes 10 minutes or more when it isn't in the cache, and the rest about 20.
+    timeout-minutes: 45
     env:
       SEED_OCAML: "5.5.2"
       SEED_DUNE: "3.24.2"
