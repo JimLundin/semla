@@ -426,6 +426,19 @@ rm color.semla size.semla tags.semla
 codebase build tags tags.wasm
 test "$(run tags.wasm)" = "$(printf '1\n2')"
 
+cp "$root/test/selfhost/choice_payloads.semla" menu.semla
+codebase import menu menu.semla >direct
+sed -i 's/Special{ Tea, Coffee }/Special({ Tea, Coffee })/' menu.semla
+codebase import grouped_menu menu.semla >grouped
+test "$(cut -d' ' -f3 direct)" = "$(cut -d' ' -f3 grouped)"
+rm menu.semla
+codebase show menu | grep -Fxq '@3: { Drink(@4), Special{ @5, @6 }, Sold_out{}, Receipt }'
+codebase build menu menu.wasm
+codebase build grouped_menu grouped.wasm --clean
+for example in menu grouped; do
+  test "$(run "$example.wasm")" = "$(printf '1\n2\n2\n3\n4\n0')"
+done
+
 cp "$root/test/selfhost/rows.semla" price.semla
 codebase import price price.semla >original
 previous=$(cut -d' ' -f1 original)

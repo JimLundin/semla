@@ -61,26 +61,33 @@ domain = type -> type |> {
         "({text})"
     ]
 
-    definitions.Sum(rows) -> if rows.len == 0
-        then "{{}}"
-        else [
-            choices = rows.change((.value = row, ...) ->
-                row.domain |> {
-                    definitions.Product(fields) -> if fields.len == 0
-                        then row.name
-                        else "{row.name}{domain(row.domain)}"
+    definitions.Union(all) ->
+        alternatives(all.change((.value = one, ...) ->
+            domain(one)
+        ))
 
-                    definitions.Sum ->
-                        "{row.name}{domain(row.domain)}"
+    definitions.Sum(rows) ->
+        alternatives(rows.change((.value = row, ...) ->
+            row.domain |> {
+                definitions.Product(fields) -> if fields.len == 0
+                    then row.name
+                    else "{row.name}{domain(row.domain)}"
 
-                    ... ->
-                        "{row.name}({domain(row.domain)})"
-                }
-            )
-            text = choices.join(", ")
-            "{{ {text} }}"
-        ]
+                { definitions.Sum, definitions.Union } ->
+                    "{row.name}{domain(row.domain)}"
+
+                ... ->
+                    "{row.name}({domain(row.domain)})"
+            }
+        ))
 }
+
+alternatives = all -> if all.len == 0
+    then "{{}}"
+    else [
+        text = all.join(", ")
+        "{{ {text} }}"
+    ]
 
 constructor = (
     .of         = of
