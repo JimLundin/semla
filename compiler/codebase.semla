@@ -31,14 +31,13 @@ go = () -> (Line!()?) |> {
             .folder = path.folder
             .name   = path.name
         )?
-        graph = resolve_in!(
+        found = resolve_in!(
             .all  = all
             .path = path
             .name = Line!()?
         )?
         archive.library!(all)?
-        archive.send!(graph)
-        contract_wire.send!(contracts.infer!(graph))
+        send!(found)?
     ]
 
     "edit" -> [
@@ -77,11 +76,13 @@ go = () -> (Line!()?) |> {
 
     "root" -> [
         all = restore.read!()?
-        graph = canonical.graph(
-            definitions.stored_graph!(all)?
+        send!(
+            .ordered = canonical.graph(
+                definitions.stored_graph!(all)?
+            )?
+
+            .names = read_names!()?
         )?
-        archive.send!(graph)
-        contract_wire.send!(contracts.infer!(graph))
     ]
 
     "check" -> [
@@ -111,6 +112,33 @@ go = () -> (Line!()?) |> {
     ... -> "unknown codebase operation"?
 }
 
+# Names belong to a view of the graph. Carry them through the same
+# permutation as the references, outside the stored expressions.
+send = (.ordered = ordered, .names = names) -> [
+    archive.send!(ordered.members)
+    Print!("semla-names-1")
+    Print!(names.len)
+    names.each!((.key = at, .value = name) -> [
+        slot = ordered.slots(at) or "missing type slot"?
+        Print!(slot)
+        Print!(name)
+    ])?
+    contract_wire.send!(contracts.infer!(ordered.members))
+]
+
+read_names = () -> [
+    count = (Line!()?).to_int?
+    restore.indices(count).fold!(
+        .start = ()
+
+        .step = (.so_far = names, ...) ->
+            names.put(
+                .key   = (Line!()?).to_int?
+                .value = Line!()?
+            )
+    )?
+]
+
 # A check and a build record the same call facts. Only a build links.
 analyze = emit -> [
     all = restore.read!()?
@@ -123,7 +151,21 @@ analyze = emit -> [
     )?
     if emit == Yes
         then [
+            display = (read_names!()?).fold(
+                .start = ()
+
+                .step = (
+                    .so_far = before
+                    .key    = slot
+                    .value  = name
+                ) ->
+                    before.put(
+                        .key   = restore.type_name(slot)
+                        .value = name
+                    )
+            )
             _ = build!(
+                .display = display
                 .checked = checked
                 .folder  = ""
                 .name    = "graph"

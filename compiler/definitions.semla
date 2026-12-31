@@ -201,8 +201,6 @@ Index: (
 
 export key = where -> "{where.file} {where.name}"
 
-export graph = source -> (indexed!(source)?).members
-
 export indexed =
     (.all = all, .file = file, .name = name) -> [
         root = Location(.file = file, .name = name)
@@ -324,6 +322,7 @@ resolved = (.all = all, .order = order) -> [
             with_scopes(.members = members, .index = ready)
 
         .numbers = ready.numbers
+        .order   = ready.order
     )
 ]
 

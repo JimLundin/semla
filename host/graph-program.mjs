@@ -1,11 +1,14 @@
 // Select a rooted graph from editor versions without reparsing their text.
+import { readFileSync } from "node:fs";
 import { compiler, decode, decodeGraph, expressionReader, format, generalContracts,
-  identity, libraryInput, load, recordCheck, save, saveContracts, saveExpressions,
+  identity, libraryInput, load, nameInput, number, recordCheck, save, saveContracts, saveExpressions,
   signatures, targetKeys, transaction } from "./codebase.mjs";
 import { pins } from "./graph-edit.mjs";
 import { inference } from "./incremental.mjs";
 import { ensureGraph, graphTool, imports, invoke, latest, Program, readable, wanted } from "./program.mjs";
 import { Refused, refuse } from "./refused.mjs";
+
+const savedType = readFileSync(new URL("./saved-type.sql", import.meta.url), "utf8");
 
 // Build a temporary numbering, starting at the requested definition. Extra
 // entry points and type declarations are checked but aren't part of its ID.
@@ -44,10 +47,11 @@ function projection(db, program, root, whole) {
   if (!manifest.length || [...names].some(name => !manifest.some(([key]) => key === name))) {
     throw Error("incomplete saved library");
   }
-  const members = [];
+  const members = [], handles = new Map();
   for (const id of order) {
     const row = program.rows.get(id);
     if (!row) throw Error("missing authored target");
+    if (row.kind === "type") handles.set(slots.get(id), String(id));
     const entry = member.get(id, row.save);
     const references = targets.all(id, row.save).map(({ ordinal, target }, i) => {
       if (ordinal !== i) throw Error("invalid authored reference");
@@ -77,7 +81,7 @@ function projection(db, program, root, whole) {
     for (const value of body) data.push(value);
   }
   for (const _ of scopes) data.push("domain", "", "1", "sum", "", "0");
-  return { data, manifest, extra: tests.length > 0 || types.some(id => !slots.has(id)) };
+  return { data, manifest, handles, extra: tests.length > 0 || types.some(id => !slots.has(id)) };
 }
 
 export function selection(db, entry) {
@@ -88,8 +92,8 @@ export function selection(db, entry) {
   return { program: Program.index(db, at), module, name };
 }
 
-async function rooted({ data, manifest }, tool) {
-  const { values } = await invoke("codebase", null, ["root", ...data], tool);
+async function rooted({ data, manifest, handles }, tool) {
+  const { values } = await invoke("codebase", null, ["root", ...data, ...nameInput(handles)], tool);
   if (values[0] !== format) refuse(values.join("\n"));
   return { ...decode(values), manifest };
 }
@@ -102,23 +106,44 @@ export async function exportRoot(store, entry, tool) {
     const { data } = load(store.db, id, true);
     return [name, decodeGraph(data, 0)];
   }));
-  return { ...result, manifest: undefined, library };
+  return { ...result, manifest: undefined, library, names: spellings(program, result.names) };
+}
+
+function spellings(program, handles) {
+  const names = new Map();
+  for (const [slot, handle] of handles) {
+    const row = program.rows.get(number(handle));
+    if (row?.kind !== "type") throw Error("missing type name");
+    names.set(slot, row.name);
+  }
+  return names;
 }
 
 async function materialize(db, program, root, input, version) {
   const cached = db.prepare("SELECT graph, proof FROM saved_root WHERE save = ? AND definition = ?")
     .get(program.at, root.definition);
-  const proof = id => identity([version, input.data, id]);
-  if (cached && proof(cached.graph) === cached.proof) return cached.graph;
+  const proof = (id, handles) => identity([version, input.data, [...input.handles], id, [...handles]]);
+  if (cached && db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'saved_type'").get()) {
+    const rows = db.prepare("SELECT slot, target FROM saved_type WHERE save = ? AND definition = ? ORDER BY slot");
+    const handles = new Map(rows.all(program.at, root.definition).map(row => [row.slot, String(row.target)]));
+    if (proof(cached.graph, handles) === cached.proof) {
+      return { id: cached.graph, names: spellings(program, handles) };
+    }
+  }
   const data = await rooted(input, graphTool);
   return transaction(db, () => {
     const id = save(db, data);
     saveExpressions(db, data.derived);
     saveContracts(db, id, data.contracts);
+    const handles = new Map([...data.names].sort(([a], [b]) => a - b));
+    db.exec(savedType);
     db.prepare(`INSERT INTO saved_root VALUES (?, ?, ?, ?)
       ON CONFLICT(save, definition) DO UPDATE SET graph = excluded.graph, proof = excluded.proof`)
-      .run(program.at, root.definition, id, proof(id));
-    return id;
+      .run(program.at, root.definition, id, proof(id, handles));
+    db.prepare("DELETE FROM saved_type WHERE save = ? AND definition = ?").run(program.at, root.definition);
+    const insert = db.prepare("INSERT INTO saved_type VALUES (?, ?, ?, ?)");
+    for (const [slot, target] of handles) insert.run(program.at, root.definition, slot, number(target));
+    return { id, names: spellings(program, handles) };
   });
 }
 
@@ -148,7 +173,7 @@ export async function runGraph(store, program, module, action, name = "main", pr
     if (values.length !== 1 || values[0] !== "checked") await diagnostic(db, program, module, values);
   }
   const current = compiler(graphTool, input.manifest);
-  const id = await materialize(db, program, root, input, current.version);
+  const { id, names } = await materialize(db, program, root, input, current.version);
   const graph = load(db, id);
   if (action === "contracts") return generalContracts(db, id, name, print);
   if (action === "calls") return signatures(db, id, name, print);
@@ -161,7 +186,9 @@ export async function runGraph(store, program, module, action, name = "main", pr
   }
   const analyze = action === "check";
   const checks = inference(db, graph, current.version, expressionReader(db), targetKeys(graph.members), identity);
-  const { values, written } = await invoke("codebase", null, [analyze ? "analyze" : "build", ...graph.data, ...checks.previous(id)], graphTool);
+  const args = [analyze ? "analyze" : "build", ...graph.data, ...checks.previous(id)];
+  if (!analyze) args.push(...nameInput(names));
+  const { values, written } = await invoke("codebase", null, args, graphTool);
   if (written.length !== (analyze ? 0 : 1) || values[0] !== "semla-check-4") await diagnostic(db, program, module, values);
   transaction(db, () => recordCheck(db, id, graph, values, checks));
   if (!analyze) return Buffer.from(written[0], "base64");

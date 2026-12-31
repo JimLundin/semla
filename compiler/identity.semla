@@ -23,20 +23,38 @@ go = () -> [
 
 export resolve = (.path = path, .name = name) -> [
     all = load!(.folder = path.folder, .name = path.name)?
-    resolve_in!(.all = all, .path = path, .name = name)?
+    found = resolve_in!(
+        .all  = all
+        .path = path
+        .name = name
+    )?
+    found.ordered.members
 ]
 
 export resolve_in =
     (.all = all, .path = path, .name = name) -> [
         check_names(.all = all, .folder = path.folder)?
-        definitions.graph!(
+        found = definitions.indexed!(
             .all  = all
             .file = path.name
             .name = name
         ) |> {
-            nodes -> canonical.graph(nodes)?
+            nodes -> nodes
             why?  -> "error: {why}"?
         }
+        (
+            .ordered = canonical.graph(found.members)?
+
+            .names = found.order
+                .pick(
+                    (.value = where, ...) -> [
+                        file = all.files(where.file)?
+                        _ = file.types(where.name)?
+                        ()
+                    ]
+                )
+                .change((.value = where, ...) -> where.name)
+        )
     ]
 
 export render = graph -> [

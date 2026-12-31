@@ -15,6 +15,7 @@ const libraryFormat = "semla-library-1";
 const pinnedFormat = "semla-graph-4";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
 const namespace = readFileSync(new URL("./namespace.sql", import.meta.url), "utf8");
+const bindingType = readFileSync(new URL("./binding-type.sql", import.meta.url), "utf8");
 const librarySchema = readFileSync(new URL("./library.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
 const contractFormat = "semla-contracts-1";
@@ -94,11 +95,24 @@ function decodeLibrary(data, start = 0) {
 function decode(data) {
   const { library, start } = decodeLibrary(data);
   const graph = decodeGraph(data, start);
-  const boundary = start + graph.data.length;
+  let boundary = start + graph.data.length;
+  if (data[boundary++] !== "semla-names-1") throw Error("missing type names, rebuild the codebase tool");
+  const count = number(data[boundary++]), names = new Map();
+  for (let i = 0; i < count; ++i) {
+    const slot = number(data[boundary++]), name = data[boundary++];
+    if (!graph.members[slot] || names.has(slot) || !name) throw Error("invalid type name");
+    names.set(slot, name);
+  }
   const derived = stream(data.slice(boundary), unorderedDerived);
   const contracts = readContracts(derived, graph.members, data[boundary]);
   if (!derived.done()) throw Error("invalid contract boundary");
-  return { ...graph, library, contracts, derived: derived.expressions };
+  return { ...graph, library, names, contracts, derived: derived.expressions };
+}
+
+export function nameInput(names) {
+  const input = [String(names.size)];
+  for (const [slot, name] of names) input.push(String(slot), name);
+  return input;
 }
 
 function definitionId(members, root) {
@@ -311,6 +325,14 @@ function publish(db, name, data, previous) {
     db.prepare(`INSERT INTO binding SELECT ?, name, graph FROM binding
                 WHERE revision = ? AND name <> ?`).run(revision, parent, previous ?? name);
     db.prepare("INSERT INTO binding VALUES (?, ?, ?)").run(revision, name, id);
+    db.exec(bindingType);
+    db.prepare(`INSERT INTO binding_type
+      SELECT ?, CASE WHEN name = ? THEN ? ELSE name END, slot, spelling
+      FROM binding_type WHERE revision = ? AND name IS NOT ?`).run(revision, previous ?? null, name, parent, data ? name : null);
+    if (data) {
+      const insert = db.prepare("INSERT INTO binding_type VALUES (?, ?, ?, ?)");
+      for (const [slot, spelling] of data.names) insert.run(revision, name, slot, spelling);
+    }
     return { revision, name, id };
   });
 }
@@ -629,12 +651,18 @@ async function main([file, command, ...args]) {
         break;
       }
       case "build": {
-        const id = lookup(db, arg ? number(arg) : latest(db), name);
+        const revision = arg ? number(arg) : latest(db);
+        const id = lookup(db, revision, name);
         const graph = load(db, id);
+        const names = new Map();
+        if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'binding_type'").get()) {
+          const rows = db.prepare("SELECT slot, spelling FROM binding_type WHERE revision = ? AND name = ?");
+          for (const { slot, spelling } of rows.all(revision, name)) names.set(slot, spelling);
+        }
         const current = compiler(tool, graph.manifest);
         const checks = inference(db, graph, current.version, expressionReader(db), targetKeys(graph.members), identity);
         const plans = clean ? ["0"] : checks.previous(id);
-        const { wasm: bytes, values } = await invoke(current, ["build", ...graph.data, ...plans]);
+        const { wasm: bytes, values } = await invoke(current, ["build", ...graph.data, ...plans, ...nameInput(names)]);
         const stats = transaction(db, () => recordCheck(db, id, graph, values, checks));
         writeFileSync(path, bytes, { flag: "wx" });
         console.log(`${path}: ${bytes.length} bytes`);

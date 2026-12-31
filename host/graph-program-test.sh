@@ -104,6 +104,40 @@ SOURCE
 host/semla graph orders.semla sizes >reordered
 test "$(head -1 sizes | cut -d' ' -f2)" = "$(head -1 reordered | cut -d' ' -f2)"
 test "$(host/semla run orders.semla sizes)" = 27
+# The same graph can have two presentations, even in the same namespace.
+# A product's printed name comes from its binding at the selected save.
+host/semla new display.semla
+cat >point.semla <<'SOURCE'
+from terminal import Print!
+Point: (.x -> Int)
+export main = () -> [
+    p = Point(.x = 4)
+    Print!("{p:?}")
+]
+SOURCE
+(echo '--- points'; cat point.semla) | host/semla set display.semla
+host/codebase names.db import first point.semla >first_name
+rm point.semla
+host/semla rename display.semla points.Point Position
+inspect <<'JS'
+import { Store } from "./host/store.mjs";
+const store = new Store("display.semla");
+store.db.exec("UPDATE version SET text = 'unparseable ('");
+store.close();
+JS
+test "$(host/semla run display.semla points)" = 'Position(.x = 4)'
+test "$(host/semla run display.semla points@1)" = 'Point(.x = 4)'
+test "$(host/semla run display.semla points)" = 'Position(.x = 4)'
+host/codebase names.db import-program second display.semla points >second_name
+test "$(cut -d' ' -f3 first_name)" = "$(cut -d' ' -f3 second_name)"
+rm display.semla
+host/codebase names.db rename first renamed
+host/codebase names.db build second second.wasm
+host/codebase names.db build renamed renamed.wasm
+host/codebase names.db build first original.wasm 1
+test "$(run second.wasm)" = 'Position(.x = 4)'
+test "$(run renamed.wasm)" = 'Point(.x = 4)'
+test "$(run original.wasm)" = 'Point(.x = 4)'
 # Folding a pipe through a named function depends on the selected
 # version of that function. An unchanged caller must follow a new value.
 host/semla new pipe.semla

@@ -42,7 +42,7 @@ Labelling: (.members -> Graph, .slots -> Slots)
 # apart, including after the store has replaced every owner name.
 export ranks = source -> [
     found = indexed!(source)?
-    labels = normalize(found.members)?
+    labels = graph(found.members)?
     found.numbers.change((.value = at, ...) ->
         labels.slots(at) or -1
     )
@@ -58,12 +58,10 @@ rank = original -> [
         or "missing graph member"?
 ]
 
-export graph = original -> (normalize(original)?).members
-
 # A constructor's owner often has a unique shape before following
 # even one edge. Compare these shapes first. A tie within one
 # unordered group needs the more expensive rooted comparison.
-normalize = original -> [
+export graph = original -> [
     declarations =
         original.pick((.value = body, ...) -> body |> {
             Value -> ?
