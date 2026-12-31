@@ -313,17 +313,16 @@ not_imported = name -> wrong!(
 )
 
 # Finds a type or a choice, or says why it isn't there.
-look_up = (around, path) -> {
+look_up = (around, path, on_type, on_choice) -> {
     name = path.name
     find(around, path) {
         ? -> {
             nowhere!(around, path)
-            ?
         }
 
         found -> found {
-            program.A_type   -> found
-            program.A_choice -> found
+            program.A_type(one)   -> on_type!(one)
+            program.A_choice(one) -> on_choice!(one)
 
             program.Several(all) -> {
                 owners = all.change((_, one) -> one {
@@ -335,7 +334,6 @@ look_up = (around, path) -> {
                     "`{name.name}` is a choice of {all_of(owners)}"
                     "give one of them another name"
                 )
-                ?
             }
 
             program.An_effect -> {
@@ -352,12 +350,10 @@ look_up = (around, path) -> {
                         "write `{other.name}.{name.name}!`, with a `!`"
                     )
                 }
-                ?
             }
 
             ... -> {
                 nowhere!(around, path)
-                ?
             }
         }
     }
@@ -654,25 +650,16 @@ named_type = (around, type, of) ->
 
         ? -> {
             in_types!(around, of.inputs)
-            look_up!(around, of.path) {
-                ? -> ()
-
-                found -> found {
-                    program.A_choice(one) -> wrong!(
-                        type.span
-                        "`{one.name}` is a choice, not a type"
-                        "new choices only stand right after the name of a type, `Name: {{ .. }}`"
-                    )
-
-                    program.A_type(one) ->
-                        right_inputs!(
-                            around
-                            type
-                            of.inputs.len
-                            one
-                        )
-                }
-            }
+            look_up!(
+                around
+                of.path
+                one -> right_inputs!(around, type, of.inputs.len, one)
+                one -> wrong!(
+                    type.span
+                    "`{one.name}` is a choice, not a type"
+                    "new choices only stand right after the name of a type, `Name: {{ .. }}`"
+                )
+            )
         }
     }
 
@@ -810,34 +797,31 @@ choice_pattern = (around, pattern, of) -> {
         Some -> Yes
         None -> No
     }
-    look_up!(around, of.path) {
-        ? -> ()
-
-        found -> found {
-            program.A_choice(one) -> {
-                holds = holds_of(around, one)
-                if holds == No and is_given == Yes
-                    then wrong!(
-                        pattern.span
-                        "`{name.name}` holds nothing"
-                        ""
-                    )
-                    else ()
-            }
-
-            program.A_type(one) -> {
-                declared = declared_as(around, one)
-                some = program.choices_of(declared.holds)
-                if some.len > 0
-                    then wrong!(
-                        pattern.span
-                        "`{name.name}` is a type, not a choice"
-                        ""
-                    )
-                    else ()
-            }
+    look_up!(
+        around
+        of.path
+        one -> {
+            declared = declared_as(around, one)
+            some = program.choices_of(declared.holds)
+            if some.len > 0
+                then wrong!(
+                    pattern.span
+                    "`{name.name}` is a type, not a choice"
+                    ""
+                )
+                else ()
         }
-    }
+        one -> {
+            holds = holds_of(around, one)
+            if holds == No and is_given == Yes
+                then wrong!(
+                    pattern.span
+                    "`{name.name}` holds nothing"
+                    ""
+                )
+                else ()
+        }
+    )
 }
 
 # --- expressions
@@ -1080,46 +1064,43 @@ make = (around, e, of) -> {
         Some -> Yes
         None -> No
     }
-    look_up!(around, of.path) {
-        ? -> ()
-
-        found -> found {
-            program.A_choice(one) -> {
-                holds = holds_of(around, one)
-                if holds == No and is_given == Yes
+    look_up!(
+        around
+        of.path
+        one -> if is_given == No
+            then wrong!(
+                e.span
+                "`{name.name}` is a type, not a value"
+                ""
+            )
+            else (
+                if syntax.is_empty_sum(declared_as(around, one).holds)
                     then wrong!(
                         e.span
-                        "`{name.name}` holds nothing, so it has no brackets"
+                        "`{name.name}` has no constructors"
                         ""
                     )
-                    else (
-                        if holds == Yes and is_given == No
-                            then wrong!(
-                                e.span
-                                "`{name.name}` holds a value, so write `{name.name}(..)`"
-                                ""
-                            )
-                            else ()
-                    )
-            }
-
-            program.A_type(one) -> if is_given == No
+                    else ()
+            )
+        one -> {
+            holds = holds_of(around, one)
+            if holds == No and is_given == Yes
                 then wrong!(
                     e.span
-                    "`{name.name}` is a type, not a value"
+                    "`{name.name}` holds nothing, so it has no brackets"
                     ""
                 )
                 else (
-                    if syntax.is_empty_sum(declared_as(around, one).holds)
+                    if holds == Yes and is_given == No
                         then wrong!(
                             e.span
-                            "`{name.name}` has no constructors"
+                            "`{name.name}` holds a value, so write `{name.name}(..)`"
                             ""
                         )
                         else ()
                 )
         }
-    }
+    )
 }
 
 in_parts = (around, scope, parts) ->
