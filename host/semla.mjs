@@ -3,9 +3,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { build, check, header, latest, Program, remove, rename, set, unchecked, wanted } from "./program.mjs";
 import { Refused } from "./refused.mjs";
 import { run } from "./run.mjs";
-import { create, open } from "./store.mjs";
+import { copy, create, open } from "./store.mjs";
 
 const usage = `usage: semla new FILE                       make an empty program
+       semla copy FILE NEW                   all of it with its history, for safety or to move it
        semla list FILE [MODULE]              what is in it
        semla show FILE NAME..[@SAVE]         definitions as text, \`prices.price\`, or a whole module, \`prices\`
        semla set FILE                        save the definitions that come as input, in the form that \`show\` gives
@@ -147,7 +148,7 @@ async function main(args) {
   const settled = rest.indexOf("--settled");
   if (settled >= 0) rest.splice(settled, 1);
   const counts = {
-    new: [0, 0], list: [0, 1], show: [1, Infinity], set: [0, 0], rename: [2, 2], remove: [1, 1], users: [1, 1],
+    new: [0, 0], copy: [1, 1], list: [0, 1], show: [1, Infinity], set: [0, 0], rename: [2, 2], remove: [1, 1], users: [1, 1],
     history: [0, 1], check: [0, 1], run: [1, 1], build: [2, 2],
     comment: [2, 2], comments: [0, 0], answer: [settled < 0 ? 2 : 1, 2],
   }[command];
@@ -156,6 +157,7 @@ async function main(args) {
   const store = await open(file), { db } = store;
   try {
     switch (command) {
+      case "copy": return await copy(store, rest[0]);
       case "list": return list(db, rest[0]);
       case "show": return show(db, rest);
       case "history": return history(db, rest[0]);

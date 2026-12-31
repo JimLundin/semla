@@ -56,4 +56,18 @@ printf '%s\n' '--- b' 'three = 3' | XDG_CACHE_HOME=$work/two "$semla" set "$shop
 says 'save 1: b.three'
 "$semla" list "$shop" >said
 test "$(cat said)" = 'b  1 definitions'
+
+# A copy in a file is the whole program, and can be put back at a new address.
+"$semla" comment "$shop" b.three 'why?' --who jim
+"$semla" copy "$shop" safe.semla
+refuses copy "$shop" safe.semla
+serve 0 back
+"$semla" copy safe.semla "$shop"
+refuses copy safe.semla "$shop"
+says 'already'
+"$semla" history safe.semla >here
+"$semla" show safe.semla b >>here
+{ "$semla" history "$shop"; "$semla" show "$shop" b; } | diff here -
+printf '%s\n' '--- b' 'four = three + 1' | "$semla" set "$shop" >said
+says 'save 2: b.four'
 echo "A program at Turso can be worked on"

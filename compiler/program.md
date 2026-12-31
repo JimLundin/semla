@@ -70,6 +70,7 @@ host/semla show libsql://shop-ann.turso.io prices.price
 - There is only one program, and no copies to join. Each command first fetches what was saved since the last one, into a copy for reading in `~/.cache/semla`. It can be thrown away.
 - A save is worked out here and goes in only if nobody saved in between, all or nothing. If somebody did, it is worked out again from what is there now. That goes by itself, unless they changed the same definition.
 - If the answer to a save gets lost, the command looks whether it went in, so nothing is saved twice.
+- `host/semla copy libsql://shop-ann.turso.io safe.semla` keeps the whole program with its history in a file, and `copy safe.semla libsql://..` puts it in an empty database. Turso itself only goes back one day on its free plan, so make a copy regularly.
 - The token is never printed or stored. It is only sent over HTTPS.
 
 `host/turso-test.sh` tries this with a stand-in for Turso on this machine.

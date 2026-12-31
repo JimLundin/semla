@@ -14,12 +14,23 @@ const format = 1;
 
 export const isAddress = (name) => /^(https?|libsql):\/\//.test(name);
 
-export async function create(name) {
-  if (isAddress(name)) return new Turso(name).create();
+// An empty program, or one with the rows of another.
+export async function create(name, rows = []) {
+  if (isAddress(name)) return new Turso(name).create(rows);
   writeFileSync(name, "", { flag: "wx" });
   const db = new DatabaseSync(name);
-  db.exec(`BEGIN; ${schema} COMMIT`);
+  transaction(db, () => {
+    db.exec(schema);
+    for (const [sql, args] of rows) db.prepare(sql).run(...args);
+  });
   db.close();
+}
+
+// The whole program with all it remembers, in a new place.
+export function copy(store, name) {
+  const all = ([table, columns]) => insert(table, columns,
+    store.db.prepare(`SELECT ${columns.join(", ")} FROM ${table} ORDER BY rowid`).all().map((row) => columns.map((one) => row[one])));
+  return create(name, Object.entries(tables).flatMap(all));
 }
 
 export async function open(name) {
@@ -30,6 +41,17 @@ export async function open(name) {
 }
 
 // --- what a save is, for both
+
+// In an order where each row only points to those before it.
+const tables = {
+  save: ["id", "key", "at", "who", "why"],
+  module: ["id", "name"],
+  definition: ["id"],
+  version: ["definition", "save", "until", "module", "place", "kind", "name", "exported", "gap", "text"],
+  link: ["definition", "save", "start", "stop", "kind", "target", "module"],
+  comment: ["id", "definition", "save", "answers", "settles", "at", "who", "text"],
+  checked: ["module", "save"],
+};
 
 const rows = (columns) => columns.map((_, i) => `value ->> ${i}`).join(", ");
 const insert = (table, columns, all, more = "") => all.length ? [[
@@ -138,9 +160,6 @@ const typed = (value) => value === null ? { type: "null" }
 
 const list = (table, columns, when) =>
   `SELECT json_group_array(json_array(${columns.join(", ")})) FROM ${table} WHERE ${when}`;
-const versionColumns = ["definition", "save", "until", "module", "place", "kind", "name", "exported", "gap", "text"];
-const linkColumns = ["definition", "save", "start", "stop", "kind", "target", "module"];
-const commentColumns = ["id", "definition", "save", "answers", "settles", "at", "who", "text"];
 
 class Turso extends Store {
   constructor(name) {
@@ -192,9 +211,10 @@ class Turso extends Store {
     return this.batch("BEGIN IMMEDIATE", statements);
   }
 
-  async create() {
+  async create(rows) {
+    const making = schema.replace(/--.*$/gm, "").split(";").map((sql) => sql.trim()).filter(Boolean).map((sql) => [sql, []]);
     try {
-      await this.write(schema.replace(/--.*$/gm, "").split(";").map((sql) => sql.trim()).filter(Boolean).map((sql) => [sql, []]));
+      await this.write([...making, ...rows]);
     } catch (why) {
       if (/already exists/.test(why.message)) refuse(`there is a program at ${this.address} already`);
       throw why;
@@ -230,26 +250,26 @@ class Turso extends Store {
       results = await this.batch("BEGIN", [
         ["SELECT format FROM semla", []],
         ["SELECT coalesce((SELECT key FROM save WHERE id = ?), '')", [at]],
-        [list("save", ["id", "key", "at", "who", "why"], "id > ?"), [at]],
+        [list("save", tables.save, "id > ?"), [at]],
         [list("module", ["id", "name"], "id > ?"), [known]],
-        [list("version", versionColumns, "save > ?"), [at]],
+        [list("version", tables.version, "save > ?"), [at]],
         [list("version", ["definition", "save", "until"], "until > ? AND save <= ?"), [at, at]],
-        [list("link", linkColumns, "save > ?"), [at]],
-        [list("comment", commentColumns, "id > ?"), [said]],
+        [list("link", tables.link, "save > ?"), [at]],
+        [list("comment", tables.comment, "id > ?"), [said]],
         [list("checked", ["module", "save"], "true"), []],
       ]);
     } catch (why) {
       if (/no such table/.test(why.message)) refuse(`there is no program at ${this.address}. Make one with \`semla new\`.`);
       throw why;
     }
-    const [[found], [same], ...tables] = results.map(({ rows }) => rows.map((row) => plain(row[0])));
+    const [[found], [same], ...fresh] = results.map(({ rows }) => rows.map((row) => plain(row[0])));
     if (found !== format) refuse(`the program at ${this.address} is of another version than this tool`);
     if (same !== key) {
       // It isn't the program that this is a copy of. Somebody made it anew, or went back to an older state.
       this.empty();
       return this.refresh();
     }
-    const [saves, modules, versions, ended, links, comments, checked] = tables.map(([text]) => JSON.parse(text));
+    const [saves, modules, versions, ended, links, comments, checked] = fresh.map(([text]) => JSON.parse(text));
     transaction(this.db, () => {
       const run = (statements) => {
         for (const [sql, args] of statements) this.db.prepare(sql).run(...args);
@@ -258,14 +278,14 @@ class Turso extends Store {
       const now = this.db.prepare("SELECT coalesce(max(id), 0) AS id FROM save").get().id;
       const isNew = (save) => save > now;
       const none = "ON CONFLICT DO NOTHING";
-      run(insert("save", ["id", "key", "at", "who", "why"], saves, none));
+      run(insert("save", tables.save, saves, none));
       run(insert("module", ["id", "name"], modules, none));
       run(insert("definition", ["id"], [...new Set(versions.map(([id]) => id))].map((id) => [id]), none));
       const end = this.db.prepare("UPDATE version SET until = ? WHERE definition = ? AND save = ?");
       for (const [definition, save, until] of [...ended, ...versions.filter((row) => row[2])]) end.run(until, definition, save);
-      run(insert("version", versionColumns, versions.filter((row) => isNew(row[1])), none));
-      run(insert("link", linkColumns, links.filter((row) => isNew(row[1]))));
-      run(insert("comment", commentColumns, comments, none));
+      run(insert("version", tables.version, versions.filter((row) => isNew(row[1])), none));
+      run(insert("link", tables.link, links.filter((row) => isNew(row[1]))));
+      run(insert("comment", tables.comment, comments, none));
       run(checked.map(([module, save]) => passing(module, save)));
     });
   }
@@ -273,7 +293,7 @@ class Turso extends Store {
   empty() {
     this.db.exec("PRAGMA foreign_keys = OFF");
     transaction(this.db, () => {
-      for (const table of ["checked", "comment", "link", "version", "definition", "module", "save"]) {
+      for (const table of Object.keys(tables).reverse()) {
         this.db.exec(`DELETE FROM ${table}`);
       }
     });
