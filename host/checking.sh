@@ -878,7 +878,7 @@ EOF
   refuse "a pipe can't select a receiver method" wrong.semla:1:30 <<'EOF'
 export main = () -> "tea" |> .split(" ")
 EOF
-  refuse 'the input to a pipe goes on its left' wrong.semla:2:23 <<'EOF'
+  refuse 'the input to a pipe goes on its left' wrong.semla:2:30 <<'EOF'
 keep = x -> x
 export main = () -> 1 |> keep()
 EOF
