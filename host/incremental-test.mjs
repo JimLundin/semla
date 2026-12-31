@@ -143,10 +143,12 @@ export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   reject(/each side of `\*`/);
 
   price("Small, Large", 20);
-  const [, reads] = compare(0);
+  const smallAndLarge = compare(0);
+  const [, reads] = smallAndLarge;
   assert.deepEqual(reads.map(r => r.kind).sort(), ["coverage", "label"]);
   assert.equal(reads.find(r => r.kind === "label").answer, reads.find(r => r.kind === "coverage").subject);
-  compare(2);
+  price("Large, Small", 20);
+  assert.deepEqual(compare(2), smallAndLarge);
   const missing = new DatabaseSync(store);
   missing.exec("DELETE FROM query_type");
   missing.close();
@@ -157,7 +159,9 @@ export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   reject(/no arm takes `Medium`\n  --> graph node 15/);
 
   drinks("Tea, Coffee");
-  compare(0);
+  const menu = compare(0);
+  drinks("Coffee, Tea");
+  assert.deepEqual(snapshot(0), menu);
   const drinkTypes = run(["calls", "demo"]).match(/: \{ (@\d+), (@\d+) \} -> Int$/m);
   assert.ok(drinkTypes);
   assert.notEqual(drinkTypes[1], drinkTypes[2]);
@@ -167,9 +171,9 @@ export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   refined("Small, Medium, Large");
   compare(0);
   const refinedCalls = run(["calls", "demo"]);
-  assert.match(refinedCalls, / -> @\d+\.\{ Medium, Large \} \?$/m);
+  assert.match(refinedCalls, / -> @\d+\.\{ Large, Medium \} \?$/m);
   assert.match(refinedCalls, / -> \{\} \?$/m);
-  assert.match(refinedCalls, /\.outer -> \(\.kept -> @\d+\.\{ Medium, Large \}\)/);
+  assert.match(refinedCalls, /\.outer -> \(\.kept -> @\d+\.\{ Large, Medium \}\)/);
   refined("Small, Medium, Large, ExtraLarge");
   reject(/no arm takes `ExtraLarge`/);
 

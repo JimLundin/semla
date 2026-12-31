@@ -409,7 +409,7 @@ with_names = (.known = known, .file = file, .item = item) ->
             name = type.name.name
             declared = Declared(
                 .inputs = type.inputs
-                .holds  = type.holds
+                .holds  = ordered_type(type.holds)
                 .fills  = type.fills
             )
             File(
@@ -579,14 +579,54 @@ is_function = value -> value.it |> {
     ...             -> No
 }
 
+ordered_type = type -> type.is |> {
+    syntax.Choices(all) -> Type(
+        .is = syntax.Choices(
+            .own     = by_tag(all.own)
+            .puts_in = all.puts_in
+        )
+
+        ...type
+    )
+
+    ... -> type
+}
+
+By_tag: (String -> syntax.Choice ?)
+
+# Assign choice numbers in tag order. Leave a repeated tag in
+# place so name checking can point to both declarations.
+by_tag = choices -> [
+    sorted = choices.fold(
+        .start = By_tag(())
+
+        .step = (.so_far = all, .value = one, ...) ->
+            By_tag(all.put(
+                .key   = one.name.name
+                .value = one
+            ))
+    )
+    if sorted.len != choices.len
+        then choices
+        else sorted.fold(
+            .start = Choices(())
+
+            .step = (.so_far = all, .value = one, ...) ->
+                Choices(all.put(
+                    .key   = all.len
+                    .value = one
+                ))
+        )
+]
+
 export choices_of = type -> type.is |> {
     syntax.Choices(all) -> all.own
 
     syntax.Rows(rows) ->
-        rows.puts_in.fold(
+        by_tag(rows.puts_in.fold(
             .start = no_choices
             .step  = new_choices
-        )
+        ))
 
     ... -> no_choices
 }
