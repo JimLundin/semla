@@ -1,10 +1,10 @@
 # Interpret the part of a resolved body that only moves values and
-# selects stored fields. Each parameter starts with its own path.
+# selects stored fields. Paths start at the function input.
 import definitions
 from memory import Load!, New!, Place, Save!
 from source import Maybe, No, None, Some
 
-export Path: (.input -> Int, .labels -> Int -> String ?)
+export Path: (.parameter -> Maybe(Int), .labels -> Int -> String ?)
 export Value: { From(Path), Record(Fields) }
 Fields: (String -> Value ?)
 Values: (Int -> Value ?)
@@ -12,7 +12,7 @@ Paths: (String -> Path ?)
 Members: (Int -> () ?)
 
 export Contract: (
-    .arity -> Int
+    .positional -> Maybe(Int)
     .requires -> Paths
     .result -> Value
 )
@@ -54,17 +54,17 @@ remember = (scope, at, entry) ->
 
 function = (scope, at) -> scope.graph(at)? {
     definitions.Value(definitions.Function(f)) ->
-        summarize!(scope, f.arity, f.body, _ -> inputs(f.arity))?
+        summarize!(scope, Some(f.arity), f.body, _ -> inputs(f.arity))?
 
     definitions.Value(definitions.Input_function(f)) ->
-        summarize!(scope, 1, f.body, state ->
-            bind_input!(state, Values(()), (inputs(1))(0)?, f.input)?
+        summarize!(scope, None, f.body, state ->
+            bind_input!(state, Values(()), From(Path(.parameter = None, .labels = ())), f.input)?
         )?
 
     ... -> ?
 }
 
-summarize = (scope, arity, body, bindings) -> {
+summarize = (scope, positional, body, bindings) -> {
     state = State(
         .scope = scope
         .reads = New!(Paths(()))
@@ -78,7 +78,7 @@ summarize = (scope, arity, body, bindings) -> {
     ), ()))
     Summary(
         .contract = Contract(
-            .arity = arity
+            .positional = positional
             .requires = Paths(paths.pick((key, _) -> parents(key) { -> ?, ? -> () }))
             .result = result
         )
@@ -98,14 +98,25 @@ bind_input = (state, locals, value, head) -> head {
 inputs = arity -> if arity == 0
     then Values(())
     else Values(inputs(arity - 1).put(arity - 1, From(Path(
-        .input = arity - 1
+        .parameter = Some(arity - 1)
         .labels = ()
     ))))
 
 export path_key = path -> {
     labels = path.labels.join(".")
-    "{path.input}.{labels}"
+    root = path.parameter { None -> "", Some(at) -> "{at}" }
+    "{root}.{labels}"
 }
+
+export arity = contract -> contract.positional {
+    None -> 1
+    Some(count) -> count
+}
+
+export argument = (args, path) -> args(path.parameter {
+    None -> 0
+    Some(at) -> at
+})?
 
 # Substitution through calls can expand the result of a small body.
 step = state -> {
@@ -128,7 +139,7 @@ select = (state, value, label) -> {
 }
 
 substitute_path = (state, args, path) -> path.labels.fold!(
-    args(path.input)?
+    argument(args, path)?
     (value, _, label) -> select!(state, value, label)?
 )?
 
@@ -183,7 +194,7 @@ apply = (state, locals, receiver, inputs, reaches) -> receiver {
         reaches == No?
         args = Values(inputs.change!((_, arg) -> evaluate!(state, locals, arg)?)?)
         callee = (infer_at!(state.scope, at)?).contract
-        callee.arity == args.len?
+        arity(callee) == args.len?
         Save!(state.calls, Members(Load!(state.calls).put(at, ())))
         callee.requires.each!((_, path) -> {
             _ = substitute_path!(state, args, path)?

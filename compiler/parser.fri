@@ -31,12 +31,12 @@ Inner: {
 plain_type = (p, start, is) ->
     syntax.Type(.span = since!(p, start), .is = is)
 
-type = p -> deeper!(p, () -> type_inside!(p)?)?
+type = p -> deeper!(p, () -> type_inside!(p, No)?)?
 
-type_inside = p -> {
+type_inside = (p, external) -> {
     start = here!(p)
     if is!(p, lexer.Open_round) and gives_after_brackets!(p)
-        then chain!(p, start, inputs_of_type!(p)?)?
+        then chain!(p, start, inputs_of_type!(p, external)?)?
         else type_or_chain!(p, start)?
 }
 
@@ -59,12 +59,14 @@ has_only = all ->
     all.pick((_, one) -> is_only(one)?).len > 0?
 
 # What stands in brackets before an arrow.
-inputs_of_type = p -> {
+inputs_of_type = (p, external) -> {
     start = here!(p)
     all =
         bracketed!(p, lexer.Close_round, () -> inner!(p)?)?
     all.len {
-        0 -> ()
+        0 -> if external == Yes
+            then ()
+            else (0 = plain_type!(p, start, syntax.Product(())))
 
         ... -> if all.len > 1 and has_only(all)
             then all.change((_, one) -> only_type(one)?)?
@@ -306,7 +308,7 @@ after_rest_type = p -> {
 after_rest_round = (p, start) -> {
     first = here!(p)
     takes = if gives_after_brackets!(p)
-        then inputs_of_type!(p)?
+        then inputs_of_type!(p, No)?
         else (0 = simple!(p)?)
     if is!(p, lexer.Gives)
         then Open_row(chain!(p, first, takes)?)
@@ -571,7 +573,7 @@ after_arrow = (p, first) -> if is!(p, lexer.Open_round)
 
 after_arrow_round =
     (p, first) -> if gives_after_brackets!(p)
-        then inputs_of_type!(p)?
+        then inputs_of_type!(p, No)?
         else several_or_one!(p, first)?
 
 several_or_one = (p, first) -> {
@@ -2669,7 +2671,7 @@ effect_item = p -> {
     bang!(p, "the effect")?
     inputs = type_inputs!(p)?
     _ = need!(p, lexer.Colon, "`:`")?
-    type = type!(p)?
+    type = deeper!(p, () -> type_inside!(p, Yes)?)?
     type.is {
         syntax.Mapping(signature) -> syntax.New_effect(
             .name      = name

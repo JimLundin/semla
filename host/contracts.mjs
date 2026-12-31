@@ -1,10 +1,11 @@
-// The compiler supplies parameter paths. Group them as open product
+// The compiler supplies input paths. Group them as open product
 // requirements for display and name equal paths with the same variable.
 export function renderContract(read, id) {
   const { value: arity, operands: [requires, result] } = read(id);
   const variables = new Map();
   const pathOf = id => {
     const { kind, value, operands } = read(id);
+    if (kind === "input") return [0];
     if (kind === "parameter") return [Number(value)];
     if (kind === "stored_label") return [...pathOf(operands[0]), value];
     throw Error("invalid contract path");
@@ -18,7 +19,7 @@ export function renderContract(read, id) {
     return variables.get(key);
   };
   const product = fields => "(" + fields.join(", ") + ")";
-  const inputs = Array.from({ length: Number(arity) }, () => new Map());
+  const inputs = Array.from({ length: arity === "" ? 1 : Number(arity) }, () => new Map());
   for (const id of read(requires).operands) {
     const [input, ...labels] = pathOf(id);
     let rows = inputs[input];

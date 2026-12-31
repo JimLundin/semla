@@ -4,7 +4,7 @@ import contracts
 import fit
 import inferred
 from memory import Load!, New!, Save!
-from source import No
+from source import No, None, Some
 from terminal import Print!
 import types
 
@@ -14,7 +14,8 @@ export send = summaries -> {
     summaries.each!((at, summary) -> {
         contract = summary.contract
         Print!(at)
-        node!("contract", contract.arity, 2)
+        count = contract.positional { None -> "", Some(arity) -> "{arity}" }
+        node!("contract", count, 2)
         node!("requires", "", contract.requires.len)
         contract.requires.each!((_, one) -> path!(one, one.labels.len))
         value!(contract.result)
@@ -24,7 +25,10 @@ export send = summaries -> {
 }
 
 path = (one, count) -> if count == 0
-    then node!("parameter", one.input, 0)
+    then one.parameter {
+        None -> node!("input", "", 0)
+        Some(at) -> node!("parameter", at, 0)
+    }
     else [
         node!("stored_label", one.labels(count - 1) or "", 1)
         path!(one, count - 1)
@@ -63,10 +67,10 @@ bindings = (here, entry, summary) -> {
     (entry.is_endless == No and entry.outcome.fails.len == 0
         and entry.outcome.reaches.len == 0)?
     takes = entry.work.takes
-    takes.len == summary.arity?
+    takes.len == contracts.arity(summary)?
     found = New!(Bindings(()))
     read = one -> {
-        type = one.labels.fold!(takes(one.input)?, (receiver, _, label) -> {
+        type = one.labels.fold!(contracts.argument(takes, one)?, (receiver, _, label) -> {
             labels = fit.labels_of!(here, receiver)?
             labels(label)?
         })?

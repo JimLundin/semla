@@ -449,10 +449,10 @@ db.exec(`
   SELECT c.graph, c.callee, c.signature, value.kind, value.id
   FROM checked_call c
   JOIN operand row ON row.expression = c.signature
-  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value = 'inputs'
+  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value IN ('input', 'inputs')
   JOIN operand inputs ON inputs.expression = field.id
-  JOIN operand argument ON argument.expression = inputs.child
-  JOIN expression value ON value.id = argument.child
+  LEFT JOIN operand argument ON field.value = 'inputs' AND argument.expression = inputs.child
+  JOIN expression value ON value.id = CASE field.value WHEN 'input' THEN inputs.child ELSE argument.child END
 `);
 const applied = db.prepare(`
   SELECT a.signature, a.id AS closure, owner.position

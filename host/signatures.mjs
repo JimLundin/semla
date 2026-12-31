@@ -10,16 +10,18 @@ export function signatureParts(node, id) {
     return [value, operands[0]];
   }));
   if (parts.size !== 4 || !parts.has("result")) throw Error("invalid signature fields");
-  const inputs = node(parts.get("inputs"));
+  const single = parts.has("input");
+  const inputId = parts.get(single ? "input" : "inputs");
+  const input = node(inputId);
   const failures = node(parts.get("failures"));
   const effects = node(parts.get("effects"));
-  if (inputs.kind !== "inputs" || effects.kind !== "effects") {
+  if ((!single && input.kind !== "inputs") || effects.kind !== "effects") {
     throw Error("invalid signature domains");
   }
   return {
-    inputs, failures, effects,
+    arguments: single ? [inputId] : input.operands,
+    failures, effects, inputId,
     result: parts.get("result"),
-    inputId: parts.get("inputs"),
     failureId: parts.get("failures"),
   };
 }
@@ -32,8 +34,8 @@ export function renderSignature(read, targets) {
   }
 
   function signature(id) {
-    const { inputs, failures, effects, result: output, failureId } = signatureParts(node, id);
-    const args = inputs.operands.map(show);
+    const { arguments: domains, failures, effects, result: output, failureId } = signatureParts(node, id);
+    const args = domains.map(show);
     const input = args.length === 1 ? args[0] : tuple(args);
     let result = input + " -> " + show(output);
     if (failures.kind !== "sum" || failures.operands.length) {

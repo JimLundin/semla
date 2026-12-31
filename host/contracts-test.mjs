@@ -98,14 +98,14 @@ try {
 
   const nested = publish("pair", size + `
 nested = envelope -> size_of(envelope.box)
-pair = (left, right) -> {
+pair = (.left = left, .right = right) -> {
     a = size_of(left)
     b = right |> nested
     (.first = a, .second = b)
 }
 `, "pair");
   const pairView = run(["contracts", "pair"]);
-  assert.match(pairView, /^pair: \(\(\.size -> T\), \(\.box -> \(\.size -> U\)\)\) -> \(\.first -> T, \.second -> U\)$/m);
+  assert.match(pairView, /^pair: \(\.left -> \(\.size -> T\), \.right -> \(\.box -> \(\.size -> U\)\)\) -> \(\.first -> T, \.second -> U\)$/m);
   assert.match(pairView, /^@\d+: \(\.box -> \(\.size -> T\)\) -> T$/m);
   const composed = snapshot(nested);
   assert.equal(composed.calls.length, 3);

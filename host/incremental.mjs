@@ -82,7 +82,7 @@ export function inference(db, graph, version, read, targetKey, identity) {
     }
     function call(target, type) {
       const parts = signatureParts(node, type);
-      const args = parts.inputs.operands;
+      const args = parts.arguments;
       const head = occurrences[members[target].position].value;
       if (String(args.length) !== (head === "input" ? "1" : head)) return;
       lines.push(String(target), String(args.length));

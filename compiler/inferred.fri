@@ -58,9 +58,7 @@ captures = (context, f) -> [
 
 signature = (context, takes, result) -> [
     node!("signature", "", 4)
-    node!("field", "inputs", 1)
-    node!("inputs", "", takes.len)
-    takes.each!((_, type) -> domain!(context, type))
+    input!(context, takes)
     node!("field", "result", 1)
     domain!(context, result.gives)
     node!("field", "failures", 1)
@@ -80,6 +78,23 @@ signature = (context, takes, result) -> [
             site!(context, place)
         ]
     })
+]
+
+input = (context, takes) -> takes(0) {
+    type -> if takes.len == 1
+        then [
+            node!("field", "input", 1)
+            domain!(context, type)
+        ]
+        else positional_inputs!(context, takes)
+
+    ? -> positional_inputs!(context, takes)
+}
+
+positional_inputs = (context, takes) -> [
+    node!("field", "inputs", 1)
+    node!("inputs", "", takes.len)
+    takes.each!((_, type) -> domain!(context, type))
 ]
 
 effect = of -> [
