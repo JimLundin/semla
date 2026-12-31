@@ -7,9 +7,9 @@ from memory import Load!, New!, Save!
 from reader import advance, ahead, bang, bracketed, capital,
     comes, deeper, eat, gives_after_brackets, here, is, is_at,
     is_capital, is_name, is_new_line, is_path, label_name,
-    last_token, name, need, old_mark, partner, path, path_length,
-    piece, question_mark, since, skip, start_of, unexpected,
-    wrong
+    last_token, name, need, no_step, old_mark, partner, path,
+    path_length, piece, question_mark, row_name, since, skip,
+    start_of, unexpected, wrong
 from source import Answer, Maybe, No, None, Problem, Some,
     Source, Span, Yes
 
@@ -496,13 +496,23 @@ written_key = p -> [
 labelled = p -> [
     is_private =
         answer_if_eaten!(.p = p, .kind = lexer.Private)
-    name = label_name!(p)?
+    name = row_name!(p)?
     ahead!(.p = p, .steps = 0) |> {
-        Of(lexer.Is) -> Filled(syntax.Fill(
-            .name       = name
-            .is_private = is_private
-            .value      = filled!(.p = p, .name = name)?
-        ))
+        Of(lexer.Is) -> [
+            start = Load!(p.at)
+            value = filled!(.p = p, .name = name)?
+            Filled(syntax.Fill(
+                .name       = name
+                .is_private = is_private
+                .value      = value
+
+                .has_this = has_this(
+                    .layout = p.layout
+                    .at     = start
+                    .stop   = Load!(p.at)
+                )
+            ))
+        ]
 
         Of(lexer.Gives) -> [
             skip!(p)
@@ -537,6 +547,29 @@ labelled = p -> [
         )?
     }
 ]
+
+# Whether `This` stands somewhere in these pieces.
+has_this = (
+    .layout = layout
+    .at     = at
+    .stop   = stop
+) -> if at >= stop
+    then No
+    else layout.piece(at).shape |> {
+        Of(lexer.Capital(word)) -> if word == syntax.this_type
+            then Yes
+            else has_this(
+                .layout = layout
+                .at     = at + 1
+                .stop   = stop
+            )
+
+        ... -> has_this(
+            .layout = layout
+            .at     = at + 1
+            .stop   = stop
+        )
+    }
 
 answer_if_eaten =
     (.p = p, .kind = kind) -> if eat!(.p = p, .kind = kind)
@@ -1424,10 +1457,80 @@ union = (.p = p, .start = start) -> [
     ))
 ]
 
-# A choice distributes over the alternatives of its payload.
+# `Drink(..)`, `Card(n)` or `Int(n)`.
 made_of = p -> [
     start = here!(p)
     path = path!(.p = p, .wanted = "a type or a choice")?
+    own_type(path) |> {
+        type -> of_plain!(
+            .p     = p
+            .start = start
+            .name  = path.name.name
+            .type  = type
+        )?
+
+        ? -> of_choice!(
+            .p     = p
+            .start = start
+            .path  = path
+        )?
+    }
+]
+
+# `Int(n)`, for any value of a type of the language itself.
+of_plain = (
+    .p     = p
+    .start = start
+    .name  = name
+    .type  = type
+) -> [
+    all = ahead!(.p = p, .steps = 0) |> {
+        Of(lexer.Open_round) ->
+            held_by_pattern!(.p = p, .start = start)?
+
+        Of(lexer.Open_curly) -> alternatives!(p)?
+        ...                  -> Patterns(())
+    }
+    one = if all.len == 0
+        then None
+        else Some(
+            only_value!(
+                .p     = p
+                .start = start
+                .all   = all
+                .says  = "`{name}` holds one value"
+                .help  = ""
+            )?
+        )
+    holds = one |> {
+        None -> None
+
+        Some(inside) -> inside.takes |> {
+            syntax.Any      -> None
+            syntax.Named_as -> one
+
+            ... -> wrong(
+                .span = inside.span
+
+                .says =
+                    "only a name can stand in `{name}( )`"
+
+                .help =
+                    "write `{name}(x)`, or only the value, such as `3` or `\"tea\"`"
+            )?
+        }
+    }
+    Patterns((0 = made_pattern!(
+        .p     = p
+        .start = start
+
+        .takes =
+            syntax.Is_a(.type = type, .holds = holds)
+    )))
+]
+
+# A choice distributes over the alternatives of its payload.
+of_choice = (.p = p, .start = start, .path = path) -> [
     all = ahead!(.p = p, .steps = 0) |> {
         Of(lexer.Open_round) -> payloads(
             held_by_pattern!(.p = p, .start = start)?
@@ -1746,7 +1849,7 @@ keyed_slot = p -> [
     all = alternatives!(p)?
     if narrows == Yes
         then all.each((.value = one, ...) -> one.takes |> {
-            syntax.Choice_is -> ()
+            { syntax.Choice_is, syntax.Is_a } -> ()
 
             ... -> wrong(
                 .span = one.span
@@ -2205,6 +2308,7 @@ more_calls = (.p = p, .start = start, .value = value) ->
         ? -> ahead!(.p = p, .steps = 0) |> {
             Of(lexer.Dot) -> [
                 check_dot!(p)?
+                no_step!(p)?
                 name = label_name!(p)?
                 access =
                     syntax.Access(
@@ -2352,7 +2456,7 @@ plain_value = p -> [
                 .it = syntax.Variable(name)
             )
 
-        Of(lexer.This) ->
+        Of(lexer.This_value) ->
             here_is!(.p = p, .it = syntax.Variable("this"))
 
         Of(lexer.Dot) ->

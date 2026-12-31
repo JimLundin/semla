@@ -282,7 +282,8 @@ is_told = (
 # pattern still needs that shape.
 can_test = (.here = here, .pattern = pattern) ->
     pattern.takes |> {
-        { syntax.Is_amount, syntax.Is_text } -> ()
+        { syntax.Is_amount, syntax.Is_text, syntax.Is_a } ->
+            ()
 
         syntax.Choice_is(choice) ->
             (
@@ -382,6 +383,14 @@ bind_about = (
                 )?
             ))
 
+        syntax.Is_a(of) -> bind_plain!(
+            .here    = here
+            .env     = env
+            .pattern = pattern
+            .holds   = of.holds
+            .type    = type
+        )
+
         syntax.Choice_is(choice) ->
             fit.meaning_at(
                 .here = here
@@ -427,6 +436,43 @@ bind_about = (
                 .is_sent = is_sent
             )
     }
+
+# `Int(n)`, where `n` is an `Int` whatever else the value can be.
+bind_plain = (
+    .here    = here
+    .env     = env
+    .pattern = pattern
+    .holds   = holds
+    .type    = type
+) -> [
+    fits = answer!(() -> [
+        wanted = cover.type_of_pattern(
+            .here    = here
+            .pattern = pattern
+        )?
+        fit.meets!(.here = here, .a = type, .b = wanted)?
+    ])
+    holds |> {
+        None -> bound(.env = env, .fits = fits)
+
+        Some(inside) -> [
+            more = bind!(
+                .here    = here
+                .env     = env
+                .pattern = inside
+
+                .type = cover.type_in_plain!(
+                    .here    = here
+                    .pattern = pattern
+                    .type    = type
+                )
+
+                .is_sent = No
+            )
+            bound(.env = more.env, .fits = fits)
+        ]
+    }
+]
 
 # A pattern for what a type is besides its labels means a product.
 core_pattern =

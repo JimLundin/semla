@@ -1,7 +1,8 @@
 # The pieces that a program is made of in wasm, before they have
 # their numbers. A piece only says by name what it needs, so it
 # depends on one definition and on nothing else in the program.
-from source import Problem
+from program import Owner
+from source import Maybe, Problem
 
 # A type in wasm.
 export Shape: {
@@ -31,6 +32,15 @@ export Shape: {
     Captures(.arity -> Int, .count -> Int)
 }
 
+# A row that a type fills in. If `This` stands in it, there is one
+# for each type that it ends up in.
+export Row: (
+    .file    -> String
+    .type    -> String
+    .label   -> String
+    .ends_in -> Maybe(Owner)
+)
+
 # A function in the program, or one that it needs besides.
 export Symbol: {
     # at the top of a file: a function, or what gives a value
@@ -46,17 +56,9 @@ export Symbol: {
     Performs(.file -> String, .name -> String)
     Runs(String)
     # what a type fills in under a label, from the whole value
-    Fill_of(
-        .file  -> String
-        .type  -> String
-        .label -> String
-    )
+    Fill_of(Row)
     # the same with the values that it is called with
-    Method_of(
-        .file  -> String
-        .type  -> String
-        .label -> String
-    )
+    Method_of(Row)
     # Finds a label in whichever type a value has. The second
     # one also calls what is there.
     Label_of(String)

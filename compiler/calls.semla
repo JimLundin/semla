@@ -2619,29 +2619,30 @@ export without_arms = reasons ->
         }
     ))
 
-has_it = (.here = here, .whole = whole, .name = name) ->
-    whole.is |> {
-        types.Named -> [
-            labels = fit.labels_of!(
-                .here = here
-                .type = whole
-            ) or Union(())
-            program.has(.map = labels, .key = name) |> {
-                -> ()
+export has_it =
+    (.here = here, .whole = whole, .name = name) ->
+        whole.is |> {
+            types.Named -> [
+                labels = fit.labels_of!(
+                    .here = here
+                    .type = whole
+                ) or Union(())
+                program.has(.map = labels, .key = name) |> {
+                    -> ()
 
-                ? -> [
-                    fit.fill_of!(
-                        .here = here
-                        .type = whole
-                        .name = name
-                    )?
-                    ()
-                ]
-            }
-        ]
+                    ? -> [
+                        fit.fill_of!(
+                            .here = here
+                            .type = whole
+                            .name = name
+                        )?
+                        ()
+                    ]
+                }
+            ]
 
-        ... -> ?
-    }
+            ... -> ?
+        }
 
 label_of_part = (
     .here  = here
@@ -2802,11 +2803,19 @@ export filled =
             fit.By_row(of) -> [
                 name = "{of.type}.{of.row.name.name}"
                 f = Callee(
-                    .file   = of.file
-                    .home   = name
-                    .value  = of.row.value
-                    .title  = "`{name}`"
-                    .around = ()
+                    .file  = of.file
+                    .home  = name
+                    .value = of.row.value
+                    .title = "`{name}`"
+
+                    .around = if of.row.has_this == Yes
+                        then (
+                            "This" = types.Slot(
+                                .type    = fill.about
+                                .is_sent = No
+                            )
+                        )
+                        else ()
                 )
                 apply!(
                     .here = here

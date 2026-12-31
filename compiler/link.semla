@@ -12,7 +12,7 @@ import pieces
 from program import File, Program, choices_of
 import program
 from program import has
-from source import No, Problem, Yes, None, Some
+from source import Maybe, No, None, Problem, Some, Yes
 from syntax import Expr
 import syntax
 
@@ -54,7 +54,10 @@ export State: (
 # --- what is needed
 
 export link = checked -> [
-    all = checked.known.program
+    all = Program(
+        .signs = checked.signs
+        ...checked.known.program
+    )
     main = checked.main.work.of.file
     start = State(
         .program = all
@@ -779,8 +782,35 @@ fill_at = (.all = all, .of = of) -> [
         one.name.name == of.label?
     )
     fill = found.first?
-    (.file = file, .value = fill.value)
+    (
+        .file =
+            for_this(.file = file, .ends_in = of.ends_in)
+
+        .value = fill.value
+    )
 ]
+
+# The same file, where `This` stands for this type. The functions
+# inside get a name of their own by that of the file.
+for_this = (.file = file, .ends_in = ends_in) ->
+    ends_in |> {
+        None -> file
+
+        Some(one) -> program.File(
+            .name = "{file.name} for {one.file} {one.type}"
+
+            .names = file.names.put(
+                .key = syntax.this_type
+
+                .value = program.A_type(
+                    .file = one.file
+                    .name = one.type
+                )
+            )
+
+            ...file
+        )
+    }
 
 gets = (.first = first, .count = count) ->
     All(pieces
@@ -800,7 +830,9 @@ Filled: (
     .file  -> String
     .type  -> String
     .label -> String
-    .code  -> Code
+    # the only type that it is for, if `This` stands in it
+    .ends_in -> Maybe(program.Owner)
+    .code    -> Code
 )
 
 # Everything that fills in this label. Without `sent` it asks for
@@ -820,6 +852,7 @@ fills = (.all = all, .label = label, .sent = sent) -> [
                         .value  = declared
                     ) ->
                         fills_in(
+                            .all      = all
                             .found    = more
                             .file     = name
                             .type     = type
@@ -838,13 +871,14 @@ fills = (.all = all, .label = label, .sent = sent) -> [
                     .all   = all
                     .found = found
                     .type  = type
-                    .name  = "{name}_{label}"
+                    .name  = "{name}_{in_words(label)}"
                     .sent  = sent
                 )
     )
 ]
 
 fills_in = (
+    .all      = in_program
     .found    = found
     .file     = file
     .type     = type
@@ -856,23 +890,77 @@ fills_in = (
         one.name.name == label?
     )
     all.first |> {
-        fill -> pieces.add(.all = found, .one = Filled(
-            .file  = file
-            .type  = type
-            .label = label
+        fill -> [
+            owner =
+                program.Owner(.file = file, .type = type)
+            row = ends_in -> Filled(
+                .file    = file
+                .type    = type
+                .label   = label
+                .ends_in = ends_in
 
-            .code = filled(
-                .file  = file
-                .type  = type
-                .label = label
-                .inner = inner_inputs(fill.value)
-                .sent  = sent
+                .code = filled(
+                    .row = pieces.Row(
+                        .file    = file
+                        .type    = type
+                        .label   = label
+                        .ends_in = ends_in
+                    )
+
+                    .inner = inner_inputs(fill.value)
+                    .sent  = sent
+                )
             )
-        ))
+            if fill.has_this == No
+                then pieces.add(
+                    .all = found
+                    .one = row(None)
+                )
+                else types_with(
+                    .all   = in_program
+                    .owner = owner
+                    .label = label
+                ).fold(
+                    .start = found
+
+                    .step = (
+                        .so_far = so_far
+                        .value  = one
+                        ...
+                    ) ->
+                        pieces.add(
+                            .all = so_far
+                            .one = row(Some(one))
+                        )
+                )
+        ]
 
         ? -> found
     }
 ]
+
+# The types that get this label from that one, itself included.
+types_with =
+    (.all = all, .owner = owner, .label = label) -> [
+        mine = types_made(all).pick((.value = one, ...) ->
+            (one.made.fills(label)?) == owner?
+        )
+        Owners(mine.fold(
+            .start = ()
+
+            .step = (.so_far = so_far, .value = one, ...) ->
+                pieces.add(
+                    .all = so_far
+
+                    .one = program.Owner(
+                        .file = one.file
+                        .type = one.name
+                    )
+                )
+        ))
+    ]
+
+Owners: (Int -> program.Owner ?)
 
 # The labels that what a fill gives takes, if it is a function.
 inner_inputs = value -> value.it |> {
@@ -884,18 +972,8 @@ inner_inputs = value -> value.it |> {
     ... -> None
 }
 
-filled = (
-    .file  = file
-    .type  = type
-    .label = label
-    .inner = inner
-    .sent  = sent
-) -> [
-    whole = pieces.Fill_of(
-        .file  = file
-        .type  = type
-        .label = label
-    )
+filled = (.row = row, .inner = inner, .sent = sent) -> [
+    whole = pieces.Fill_of(row)
     sent |> {
         None -> pieces.two(
             .a = pieces.get(0)
@@ -911,11 +989,8 @@ filled = (
                     .wanted = wanted
                 )
 
-                .c = pieces.call_last(pieces.Method_of(
-                    .file  = file
-                    .type  = type
-                    .label = label
-                ))
+                .c =
+                    pieces.call_last(pieces.Method_of(row))
             )
 
             None -> pieces.four(
@@ -935,6 +1010,18 @@ built_in = (
     "Number" = "numbers"
     "String" = "texts"
 )
+
+# A name can't have a sign in it.
+in_words = label -> label |> {
+    "+"  -> "sign_add"
+    "-"  -> "sign_subtract"
+    "*"  -> "sign_multiply"
+    "/"  -> "sign_divide"
+    "//" -> "sign_whole"
+    "%"  -> "sign_remainder"
+    "<"  -> "sign_less"
+    ...  -> label
+}
 
 # A label is asked from one value alone.
 is_for = (.sent = sent, .count = count) -> sent |> {
@@ -974,9 +1061,10 @@ built = (
             }
             is_for(.sent = sent, .count = count) |> {
                 -> pieces.add(.all = found, .one = Filled(
-                    .file  = "library/runtime"
-                    .type  = type
-                    .label = name
+                    .file    = "library/runtime"
+                    .type    = type
+                    .label   = name
+                    .ends_in = None
 
                     .code = pieces.two(
                         .a = code
@@ -1021,6 +1109,10 @@ numbers_of_own = (.state = state, .of = of) ->
             .made = type.made
             .of   = of
         )
+            and is_for_type(
+                .ends_in = of.ends_in
+                .type    = type
+            )
             then with_numbers(
                 .state = state
                 .all   = all
@@ -1028,6 +1120,17 @@ numbers_of_own = (.state = state, .of = of) ->
             )
             else all
     )
+
+is_for_type = (.ends_in = ends_in, .type = type) ->
+    ends_in |> {
+        None -> ()
+
+        Some(one) ->
+            (
+                one.file == type.file
+                    and one.type == type.name
+            )?
+    }
 
 fills_from = (.made = made, .of = of) -> [
     owner = made.fills(of.label)?

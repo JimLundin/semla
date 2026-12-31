@@ -632,6 +632,18 @@ digit = (.text = text, .n = n) -> if n >= 0 and n < 10
     then n
     else no_int(text)?
 
+# --- operators
+
+# These are for a place where a value with an operator of its own
+# can come too. Everywhere else they are written in wasm.
+numbers_sign_add = (.a = a, .b = b) -> a + b
+numbers_sign_subtract = (.a = a, .b = b) -> a - b
+numbers_sign_multiply = (.a = a, .b = b) -> a * b
+numbers_sign_whole = (.a = a, .b = b) -> a // b?
+numbers_sign_remainder = (.a = a, .b = b) -> a % b?
+numbers_sign_less = (.a = a, .b = b) -> a < b?
+texts_sign_less = (.a = a, .b = b) -> a < b?
+
 # --- numbers
 
 numbers_abs = n -> if n < 0 then 0 - n else n

@@ -78,7 +78,22 @@ taken = name -> wrong!(
     .help = ""
 )
 
-add_top = (.all = all, .name = name, .meaning = meaning) ->
+add_top =
+    (.all = all, .name = name, .meaning = meaning) -> [
+        if name.name == syntax.this_type
+            then wrong!(
+                .span = name.span
+
+                .says =
+                    "`This` is the type that a row ends up in, so nothing else can be called that"
+
+                .help = "take another name"
+            )
+            else ()
+        added!(.all = all, .name = name, .meaning = meaning)
+    ]
+
+added = (.all = all, .name = name, .meaning = meaning) ->
     all(name.name) |> {
         ? -> Tops(all.put(
             .key   = name.name
@@ -156,6 +171,7 @@ at_top = (.around = around, .all = all, .item = item) -> [
         syntax.New_type(type) -> [
             name = type.name
             if is_built_in(name.name)
+                and name.name != "This"
                 then wrong!(
                     .span = name.span
 
@@ -239,8 +255,8 @@ choices_at_top = (.file = file, .all = all, .item = item) ->
     }
 
 is_built_in = name -> name |> {
-    { "Int", "Number", "String", "Bytes" } -> ()
-    ...                                    -> ?
+    { "Int", "Number", "String", "Bytes", "This" } -> ()
+    ...                                            -> ?
 }
 
 # Gives a name from another file its meaning here.
@@ -514,14 +530,24 @@ all_of = texts -> texts.join(" and ")
 nowhere = (.around = around, .path = path) -> [
     name = path.name
     path.file |> {
-        None -> wrong!(
-            .span = name.span
+        None -> if name.name == syntax.this_type
+            then wrong!(
+                .span = name.span
 
-            .says =
-                "there is no type or choice called `{name.name}`"
+                .says =
+                    "`This` only has a meaning inside a type"
 
-            .help = ""
-        )
+                .help =
+                    "it stands in the rows of a type, for the type that a row ends up in; write a name here"
+            )
+            else wrong!(
+                .span = name.span
+
+                .says =
+                    "there is no type or choice called `{name.name}`"
+
+                .help = ""
+            )
 
         Some(other) ->
             file_called(
@@ -607,10 +633,19 @@ in_item = (.around = around, .item = item) -> item |> {
             .around = around
             .names  = type.inputs
         )
-        in_type!(.around = there, .type = type.holds)
+        own = type.name
+        in_type!(
+            .around = if has_rows(type.holds)
+                then with_this(.around = there, .name = own)
+                else there
+
+            .type = type.holds
+        )
+        in_fills =
+            with_this(.around = around, .name = own)
         type.fills.each!((.value = fill, ...) ->
             in_expr!(
-                .around = around
+                .around = in_fills
                 .scope  = Scope(())
                 .e      = fill.value
             )
@@ -620,7 +655,6 @@ in_item = (.around = around, .item = item) -> item |> {
             .names  = type.inputs
 
             .is_needed = input -> [
-                own = type.name
                 if rows.is_used(
                     .name = input.name
                     .type = type
@@ -679,6 +713,45 @@ in_item = (.around = around, .item = item) -> item |> {
 
     ... -> ()
 }
+
+# `This` has a meaning in the rows of a type, but not in what it
+# takes in, its choices and the values that its labels start with.
+has_rows = type -> type.is |> {
+    { syntax.Product, syntax.Rows } -> ()
+    ...                             -> ?
+}
+
+with_this = (.around = around, .name = name) -> [
+    file = around.file
+    meaning = program.A_type(
+        .file = file.name
+        .name = name.name
+    )
+    Around(
+        .file = File(
+            .names = file.names.put(
+                .key   = syntax.this_type
+                .value = meaning
+            )
+
+            ...file
+        )
+
+        ...around
+    )
+]
+
+without_this = around -> [
+    file = around.file
+    Around(
+        .file = File(
+            .names = file.names.remove(syntax.this_type)
+            ...file
+        )
+
+        ...around
+    )
+]
 
 with_inputs = (.around = around, .names = names) -> Around(
     .inputs = names.fold(
@@ -772,7 +845,7 @@ in_labels = (.around = around, .labels = labels) ->
                     )
                     label.default |> {
                         Some(e) -> in_expr!(
-                            .around = around
+                            .around = without_this(around)
                             .scope  = Scope(())
                             .e      = e
                         )
@@ -870,7 +943,10 @@ in_type = (.around = around, .type = type) -> type.is |> {
 
             None -> ()
         }
-        in_types!(.around = around, .all = of.puts_in)
+        in_types!(
+            .around = without_this(around)
+            .all    = of.puts_in
+        )
     ]
 
     syntax.Choices(of) -> [
@@ -936,30 +1012,54 @@ named_type = (.around = around, .type = type, .of = of) ->
             ? -> ()
         })
 
-        ? -> [
-            in_types!(.around = around, .all = of.inputs)
-            look_up!(
+        ? -> if syntax.is_this(of.path)
+            then this_type!(
                 .around = around
-                .path   = of.path
-
-                .on_type = one -> right_inputs!(
-                    .around = around
-                    .type   = type
-                    .count  = of.inputs.len
-                    .one    = one
-                )
-
-                .on_choice = one -> wrong!(
-                    .span = type.span
-
-                    .says =
-                        "`{one.name}` is a choice, not a type"
-
-                    .help =
-                        "new choices only stand right after the name of a type, `Name: {{ .. }}`"
-                )
+                .type   = type
+                .of     = of
             )
-        ]
+            else [
+                in_types!(
+                    .around = around
+                    .all    = of.inputs
+                )
+                look_up!(
+                    .around = around
+                    .path   = of.path
+
+                    .on_type = one -> right_inputs!(
+                        .around = around
+                        .type   = type
+                        .count  = of.inputs.len
+                        .one    = one
+                    )
+
+                    .on_choice = one -> wrong!(
+                        .span = type.span
+
+                        .says =
+                            "`{one.name}` is a choice, not a type"
+
+                        .help =
+                            "new choices only stand right after the name of a type, `Name: {{ .. }}`"
+                    )
+                )
+            ]
+    }
+
+# `This` is for the same types as the type that it stands for.
+this_type = (.around = around, .type = type, .of = of) ->
+    find(.around = around, .path = of.path) |> {
+        ? -> nowhere!(.around = around, .path = of.path)
+
+        -> if of.inputs.len > 0
+            then wrong!(
+                .span = type.span
+                .says = "`This` takes no types"
+
+                .help =
+                    "it is for the same types as the type that the row ends up in"
+            )
     }
 
 right_inputs = (
@@ -1039,6 +1139,16 @@ in_pattern = (
     pattern.takes |> {
         syntax.Named_as(name) ->
             bind!(.scope = scope, .name = name)
+
+        syntax.Is_a(of) -> of.holds |> {
+            Some(inside) -> in_pattern!(
+                .around  = around
+                .scope   = scope
+                .pattern = inside
+            )
+
+            None -> scope
+        }
 
         syntax.Choice_is(of) -> [
             choice_pattern!(
