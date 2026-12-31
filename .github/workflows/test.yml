@@ -1,14 +1,13 @@
 name: Test
 
-# A private repository gets a fixed number of minutes a month, so nothing runs twice and nothing runs for no reason.
-# A draft isn't tested until it is marked as ready. Main isn't tested again after a merge, because the branch had main in
-# it when it was tested. Main only runs when what it caches for all branches has changed, or when somebody starts it.
+# Nothing runs twice and nothing runs for no reason, so that answers come soon. Main isn't tested again after a merge,
+# because the branch had main in it when it was tested. Main only runs when what it caches for all branches has changed,
+# or when somebody starts it.
 on:
   push:
     branches: [main]
     paths: [host/seed.sh, semla.opam]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
@@ -22,7 +21,6 @@ permissions:
 
 jobs:
   changes:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
