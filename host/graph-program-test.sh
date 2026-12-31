@@ -104,6 +104,26 @@ SOURCE
 host/semla graph orders.semla sizes >reordered
 test "$(head -1 sizes | cut -d' ' -f2)" = "$(head -1 reordered | cut -d' ' -f2)"
 test "$(host/semla run orders.semla sizes)" = 27
+# Folding a pipe through a named function depends on the selected
+# version of that function. An unchanged caller must follow a new value.
+host/semla new pipe.semla
+host/semla set pipe.semla <<'SOURCE'
+--- math
+from terminal import Print!
+f = x -> x + 1
+make = n -> x -> x + n
+export main = () -> 40 |> f |> Print!
+SOURCE
+host/semla set pipe.semla <<'SOURCE'
+--- math @1
+f = make(2)
+SOURCE
+host/semla show pipe.semla math | tail -n +2 >math.semla
+host/codebase names.db import doc math.semla >doc
+host/semla graph pipe.semla math >updated
+test "$(cut -d' ' -f3 doc)" = "$(head -1 updated | cut -d' ' -f2)"
+test "$(host/semla run pipe.semla math@1)" = 41
+test "$(host/semla run pipe.semla math)" = 42
 # A stored but ill-typed test outside main still blocks the build.
 editor set <<'SOURCE'
 --- cafe/shop

@@ -193,6 +193,7 @@ Location: (.file -> String, .name -> String)
 Locations: (Int -> Location ?)
 
 Index: (
+    .authored      -> Answer
     .private_files -> String -> () ? = ()
     .numbers       -> String -> Int ?
     .order         -> Int -> Location ?
@@ -270,38 +271,52 @@ export authored = all -> [
                 .before = before
             )
     )
-    found = collect!(.all = all, .order = order)?
+    found = collect!(
+        .all      = all
+        .order    = order
+        .authored = Yes
+    )?
     if found.members.len != order.len
         then "unexpected reference outside the program"?
     (.members = found.members, .order = order)
 ]
 
-collect = (.all = all, .order = order) -> [
-    index = New!(Index(
-        .numbers = order.fold(
-            .start = ()
+collect =
+    (.all = all, .order = order, .authored = authored) -> [
+        index = New!(Index(
+            .authored = authored
 
-            .step = (
-                .so_far = before
-                .key    = at
-                .value  = where
-            ) ->
-                before.put(.key = key(where), .value = at)
-        )
+            .numbers = order.fold(
+                .start = ()
 
-        .order = order
-    ))
-    members = read!(
-        .all   = all
-        .index = index
-        .found = Graph(())
-    )?
-    ready = Load!(index)
-    (.members = members, .index = ready)
-]
+                .step = (
+                    .so_far = before
+                    .key    = at
+                    .value  = where
+                ) ->
+                    before.put(
+                        .key   = key(where)
+                        .value = at
+                    )
+            )
+
+            .order = order
+        ))
+        members = read!(
+            .all   = all
+            .index = index
+            .found = Graph(())
+        )?
+        ready = Load!(index)
+        (.members = members, .index = ready)
+    ]
 
 resolved = (.all = all, .order = order) -> [
-    found = collect!(.all = all, .order = order)?
+    found = collect!(
+        .all      = all
+        .order    = order
+        .authored = No
+    )?
     ready = found.index
     members = found.members
     (
@@ -501,12 +516,12 @@ reference = (.index = index, .of = of) -> [
                         .value = at
                     )
 
-                .private_files = before.private_files
-
                 .order = before.order.put(
                     .key   = at
                     .value = where
                 )
+
+                ...before
             ))
             at
         ]
@@ -813,7 +828,11 @@ fixed_target = (.scope = scope, .f = f) -> f |> {
     { Local, Function, External } -> ()
 
     Reference(at) -> [
-        where = Load!(scope.index).order(at)?
+        # An authored caller can outlive this version of the callee.
+        # Decide whether the pipe can be folded when rooting a save.
+        index = Load!(scope.index)
+        (index.authored == No)?
+        where = index.order(at)?
         file = scope.program.files(where.file)?
         value = file.values(where.name)?
         value.it |> { syntax.Function -> (), ... -> ? }
