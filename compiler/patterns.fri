@@ -319,7 +319,7 @@ bind_choice = (here, env, holds, type, whose, name) -> {
 
             type_held -> {
                 inputs = inputs_in!(here, whose, type)
-                held =
+                held = cover.choice_payload!(here, type, whose, name) or
                     fit.held_with(
                         here
                         whose

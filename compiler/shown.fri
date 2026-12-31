@@ -41,6 +41,17 @@ choices = (here, whose, numbers) -> {
     })
 }
 
+subset = (here, of) -> {
+    written = choices(here, of.whose, of.choices)
+    of.choices.change!((key, choice) -> of.payloads(choice.number) {
+        held -> {
+            text = show!(here, held)
+            "{choice.name}({text})"
+        }
+        ? -> written(key) or choice.name
+    })
+}
+
 inside = (here, type) -> {
     text = slice(here, type.span)
     if text.len > 30 or text.contains("\n")
@@ -125,7 +136,7 @@ export show = (here, type) -> type.is {
     types.Only(one) -> literal(one)
 
     types.Some_of(of) -> {
-        all = choices(here, of.whose, of.choices)
+        all = subset!(here, of)
         if all.len == 1
             then all.first or ""
             else one_of(all)
@@ -351,7 +362,7 @@ export show_fails = (here, reasons) -> {
 
 reason_texts = (here, type) -> type.is {
     types.Some_of(of) ->
-        choices(here, of.whose, of.choices).fold(
+        subset!(here, of).fold(
             Texts(())
             (all, _, one) -> Texts(all.put(all.len, one))
         )

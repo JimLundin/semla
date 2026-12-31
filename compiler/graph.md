@@ -145,12 +145,14 @@ host/codebase "$db" contracts size_of
 ```
 
 ```text
-size_of: (.size -> T) -> T
+size_of: (.size -> T, ...) -> T
 ```
 
 An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The input can have additional fields. The [current display](core.md#what-remains-in-a-row) omits that fact. The printed notation describes the generated contract and introduces no source syntax.
 
-The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Legacy positional functions root paths at a parameter index. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T)) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
+The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Legacy positional functions root paths at a parameter index. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T, ...), ...) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
+
+A closed product pattern lists every row. A projection or a pattern ending in `...` leaves an anonymous tail. Returning the remainder of `(.x = x, ...rest)` instead gives `(.x -> T, ...R) -> (...R)`, where both occurrences of `R` refer to the same rows. A match that fails on named choices and returns its remainder derives a sum contract, such as `{ @1.Small, ...R } -> { ...R } ?`. The member reference identifies the nominal owner of the excluded choice.
 
 `general_contract` links a graph member to a shared `contract` expression. The expression contains required stored-label paths and the result. A legacy positional contract also records its parameter count. It contains no nominal owners, definition names, concrete domains or compiler work keys. The member supplies the resolved body, and `contract_dependency` links its summary to the summaries of direct callees used during inference. Equivalent direct and composed projections can share the same contract node. [Contract tables](../host/contracts.sql)
 

@@ -404,6 +404,24 @@ pattern = (reader, depth, one) -> syntax.Pattern(
             .slots = fields!(reader, depth, one.count)?
             .others = syntax.None_left
         )
+        "open_fields" -> {
+            slots = fields!(reader, depth, one.count)?
+            found = syntax.Pattern(
+                .span = one.span
+                .takes = syntax.Map_is(.slots = slots, .others = syntax.Ignored)
+            )
+            others = one.value {
+                "ignored" -> syntax.Ignored
+                "bound" -> {
+                    binding(one.span, after_pattern(depth, found)).takes {
+                        syntax.Named_as(name) -> syntax.Kept(name)
+                        ... -> "invalid product remainder binder"?
+                    }
+                }
+                ... -> "invalid product remainder"?
+            }
+            syntax.Map_is(.slots = slots, .others = others)
+        }
         "unit" -> syntax.Map_is(.slots = (), .others = syntax.None_left)
         "make" -> syntax.Choice_is(
             .path = constructor!(reader, one)?
@@ -440,9 +458,15 @@ function = (reader, depth, one) -> one.value {
 
 after_pattern = (depth, input) -> input.takes {
     syntax.Named_as -> depth + 1
-    syntax.Map_is(of) -> of.slots.fold(depth, (next, _, slot) ->
-        after_pattern(next, slot.takes)
-    )
+    syntax.Map_is(of) -> {
+        fields = of.slots.fold(depth, (next, _, slot) ->
+            after_pattern(next, slot.takes)
+        )
+        of.others {
+            syntax.Kept -> fields + 1
+            ... -> fields
+        }
+    }
     syntax.Choice_is(of) -> of.holds {
         Some(held) -> after_pattern(depth, held)
         None -> depth

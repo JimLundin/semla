@@ -72,7 +72,8 @@ export function renderSignature(read, targets) {
       case "bytes": return "Bytes";
       case "unknown": return "unknown";
       case "text": return JSON.stringify(value).replace(/[{}]/g, "$&$&");
-      case "amount": case "rigid": case "tag":
+      case "tag": return first ? value + "(" + show(first) + ")" : value;
+      case "amount": case "rigid":
       case "library_type": case "library_function": case "library_site": return value;
       case "external": return value.split(".").at(-1);
       case "choice": return show(first) + "." + value;

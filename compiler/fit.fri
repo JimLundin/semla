@@ -890,10 +890,11 @@ inside = (here, type, step) -> type.is {
         )
     ))
 
-    types.Some_of(of) -> types.some_of(
+    types.Some_of(of) -> types.with_payloads(
         of.whose
         Types(of.inputs.change!((_, one) -> input_inside!(one, step)))
         of.choices
+        Types(of.payloads.change!((_, one) -> step!(one)))
     )
 
     types.Cell(held_type) ->
@@ -962,6 +963,7 @@ export keep = (here, type) -> type.is {
 }
 
 export keep_maps = (here, type) -> type.is {
+    types.Some_of -> type
     types.Written -> keep!(here, type)
 
     types.Product(rows) -> types.of_rows(
@@ -1419,9 +1421,14 @@ export join = (here, some) -> {
     }
 }
 
+export has_payloads = type -> type.is {
+    types.Some_of(of) -> of.payloads.len > 0?
+    ... -> ?
+}
+
 join_others = (here, all) -> {
     flat = types.each_of(joined(all))
-    if all_are(flat, is_literal)
+    if all_are(flat, is_literal) or some_is(flat, has_payloads)
         then joined(all)
         else (
             if some_is(flat, is_some_of)
@@ -2067,7 +2074,7 @@ sites_in = (here, seen, type) -> type.is {
         sites_in!(here, seen, inside_type)
 
     types.Named(of)     -> sites_all!(here, seen, of.inputs)
-    types.Some_of(of)   -> sites_all!(here, seen, of.inputs)
+    types.Some_of(of) -> sites_all!(here, sites_all!(here, seen, of.inputs), of.payloads)
     types.Several(all)  -> sites_all!(here, seen, all)
     types.Mapping(pair) -> sites_pair!(here, seen, pair)
     types.Total(pair)   -> sites_pair!(here, seen, pair)

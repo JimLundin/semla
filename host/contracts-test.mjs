@@ -72,7 +72,7 @@ const size = "size_of = box -> box.size\n";
 
 try {
   const alone = publish("size_of", size, "size_of");
-  const view = "size_of: (.size -> T) -> T\n";
+  const view = "size_of: (.size -> T, ...) -> T\n";
   assert.equal(run(["contracts", "size_of"], 0, { ...process.env, ROSTFRI_CODEBASE: "/absent" }), view);
   const original = snapshot(alone);
   assert.equal(original.signatures.length, 0);
@@ -105,8 +105,8 @@ pair = (.left = left, .right = right) -> {
 }
 `, "pair");
   const pairView = run(["contracts", "pair"]);
-  assert.match(pairView, /^pair: \(\.left -> \(\.size -> T\), \.right -> \(\.box -> \(\.size -> U\)\)\) -> \(\.first -> T, \.second -> U\)$/m);
-  assert.match(pairView, /^@\d+: \(\.box -> \(\.size -> T\)\) -> T$/m);
+  assert.match(pairView, /^pair: \(\.left -> \(\.size -> T, \.\.\.\), \.right -> \(\.box -> \(\.size -> U, \.\.\.\), \.\.\.\)\) -> \(\.first -> T, \.second -> U\)$/m);
+  assert.match(pairView, /^@\d+: \(\.box -> \(\.size -> T, \.\.\.\), \.\.\.\) -> T$/m);
   const composed = snapshot(nested);
   assert.equal(composed.calls.length, 3);
   assert.ok(composed.contracts.some(row => row.contract === sizeContract));
@@ -120,7 +120,7 @@ keep_box = box -> {
     box
 }
 `, "keep_box");
-  assert.match(run(["contracts", "discarded"]), /^discarded: T with \(\.size -> U\) -> T$/m);
+  assert.match(run(["contracts", "discarded"]), /^discarded: T with \(\.size -> U, \.\.\.\) -> T$/m);
   assert.equal(snapshot(discarded).calls.length, 1);
 
   const multi = publish("multi", size + `
@@ -176,6 +176,67 @@ export main = () -> Box(.count = 1) |> size_of |> Print!
   const computedPath = join(directory, "computed.fri");
   writeFileSync(computedPath, computed);
   assert.match(run(["import", "computed", computedPath], 1), /no definition identity yet for a computed label/);
+
+  publish("remove_x", "remove_x = (.x = x, ...rest) -> rest\n", "remove_x");
+  publish("ignore_extra", "ignore_extra = (.x = x, ...) -> x\n", "ignore_extra");
+  publish("exact_x", "exact_x = (.x = x) -> x\n", "exact_x");
+  const offline = { ...process.env, ROSTFRI_CODEBASE: "/absent" };
+  assert.equal(run(["contracts", "remove_x"], 0, offline), "remove_x: (.x -> T, ...R) -> (...R)\n");
+  assert.equal(run(["contracts", "ignore_extra"], 0, offline), "ignore_extra: (.x -> T, ...) -> T\n");
+  assert.equal(run(["contracts", "exact_x"], 0, offline), "exact_x: (.x -> T) -> T\n");
+  assert.equal(run(["infer", "remove_x"]), "remove_x: (.x -> T, ...R) -> (...R)\n");
+
+  publish("select_tail", `
+remove_x = (.x = x, ...rest) -> rest
+select_tail = value -> remove_x(value).y
+`, "select_tail");
+  assert.match(run(["contracts", "select_tail"], 0, offline),
+    /^select_tail: \(\.x -> T, \.y -> U, \.\.\.\) -> U$/m);
+
+  const productRest = publish("product_rest", `
+from terminal import Print!
+remove_x = (.x = x, ...rest) -> rest
+export main = () -> remove_x(.x = 0, .y = 23).y |> Print!
+`);
+  exercise("product_rest", productRest, "23\n");
+
+  const sumRest = publish("sum_rest", `
+from terminal import Print!
+Size: { Small, Medium, Large }
+Box: (.size -> Size)
+remove_small = { Small -> ?, ...other -> other }
+export main = () -> Box(.size = Medium).size |> remove_small |> {
+    ? -> "removed"
+    Medium -> "medium"
+    Large -> "large"
+} |> Print!
+`);
+  assert.match(run(["contracts", "sum_rest"], 0, offline), /@\d+: \{ @\d+\.Small, \.\.\.R \} -> \{ \.\.\.R \} \?/);
+  exercise("sum_rest", sumRest, "medium\n");
+
+  const nestedSource = `
+from terminal import Print!
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+Box: (.order -> Order)
+remove_small = { Drink(Small) -> ?, ...other -> other }
+export main = () -> Box(.order = Drink(Medium)).order |> remove_small |> {
+    ? -> "removed"
+    Drink(Medium) -> "medium"
+    Drink(Large) -> "large"
+    Receipt -> "receipt"
+} |> Print!
+`;
+  const nestedRest = publish("nested_rest", nestedSource);
+  run(["build", "nested_rest", "nested.wasm"]);
+  const nestedCalls = run(["calls", "nested_rest"], 0, offline);
+  assert.match(nestedCalls, /Drink\([^)]*Medium[^)]*Large[^)]*\)/);
+  const nestedChecked = snapshot(nestedRest);
+  run(["build", "nested_rest", "nested-clean.wasm", "--clean"]);
+  assert.deepEqual(snapshot(nestedRest), nestedChecked);
+
+  publish("nested_missing", nestedSource.replace('    Drink(Large) -> "large"\n', ""));
+  reject("nested_missing", /no arm takes `Drink` with `Large` in it/);
 
   const unsupported = [
     'work = x -> x.size |> { 1 -> 0, ... -> 1 }',
