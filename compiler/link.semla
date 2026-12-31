@@ -69,7 +69,7 @@ export link = checked -> [
         .layouts = ()
 
         .choices =
-            numbered_choices!(.all = all, .main = main)
+            numbered_choices!(.all = all, .main = main)?
 
         .shapes   = ()
         .texts    = ()
@@ -314,16 +314,16 @@ numbered_choices = (.all = all, .main = main) -> [
     )
     ties =
         tags.pick((.value = bucket, ...) -> bucket.len > 1?)
-    # Some source programs use features outside the stored graph.
-    # In that case the bucket already orders owners by qualified
-    # name, independently of declaration and import order.
+    # Only reachable owners participate in the order of observable
+    # keys. The rest of the declarations can share the unused rank.
+    # Never switch to ordering reachable keys by document name.
     ranks = if ties.len == 0
         then ()
         else canonical.ranks!(
             .all  = all
             .file = main
             .name = "main"
-        ) or ()
+        )?
     tags.fold(
         .start = ()
 

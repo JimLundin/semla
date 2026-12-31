@@ -12,6 +12,11 @@ from definitions import Reference, Entries, Key, Field, Apply,
     Label, Input, Make, Function, Bind, Do, Match, Fail, Pass,
     Or, Negate,
     Calculate, Compare, If
+from definitions import Declared, Effect, Fill, Signature,
+    Key_type, Extended, Extended_sum, Mapping, Instance
+from definitions import Primitive, This_pattern, This_value,
+    Request, Handler, Interpolate, Hole, Spread, Update, Destructure,
+    Test, When, Not, And
 from memory import Load!, New!, Save!
 from source import Answer, No, None, Some, Yes
 
@@ -20,7 +25,13 @@ Members: (Int -> () ?)
 Classes: (Int -> Members ?)
 
 Slot!: Int -> Int
-Sorting!: () -> Answer
+Order: {
+    Keep
+    By_slot
+    By_shape(Slots)
+}
+Sorting!: () -> Order
+Tied!: () -> ()
 
 Labelling: (.members -> Graph, .slots -> Slots)
 
@@ -28,7 +39,7 @@ Labelling: (.members -> Graph, .slots -> Slots)
 # apart, including after the store has replaced every owner name.
 export ranks = source -> [
     found = indexed!(source)?
-    labels = rank(found.members)?
+    labels = normalize(found.members)?
     found.numbers.change((.value = at, ...) ->
         labels.slots(at) or -1
     )
@@ -44,35 +55,101 @@ rank = original -> [
         or "missing graph member"?
 ]
 
-# Give indistinguishable targets a consistent initial order.
-# Break ties within each member using only its dependencies.
-# A separate reference from a caller must not reorder a union
-# inside a callee.
-export graph = original -> [
-    sorted = (rank(original)?).members
-    members = sorted.change(
-        (.key = at, .value = body) -> if at == 0
-            or not needs_order(body)
-            then body
-            else local_order(.graph = sorted, .root = at)?
-    ) or "missing local member"?
+export graph = original -> (normalize(original)?).members
+
+# A constructor's owner often has a unique shape before following
+# even one edge. Compare these shapes first. A tie within one
+# unordered group needs the more expensive rooted comparison.
+normalize = original -> [
+    declarations =
+        original.pick((.value = body, ...) -> body |> {
+            Value -> ?
+            ...   -> ()
+        })
+    shapes = project(
+        .graph = Graph(declarations)
+        .slots = Slots(())
+    )
+    groups = shapes.group((.value = shape, ...) -> shape)
+    ranks = groups.fold(
+        .start = Slots(())
+
+        .step = (.so_far = before, .value = group, ...) ->
+            group.fold(
+                .start = before
+
+                .step = (.so_far = all, .key = at, ...) ->
+                    Slots(all.put(
+                        .key   = at
+                        .value = before.len
+                    ))
+            )
+    )
+    ambiguous = New!(Members(()))
+    simple = original.change!((.key = at, .value = body) ->
+        rewrite!(body) |> {
+            Sorting! -> By_shape(ranks)
+
+            Tied! -> Save!(
+                .place = ambiguous
+
+                .value = Members(Load!(ambiguous).put(
+                    .key   = at
+                    .value = ()
+                ))
+            )
+
+            Slot!(target) -> target
+        }
+    )
+    tied = Load!(ambiguous)
+    members = if tied.len == 0
+        then Graph(simple)
+        else [
+            # Two locally interchangeable targets can be distinguished
+            # elsewhere. Give them a consistent starting order before
+            # comparing the dependencies of each tied member alone.
+            global = rank(original)?
+            inverse = global.slots.fold(
+                .start = Slots(())
+
+                .step = (
+                    .so_far = all
+                    .key    = at
+                    .value  = slot
+                ) ->
+                    Slots(all.put(.key = slot, .value = at))
+            )
+            tied.fold(
+                .start = Graph(simple)
+
+                .step =
+                    (.so_far = result, .key = at, ...) -> [
+                        root = global.slots(at)?
+                        local = if at == 0
+                            then global.members(root)?
+                            else local_order(
+                                .graph = global.members
+                                .root  = root
+                            )?
+                        body = rewrite!(local) |> {
+                            Sorting! -> Keep
+                            Tied!    -> ()
+
+                            Slot!(target) ->
+                                inverse(target) or -1
+                        }
+                        Graph(result.put(
+                            .key   = at
+                            .value = body
+                        ))
+                    ]
+            ) or "missing local member"?
+        ]
     ordered = visit(.graph = members, .root = 0)?
     if ordered.members.len != original.len
         then "unreachable graph member"?
-    ordered.members
-]
-
-needs_order = body -> [
-    found = New!(No)
-    _ = rewrite!(body) |> {
-        Sorting! -> [
-            Save!(.place = found, .value = Yes)
-            No
-        ]
-
-        Slot!(at) -> at
-    }
-    Load!(found) == Yes?
+    ordered
 ]
 
 local_order = (.graph = sorted, .root = root) -> [
@@ -89,7 +166,8 @@ local_order = (.graph = sorted, .root = root) -> [
             ))
     )?
     rewrite!(first) |> {
-        Sorting!      -> No
+        Sorting!      -> Keep
+        Tied!         -> ()
         Slot!(target) -> back(target) or -1
     }
 ]
@@ -110,7 +188,8 @@ visit = (.graph = sorted, .root = root) -> [
                     body = sorted(at)
                         or "missing graph member"?
                     member = rewrite!(body) |> {
-                        Sorting! -> No
+                        Sorting! -> Keep
+                        Tied!    -> ()
 
                         Slot!(target) -> remember!(
                             .target = target
@@ -125,7 +204,11 @@ visit = (.graph = sorted, .root = root) -> [
                 ]
             }
     )?
-    (.members = members, .order = Load!(order))
+    (
+        .members = members
+        .order   = Load!(order)
+        .slots   = Load!(slots)
+    )
 ]
 
 remember =
@@ -160,7 +243,8 @@ project = (.graph = original, .slots = slots) ->
         original.change!((.value = body, ...) ->
             rewrite!(body)
         ) |> {
-            Sorting!  -> Yes
+            Sorting!  -> By_slot
+            Tied!     -> ()
             Slot!(at) -> slots(at) or -1
         }
     )
@@ -356,54 +440,160 @@ sorted_values = all ->
 # Within a group keep every occurrence. Collapsing equal heads
 # would hide a duplicate pattern from the checker.
 ordered_by = (.all = all, .key = key) ->
-    all.group((.value = one, ...) -> key(one)).fold(
-        .start = ()
+    flatten(all.group((.value = one, ...) -> key(one)))
 
-        .step = (.so_far = before, .value = group, ...) ->
-            group.fold(
-                .start = before
+flatten = groups -> groups.fold(
+    .start = ()
 
-                .step =
-                    (.so_far = result, .value = one, ...) ->
-                        result.put(
-                            .key   = result.len
-                            .value = one
-                        )
-            )
-    )
+    .step = (.so_far = before, .value = group, ...) ->
+        group.fold(
+            .start = before
 
-ordered = all -> if all.len < 2 or Sorting!() == No
+            .step =
+                (.so_far = result, .value = one, ...) ->
+                    result.put(
+                        .key   = result.len
+                        .value = one
+                    )
+        )
+)
+
+# Sort the original children, using temporary projections only
+# as keys. A projection never replaces a real reference.
+ordered = (.all = all, .shape = shape) -> if all.len < 2
     then all
-    else sorted_values(all)
+    else Sorting!() |> {
+        Keep    -> all
+        By_slot -> sorted_values(all)
+
+        By_shape(of) -> [
+            keyed = all.group((.value = one, ...) ->
+                shape!(one) |> {
+                    Sorting!  -> By_slot
+                    Tied!     -> ()
+                    Slot!(at) -> of(at) or -1
+                }
+            )
+            if keyed.len != all.len
+                then Tied!()
+            flatten(keyed)
+        ]
+    }
 
 # Rewrite references at every depth. Sort only union operands,
 # alternatives and arms. Leave expression evaluation in order.
 rewrite = body -> body |> {
+    Declared(of) -> Declared(
+        .holds = domain!(of.holds)
+
+        .fills = of.fills.change!((.value = row, ...) ->
+            Fill(.value = term!(row.value), ...row)
+        )
+
+        ...of
+    )
+
+    Effect(of) ->
+        Effect(.signature = signature!(of.signature), ...of)
+
     Type(one)  -> Type(domain!(one))
     Value(one) -> Value(term!(one))
 }
 
+signature = of -> Signature(
+    .takes = domain!(of.takes)
+    .gives = domain!(of.gives)
+    .fails = maybe_domain!(of.fails)
+
+    .reaches =
+        ordered!(
+            .shape = term
+
+            .all = of.reaches.change!((.value = one, ...) ->
+                term!(one)
+            )
+        )
+)
+
+maybe_domain = one -> one |> {
+    None        -> None
+    Some(value) -> Some(domain!(value))
+}
+
+domains = all ->
+    all.change!((.value = one, ...) -> domain!(one))
+
 domain = one -> one |> {
+    Instance(of) -> Instance(
+        .base   = domain!(of.base)
+        .inputs = domains!(of.inputs)
+    )
+
+    Mapping(of) -> Mapping(signature!(of))
+
+    Extended(of) -> Extended(
+        .labels = fields!(of.labels)
+
+        .keys =
+            of.keys.change!((.value = row, ...) -> Key_type(
+                .key    = term!(row.key)
+                .domain = domain!(row.domain)
+            ))
+
+        .open     = maybe_domain!(of.open)
+        .includes = domains!(of.includes)
+    )
+
+    Extended_sum(of) -> Extended_sum(
+        .choices = fields!(of.choices)
+
+        .includes = ordered!(
+            .shape = domain
+            .all   = domains!(of.includes)
+        )
+    )
+
     Named(at)     -> Named(Slot!(at))
     Product(rows) -> Product(fields!(rows))
     Sum(rows)     -> Sum(fields!(rows))
 
     Union(all) ->
-        Union(ordered!(all.change!((.value = member, ...) ->
-            domain!(member)
-        )))
+        Union(ordered!(
+            .shape = domain
+
+            .all = all.change!((.value = member, ...) ->
+                domain!(member)
+            )
+        ))
 
     ... -> one
 }
 
 fields = rows -> Rows(rows.change!((.value = row, ...) ->
-    Row(.domain = domain!(row.domain), ...row)
+    Row(
+        .domain  = domain!(row.domain)
+        .default = maybe_term!(row.default)
+        ...row
+    )
 ))
 
 constructor = of ->
     Constructor(.owner = Slot!(of.owner), ...of)
 
+maybe_head = one -> one |> {
+    None        -> None
+    Some(value) -> Some(head!(value))
+}
+
 head = one -> one |> {
+    Primitive(of) -> Primitive(
+        .domain = domain!(of.domain)
+        .holds  = maybe_head!(of.holds)
+    )
+
+    This_pattern(of) ->
+        This_pattern(.holds = maybe_head!(of.holds))
+
     Is(of) -> Is(
         .of = constructor!(of.of)
 
@@ -427,31 +617,84 @@ pattern_fields = all -> all.change!((.value = field, ...) ->
     Field_pattern(.input = head!(field.input), ...field)
 )
 
+rewrite_arm = arm -> Arm(
+    .rest = arm.rest
+
+    .patterns =
+        ordered!(
+            .shape = head
+
+            .all =
+                arm.patterns.change!((.value = one, ...) ->
+                    head!(one)
+                )
+        )
+
+    .body = term!(arm.body)
+)
+
 arms = all -> [
-    group = all.change!((.value = arm, ...) -> Arm(
+    group = all.change!((.value = arm, ...) ->
+        rewrite_arm!(arm)
+    )
+    ordered!(.all = group, .shape = arm -> (
         .rest = arm.rest
 
         .patterns =
-            ordered!(arm.patterns.change!((.value = one, ...) ->
-                head!(one)
-            ))
-
-        .body = term!(arm.body)
+            arm.patterns.change!((.value = pat, ...) ->
+                head!(pat)
+            )
     ))
-    if group.len < 2 or Sorting!() == No
-        then group
-        else ordered_by(.all = group, .key = arm -> (
-            .is_rest  = arm.rest
-            .patterns = arm.patterns
-            .result   = arm.body
-        ))
 ]
 
+maybe_term = one -> one |> {
+    None        -> None
+    Some(value) -> Some(term!(value))
+}
+
 term = one -> one |> {
+    Request(at) -> Request(Slot!(at))
+
+    This_value(of) ->
+        This_value(.holds = maybe_term!(of.holds))
+
+    Interpolate(all) -> Interpolate(all.change!(
+        (.value = piece, ...) -> piece |> {
+            Hole(of) ->
+                Hole(.value = term!(of.value), ...of)
+
+            ... -> piece
+        }
+    ))
+
+    When(e) ->
+        When(.test = term!(e.test), .yes = term!(e.yes))
+
+    Not(e) -> Not(term!(e))
+
+    And(e) ->
+        And(.left = term!(e.left), .right = term!(e.right))
+
+    Test(e) -> Test(
+        .pattern = head!(e.pattern)
+        .value   = term!(e.value)
+    )
+
+    Destructure(e) -> Destructure(
+        .pattern = head!(e.pattern)
+        .value   = term!(e.value)
+        .body    = term!(e.body)
+    )
+
     Reference(at) -> Reference(Slot!(at))
 
     Entries(all) ->
         Entries(all.change!((.value = row, ...) -> row |> {
+            Spread(value) -> Spread(term!(value))
+
+            Update(of) ->
+                Update(.value = term!(of.value), ...of)
+
             Key(e) -> Key(
                 .key   = term!(e.key)
                 .value = term!(e.value)
@@ -495,6 +738,21 @@ term = one -> one |> {
         .subject  = term!(e.subject)
         .answers  = arms!(e.answers)
         .failures = arms!(e.failures)
+
+        .effects =
+            ordered!(
+                .shape = handler -> term!(handler.effect)
+
+                .all = e.effects.change!((
+                    .value = handler
+                    ...
+                ) ->
+                    Handler(
+                        .effect = term!(handler.effect)
+                        .arm    = rewrite_arm!(handler.arm)
+                    )
+                )
+            )
     )
 
     Fail(e)   -> Fail(term!(e))

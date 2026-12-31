@@ -173,9 +173,9 @@ from terminal import Print!
 Box: (.size = 2, .count -> Int)
 export main = () -> Box(.count = 1) |> size_of |> Print!
 `;
-  const computedPath = join(directory, "computed.semla");
-  writeFileSync(computedPath, computed);
-  assert.match(run(["import", "computed", computedPath], 1), /no definition identity yet for a computed label/);
+  const computedGraph = publish("computed", computed);
+  run(["build", "computed", "computed.wasm"]);
+  assert.deepEqual(snapshot(computedGraph).applications, []);
 
   publish("remove_x", "remove_x = (.x = x, ...rest) -> rest\n", "remove_x");
   publish("ignore_extra", "ignore_extra = (.x = x, ...) -> x\n", "ignore_extra");

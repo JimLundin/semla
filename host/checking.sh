@@ -107,6 +107,8 @@ from terminal import Print!
 import color
 import size
 export main = () -> [
+    n = 7
+    Print!("{n}")
     ()
         .put(.key = size.Medium, .value = "M")
         .put(.key = color.Large, .value = "L")

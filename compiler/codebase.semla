@@ -7,7 +7,7 @@ import contracts
 import definitions
 import inferred
 from graph import visit
-from identity import render, resolve
+from identity import render, resolve_in
 from input import Line!
 import known
 import previous
@@ -25,7 +25,16 @@ export main = () -> go!() |> {
 go = () -> (Line!()?) |> {
     "import" -> [
         path = program.at_path(Line!()?)
-        graph = resolve!(.path = path, .name = Line!()?)?
+        all = program.load!(
+            .folder = path.folder
+            .name   = path.name
+        )?
+        graph = resolve_in!(
+            .all  = all
+            .path = path
+            .name = Line!()?
+        )?
+        archive.library!(all)?
         archive.send!(graph)
         contract_wire.send!(contracts.infer!(graph))
     ]

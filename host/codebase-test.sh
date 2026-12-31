@@ -72,9 +72,9 @@ grep -Fx '@1: 41 -> Int' calls
 # A failed update cannot replace a binding or create a revision.
 codebase list >before
 if codebase rename answer alias >message 2>&1; then exit 1; fi
-echo 'export main = () -> (...(.value = 1))' >unsupported.semla
-if codebase import answer unsupported.semla >message 2>&1; then exit 1; fi
-grep -Fq 'no definition identity yet' message
+echo 'export main = () -> missing()' >invalid.semla
+if codebase import answer invalid.semla >message 2>&1; then exit 1; fi
+grep -Fq 'there is nothing called `missing`' message
 codebase list | diff -u before -
 
 # A graph can be named before it type checks. It must still go
@@ -151,7 +151,7 @@ assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
 assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
 const count = table => db.prepare("SELECT count(*) AS n FROM " + table).get().n;
 assert.equal(count("revision"), 7);
-assert.equal(count("graph"), 5);
+assert.equal(count("graph WHERE format = 'semla-graph-4'"), 5);
 assert.ok(count("call_edge WHERE caller = callee"));
 assert.ok(count("reference WHERE member = target"));
 assert.ok(count(`checked_call c

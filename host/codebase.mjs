@@ -10,7 +10,10 @@ import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
 const format = "semla-graph-3";
+const libraryFormat = "semla-library-1";
+const pinnedFormat = "semla-graph-4";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
+const librarySchema = readFileSync(new URL("./library.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
 const contractFormat = "semla-contracts-1";
 const unorderedDerived = new Set(["union", "effects", "requires", "contract_bindings", "product_shapes"]);
@@ -24,9 +27,9 @@ function number(value) {
 const identity = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const expressionId = ({ kind, value, operands }) => identity(["semla-expression-1", kind, value, operands]);
 
-function stream(data, unordered = new Set()) {
+function stream(data, unordered = new Set(), cursor = 1) {
   const expressions = new Map();
-  let cursor = 1, position = 0;
+  let position = 0;
   function next() {
     if (cursor >= data.length) throw Error("truncated graph");
     return data[cursor++];
@@ -50,8 +53,9 @@ function stream(data, unordered = new Set()) {
     position: () => position, cursor: () => cursor };
 }
 
-function decode(data) {
-  const input = stream(data);
+function decodeGraph(data, start) {
+  if (data[start] !== format) throw Error("missing graph header");
+  const input = stream(data, new Set(), start + 1);
   const count = number(input.next()), members = [];
   for (let i = 0; i < count; ++i) {
     const targets = [], position = input.position();
@@ -65,12 +69,30 @@ function decode(data) {
     members.push({ body, position, targets });
   }
   if (!count) throw Error("invalid graph boundary");
-  const boundary = input.cursor();
+  return { data: data.slice(start, input.cursor()), expressions: input.expressions, members };
+}
+
+function decode(data) {
+  const library = new Map();
+  let start = 0;
+  if (data[0] === libraryFormat) {
+    const count = number(data[1]);
+    start = 2;
+    for (let i = 0; i < count; ++i) {
+      const name = data[start++];
+      if (!/^library\/[a-z]+$/.test(name) || library.has(name)) throw Error("invalid library module");
+      const module = decodeGraph(data, start);
+      library.set(name, module);
+      start += module.data.length;
+    }
+    if (!count) throw Error("missing library");
+  }
+  const graph = decodeGraph(data, start);
+  const boundary = start + graph.data.length;
   const derived = stream(data.slice(boundary), unorderedDerived);
-  const contracts = readContracts(derived, members, data[boundary]);
+  const contracts = readContracts(derived, graph.members, data[boundary]);
   if (!derived.done()) throw Error("invalid contract boundary");
-  return { data: data.slice(0, boundary), expressions: input.expressions, members,
-    contracts, derived: derived.expressions };
+  return { ...graph, library, contracts, derived: derived.expressions };
 }
 
 function definitionId(members, root) {
@@ -118,11 +140,26 @@ function saveExpressions(db, expressions) {
   }
 }
 
-function save(db, { data, expressions, members }) {
-  const id = identity(data);
-  if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, format).changes) {
+// The program and the standard library have separate member spaces.
+// Include the manifest in the snapshot ID, keeping user definition IDs
+// independent of the installed toolchain and its library version.
+function graphId(data, manifest) {
+  return manifest.length ? identity([pinnedFormat, manifest, data]) : identity(data);
+}
+
+function save(db, { data, expressions, members, library }) {
+  const manifest = [...(library ?? [])].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    .map(([name, module]) => [name, save(db, module)]);
+  const id = graphId(data, manifest);
+  const version = manifest.length ? pinnedFormat : format;
+  if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, version).changes) {
     load(db, id);
     return id;
+  }
+  if (manifest.length) {
+    db.exec(librarySchema);
+    const insert = db.prepare("INSERT INTO graph_library(graph, module, target) VALUES (?, ?, ?)");
+    for (const [name, target] of manifest) insert.run(id, name, target);
   }
   saveExpressions(db, expressions);
   const definition = db.prepare("INSERT INTO definition VALUES (?, ?) ON CONFLICT(id) DO NOTHING");
@@ -142,9 +179,13 @@ function save(db, { data, expressions, members }) {
   return id;
 }
 
-function load(db, id) {
+function load(db, id, module = false) {
   const graph = db.prepare("SELECT format FROM graph WHERE id = ?").get(id);
-  if (graph?.format !== format) throw Error("unsupported graph format, import this definition again");
+  const pinned = graph?.format === pinnedFormat;
+  if (graph?.format !== format && (!pinned || module)) throw Error("unsupported graph format, import this definition again");
+  const manifest = pinned ? db.prepare("SELECT module, target FROM graph_library WHERE graph = ? ORDER BY module")
+    .all(id).map(row => [row.module, row.target]) : [];
+  if (pinned && !manifest.length) throw Error("missing library manifest");
   const members = db.prepare(`
     SELECT m.slot, m.definition, m.position, d.body
     FROM member m LEFT JOIN definition d ON d.id = m.definition
@@ -164,7 +205,7 @@ function load(db, id) {
     targets.push(target);
   }
 
-  const data = [graph.format, String(members.length)];
+  const data = [format, String(members.length)];
   const readExpression = expressionReader(db);
   const expressions = new Map(), occurrences = [];
   members.forEach(({ body, position, targets, definition }, member) => {
@@ -189,8 +230,20 @@ function load(db, id) {
     if (ordinal !== targets.length) throw Error("unused reference");
     if (definitionId(members, member) !== definition) throw Error("definition identity mismatch");
   });
-  if (identity(data) !== id) throw Error("graph identity mismatch");
-  return { data, occurrences, members };
+  if (graphId(data, manifest) !== id) throw Error("graph identity mismatch");
+  if (!pinned) return { data, occurrences, members };
+  const input = [libraryFormat, String(manifest.length)];
+  for (const [name, target] of manifest) {
+    const library = load(db, target, true);
+    input.push(name, String(library.members.length));
+    for (const { position } of library.members) {
+      const entry = library.occurrences[position];
+      if (entry.kind !== "export" && entry.kind !== "internal") throw Error("invalid library entry");
+      input.push(entry.value);
+    }
+    for (const token of library.data.slice(2)) input.push(token);
+  }
+  return { data: input.concat(data), occurrences, members, manifest };
 }
 
 function transaction(db, change) {
@@ -421,14 +474,14 @@ function signatures(db, id, name) {
   }
 }
 
-function compiler(tool) {
+function compiler(tool, manifest) {
   const bytes = readFileSync(tool);
   const directory = new URL("../compiler/library/", import.meta.url);
   const library = new Map();
-  for (const name of readdirSync(directory).sort()) {
+  for (const name of manifest ? [] : readdirSync(directory).sort()) {
     if (name.endsWith(".semla")) library.set("library/" + name, readFileSync(new URL(name, directory), "utf8"));
   }
-  const version = identity([createHash("sha256").update(bytes).digest("hex"), [...library]]);
+  const version = identity([createHash("sha256").update(bytes).digest("hex"), manifest ?? [...library]]);
   return { bytes, library, version };
 }
 
@@ -452,7 +505,7 @@ async function invoke({ bytes, library }, input) {
     },
   });
   if (input[0] === "import") {
-    if (values[0] !== format) throw Error(values.join("\n") || "no graph returned");
+    if (values[0] !== format && values[0] !== libraryFormat) throw Error(values.join("\n") || "no graph returned");
     return decode(values);
   }
   if (input[0] === "show") {
@@ -518,8 +571,8 @@ async function main([file, command, ...args]) {
       }
       case "show": {
         const id = lookup(db, path ? number(path) : latest(db), name);
-        const { data } = load(db, id);
-        console.log(await invoke(compiler(tool), ["show", ...data]));
+        const graph = load(db, id);
+        console.log(await invoke(compiler(tool, graph.manifest), ["show", ...graph.data]));
         break;
       }
       case "calls":
@@ -531,7 +584,7 @@ async function main([file, command, ...args]) {
       case "infer": {
         const id = lookup(db, path ? number(path) : latest(db), name);
         const graph = load(db, id);
-        const values = await invoke(compiler(tool), ["infer", ...graph.data]);
+        const values = await invoke(compiler(tool, graph.manifest), ["infer", ...graph.data]);
         const input = stream(values, unorderedDerived);
         const contracts = readContracts(input, graph.members, values[0]);
         if (!input.done()) throw Error("invalid contract boundary");
@@ -546,7 +599,7 @@ async function main([file, command, ...args]) {
       case "build": {
         const id = lookup(db, arg ? number(arg) : latest(db), name);
         const graph = load(db, id);
-        const current = compiler(tool);
+        const current = compiler(tool, graph.manifest);
         const checks = inference(db, graph, current.version, expressionReader(db), targetKeys(graph.members), identity);
         const plans = clean ? ["0"] : checks.previous(id);
         const { wasm: bytes, values } = await invoke(current, ["build", ...graph.data, ...plans]);

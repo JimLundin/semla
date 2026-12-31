@@ -219,6 +219,9 @@ bind_product = (
 ) ->
     value |> {
         From(path) -> [
+            fields.each((.value = field, ...) ->
+                field.kind == "field"?
+            )?
             labels = fields.fold(
                 .start = ()
 
@@ -461,6 +464,25 @@ evaluate =
                     )?
             }
 
+            definitions.Destructure(of) -> [
+                value = evaluate!(
+                    .state  = state
+                    .locals = locals
+                    .term   = of.value
+                )?
+                inside = bind_input!(
+                    .state  = state
+                    .locals = locals
+                    .value  = value
+                    .head   = of.pattern
+                )?
+                evaluate!(
+                    .state  = state
+                    .locals = inside
+                    .term   = of.body
+                )?
+            ]
+
             definitions.Bind(of) -> [
                 value = evaluate!(
                     .state  = state
@@ -502,7 +524,7 @@ evaluate =
                                 ))
                             ]
 
-                            definitions.Key -> ?
+                            ... -> ?
                         }
                 )?
                 fields.len == rows.len?
@@ -518,6 +540,7 @@ summarize_result =
         body |> {
             definitions.Match(of) -> [
                 of.failures.len == 0?
+                of.effects.len == 0?
                 (
                     evaluate!(
                         .state  = state
