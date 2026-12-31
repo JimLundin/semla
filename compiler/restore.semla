@@ -101,20 +101,6 @@ choice_names =
             ... -> names
         }
 
-export root = all -> [
-    file = all.files("graph") or program.no_file
-    if program.has(.map = file.types, .key = type_name(0))
-        then type_name(0)
-        else (
-            if program.has(
-                .map = file.effects
-                .key = effect_name(0)
-            )
-                then effect_name(0)
-                else top(0)
-        )
-]
-
 export indices = count -> if count <= 0
     then ()
     else indices(count - 1).put(

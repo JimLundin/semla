@@ -806,6 +806,23 @@ rm renamed.semla shop.semla forbidden.semla
 codebase show local_access >local_scope
 grep -Fq 'private .secret' local_scope
 grep -Fq 'private .hidden' local_scope
+# The first edge of the scoped root points to its scope marker. Walking
+# the body before the marker used to give it a different number in show.
+codebase show forbidden >private_view
+scope=$("${NODE:-node}" --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db", { readOnly: true });
+const row = db.prepare(`
+  SELECT r.target FROM binding b JOIN reference r ON r.graph = b.graph
+  WHERE b.name = 'forbidden' AND r.member = 0 AND r.ordinal = 0
+  ORDER BY b.revision DESC LIMIT 1
+`).get();
+console.log(row.target);
+db.close();
+JS
+)
+grep '^@0 ' private_view | grep -Fq "(scope @$scope)"
+grep -Fxq "@$scope: {}" private_view
 codebase build local_access local.wasm
 test "$(run local.wasm)" = "$(printf '41\n41')"
 if codebase build forbidden rejected.wasm >message 2>&1; then exit 1; fi

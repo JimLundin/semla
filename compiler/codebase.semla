@@ -41,11 +41,7 @@ go = () -> (Line!()?) |> {
 
     "show" -> [
         all = restore.read!()?
-        graph = definitions.graph!(
-            .all  = all
-            .file = "graph"
-            .name = restore.root(all)
-        )?
+        graph = definitions.stored_graph!(all)?
         Print!(render(graph))
     ]
 
