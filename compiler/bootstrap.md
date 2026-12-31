@@ -25,6 +25,8 @@ host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
 
 If the output directory is empty and no seed was supplied, `host/itself.sh` uses the same recovery script. Run it in the opam switch in that case. CI caches the recovered seed and installs the recovery tools on a cache miss.
 
+Direct labelled product heads and calls are available in the self-hosted compiler. The compiler sources still use syntax accepted by the pinned recovery seed.
+
 Before adopting new syntax in the compiler's source, preserve a revision that the recovery seed can build and that accepts the new syntax. Use that compiler as an intermediate seed or publish a verified seed for the new syntax. A fresh checkout must still be able to reach the current compiler through the documented seed path.
 
 ## Inspect source
