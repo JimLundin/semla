@@ -313,6 +313,23 @@ number 2
 green_tea
 EOF
 
+  cat >labelled_inputs.fri <<'EOF'
+from terminal import Print!
+sum = (.first = a, .second = b) -> a + b
+make = n -> x -> n + x
+use = (.value = n, .lookup = f) -> n |> f
+export main = () -> [
+    sum(.first = 5, .second = 4) |> Print!
+    use(.value = 3, .lookup = make(4)) |> Print!
+]
+EOF
+  run "$compiler" labelled_inputs
+  test -s labelled_inputs.wasm
+  run labelled_inputs.wasm '' >result
+  diff -u - result <<'EOF'
+9
+7
+EOF
   # The same narrowed field can be sent to a map or a function.
   run "$compiler" "$root/test/selfhost/subunion"
   test -s subunion.wasm
@@ -418,7 +435,7 @@ grep -Fq 'calls.keep: Int -> Int' calls.dot
 grep -Eq '^  (n[0-9]+) -> \1;$' calls.dot
 if grep -q 'unused' calls.dot; then exit 1; fi
 run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
-grep -Fq 'subunion.label: (Response, { Ok, Created } -> String) -> String' subunion.dot
+grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Ok, Created } -> String'
 grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
 cat >arm_calls.fri <<'EOF'
 Ticket!: () -> Int

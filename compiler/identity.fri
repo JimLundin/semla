@@ -115,6 +115,9 @@ show = term -> term {
         }
     }
 
+    definitions.Input_function(f) ->
+        "(fn {show_head(f.input)} {show(f.body)})"
+
     definitions.Function(f) ->
         "(fn {f.arity} {show(f.body)})"
 
@@ -167,6 +170,12 @@ show_head = head -> head {
     definitions.Any          -> "_"
     definitions.Bound        -> "$"
     definitions.Unit         -> "()"
+    definitions.Fields(all) -> {
+        fields = all.fold("", (text, _, field) ->
+            "{text} .{field.name} {show_head(field.input)}"
+        )
+        "({fields})"
+    }
     definitions.Is_amount(n) -> n
     definitions.Is_text(s)   -> quoted(s)
     definitions.Is(one) -> constructor(one.of, one.holds, show_head)

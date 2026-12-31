@@ -6,7 +6,7 @@ Response: (.code -> Code)
 names = (Ok = "ok", Created = "created")
 describe = { Ok -> "ok", Created -> "created" }
 
-label = (response, f) -> response |> {
+label = (.response = response, .lookup = f) -> response |> {
     Response(.code = { Ok, Created }) -> response.code |> f
     Response(.code = Missing) -> "missing"
 }
@@ -20,8 +20,8 @@ length = response -> response |> {
 
 show = code -> [
     response = Response(.code = code)
-    (response, names) |> label |> Print!
-    (response, describe) |> label |> Print!
+    label(.response = response, .lookup = names) |> Print!
+    label(.response = response, .lookup = describe) |> Print!
     response |> length |> Print!
 ]
 

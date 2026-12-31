@@ -1316,16 +1316,11 @@ no_key = p -> wrong(
 )?
 
 # What a function takes in its brackets.
-inputs = p ->
-    bracketed!(p, lexer.Close_round, () -> input!(p)?)?
+inputs = p -> if at_slot!(p, 1)
+    then (0 = pattern!(p)?)
+    else bracketed!(p, lexer.Close_round, () -> input!(p)?)?
 
 input = p -> {
-    if at_slot!(p, 0)
-        then wrong(
-            here!(p)
-            "a function takes values without keys"
-            "to take a product or a map apart, write `((.x = x, .y = y)) -> ..`"
-        )?
     if is_name!(p, 0) and is_at!(p, 1, lexer.Colon)
         then wrong(
             here!(p)
@@ -1636,9 +1631,11 @@ more_calls = (p, start, value) -> has_ended!(p) {
             reaches = answer_if_eaten!(p, lexer.Bang)
             if not is!(p, lexer.Open_round)
                 then unexpected!(p, "`(` after `!`")?
-            args = bracketed!(p, lexer.Close_round, () ->
-                argument!(p)?
-            )?
+            args = if at_part!(p, 1)
+                then (0 = parts!(p, here!(p))?)
+                else bracketed!(p, lexer.Close_round, () ->
+                    expression!(p)?
+                )?
             call = syntax.Call(
                 .f       = value
                 .reaches = reaches

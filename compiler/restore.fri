@@ -280,7 +280,15 @@ inside = (reader, depth, one) -> one.tag {
         }
     }
 
-    "fn" -> {
+    "fn" -> if one.value == "input"
+        then {
+            input = head!(reader, depth)?
+            syntax.Function(
+                .takes = (0 = input)
+                .body = expr!(reader, after_pattern(depth, input))?
+            )
+        }
+        else {
         count = one.value.to_int?
         syntax.Function(
             .takes = indices(count).change((at, _) ->
@@ -400,6 +408,10 @@ pattern = (reader, depth, one) -> syntax.Pattern(
         "any" -> syntax.Any
         "text" -> syntax.Is_text(one.value)
         "amount" -> syntax.Is_amount(one.value)
+        "fields" -> syntax.Map_is(
+            .slots = fields!(reader, depth, one.count)?
+            .others = syntax.None_left
+        )
         "unit" -> syntax.Map_is(.slots = (), .others = syntax.None_left)
         "make" -> syntax.Choice_is(
             .path = constructor!(reader, one)?
@@ -410,3 +422,33 @@ pattern = (reader, depth, one) -> syntax.Pattern(
         ... -> "unknown graph pattern"?
     }
 )
+
+
+after_pattern = (depth, input) -> input.takes {
+    syntax.Named_as -> depth + 1
+    syntax.Map_is(of) -> of.slots.fold(depth, (next, _, slot) ->
+        after_pattern(next, slot.takes)
+    )
+    syntax.Choice_is(of) -> of.holds {
+        Some(held) -> after_pattern(depth, held)
+        None -> depth
+    }
+    ... -> depth
+}
+
+fields = (reader, depth, count) -> indices(count).fold(
+    (.next = depth, .slots = ())
+    (before, at, _) -> {
+        field = header!(reader)?
+        if field.tag != "field" or field.count != 1
+            then "invalid product pattern field"?
+        input = head!(reader, before.next)?
+        (
+            .next = after_pattern(before.next, input)
+            .slots = before.slots.put(at, syntax.Slot(
+                .key = syntax.At_field(name(field.span, field.value))
+                .takes = input
+            ))
+        )
+    }
+)?.slots

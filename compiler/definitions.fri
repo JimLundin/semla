@@ -45,6 +45,7 @@ export Term: {
     Entries(Int -> Entry ?)
     Apply(Application)
     Make(.of -> Constructor, .holds -> Maybe(Term))
+    Input_function(.input -> Head, .body -> Term)
     Function(.arity -> Int, .body -> Term)
     Bind(.value -> Term, .body -> Term)
     Do(.value -> Term, .body -> Term)
@@ -85,10 +86,13 @@ export Head: {
     Any
     Bound
     Unit
+    Fields(Int -> Field_pattern ?)
     Is_amount(String)
     Is_text(String)
     Is(.of -> Constructor, .holds -> Maybe(Head))
 }
+
+export Field_pattern: (.name -> String, .input -> Head)
 
 # Only the import from source needs names. Number a target
 # when first mentioned, before following any of its edges.
@@ -303,7 +307,7 @@ target = (scope, meaning) -> meaning {
 }
 
 fixed_target = (scope, f) -> f {
-    { Local, Function, External } -> ()
+    { Local, Function, Input_function, External } -> ()
 
     Reference(at) -> {
         where = Load!(scope.index).order(at)?
@@ -318,7 +322,7 @@ fixed_target = (scope, f) -> f {
 # A pipe can forward a failure from an input. Erase the spelling
 # only when the input cannot fail and the callee is already known.
 simple = term -> term {
-    { Local, Amount, Text, Function } -> ()
+    { Local, Amount, Text, Function, Input_function } -> ()
     Entries(all) -> all.len == 0?
     Make(of) -> of.holds { None -> (), Some(value) -> simple(value)? }
     Calculate(op) -> op.sign {
@@ -411,13 +415,13 @@ term = (scope, e) -> e.it {
     }
 
     syntax.Function(f) -> {
-        inside = f.takes.fold(scope, (before, _, one) ->
-            bind(before, one)?
-        )?
-        Function(
-            .arity = f.takes.len
-            .body  = term!(inside, f.body)?
-        )
+        first = f.takes(0) or syntax.Pattern(.takes = syntax.Any, .span = e.span)
+        if f.takes.len == 1 and is_product(first)
+            then Input_function(
+                .input = head!(scope, first)?
+                .body = term!(bind_input(scope, first)?, f.body)?
+            )
+            else legacy_function!(scope, f)?
     }
 
     syntax.Block(steps) -> block!(scope, steps, 0)?
@@ -476,6 +480,30 @@ term = (scope, e) -> e.it {
     ... -> unsupported("this expression")?
 }
 
+legacy_function = (scope, f) -> {
+    inside = f.takes.fold(scope, (before, _, one) ->
+        bind(before, one)?
+    )?
+    Function(.arity = f.takes.len, .body = term!(inside, f.body)?)
+}
+
+is_product = pattern -> pattern.takes {
+    syntax.Map_is -> ()
+    ... -> ?
+}
+
+bind_input = (scope, pattern) -> pattern.takes {
+    syntax.Named_as -> bind(scope, pattern)?
+    syntax.Map_is(of) -> of.slots.fold(scope, (before, _, slot) ->
+        bind_input(before, slot.takes)?
+    )?
+    syntax.Choice_is(of) -> of.holds {
+        Some(held) -> bind_input(scope, held)?
+        None -> scope
+    }
+    ... -> scope
+}
+
 match = (scope, of) -> Match(
     .subject = term!(scope, of.ask)?
 
@@ -492,9 +520,12 @@ arm_term = (scope, arm) -> {
     heads = arm.choices.change((_, line) ->
         sole_pattern(line)?
     )?
-    patterns = heads.change!((_, pattern) ->
-        head!(scope, pattern)?
-    )?
+    patterns = heads.change!((_, pattern) -> {
+        resolved = head!(scope, pattern)?
+        if has_fields(resolved)
+            then unsupported("a product pattern in an arm")?
+        resolved
+    })?
     inside = heads.fold(scope, (before, _, pattern) ->
         binder(pattern) {
             bound -> if heads.len == 1
@@ -509,6 +540,12 @@ arm_term = (scope, arm) -> {
         .patterns = patterns
         .body     = term!(inside, arm.body)?
     )
+}
+
+has_fields = pattern -> pattern {
+    Fields -> ()
+    Is(of) -> of.holds { Some(held) -> has_fields(held)?, None -> ? }
+    ... -> ?
 }
 
 sole_pattern = line -> if line.len == 1
@@ -530,10 +567,19 @@ head = (scope, pattern) -> pattern.takes {
     syntax.Is_amount(n) -> Is_amount(n)
     syntax.Is_text(s)   -> Is_text(s)
 
-    syntax.Map_is(of) -> if of.slots.len == 0
-        and of.others == syntax.None_left
-        then Unit
-        else unsupported("a map pattern")?
+    syntax.Map_is(of) -> {
+        if of.others != syntax.None_left
+            then unsupported("an open product pattern")?
+        if of.slots.len == 0
+            then Unit
+            else Fields(of.slots.change!((_, slot) -> slot.key {
+                syntax.At_field(name) -> Field_pattern(
+                    .name = name.name
+                    .input = head!(scope, slot.takes)?
+                )
+                ... -> unsupported("a map pattern")?
+            })?)
+    }
 
     syntax.Choice_is(of) -> Is(
         .of = constructor!(scope, of.path)?

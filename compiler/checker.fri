@@ -844,7 +844,7 @@ given_parts = (here, env, parts) -> making.Partly(
         syntax.Field_is(of) -> making.Label_given(
             .names = of.names
             .value = of.value
-            .type  = data!(here, env, of.value)
+            .type  = sure!(here, env, of.value)
         )
 
         syntax.Key_is(of) -> making.Key_given(

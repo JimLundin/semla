@@ -33,28 +33,16 @@ In `example`, the request for a ticket reaches the handler while `register` runs
 
 ## One input in the current compiler
 
-The [syntax example](../test/selfhost/syntax.fri) defines `sum = (first, second) -> first + second` and calls it with `(2 + 3, 4) |> sum`. We can already express the same calculation with one product and one arm.
+A labelled product can be written directly in a function head or call.
 
 ```text
-sum = { (.first = a, .second = b) -> a + b }
-(.first = 2 + 3, .second = 4) |> sum
+sum = (.first = a, .second = b) -> a + b
+sum(.first = 5, .second = 4)
 ```
 
-Both give `9`. The parser still requires extra parentheses for a product directly in a function head or call, as in `sum = ((.first = a, .second = b)) -> a + b` and `sum((.first = 5, .second = 4))`. It also treats `f()` as a call with zero arguments. For now, use `f(())` to pass the empty product to a binding such as `x -> x`.
+The [subunion example](../test/selfhost/subunion.fri) passes either a map or a function in the same labelled field. A labelled field can also hold a closure with captured bindings.
 
-The [subunion example](../test/selfhost/subunion.fri) shows a second constraint. Its `label` function takes a response and a lookup. Putting both into `(.response = response, .lookup = names)` works for the map. Substituting the function `describe` for `names` hits the [checker's restriction on storing functions](calls.fri). Removing positional arguments while preserving this example's interface requires products that can carry functions.
-
-The example also works today with explicit factoring. This lets a caller choose a lookup once and reuse it for many responses.
-
-```text
-label = f -> response -> response |> {
-    Response(.code = { Ok, Created }) -> response.code |> f
-    Response(.code = Missing) -> "missing"
-}
-
-by_name = label(names)
-by_function = label(describe)
-```
+Positional function heads and calls still work. The compiler still distinguishes a call with empty parentheses from a call that supplies the empty product. These are remaining steps toward [one input per function](core.md#one-input-per-function).
 
 ## Construction, binding and narrowing
 

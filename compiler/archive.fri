@@ -112,6 +112,12 @@ term = body -> body {
         }
     }
 
+    definitions.Input_function(f) -> {
+        node!("fn", "input", 2)
+        pattern!(f.input)
+        term!(f.body)
+    }
+
     definitions.Function(f) -> {
         node!("fn", f.arity, 1)
         term!(f.body)
@@ -159,6 +165,13 @@ pattern = head -> head {
     definitions.Any          -> node!("any", "", 0)
     definitions.Bound        -> node!("bound", "", 0)
     definitions.Unit         -> node!("unit", "", 0)
+    definitions.Fields(all) -> {
+        node!("fields", "", all.len)
+        all.each!((_, field) -> {
+            node!("field", field.name, 1)
+            pattern!(field.input)
+        })
+    }
     definitions.Is_amount(n) -> node!("amount", n, 0)
     definitions.Is_text(s)   -> node!("text", s, 0)
     definitions.Is(one) -> constructor!(one.of, one.holds, pattern)
