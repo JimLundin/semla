@@ -1,4 +1,4 @@
-; The page where Rostfri can be tried, in wasm. Only `dune build @web` makes it, since it needs more than the rest:
+; The page where Semla can be tried, in wasm. Only `dune build @web` makes it, since it needs more than the rest:
 ; wasm_of_ocaml, Binaryen and zarith_stubs_js.
 
 (executable
@@ -11,23 +11,23 @@
   examples.json
   (run
    ./pack.exe
-   %{dep:../test/programs/kiosk.fri}
-   %{dep:../test/programs/words.fri}
-   %{dep:../test/document/channels.fri}
-   %{dep:../test/programs/cafe.fri}
-   %{dep:../test/programs/priced.fri}
-   %{dep:../test/programs/calc.fri}
-   %{dep:../test/programs/adventure.fri}
-   %{dep:../test/programs/crosses.fri}
-   %{dep:../test/programs/solve.fri}
-   %{dep:../test/document/mixed.fri}
-   %{dep:../test/document/kingdom.fri})))
+   %{dep:../test/programs/kiosk.semla}
+   %{dep:../test/programs/words.semla}
+   %{dep:../test/document/channels.semla}
+   %{dep:../test/programs/cafe.semla}
+   %{dep:../test/programs/priced.semla}
+   %{dep:../test/programs/calc.semla}
+   %{dep:../test/programs/adventure.semla}
+   %{dep:../test/programs/crosses.semla}
+   %{dep:../test/programs/solve.semla}
+   %{dep:../test/document/mixed.semla}
+   %{dep:../test/document/kingdom.semla})))
 
 (executable
  (name web)
  (modules web)
  (modes byte)
- (libraries rostfri strict js_of_ocaml zarith_stubs_js))
+ (libraries semla strict js_of_ocaml zarith_stubs_js))
 
 ; Effects as stack switching in wasm, for the browsers that have it.
 

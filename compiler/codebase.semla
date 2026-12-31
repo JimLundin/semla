@@ -59,7 +59,7 @@ go = () -> (Line!()?) |> {
             .folder  = ""
             .name    = "graph"
         )?
-        Print!("rostfri-check-4")
+        Print!("semla-check-4")
         found = summaries!(all)?
         contract_wire.send!(found)
         owners = inferred.owners(all)

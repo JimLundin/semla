@@ -1,4 +1,4 @@
-# The lexer of Rostfri, in Rostfri. It prints how many tokens
+# The lexer of Semla, in Semla. It prints how many tokens
 # and comments a file has, and a sum to compare them by.
 from file import Read!
 from terminal import Print!

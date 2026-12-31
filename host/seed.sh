@@ -18,7 +18,8 @@ cd "$(dirname "$0")/.."
 root=$PWD
 first=f5344b8b421e38c10885330f015ea94256a5578f
 # b4d8cf7 passes one input everywhere, and reads both the older sources and those of today.
-steps="b4d8cf7afd28dcb56d0e53d8358a40aa67afb2fd"
+# b1e4ac6 reads files that end in .semla. The sources of all these revisions end in .fri, the ending from before.
+steps="b4d8cf7afd28dcb56d0e53d8358a40aa67afb2fd b1e4ac696faf2d5157f157b2f21b98255193662a"
 
 work=$(mktemp -d "$(dirname "$seed")/.seed.XXXXXX")
 trap 'rm -rf "$work"' EXIT

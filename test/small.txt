@@ -471,13 +471,13 @@ export main = () -> [
     Print!(show.write(nut))
     Print!(nut.text)
 ]
-=== show.fri
+=== show.semla
 import stock
 export Word: (...String, .text = "'{this}'")
 export Amount: (...Number, .text = "{this}")
 export Thing: (...stock.Item, .text = "{.count} {.name}")
 export write = thing -> "<{thing.text}>"
-=== stock.fri
+=== stock.semla
 export Item: (.name -> String, .count -> Int)
 >>>
 <.>

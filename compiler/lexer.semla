@@ -523,7 +523,7 @@ short_mark = one -> one |> {
 meaningless = (.source = source, .sign = sign, .at = at) ->
     Problem(
         .span = source.span(.start = at, .stop = at + 1)
-        .says = "`{sign}` means nothing in Rostfri"
+        .says = "`{sign}` means nothing in Semla"
 
         .help = sign |> {
             ";" -> "start a new line instead"

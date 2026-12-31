@@ -1,14 +1,14 @@
-open! Rostfri
+open! Semla
 
 let usage =
-  {|How to use rostfri:
-    rostfri run FILE                run a program
-    rostfri test FILES              run the functions whose name starts with `test_`
-    rostfri check FILES             say what is wrong, without running anything
-    rostfri types FILES             show a file with all types that were worked out
-    rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
-    rostfri tree FILES              show how a file is read
-    rostfri wasm FILE               make a wasm file of a program, next to it, and say what is in it|}
+  {|How to use semla:
+    semla run FILE                run a program
+    semla test FILES              run the functions whose name starts with `test_`
+    semla check FILES             say what is wrong, without running anything
+    semla types FILES             show a file with all types that were worked out
+    semla format [--check] FILES  put files in the standard layout, or only name those that aren't
+    semla tree FILES              show how a file is read
+    semla wasm FILE               make a wasm file of a program, next to it, and say what is in it|}
 
 (** What is wrong, in these files. *)
 exception Mistakes of Source.t array * Diagnostic.t list

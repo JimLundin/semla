@@ -12,7 +12,7 @@ from terminal import Print!
 import types
 
 export send = summaries -> [
-    Print!("rostfri-contracts-1")
+    Print!("semla-contracts-1")
     Print!(summaries.len)
     summaries.each!((.key = at, .value = summary) -> [
         contract = summary.contract

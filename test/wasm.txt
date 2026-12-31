@@ -1,137 +1,137 @@
---- wasm/big.fri
+--- wasm/big.semla
 5284 bytes, garbage collection, tail calls, texts
 
---- wasm/bytes.fri
+--- wasm/bytes.semla
 5155 bytes, garbage collection, tail calls, exceptions, texts
 
---- wasm/compared.fri
+--- wasm/compared.semla
 4631 bytes, garbage collection, tail calls, exceptions, texts
 
---- wasm/count.fri
+--- wasm/count.semla
 688 bytes, garbage collection, tail calls, texts
 
---- wasm/effects.fri
+--- wasm/effects.semla
 915 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
---- wasm/failures.fri
+--- wasm/failures.semla
 1471 bytes, garbage collection, tail calls, exceptions, texts
 
---- wasm/fib.fri
+--- wasm/fib.semla
 139 bytes
 
---- wasm/files.fri
+--- wasm/files.semla
 171 bytes, tail calls, exceptions, texts
 
---- wasm/functions.fri
+--- wasm/functions.semla
 856 bytes, garbage collection, tail calls, texts
 
---- wasm/hello.fri
+--- wasm/hello.semla
 74 bytes, texts
 
---- wasm/lexer.fri
+--- wasm/lexer.semla
 9492 bytes, garbage collection, tail calls, exceptions, texts
 
---- wasm/many.fri
+--- wasm/many.semla
 4165 bytes, garbage collection, tail calls, texts
 
---- wasm/maps.fri
+--- wasm/maps.semla
 7868 bytes, garbage collection, tail calls, exceptions, texts
 
---- wasm/mixed.fri
+--- wasm/mixed.semla
 2497 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
---- wasm/remainder.fri
+--- wasm/remainder.semla
 4358 bytes, garbage collection, tail calls, texts
 
---- wasm/shapes.fri
+--- wasm/shapes.semla
 1627 bytes, garbage collection, tail calls, texts
 
---- wasm/signs.fri
+--- wasm/signs.semla
 3526 bytes, garbage collection, tail calls, texts
 
---- wasm/units.fri
+--- wasm/units.semla
 error: this file has no `main`
- --> wasm/units.fri:1:1
+ --> wasm/units.semla:1:1
   |
 1 | export double = n -> n * 2
   | ^
   = help: a program starts with `export main = () -> [ .. ]`
 
---- wasm/writer.fri
+--- wasm/writer.semla
 5969 bytes, garbage collection, tail calls, texts
 
---- programs/points.fri
+--- programs/points.semla
 454 bytes, garbage collection, tail calls, texts
 
---- programs/cafe.fri
+--- programs/cafe.semla
 error: a number that isn't whole can't become wasm yet
-  --> programs/cafe.fri:17:22
+  --> programs/cafe.semla:17:22
    |
 17 |             Large -> 27.5
    |                      ^^^^
 
---- programs/priced.fri
+--- programs/priced.semla
 error: this file has no `main`
- --> programs/priced.fri:1:1
+ --> programs/priced.semla:1:1
   |
 1 | # Anything that can be sold.
   | ^
   = help: a program starts with `export main = () -> [ .. ]`
 
---- programs/patterns.fri
+--- programs/patterns.semla
 error: `:?` can't become wasm yet
-  --> programs/patterns.fri:42:11
+  --> programs/patterns.semla:42:11
    |
 42 |         "{why:?}"
    |           ^^^
 
---- programs/tasks.fri
+--- programs/tasks.semla
 5439 bytes, garbage collection, tail calls, exceptions, texts
 
---- programs/words.fri
+--- programs/words.semla
 4626 bytes, garbage collection, tail calls, exceptions, texts
 
---- document/any_loud.fri
+--- document/any_loud.semla
 238 bytes, garbage collection, texts
 
---- document/any_nested.fri
+--- document/any_nested.semla
 1139 bytes, garbage collection, tail calls, texts
 
---- document/any_pick.fri
+--- document/any_pick.semla
 607 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
---- document/cell.fri
+--- document/cell.semla
 395 bytes, garbage collection, tail calls, texts
 
---- document/close.fri
+--- document/close.semla
 699 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
---- document/load.fri
+--- document/load.semla
 849 bytes, garbage collection, tail calls, exceptions, texts
 
---- document/loud.fri
+--- document/loud.semla
 282 bytes, garbage collection, tail calls, texts
 
---- document/mix.fri
+--- document/mix.semla
 error: a label that several types fill in can't become wasm yet
-  --> document/mix.fri:22:46
+  --> document/mix.semla:22:46
    |
 22 |     some = all.change((.value = x, ...) -> x.less(1))
    |                                              ^^^^
 
---- document/mixed.fri
+--- document/mixed.semla
 error: labels and keys in one value can't become wasm yet
-  --> document/mixed.fri:15:11
+  --> document/mixed.semla:15:11
    |
 15 |     tea = cafe("tea") or 0 + 1
    |           ^^^^
 
---- document/ranked.fri
+--- document/ranked.semla
 450 bytes, garbage collection, tail calls, exceptions, texts
 
---- document/remember.fri
+--- document/remember.semla
 577 bytes, garbage collection, tail calls, exceptions, stack switching, texts
 
---- document/tree.fri
+--- document/tree.semla
 1166 bytes, garbage collection, tail calls, exceptions, texts
 

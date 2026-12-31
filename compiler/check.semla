@@ -1,4 +1,4 @@
-# Says what is wrong in the program that starts in `NAME.fri`.
+# Says what is wrong in the program that starts in `NAME.semla`.
 # The name comes as a line of input.
 from checked import check
 from input import Line!

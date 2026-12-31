@@ -1,6 +1,6 @@
 (* Makes wasm of every program, and shows how large it is and what it needs, or why it can't be made. *)
 
-open Rostfri
+open Semla
 
 let read path =
   match In_channel.with_open_bin path In_channel.input_all with

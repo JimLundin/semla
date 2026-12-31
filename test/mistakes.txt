@@ -549,7 +549,7 @@ main = () -> [
 >>>
 13: `.price` has to be `Number`, but this is `String`
 18: `total` doesn't work with `String -> Cup ?`: `Cup` has no label `price`
-   priced.fri:6: it goes wrong here
+   priced.semla:6: it goes wrong here
 
 --- a label that misses a choice
 import half
@@ -566,7 +566,7 @@ main = () -> [
     all = half.cost(Large)
     Print!("{tea} {all}")
 ]
-=== half.fri
+=== half.semla
 export cost = x -> x.price
 >>>
 8: no arm takes `Large`
@@ -610,7 +610,7 @@ main = () -> [
     Print!("{item.name} {item.secret}")
     Print!("{item.hidden} {item.open}")
 ]
-=== shop.fri
+=== shop.semla
 export Item: (
     .name -> String, private .secret -> Int
 
@@ -872,15 +872,15 @@ import list
 import file
 main = () -> Print!("1")
 >>>
-1: list.fri can't be read: no such file
+1: list.semla can't be read: no such file
 
 --- the same name imported twice
 from one import cost
 from two import cost
 main = () -> Print!("{cost}")
-=== one.fri
+=== one.semla
 export cost = 1
-=== two.fri
+=== two.semla
 export cost = 2
 >>>
 2: `cost` is imported twice, from `one` and `two`
@@ -889,7 +889,7 @@ export cost = 2
 from one import price
 from one import hidden
 main = () -> Print!("{price}")
-=== one.fri
+=== one.semla
 export cost = 1
 hidden = 2
 >>>
@@ -1179,7 +1179,7 @@ f = true
 --- old: a semicolon
 f = x -> { y = 2; y }
 >>>
-1: `;` means nothing in Rostfri
+1: `;` means nothing in Semla
 
 --- a type without brackets that holds a choice
 Size: Small
@@ -1246,7 +1246,7 @@ f = 1 ; 2
 g = 'a'
 h = "never closed
 >>>
-1: `;` means nothing in Rostfri
+1: `;` means nothing in Semla
 
 --- numbers that are no numbers
 f = 1.

@@ -7,7 +7,7 @@
     Every function is also worked out by itself, with unknown types for what it takes. What it does with them says
     what it asks for: “anything that has a [price]”.
 
-    The rules are in the document “Rostfri, how types are worked out”. *)
+    The rules are in the document “Semla, how types are worked out”. *)
 
 (** The expression that gives the value of a body. *)
 val last_of : Syntax.expr -> Syntax.expr

@@ -1,4 +1,4 @@
-// Runs a program that `rostfri wasm` made:
+// Runs a program that `semla wasm` made:
 //
 //     node --wasm-wasmfx --wasm-stringref host/run.mjs FILE.wasm
 //

@@ -1,13 +1,13 @@
 (executables
  (names cases formatting running types changes requests interfaces compiling)
- (libraries rostfri strict unix))
+ (libraries semla strict unix))
 
 ; Small programs with what comes out under them. After a change on purpose, `dune promote` writes the files again.
 
 (rule
  (deps
   mistakes.txt
-  (glob_files programs/*.fri))
+  (glob_files programs/*.semla))
  (action
   (with-stdout-to
    mistakes.out
@@ -61,10 +61,10 @@
 (rule
  (alias runtest)
  (deps
-  (glob_files programs/*.fri)
-  (glob_files document/*.fri)
-  (glob_files ../lib/library/*.fri)
-  ../lib/in_wasm/map.fri)
+  (glob_files programs/*.semla)
+  (glob_files document/*.semla)
+  (glob_files ../lib/library/*.semla)
+  ../lib/in_wasm/map.semla)
  (action
   (run ./formatting.exe %{deps})))
 
@@ -72,8 +72,8 @@
 
 (rule
  (deps
-  (glob_files programs/*.fri)
-  (glob_files document/*.fri))
+  (glob_files programs/*.semla)
+  (glob_files document/*.semla))
  (action
   (with-stdout-to
    output.out
@@ -88,13 +88,13 @@
 
 (rule
  (deps
-  unknown.fri
-  programs/patterns.fri
-  programs/order.fri
-  programs/reasons.fri
-  programs/loops.fri
-  programs/funcs.fri
-  programs/kiosk.fri)
+  unknown.semla
+  programs/patterns.semla
+  programs/order.semla
+  programs/reasons.semla
+  programs/loops.semla
+  programs/funcs.semla
+  programs/kiosk.semla)
  (action
   (with-stdout-to
    types.out
@@ -109,25 +109,25 @@
 
 (rule
  (deps
-  (glob_files wasm/*.fri)
-  programs/points.fri
-  programs/cafe.fri
-  programs/priced.fri
-  programs/patterns.fri
-  programs/tasks.fri
-  programs/words.fri
-  document/any_loud.fri
-  document/any_nested.fri
-  document/any_pick.fri
-  document/cell.fri
-  document/close.fri
-  document/load.fri
-  document/loud.fri
-  document/mix.fri
-  document/mixed.fri
-  document/ranked.fri
-  document/remember.fri
-  document/tree.fri)
+  (glob_files wasm/*.semla)
+  programs/points.semla
+  programs/cafe.semla
+  programs/priced.semla
+  programs/patterns.semla
+  programs/tasks.semla
+  programs/words.semla
+  document/any_loud.semla
+  document/any_nested.semla
+  document/any_pick.semla
+  document/cell.semla
+  document/close.semla
+  document/load.semla
+  document/loud.semla
+  document/mix.semla
+  document/mixed.semla
+  document/ranked.semla
+  document/remember.semla
+  document/tree.semla)
  (action
   (with-stdout-to
    wasm.out

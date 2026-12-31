@@ -1,35 +1,35 @@
-# Bootstrapping Rostfri
+# Bootstrapping Semla
 
 The normal build runs in Node 27. CI uses `27.0.0-alpha.0.5.0`. This version provides the Wasm stack switching and stringref flags used by the compiler. Set `NODE` if the executable is named something other than `node`. Run these commands from the project root.
 
 ```sh
-host/itself.sh _build/bootstrap /path/to/rostfri.wasm
+host/itself.sh _build/bootstrap /path/to/semla.wasm
 host/checking.sh _build/bootstrap
-host/programs.sh _build/bootstrap/rostfri.wasm
+host/programs.sh _build/bootstrap/semla.wasm
 ```
 
-Run `host/itself.sh _build/bootstrap` again to use the compiler in that directory as its own seed. An explicit seed takes precedence. The seed builds the compiler, which then builds itself. Both new compilers must produce a program that prints `6765` for `fib(20)` and refuse a type error without writing Wasm. The first of the two becomes `_build/bootstrap/rostfri.wasm` after both pass. A failed rebuild leaves the previous compiler in place.
+Run `host/itself.sh _build/bootstrap` again to use the compiler in that directory as its own seed. An explicit seed takes precedence. The seed builds the compiler, which then builds itself. Both new compilers must produce a program that prints `6765` for `fib(20)` and refuse a type error without writing Wasm. The first of the two becomes `_build/bootstrap/semla.wasm` after both pass. A failed rebuild leaves the previous compiler in place.
 
 `host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
 
 ## Recover a seed
 
-A clean checkout can recover a seed from pinned Git revisions. `host/seed.sh` builds the OCaml compiler of the first revision, which compiles the Rostfri sources of that revision. The compiler this gives then builds the compiler of the next revision in the list `steps`, and so on. The last one reads the sources of today. The script fetches a commit if it is missing in a shallow clone, and needs Node 27 as well as OCaml.
+A clean checkout can recover a seed from pinned Git revisions. `host/seed.sh` builds the OCaml compiler of the first revision, which compiles the Semla sources of that revision. The compiler this gives then builds the compiler of the next revision in the list `steps`, and so on. The last one reads the sources of today. The script fetches a commit if it is missing in a shallow clone, and needs Node 27 as well as OCaml.
 
 ```sh
-opam switch create rostfri-recovery 5.5.2
-opam install --switch=rostfri-recovery dune.3.24.2 zarith.1.14
-opam exec --switch=rostfri-recovery -- host/seed.sh _build/seed/rostfri.wasm
-host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
+opam switch create semla-recovery 5.5.2
+opam install --switch=semla-recovery dune.3.24.2 zarith.1.14
+opam exec --switch=semla-recovery -- host/seed.sh _build/seed/semla.wasm
+host/itself.sh _build/bootstrap _build/seed/semla.wasm
 ```
 
 If the output directory is empty and no seed was supplied, `host/itself.sh` uses the same recovery script. Run it in the opam switch in that case. CI caches the recovered seed and installs the recovery tools on a cache miss.
 
-Before the compiler's source adopts new syntax, commit a revision that the last compiler in the list can build and that accepts the new syntax. Add that revision to `steps`. Remove the old syntax in a later commit. A fresh checkout can then still reach the current compiler. Commit `b4d8cf7` is such a step: it passes one input everywhere and reads both the older sources and those of today.
+Before the compiler's source adopts new syntax, commit a revision that the last compiler in the list can build and that accepts the new syntax. Add that revision to `steps`. Remove the old syntax in a later commit. A fresh checkout can then still reach the current compiler. Commit `b4d8cf7` is such a step: it passes one input everywhere and reads both the older sources and those of today. Commit `b1e4ac6` is the next one: its own sources still end in `.fri`, the ending from when the language was called Rostfri, and it reads files that end in `.semla`.
 
 ## Inspect source
 
-The compiler can build token and tree inspection tools. They print their view of a file named `source.txt` in the current directory. To inspect `test/wasm/fib.fri` in a scratch directory under the build output, run these commands from the project root.
+The compiler can build token and tree inspection tools. They print their view of a file named `source.txt` in the current directory. To inspect `test/wasm/fib.semla` in a scratch directory under the build output, run these commands from the project root.
 
 ```sh
 root=$PWD
@@ -37,12 +37,12 @@ work=$(mktemp -d "$root/_build/bootstrap/inspect.XXXXXX")
 (
     cd "$work"
     ln -s "$root/compiler/library" library
-    cp "$root/test/wasm/fib.fri" source.txt
+    cp "$root/test/wasm/fib.semla" source.txt
     run() {
         "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
     }
     for tool in tokens tree; do
-        printf '%s\n' "$root/compiler/$tool" | run "$root/_build/bootstrap/rostfri.wasm"
+        printf '%s\n' "$root/compiler/$tool" | run "$root/_build/bootstrap/semla.wasm"
         run "$tool.wasm"
     done
 )

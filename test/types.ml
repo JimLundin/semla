@@ -1,6 +1,6 @@
 (* Shows programs with all types that were worked out. *)
 
-open Rostfri
+open Semla
 
 let read path =
   match In_channel.with_open_bin path In_channel.input_all with

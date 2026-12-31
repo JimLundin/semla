@@ -168,8 +168,8 @@ path_of = (
     .folder = folder
     .name   = name
 ) -> if name.contains("library/")
-    then "{name}.fri"
-    else "{folder}{name}.fri"
+    then "{name}.semla"
+    else "{folder}{name}.semla"
 
 new_file = (
     .folder = folder

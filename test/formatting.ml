@@ -1,7 +1,7 @@
 (* Every program is in the standard layout. When its spaces, line breaks and comments are changed at random, the
    formatter keeps what it means, and what it writes stays the same when it is formatted again. *)
 
-open! Rostfri
+open! Semla
 
 let failures = ref 0
 

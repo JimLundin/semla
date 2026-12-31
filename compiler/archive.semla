@@ -7,7 +7,7 @@ from source import None, Some, Yes
 from terminal import Print!
 
 export send = graph -> [
-    Print!("rostfri-graph-3")
+    Print!("semla-graph-3")
     Print!(graph.len)
     graph.each!((.value = body, ...) -> body |> {
         definitions.Value(value) -> term!(value)

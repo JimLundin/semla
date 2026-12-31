@@ -1,56 +1,56 @@
 (library
- (name rostfri)
+ (name semla)
  (libraries strict zarith))
 
-; The part of the language that is written in Rostfri itself goes into the program.
+; The part of the language that is written in Semla itself goes into the program.
 
 (rule
  (targets library.ml)
  (deps
-  (glob_files library/*.fri)
-  in_wasm/map.fri)
+  (glob_files library/*.semla)
+  in_wasm/map.semla)
  (action
   (with-stdout-to
    library.ml
    (progn
     (echo "let files = [\n")
     (progn
-     (echo "(\"map\", {fri|")
-     (cat library/map.fri)
-     (echo "|fri});\n"))
+     (echo "(\"map\", {semla|")
+     (cat library/map.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"text\", {fri|")
-     (cat library/text.fri)
-     (echo "|fri});\n"))
+     (echo "(\"text\", {semla|")
+     (cat library/text.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"number\", {fri|")
-     (cat library/number.fri)
-     (echo "|fri});\n"))
+     (echo "(\"number\", {semla|")
+     (cat library/number.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"terminal\", {fri|")
-     (cat library/terminal.fri)
-     (echo "|fri});\n"))
+     (echo "(\"terminal\", {semla|")
+     (cat library/terminal.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"input\", {fri|")
-     (cat library/input.fri)
-     (echo "|fri});\n"))
+     (echo "(\"input\", {semla|")
+     (cat library/input.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"file\", {fri|")
-     (cat library/file.fri)
-     (echo "|fri});\n"))
+     (echo "(\"file\", {semla|")
+     (cat library/file.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"memory\", {fri|")
-     (cat library/memory.fri)
-     (echo "|fri});\n"))
+     (echo "(\"memory\", {semla|")
+     (cat library/memory.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"net\", {fri|")
-     (cat library/net.fri)
-     (echo "|fri});\n"))
+     (echo "(\"net\", {semla|")
+     (cat library/net.semla)
+     (echo "|semla});\n"))
     (progn
-     (echo "(\"server\", {fri|")
-     (cat library/server.fri)
-     (echo "|fri}) ]\n"))
+     (echo "(\"server\", {semla|")
+     (cat library/server.semla)
+     (echo "|semla}) ]\n"))
     (progn
-     (echo "let map_in_wasm = {fri|")
-     (cat in_wasm/map.fri)
-     (echo "|fri}\n"))))))
+     (echo "let map_in_wasm = {semla|")
+     (cat in_wasm/map.semla)
+     (echo "|semla}\n"))))))

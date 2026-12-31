@@ -1,4 +1,4 @@
-# Whole numbers without a limit, in Rostfri: groups of nine
+# Whole numbers without a limit, in Semla: groups of nine
 # digits, the lowest first.
 from terminal import Print!
 

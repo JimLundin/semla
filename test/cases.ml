@@ -1,7 +1,7 @@
 (* Goes through a file with small programs, and prints it as it should be: under each program what comes out now.
    That is the mistakes in it, how it is formatted, how it is read, which colors it has, or what it prints. *)
 
-open! Rostfri
+open! Semla
 
 let split_at line lines =
   let rec go before = function
@@ -21,7 +21,7 @@ let rec without_end = function "" :: rest -> without_end rest | lines -> lines
 let trim lines = List.rev (without_end (List.rev lines))
 let is_there path = Sys.file_exists path && not (Sys.is_directory path)
 
-(* More files stand below the first one, each after a line such as [=== stock.fri]. *)
+(* More files stand below the first one, each after a line such as [=== stock.semla]. *)
 let files lines =
   let starts_file = String.starts_with ~prefix:"=== " in
   let rec go name lines =
@@ -32,7 +32,7 @@ let files lines =
     let text = String.concat "\n" (if prints then this @ [ "from terminal import Print!" ] else this) ^ "\n" in
     (name, text) :: (match rest with next :: rest -> go (String.sub next 4 (String.length next - 4)) rest | [] -> [])
   in
-  go "main.fri" lines
+  go "main.semla" lines
 
 let read files path =
   let program = Filename.concat "programs" path in
@@ -42,13 +42,13 @@ let read files path =
   | None -> Error "no such file"
 
 let checked lines =
-  match Program.read ~read:(read (files lines)) "main.fri" with
+  match Program.read ~read:(read (files lines)) "main.semla" with
   | sources, Error errors -> (sources, Error errors)
   | sources, Ok program -> (
       let checker, roots = Checker.everything program in
       match Report.all checker roots with [] -> (sources, Ok program) | errors -> (sources, Error errors))
 
-let say sources = List.concat_map (Diagnostic.in_lines ~file:"main.fri" sources)
+let say sources = List.concat_map (Diagnostic.in_lines ~file:"main.semla" sources)
 let mistakes lines = match checked lines with _, Ok _ -> [] | sources, Error errors -> say sources errors
 
 (* What it prints, also up to a mistake that only shows when it runs. *)
@@ -80,7 +80,7 @@ let colored lines =
   String.concat "" (List.rev pieces) ^ String.sub text at (String.length text - at) |> String.split_on_char '\n'
 
 let in_lines text errors =
-  List.concat_map (Diagnostic.in_lines ~file:"main.fri" [| { Source.name = "main.fri"; text } |]) errors
+  List.concat_map (Diagnostic.in_lines ~file:"main.semla" [| { Source.name = "main.semla"; text } |]) errors
 
 let formatted lines =
   let text = String.concat "\n" lines ^ "\n" in

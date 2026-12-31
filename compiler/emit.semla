@@ -1207,7 +1207,7 @@ asked = (
         ... ->
             refused(.span = e.span, .says = "this effect")
 
-        # What `library/runtime.fri` asks is written by hand. It
+        # What `library/runtime.semla` asks is written by hand. It
         # gets the parts in the order that they are written.
         ? -> pieces.two(
             .a = sent_apart(

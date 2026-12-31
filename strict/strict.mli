@@ -1,7 +1,7 @@
 (** The standard library without the functions that can stop the program, or that easily do something else than it
     seems. All code is built with [-open Strict], so using one of them is an error.
 
-    Where a value is always there, {!Rostfri.Must} takes it and says why. Where one of these is right after all, put
+    Where a value is always there, {!Semla.Must} takes it and says why. Where one of these is right after all, put
     [[@alert "-banned"]] on that expression, with the reason in a comment. *)
 
 module List : sig

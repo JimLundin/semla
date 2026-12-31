@@ -9,10 +9,10 @@ import { inference } from "./incremental.mjs";
 import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
-const format = "rostfri-graph-3";
+const format = "semla-graph-3";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
-const contractFormat = "rostfri-contracts-1";
+const contractFormat = "semla-contracts-1";
 const unorderedDerived = new Set(["union", "effects", "requires", "contract_bindings", "product_shapes"]);
 
 function number(value) {
@@ -22,7 +22,7 @@ function number(value) {
 }
 
 const identity = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
-const expressionId = ({ kind, value, operands }) => identity(["rostfri-expression-1", kind, value, operands]);
+const expressionId = ({ kind, value, operands }) => identity(["semla-expression-1", kind, value, operands]);
 
 function stream(data, unordered = new Set()) {
   const expressions = new Map();
@@ -75,7 +75,7 @@ function decode(data) {
 
 function definitionId(members, root) {
   const order = [root], slots = new Map([[root, 0]]);
-  const closure = ["rostfri-definition-1"];
+  const closure = ["semla-definition-1"];
   for (const slot of order) {
     const { body, targets } = members[slot];
     const references = targets.map(target => {
@@ -220,7 +220,7 @@ function checkSchema(db, importing = false) {
   const version = db.prepare("PRAGMA user_version").get().user_version;
   if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
     db.exec(schema);
-  } else if (app !== 0x524F5354) throw Error("not a Rostfri codebase");
+  } else if (app !== 0x53454D4C) throw Error("not a Semla codebase");
   else if (version !== 4 && version !== 5) throw Error("unsupported codebase version, reimport into a fresh database");
 }
 
@@ -254,7 +254,7 @@ function targetKeys(members) {
   const keys = members.map(({ definition, position }) => {
     const ordinal = counts.get(definition) ?? 0;
     counts.set(definition, ordinal + 1);
-    return at => identity(["rostfri-target-1", definition, ordinal, at - position]);
+    return at => identity(["semla-target-1", definition, ordinal, at - position]);
   });
   return (member, at) => keys[member](at);
 }
@@ -426,7 +426,7 @@ function compiler(tool) {
   const directory = new URL("../compiler/library/", import.meta.url);
   const library = new Map();
   for (const name of readdirSync(directory).sort()) {
-    if (name.endsWith(".fri")) library.set("library/" + name, readFileSync(new URL(name, directory), "utf8"));
+    if (name.endsWith(".semla")) library.set("library/" + name, readFileSync(new URL(name, directory), "utf8"));
   }
   const version = identity([createHash("sha256").update(bytes).digest("hex"), [...library]]);
   return { bytes, library, version };
@@ -456,7 +456,7 @@ async function invoke({ bytes, library }, input) {
     return decode(values);
   }
   if (input[0] === "show") {
-    if (values.length !== 1 || !values[0].startsWith("rostfri-terms-v3\n") || cursor !== input.length) {
+    if (values.length !== 1 || !values[0].startsWith("semla-terms-v3\n") || cursor !== input.length) {
       throw Error(values.join("\n") || "could not read definition");
     }
     return values[0];
@@ -467,13 +467,13 @@ async function invoke({ bytes, library }, input) {
     }
     return values;
   }
-  if (!wasm || values[0] !== "rostfri-check-4" || cursor !== input.length) {
+  if (!wasm || values[0] !== "semla-check-4" || cursor !== input.length) {
     throw Error(values.join("\n") || "build failed");
   }
   return { wasm, values };
 }
 
-const usage = `usage: codebase DB import NAME SOURCE.fri [DEFINITION]
+const usage = `usage: codebase DB import NAME SOURCE.semla [DEFINITION]
        codebase DB rename NAME NEW_NAME
        codebase DB list [REVISION]
        codebase DB show NAME [REVISION]
@@ -492,9 +492,9 @@ async function main([file, command, ...args]) {
   ]);
   if (!file || !arities.get(command)?.includes(args.length) || args.some(x => !x)) throw Error(usage);
   const [name, path, arg] = args;
-  const tool = process.env.ROSTFRI_CODEBASE ?? new URL("../_build/bootstrap/codebase.wasm", import.meta.url);
+  const tool = process.env.SEMLA_CODEBASE ?? new URL("../_build/bootstrap/codebase.wasm", import.meta.url);
   const data = command === "import"
-    ? await invoke(compiler(tool), ["import", resolve(path).replace(/\.fri$/, ""), arg ?? "main"])
+    ? await invoke(compiler(tool), ["import", resolve(path).replace(/\.semla$/, ""), arg ?? "main"])
     : null;
   const readOnly = ["calls", "contracts", "list", "show"].includes(command);
   if (!data && !readOnly) accessSync(file);

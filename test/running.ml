@@ -1,6 +1,6 @@
 (* Checks every program, runs those with a [main], and prints what each of them prints in the made-up world. *)
 
-open Rostfri
+open Semla
 
 let read path =
   match In_channel.with_open_bin path In_channel.input_all with

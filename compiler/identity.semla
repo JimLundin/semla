@@ -43,7 +43,7 @@ export render = graph -> [
                 "@{at}: {domain(type)}"
         })
     lines = nodes.join("\n")
-    "rostfri-terms-v3\n{lines}"
+    "semla-terms-v3\n{lines}"
 ]
 
 domain = type -> type |> {
