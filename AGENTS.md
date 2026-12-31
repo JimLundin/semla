@@ -45,6 +45,5 @@ As of 31 December 2026. Whoever merges a pull request updates its row. A file th
 | Work | Where | Files |
 | --- | --- | --- |
 | A shared editor for the program. The `.semla` text files stay for now, see above | #29 | `host/`, the build scripts |
-| Faster saves | #28 | `link` |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.
