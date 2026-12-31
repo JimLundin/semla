@@ -3,6 +3,7 @@
 export with_all = (.all = all, .more = more) -> more.fold(
     .start = all
 
-    .step = (.so_far = so_far, .key = key, .value = value) ->
-        so_far.put(.key = key, .value = value)
+    .step =
+        (.so_far = so_far, .key = key, .value = value) ->
+            so_far.put(.key = key, .value = value)
 )

@@ -754,19 +754,19 @@ EOF
 11
 12
 EOF
-  refuse 'both `bolt` and `nut` have `.name`' wrong.semla:4:31 <<'EOF'
+  refuse 'both `bolt` and `nut` have `.name`' wrong.semla:4:18 <<'EOF'
 export main = () -> [
     bolt = (.name = "bolt", .count = 2)
     nut = (.name = "nut", .size = 4)
     (...bolt, ...nut, .name = "both").name
 ]
 EOF
-  refuse 'two values after `...` have the key `"a"`' wrong.semla:2:30 <<'EOF'
+  refuse 'two values after `...` have the key `"a"`' wrong.semla:2:23 <<'EOF'
 export main = () -> [
     (...("a" = 1), ...("a" = 2)).len
 ]
 EOF
-  refuse 'both `one` and `more` have `.name`' wrong.semla:1:49 <<'EOF'
+  refuse 'both `one` and `more` have `.name`' wrong.semla:1:54 <<'EOF'
 together = (.one = one, .more = more) -> (...one, ...more)
 export main = () -> [
     together(.one = (.name = "bolt"), .more = (.name = "nut")).name
@@ -878,7 +878,7 @@ EOF
   refuse "a pipe can't select a receiver method" wrong.semla:1:30 <<'EOF'
 export main = () -> "tea" |> .split(" ")
 EOF
-  refuse 'the input to a pipe goes on its left' wrong.semla:2:30 <<'EOF'
+  refuse 'the input to a pipe goes on its left' wrong.semla:2:23 <<'EOF'
 keep = x -> x
 export main = () -> 1 |> keep()
 EOF
