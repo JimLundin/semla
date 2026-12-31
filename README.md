@@ -38,7 +38,7 @@ five = sum(.first = 2, .second = 3)
 total = prices.fold(.start = 0, .step = (.so_far = so_far, .value = price, ...) -> so_far + price)
 ```
 
-More are in `examples/`. Start with `semla run cafe.semla` in that folder, since it reads the text files there.
+Try `(cd examples && ../host/project run examples/cafe)` with the shared editor. The program reads its input files from that directory. The following commands are for the standalone document tools.
 
 ```text
 semla run FILE                run a program
@@ -52,14 +52,16 @@ semla wasm FILE               make a wasm file of a program, and say what is in 
 
 ## A program in a database
 
-The [project database](compiler/program.md) holds the compiler, libraries, examples and tests as a graph of definitions. The shared editor keeps their names, editable text, comments and history in the same database. To work on a running editor with Node 27 and the [host dependencies](compiler/bootstrap.md#start-from-the-initial-save), use its address.
+The [shared editor](compiler/program.md#join-the-shared-project) holds the compiler, libraries, examples and tests in one graph. Everyone edits the same definitions. Each save preserves the previous graph and records what changed. Use the editor with Node on the editor host or through an authorized SSH tunnel.
 
 ```sh
-host/semla show http://127.0.0.1:4040 compiler/compile.main
-host/semla run http://127.0.0.1:4040 test/wasm/fib
+host/project history
+host/project show compiler/compile.main
+host/project users compiler/compile.main
+host/project run test/wasm/fib
 ```
 
-A [recovery backup](compiler/bootstrap.md#back-up-and-recover-a-shared-program) includes all saves. The checkout contains an immutable first save and retains text views for the document tools. [Generate those views](compiler/program.md#generate-a-document-view) from any save.
+Use `host/project show MODULE` to read any module named below. A checkout carries a [reviewed graph checkpoint](compiler/program.md#publish-a-checkpoint) for CI and offline builds. Document tools generate temporary views from it. To test a newer editor save, [generate a view](compiler/program.md#generate-a-document-view) of that save. A [recovery backup](compiler/bootstrap.md#back-up-and-recover-a-shared-program) includes the private history.
 
 ## Testing a stored field
 
@@ -78,7 +80,7 @@ measure = item -> item |> {
 
 The first arm keeps the whole `Item` and knows that `item.value` is a `Price`. Its computed label `.twice` is available there. The second arm can read `.text`. In a construction, `Item(.value = v)` puts `v` into the item. In a pattern it binds the stored value to `v`. The formatter writes a named field test with `->`, including when it reads the older `.value = Price` spelling.
 
-For a single field, `item.value |> { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the [runnable program](test/programs/narrowing.semla).
+For a single field, `item.value |> { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the runnable program (`test/programs/narrowing`).
 
 Braces group alternatives, as in `{ Small, Medium } -> 20` or `{ Down, Full }? -> 0`. Parentheses put requirements together. Every ordinary pattern must be disjoint, including alternatives sharing a body. Swapping arms preserves the result. A bare `->` accepts any answer and ignores it. A bare constructor such as `Price` ignores its payload.
 
@@ -105,7 +107,7 @@ Two values after `...` can't share a label or a key, also not when it is written
 
 A remainder arm covers the complement of all ordinary value patterns, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
 
-The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.semla).
+The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the runnable examples (`test/wasm/remainder`).
 
 ## Operators on your own types
 
@@ -145,7 +147,7 @@ Money: (
 )
 ```
 
-`This(...this, .kr = 5)` makes a value of that type. These examples run in [operators](test/selfhost/operators.semla), [this_type](test/selfhost/this_type.semla) and [plain_patterns](test/selfhost/plain_patterns.semla). The definition store supports these forms. The formatter and interpreter still lack them. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
+`This(...this, .kr = 5)` makes a value of that type. These examples run in `test/selfhost/operators`, `test/selfhost/this_type` and `test/selfhost/plain_patterns`. The definition store supports these forms. The formatter and interpreter still lack them. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
 
 ## Answering an effect
 
@@ -165,7 +167,7 @@ run = () -> work!() |> {
 
 ## Building it
 
-It is written with the development version of OCaml, 5.7, and also works with 5.5. It needs [opam](https://opam.ocaml.org), and GMP for the exact numbers:
+For a [graph build](compiler/bootstrap.md#start-from-the-initial-save), install Node 27, npm, `xz` and `sha256sum`. The legacy document tools use OCaml 5.7 or 5.5, [opam](https://opam.ocaml.org) and GMP. Their Dune build uses Node with `node:sqlite`, `xz` and `sha256sum` to render the required library and test modules under `_build`.
 
 ```text
 opam switch create semla ocaml-variants.5.7.0+trunk
@@ -210,7 +212,7 @@ A page has no network, no server and only the files that it shows. A call that o
 | an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
 | a call on the last line | a tail call, so it takes no room |
 | choices and products | structs, which the garbage collector of the engine takes care of |
-| maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Semla, in `lib/in_wasm/map.semla`, and a program gets those that it uses |
+| maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Semla, in `lib/in_wasm/map`, and a program gets those that it uses |
 | texts | the engine's own texts, `stringref`, with its instructions for them |
 | what a type fills in | a function that gets the value first. One that several types take in is made once for each of them |
 | a place from `New!` | a struct with one field that can change |
@@ -219,7 +221,7 @@ A page has no network, no server and only the files that it shows. A call that o
 | a number that isn't whole | two whole numbers, above and below the line, only in programs that have `/`, `to_number` or such a number |
 | `{x:?}` | one text function for everything the program shows that way |
 
-Not yet, and said with its place in the program: larger numbers, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. The OCaml Wasm backend also lacks numbers that aren't whole, `/`, `to_number` and `{x:?}`, which the self-hosted compiler has. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the [narrowing program](test/programs/narrowing.semla).
+Not yet, and said with its place in the program: larger numbers, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. The OCaml Wasm backend also lacks numbers that aren't whole, `/`, `to_number` and `{x:?}`, which the self-hosted compiler has. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the narrowing program (`test/programs/narrowing`).
 
 What a program needs is said when it is made. Two parts are still experiments:
 
@@ -232,22 +234,23 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 ### The compiler in Semla
 
-The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [editor](compiler/program.md#build-a-saved-graph) checks and builds any save directly from its graph in Turso. The [standalone SQLite store](compiler/graph.md#try-a-stored-definition) can import a document or export a snapshot from an editor save. It can [rebuild the compiler and graph reader](compiler/bootstrap.md#rebuild-from-the-graph) from resolved definitions and pinned library graphs after the original documents have been removed. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.semla) currently covers a subset of the language.
+The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [editor](compiler/program.md#build-a-saved-graph) checks and builds any save directly from its graph in Turso. The [standalone SQLite store](compiler/graph.md#try-a-stored-definition) can import a document or export a snapshot from an editor save. It can [rebuild the compiler and graph reader](compiler/bootstrap.md#rebuild-from-the-graph) from resolved definitions and pinned library graphs after the original documents have been removed. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The definition reader (`compiler/definitions`) handles all modules in the project checkpoint.
 
-1. [Load](compiler/program.semla) parses the source, resolves imports and builds name tables. [Check](compiler/checked.semla) validates names and type declarations, then requires `main` and each `test_` entry point to take the empty product.
-2. [Type checking](compiler/whole.semla) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
-3. [Link](compiler/link.semla) starts from the checked `main`. [Emit](compiler/emit.semla) produces symbolic pieces one definition at a time. The linker assigns numbers and [the writer](compiler/write.semla) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
+1. Load (`compiler/program`) parses the source, resolves imports and builds name tables. Check (`compiler/checked`) validates names and type declarations, then requires `main` and each `test_` entry point to take the empty product.
+2. Type checking (`compiler/whole`) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
+3. Link (`compiler/link`) starts from the checked `main`. Emit (`compiler/emit`) produces symbolic pieces one definition at a time. The linker assigns numbers and the writer (`compiler/write`) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
 
 #### Bootstrapping
 
-A seed is a working version of the compiler. With one available, the following builds and checks the current compiler using Node 27 alone. Set `NODE` if the executable has a different name. CI uses `27.0.0-alpha.0.5.0`.
+A seed is a working version of the compiler. With one available, the following builds and checks the current compiler using Node 27, the host dependencies, `xz` and `sha256sum`. Set `NODE` if the executable has a different name. CI uses `27.0.0-alpha.0.5.0`.
 
 ```sh
+npm ci --prefix host --ignore-scripts
 host/itself.sh _build/bootstrap /path/to/semla.wasm
 host/checking.sh _build/bootstrap
 ```
 
-For later builds, `host/itself.sh _build/bootstrap` reuses the working compiler in that directory. An explicit seed takes precedence. Run `host/checking.sh _build/bootstrap --programs-only` for the diagnostic and runtime tests without rebuilding the tools. New cases can live in `test/selfhost/` and run directly through this suite.
+For later builds, `host/itself.sh _build/bootstrap` reuses the working compiler in that directory. An explicit seed takes precedence. Run `host/checking.sh _build/bootstrap --programs-only` for the diagnostic and runtime tests without rebuilding the tools. Add test modules under `test/selfhost` through the editor, then reference them from the suite.
 
 For an empty directory without a seed, follow the [recovery guide](compiler/bootstrap.md#recover-a-seed). Local recovery and [CI](.github/workflows/test.yml) build the seed from the same pinned revisions. The resulting Wasm compiler reads today's sources.
 
@@ -258,24 +261,29 @@ The seed builds `semla.wasm`, which compiles the compiler again. Both new genera
 #### Formatting and linting Semla
 
 - The OCaml formatter normalizes field tests, ignored payloads, spare parentheses around labels and effect arms that ignore their input. CI checks the compiler sources with it. A self-hosted formatter is still needed.
-- [The self-hosted linter](compiler/lint.semla) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
+- The self-hosted linter (`compiler/lint`) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
 - The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `semla check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
 
 #### Inspecting the checked calls
 
-Run the tools from `compiler/` so they can read `library/`. Give the path without `.semla` on one line. Only the last command needs Graphviz.
+Generate a temporary view of the published checkpoint so the tools can read its library. Give the path without `.semla` on one line. Only the last command needs Graphviz.
 
 ```sh
-cd compiler
-out=../_build/bootstrap
+root=$PWD
+out=$root/_build/bootstrap
+work=$(mktemp -d)
+host/documents.sh "$work/view"
+cd "$work/view/compiler"
 run_tool() {
-  "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref ../host/run.mjs "$out/$1.wasm"
+  "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$out/$1.wasm"
 }
 echo compile | run_tool check
 echo compile | run_tool lint
 printf '../test/wasm/fib\nfib\n' | run_tool identity
 echo ../test/wasm/effects | run_tool graph > "$out/effects.dot"
 dot -Tsvg "$out/effects.dot" -o "$out/effects.svg"
+cd "$root"
+rm -r "$work"
 ```
 
 Boxes mark the entry points. Each arrow is a call the checker followed. In this example, `deep(3)` leads to `deep(Int)`, which calls itself. Each node shows what comes back, how it can fail and which effects still need answers.
@@ -299,7 +307,7 @@ The OCaml implementation in `lib/` has these parts.
 | `interpreter.ml` | runs the program |
 | `to_wasm.ml` | turns a program into a wasm module instead |
 | `wasm_text.ml` | everything about texts in wasm, the only file to change for an engine with other texts |
-| `wasm_parts.ml`, `in_wasm/map.semla` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
+| `wasm_parts.ml`, `lib/in_wasm/map` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
 | `wasm.ml` | writes such a module as bytes |
 
 | Beside them | |
@@ -311,7 +319,7 @@ The OCaml implementation in `lib/` has these parts.
 | `report.ml`, `origin.ml` | which errors are shown and where, and where a value of the wrong type was made |
 | `show.ml`, `shown.ml` | types as text, and the types inside a program |
 | `value.ml`, `number.ml` | what a program works with, and exact numbers of any size |
-| `built_in.ml`, `library/*.semla` | the functions that come with the language, in OCaml and in Semla |
+| `built_in.ml`, `library` modules | the functions that come with the language, in OCaml and in Semla |
 | `world.ml`, `http.ml` | all that a program can reach with `!`. `bin/outside.ml` is the real terminal, files and network |
 | `must.ml` | values that are always there, and the reason |
 | `diagnostic.ml`, `color.ml` | errors as they are shown, and the colors in a terminal, the same as in VS Code |
@@ -393,7 +401,7 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 | Answer | Where |
 | --- | --- |
 | An expression has at most one value remainder arm, named or bare | `checker.ml` |
-| At most 4,096 combinations from independent unions within one product or effect pattern | `parser.ml`, `parser.semla` |
+| At most 4,096 combinations from independent unions within one product or effect pattern | `parser.ml`, `compiler/parser` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed | `different_open_calls` in `checker.ml` |
 | Calls that wait for each other end with an error when they fill 80 MB. A call on the last line takes no memory | `start` in `interpreter.ml` |
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |
