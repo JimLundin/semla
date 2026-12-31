@@ -10,9 +10,12 @@ import pieces
 from program import File, Program, choices_of
 import program
 from program import has
-from source import No, Problem, Yes
+import reach
+from source import No, None, Problem, Some, Yes
 from syntax import Expr
 import syntax
+import uses
+from uses import Used, Uses
 
 Laid_out: (.number -> Int, .labels -> Int -> String ?)
 
@@ -28,6 +31,7 @@ Tagged: (.number -> Int, .count -> Int)
 export tag_key = (file, name) -> "{file} {name}"
 
 export State: (
+    .uses    -> Uses
     .program -> Program
     # every function in the order that it was found in
     .order   -> Int -> Symbol ?
@@ -49,9 +53,12 @@ export State: (
 
 # --- what is needed
 
-export link = (all, main) -> {
+# Only what was checked can become wasm.
+export link = (checked, main) -> {
+    all = checked.program
     start = State(
         .program  = all
+        .uses     = checked.uses
         .order    = ()
         .numbers  = ()
         .funcs    = ()
@@ -217,7 +224,7 @@ find = (state, at) -> match state.order(at) {
     symbol -> {
         func = match state.funcs(symbol) {
             func_there -> func_there
-            ?          -> make(state.program, symbol)
+            ?          -> make(state, symbol)
         }
         with_func = State(
             .funcs = state.funcs.put(symbol, func)
@@ -317,22 +324,38 @@ as_value = (state, symbol) -> State(
 
 # --- one function
 
-make = (all, symbol) -> match symbol {
+from_here = (state, file, home) -> emit.From_here(
+    .program = state.program
+    .file    = file
+
+    # The checker doesn't look at what is written for wasm.
+    .uses = if file.name == "library/runtime"
+        then None
+        else Some(state.uses(uses.key(file.name, home))
+            or Used(()))
+)
+
+reach_of = (state, text) ->
+    reach.of_text(state.program, text)
+
+make = (state, symbol) -> match symbol {
     pieces.Top(of) ->
-        match value_at(all, of.file, of.name) {
+        match value_at(state.program, of.file, of.name) {
             found -> match found.value.it {
                 syntax.Function(f) ->
                     emit.function(
-                        all
-                        found.file
+                        from_here(
+                            state
+                            found.file
+                            of.name
+                        )
                         symbol
                         f.takes
                         f.body
                     )
 
                 ... -> emit.kept(
-                    all
-                    found.file
+                    from_here(state, found.file, of.name)
                     symbol
                     found.value
                 )
@@ -342,7 +365,11 @@ make = (all, symbol) -> match symbol {
         }
 
     pieces.Wrapped(of) -> {
-        count = match value_at(all, of.file, of.name) {
+        count = match value_at(
+            state.program
+            of.file
+            of.name
+        ) {
             found -> inputs(found.value)
             ?     -> 0
         }
@@ -355,12 +382,15 @@ make = (all, symbol) -> match symbol {
         ))
     }
 
-    pieces.Fill_of(of) -> match fill_at(all, of) {
+    pieces.Fill_of(of) -> match fill_at(state.program, of) {
         found -> match found.value.it {
             syntax.Function(f) ->
                 emit.function(
-                    all
-                    found.file
+                    from_here(
+                        state
+                        found.file
+                        "{of.type}.{of.label}"
+                    )
                     symbol
                     f.takes
                     f.body
@@ -372,40 +402,56 @@ make = (all, symbol) -> match symbol {
         ? -> nowhere(symbol)
     }
 
-    pieces.Method_of(of) -> match fill_at(all, of) {
-        found -> match found.value.it {
-            syntax.Function(f) -> match f.body.it {
-                syntax.Function(inner) -> emit.function(
-                    all
-                    found.file
-                    symbol
-                    inner.takes.fold(
-                        f.takes
-                        (so_far, _, one) ->
-                            pieces.add(so_far, one)
+    pieces.Method_of(of) ->
+        match fill_at(state.program, of) {
+            found -> match found.value.it {
+                syntax.Function(f) -> match f.body.it {
+                    syntax.Function(inner) -> emit.function(
+                        from_here(
+                            state
+                            found.file
+                            "{of.type}.{of.label}"
+                        )
+                        symbol
+                        inner.takes.fold(
+                            f.takes
+                            (so_far, _, one) ->
+                                pieces.add(so_far, one)
+                        )
+                        inner.body
                     )
-                    inner.body
-                )
+
+                    ... -> nowhere(symbol)
+                }
 
                 ... -> nowhere(symbol)
             }
 
-            ... -> nowhere(symbol)
+            ? -> nowhere(symbol)
         }
-
-        ? -> nowhere(symbol)
-    }
 
     # These are written in the end. Here it only matters what
     # they may call.
-    pieces.Label_of(name) ->
-        mentions(symbol, fills(all, name, 0 - 1))
+    pieces.Label_of(of) -> mentions(
+        symbol
+        fills(
+            state
+            reach_of(state, of.of)
+            of.label
+            0 - 1
+        )
+    )
 
     pieces.Method(of) ->
         pieces.func(symbol, of.count + 1, pieces.two(
             mentions(
                 symbol
-                fills(all, of.label, of.count)
+                fills(
+                    state
+                    reach_of(state, of.of)
+                    of.label
+                    of.count
+                )
             ).code
             pieces.call(pieces.Apply(of.count))
         ))
@@ -420,7 +466,7 @@ make = (all, symbol) -> match symbol {
         else helpers.helper(name)
 
     pieces.Performs(of) ->
-        match emit.signature_in(all, of) {
+        match emit.signature_in(state.program, of) {
             found -> emit.performs(symbol, of, found)
             ?     -> nowhere(symbol)
         }
@@ -474,9 +520,10 @@ Filled: (
     .code  -> Code
 )
 
-# Everything that fills in this label. A count of -1 asks for the
-# label itself, and another one also calls it.
-fills = (all, label, count) -> {
+# What fills in this label for these types. A count of -1 asks for
+# the label itself, and another one also calls it.
+fills = (state, some, label, count) -> {
+    all = state.program
     own = all.files.fold((), (found, name, file) ->
         file.types.fold(found, (more, type, declared) ->
             fills_in(
@@ -489,9 +536,34 @@ fills = (all, label, count) -> {
             )
         )
     )
-    built_in.fold(own, (found, type, name) ->
+    every = built_in.fold(own, (found, type, name) ->
         built(all, found, type, "{name}_{label}", count)
     )
+    every.pick((_, one) -> is_for(state, some, one)?)
+}
+
+is_for = (state, some, of) ->
+    match of.file.contains("library/") {
+        _ -> reach.can_be(some, kind_of(of.type))?
+
+        ? -> {
+            found = state.types.pick((_, type) -> {
+                fills_from(type.made, of)?
+                reach.can_be(
+                    some
+                    uses.key(type.file, type.name)
+                )?
+            })
+            if found.len > 0 then () else ?
+        }
+    }
+
+kind_of = type -> match type {
+    "Map"    -> uses.map
+    "String" -> uses.words
+    "Number" -> uses.numbers
+    "Bytes"  -> uses.octets
+    ...      -> ""
 }
 
 fills_in = (found, file, type, declared, label, count) -> {
@@ -594,21 +666,26 @@ built = (all, found, type, name, count) -> match value_at(
 larger = (a, b) -> if a > b then a else b
 
 # The numbers that `which` gives for the values of a type.
-numbers_of = (state, of) -> if of.file.contains("library/")
-    then match of.type {
-        "Map"    -> (0 = 0, 1 = 1)
-        "String" -> (0 = 0 - 1)
-        "Number" -> (0 = 0 - 2)
-        "Bytes"  -> (0 = 0 - 3)
-        ...      -> ()
-    }
-    else numbers_of_own(state, of)
+numbers_of =
+    (state, some, of) -> if of.file.contains("library/")
+        then match of.type {
+            "Map"    -> (0 = 0, 1 = 1)
+            "String" -> (0 = 0 - 1)
+            "Number" -> (0 = 0 - 2)
+            "Bytes"  -> (0 = 0 - 3)
+            ...      -> ()
+        }
+        else numbers_of_own(state, some, of)
 
 Numbers: (Int -> Int ?)
 
-numbers_of_own = (state, of) -> state.types.fold(
+numbers_of_own = (state, some, of) -> state.types.fold(
     Numbers(())
     (all, _, type) -> if fills_from(type.made, of)
+        and reach.can_be(
+            some
+            uses.key(type.file, type.name)
+        )
         then with_numbers(state, all, type)
         else all
 )
@@ -661,9 +738,9 @@ Place: (.size -> Int, .at -> Int)
 
 Places: (Place -> Numbers ?)
 
-places = (state, label) ->
-    state.layouts.fold(Places(()), (all, _, layout) ->
-        match place_in(layout.labels, label) {
+places = (state, some, label) ->
+    state.layouts.fold(Places(()), (all, is, layout) ->
+        match place_for(some, is, layout, label) {
             at -> {
                 place =
                     Place(
@@ -681,14 +758,32 @@ places = (state, label) ->
         }
     )
 
+# Where these types keep this label.
+place_for = (some, is, layout, label) -> {
+    at = place_in(layout.labels, label)?
+    match is {
+        Of_type(of) -> if reach.can_be(
+            some
+            uses.key(of.file, of.name)
+        )
+            or reach.can_have(some, layout.labels)
+            then at
+            else ?
+
+        ... -> if reach.can_have(some, layout.labels)
+            then at
+            else ?
+    }
+}
+
 place_in = (labels, label) -> {
     found = labels.pick((_, one) -> one == label?)
     row = found.take?
     row.key
 }
 
-cases = (state, label, count) -> {
-    kept = places(state, label).fold(
+cases = (state, some, label, count) -> {
+    kept = places(state, some, label).fold(
         ()
         (all, place, numbers) ->
             pieces.add(all, Case(
@@ -712,10 +807,10 @@ cases = (state, label, count) -> {
                 )
             ))
     )
-    fills(state.program, label, count).fold(
+    fills(state, some, label, count).fold(
         kept
         (all, _, one) -> {
-            numbers = numbers_of(state, one)
+            numbers = numbers_of(state, some, one)
             if numbers.len == 0
                 then all
                 else pieces.add(
@@ -734,16 +829,25 @@ is_besides = layout -> layout.labels(0) or "-" == ""?
 
 # A value that is something else too can do what that can. What
 # changes a map gives the whole value with the new one.
-besides = (state, symbol, label, count) -> {
-    found = cases(state, label, count)
+besides = (state, some, symbol, label, count) -> {
+    found = cases(state, some, label, count)
     known = found.fold((), (all, _, one) ->
         one.numbers.fold(all, (more, _, n) ->
             more.put(n, ())
         )
     )
-    others = state.layouts.pick((_, one) ->
+    others = state.layouts.pick((is, one) -> {
         (is_besides(one) and not known(one.number))?
-    )
+        match is {
+            Of_type(of) -> reach.can_go(
+                state.program
+                some
+                uses.key(of.file, of.name)
+            )?
+
+            ... -> ()
+        }
+    })
     if found.len == 0 or others.len == 0
         then found
         else if_changing(
@@ -807,8 +911,8 @@ changed = (symbol, count, layout, labels) -> {
 }
 
 # The case with the most numbers comes last, without a test.
-dispatch = (state, symbol, label, count) -> {
-    all = besides(state, symbol, label, count)
+dispatch = (state, some, symbol, label, count) -> {
+    all = besides(state, some, symbol, label, count)
     takes = larger(count, 0) + 1
     last = all.fold(
         0
@@ -1001,11 +1105,22 @@ order_products = size -> {
 finished = (state, symbol) -> {
     written = state.funcs(symbol) or nowhere(symbol)
     func = match symbol {
-        pieces.Label_of(name) ->
-            dispatch(state, symbol, name, 0 - 1)
+        pieces.Label_of(of) -> dispatch(
+            state
+            reach_of(state, of.of)
+            symbol
+            of.label
+            0 - 1
+        )
 
         pieces.Method(of) ->
-            dispatch(state, symbol, of.label, of.count)
+            dispatch(
+                state
+                reach_of(state, of.of)
+                symbol
+                of.label
+                of.count
+            )
 
         pieces.Apply(count) -> if count == 1
             then through_core(state, written)

@@ -368,6 +368,7 @@ export of_type = (here, e, whose, given_first) ->
 
         declared -> {
             given = only_own!(here, whose, given_first)
+            taken_over!(here, whose, given)
             inputs = inputs_for!(
                 here
                 whose
@@ -402,8 +403,40 @@ export of_type = (here, e, whose, given_first) ->
         }
     }
 
+# The labels that come from another value.
+taken_over = (here, whose, given) -> {
+    made = fit.made_at(here, whose) or program.nothing_made
+    used_in!(
+        here
+        Names(made.labels.change((_, _) -> ()))
+        given
+    )
+}
+
+labels_in = type -> match type.is {
+    syntax.Product(labels) ->
+        labels.fold(Names(()), (all, _, one) ->
+            Names(all.put(one.name.name, ()))
+        )
+
+    ... -> Names(())
+}
+
+used_in = (here, names, given) ->
+    names.each!((name, _) -> match given {
+        Whole_value(type) -> known.using!(here, name, type)
+
+        Parts(all) -> all.each!((_, part) -> match part {
+            Spread_given(of) ->
+                known.using!(here, name, of.type)
+
+            ... -> ()
+        })
+    })
+
 # `Card(5)`.
 export of_choice = (here, e, whose, name, type, given) -> {
+    used_in!(here, labels_in(type), given)
     inputs = inputs_for!(here, whose, type, given)
     held = fit.held_with!(here, whose, inputs, type)
     made_from!(here, Making(

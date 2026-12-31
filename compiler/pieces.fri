@@ -59,8 +59,13 @@ export Symbol: {
     )
     # Finds a label in whichever type a value has. The second
     # one also calls what is there, with so many values.
-    Label_of(String)
-    Method(.label -> String, .count -> Int)
+    # `.of` are the types that it is for, as in `uses.fri`.
+    Label_of(.label -> String, .of -> String)
+    Method(
+        .label -> String
+        .count -> Int
+        .of    -> String
+    )
     # calls a function value or a map
     Apply(Int)
     # written in wasm

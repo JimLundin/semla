@@ -1606,6 +1606,7 @@ export label = (here, e, value, type, name) -> {
         ? -> fit.parts!(here, type)
     }
     found = all.change!((_, part) -> {
+        known.using!(here, name.name, part)
         known.calling!(here, e, (0 = value))
         label_of_part!(here, value, part, name)
     })

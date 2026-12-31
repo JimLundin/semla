@@ -19,7 +19,7 @@ compiled = () -> {
     name = from_here.name
     all = load!(from_here.folder, name)?
     checked = check!(all, from_here.folder, name)?
-    state = link(all, name)
+    state = link(checked, name)
     if state.problems.len > 0
         then fail(shown(
             all

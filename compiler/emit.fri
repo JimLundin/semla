@@ -15,6 +15,8 @@ from source import Maybe, No, None, Problem, Some, Yes
 from syntax import Expr
 import source
 import syntax
+import uses
+from uses import Used
 
 # Where a failure goes: out of the function, to the end of a
 # block that doesn't ask why, or to one that gets the reason. A
@@ -24,6 +26,9 @@ Miss: { Out, Quiet(Int), Reasoned(Int) }
 Env: (
     .program -> Program
     .file    -> File
+    # The types that the labels in it are used on. That isn't
+    # known for what the checker didn't see.
+    .uses -> Maybe(Used)
     # the local that each name is in
     .names -> String -> Int ?
     # the first local that is free
@@ -37,9 +42,17 @@ Env: (
 
 # --- whole functions
 
-outer = (all, file, next) -> Env(
-    .program = all
-    .file    = file
+# The definition that is written.
+export From_here: (
+    .program -> Program
+    .file    -> File
+    .uses    -> Maybe(Used)
+)
+
+outer = (from_here, next) -> Env(
+    .program = from_here.program
+    .file    = from_here.file
+    .uses    = from_here.uses
     .names   = ()
     .next    = next
     .level   = 0
@@ -47,8 +60,8 @@ outer = (all, file, next) -> Env(
 )
 
 # A function with these patterns for what it takes.
-export function = (all, file, name, takes, body) -> {
-    env = with_inputs(outer(all, file, takes.len), takes, 0)
+export function = (from_here, name, takes, body) -> {
+    env = with_inputs(outer(from_here, takes.len), takes, 0)
     inner = value(env.env, body, Out)
     pieces.func(
         name
@@ -78,8 +91,8 @@ and_then = (code, bound) -> Bound(
 
 # A value at the top of a file is worked out when it is asked
 # for, and then kept.
-export kept = (all, file, name, body) -> {
-    env = under(inner(outer(all, file, 0)))
+export kept = (from_here, name, body) -> {
+    env = under(inner(outer(from_here, 0)))
     pieces.func(name, 0, pieces.All((
         0 = pieces.op(35)
         1 = Global_at(name)
@@ -357,13 +370,27 @@ in_file = (env, of) -> match of.value.it {
     ... -> ?
 }
 
+label_of = (env, name) -> pieces.Label_of(
+    .label = name
+    .of    = types_of(env, name)
+)
+
+types_of = (env, name) -> match env.uses {
+    Some(used) -> match used(name) {
+        found -> uses.text(found)
+        ?     -> ""
+    }
+
+    None -> "*"
+}
+
 access = (env, of, miss) -> match in_file(env, of) {
     program.A_value(found) -> top_value(found)
     ... -> refused(of.name.span, "this name")
 
     ? -> pieces.two(
         value(inner(env), of.value, miss)
-        calls(env, miss, pieces.Label_of(of.name.name), 1)
+        calls(env, miss, label_of(env, of.name.name), 1)
     )
 }
 
@@ -563,6 +590,7 @@ called = (env, e, of, miss) -> match of.f.it {
                 pieces.Method(
                     .label = inside.name.name
                     .count = of.args.len
+                    .of    = types_of(env, inside.name.name)
                 )
                 of.args.len + 1
             )
@@ -725,7 +753,11 @@ export by_world = (symbol, of, signature) -> Asked(
 export runs = (all, symbol, main, asked_for) ->
     match all.files(main) {
         file -> pieces.func(symbol, 0, on_stack(
-            inner(outer(all, file, 0))
+            inner(outer(From_here(
+                .program = all
+                .file    = file
+                .uses    = None
+            ), 0))
             top_value((
                 .file  = main
                 .name  = "main"
@@ -782,7 +814,11 @@ function_value = (env, e, name, count, used, body) -> {
     shape = if names.len == 0
         then Closure(count)
         else Captures(.arity = count, .count = names.len)
-    start = outer(env.program, env.file, count + 1)
+    start = outer(From_here(
+        .program = env.program
+        .file    = env.file
+        .uses    = env.uses
+    ), count + 1)
     inside_of = Env(
         .names = names.fold((), (all, at, one) ->
             all.put(one, count + 1 + at)
@@ -1002,7 +1038,7 @@ converted = (env, made, layout, one, miss) -> {
     fields = made.labels.fold(core, (all, name, _) ->
         pieces.add(all, pieces.two(
             whole
-            pieces.call(pieces.Label_of(name))
+            pieces.call(label_of(env, name))
         ))
     )
     pieces.three(
@@ -1202,7 +1238,7 @@ not_there = (all, home, name, label) ->
     match all.others(all.others.len - 1) {
         other -> pieces.two(
             other
-            pieces.call(pieces.Label_of(name))
+            pieces.call(label_of(all.env, name))
         )
 
         ? -> match label.default {
@@ -1211,6 +1247,7 @@ not_there = (all, home, name, label) ->
                     Env(
                         .file  = file
                         .names = ()
+                        .uses  = None
                         ...all.env
                     )
                     e
@@ -2022,7 +2059,7 @@ has_key = one -> match one.key {
 found_at = (env, key, slot, miss) -> match key {
     syntax.At_field(name) -> pieces.two(
         pieces.get(slot)
-        pieces.call(pieces.Label_of(name.name))
+        pieces.call(label_of(env, name.name))
     )
 
     syntax.At_amount(digits) -> row_at(

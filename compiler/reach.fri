@@ -1,0 +1,155 @@
+# Which values can stand where the checker saw some types. A value
+# of a type that takes in another one, `Title: (...String, ..)`,
+# goes as that one too, so a `String` can be a `Title`.
+import program
+from program import has
+from source import None, Some
+import syntax
+import uses
+from uses import Kinds
+
+# `.own` is what the checker saw, and `.down` also has what those
+# are made of: a `Title` that is asked for what a `String` has.
+export Reach: (.own -> Kinds, .down -> Kinds)
+
+export of_text = (all, text) -> {
+    own = text.split(";").fold(
+        Kinds(())
+        (so_far, _, one) -> if one == ""
+            then so_far
+            else add(so_far, one)
+    )
+    down = own.fold(Kinds(()), (so_far, kind, _) ->
+        inside(all, so_far, kind)
+    )
+    Reach(.own = own, .down = down)
+}
+
+add = (all, kind) -> Kinds(all.put(kind, ()))
+
+export is_all = reach -> has(reach.own, "*")?
+
+# Whether it can be a value that was made as this type, or as one
+# of its choices.
+export can_be = (reach, kind) -> if is_all(reach)
+    then ()
+    else has(reach.down, kind)?
+
+# The same for a product with these labels.
+export can_have = (reach, labels) ->
+    can_be(reach, uses.product(
+        labels.fold((), (all, _, name) -> all.put(name, ()))
+    ))?
+
+# Whether a value of this type can go as one of those, because of
+# what it takes in.
+export can_go = (all, reach, kind) -> match is_all(reach) {
+    _ -> ()
+
+    ? -> {
+        parts = inside(all, Kinds(()), kind)
+        found = parts.pick((one, _) ->
+            goes_as(all, reach.own, one)?
+        )
+        if found.len > 0 then () else ?
+    }
+}
+
+goes_as = (all, own, kind) -> if has(own, kind)
+    then ()
+    else has_labels(all, own, kind)?
+
+has_labels = (all, own, kind) -> {
+    made = program.made_of(all, type_of(all, kind)?)?
+    if made.labels.len > 0
+        then has(own, uses.product(made.labels))?
+        else ?
+}
+
+type_of = (all, kind) -> {
+    parts = kind.split(" ")
+    if parts.len == 2 then () else ?
+    file = parts(0)?
+    name = parts(1)?
+    there = all.files(file)?
+    match there.types(name)? {
+        _ -> (.file = file, .name = name)
+    }
+}
+
+# This type, with all that it is made of.
+inside = (all, seen, kind) -> match has(seen, kind) {
+    _ -> seen
+
+    ? -> {
+        now = add(seen, kind)
+        match type_of(all, kind) {
+            of -> {
+                file = all.files(of.file) or program.no_file
+                declared = file.types(of.name)
+                    or program.no_type
+                match declared.holds.is {
+                    syntax.Product(_) -> now
+
+                    ... -> in_type(
+                        all
+                        file
+                        now
+                        declared.holds
+                    )
+                }
+            }
+
+            ? -> now
+        }
+    }
+}
+
+is_open = open -> match open {
+    Some(_) -> ()
+    None    -> ?
+}
+
+in_types = (all, file, seen, more) ->
+    more.fold(seen, (so_far, _, one) ->
+        in_type(all, file, so_far, one)
+    )
+
+in_type = (all, file, seen, type) -> match type.is {
+    syntax.Whole  -> add(seen, uses.numbers)
+    syntax.Exact  -> add(seen, uses.numbers)
+    syntax.Words  -> add(seen, uses.words)
+    syntax.Octets -> add(seen, uses.octets)
+
+    syntax.Named(of) ->
+        match program.meaning_of(all, file, of.path) {
+            program.A_type(found) ->
+                inside(
+                    all
+                    seen
+                    uses.key(found.file, found.name)
+                )
+
+            ... -> seen
+            ?   -> seen
+        }
+
+    syntax.Product(labels) -> add(seen, uses.product(
+        labels.fold((), (so_far, _, one) ->
+            so_far.put(one.name.name, ())
+        )
+    ))
+
+    syntax.Rows(of) -> {
+        rows = if of.written.len > 0 or is_open(of.open)
+            then add(seen, uses.map)
+            else seen
+        in_types(all, file, rows, of.puts_in)
+    }
+
+    syntax.Choices(of) ->
+        in_types(all, file, seen, of.puts_in)
+
+    syntax.Either(some) -> in_types(all, file, seen, some)
+    syntax.Mapping(_)   -> add(seen, uses.map)
+}

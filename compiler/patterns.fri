@@ -419,6 +419,12 @@ keep = (env, others, rest) -> match others {
 # `(.count = n, "tea" = tea, ...rest)`, for what has labels or
 # keys that are always there.
 bind_fields = (here, env, pattern, type, of, about) -> {
+    of.slots.each!((_, one) -> match one.key {
+        syntax.At_field(name) ->
+            known.using!(here, name.name, type)
+
+        ... -> ()
+    })
     all = fit.parts!(here, type)
     with_slots = of.slots.fold!(env, (so_far, _, one) -> {
         found = all.fold!(Union(()), (some, key, part) ->

@@ -1,0 +1,105 @@
+# On which types the labels of a definition are used. That is all
+# that its wasm has to know of the types. It says nothing of
+# places or of other definitions, so it can be kept with it.
+from program import Program
+from source import Yes
+import types
+from types import Type
+
+# The types by a short text: `library/map Map` for what is built
+# in, `main Drink`, `(name,price)` for a product without a name,
+# or `*` for any type at all.
+export Kinds: (String -> () ?)
+
+# by the label
+export Used: (String -> Kinds ?)
+
+# by the file and the name of a definition
+export Uses: (String -> Used ?)
+
+# A program that has been checked, with what the checker found.
+export Checked: (.program -> Program, .uses -> Uses)
+
+export key = (file, home) -> "{file} {home}"
+
+export with = (used, label, type) -> {
+    before = used(label) or Kinds(())
+    Used(used.put(label, kinds(before, type)))
+}
+
+export both = (a, b) -> b.fold(a, (all, label, more) -> {
+    before = all(label) or Kinds(())
+    Used(all.put(label, Kinds((...before, ...more))))
+})
+
+# As one text, for the name of the function that finds a label.
+export text = all -> match all("*") {
+    _ -> "*"
+    ? -> listed(all)
+}
+
+listed = all -> {
+    names = all.fold(Listed(()), (so_far, name, _) ->
+        Listed(so_far.put(so_far.len, name))
+    )
+    names.join(";")
+}
+
+Listed: (Int -> String ?)
+
+add = (all, kind) -> Kinds(all.put(kind, ()))
+
+export map = "library/map Map"
+export words = "library/text String"
+export numbers = "library/number Number"
+export octets = "library/bytes Bytes"
+
+kinds = (all, type) -> match type.is {
+    types.Only(one) -> match one {
+        types.Of_number(_)  -> add(all, numbers)
+        types.Of_text(_)    -> add(all, words)
+        types.Of_choice(of) -> add(all, whose(of.whose))
+    }
+
+    types.Some_of(of) -> add(all, whose(of.whose))
+    types.Named(of)   -> add(all, whose(of.whose))
+    types.Whole       -> add(all, numbers)
+    types.Exact       -> add(all, numbers)
+    types.Words       -> add(all, words)
+    types.Octets      -> add(all, octets)
+    types.Written(_)  -> add(all, map)
+    types.Mapping(_)  -> add(all, map)
+    types.Total(_)    -> add(all, map)
+    types.Never       -> all
+
+    types.Several(some) ->
+        some.fold(all, (so_far, _, one) ->
+            kinds(so_far, one)
+        )
+
+    types.Product(rows) -> if types.only_labels(rows)
+        then add(all, product(rows.labels))
+        else (
+            if rows.labels.len == 0
+                then add(all, map)
+                else add(all, "*")
+        )
+
+    ... -> add(all, "*")
+}
+
+whose = of -> if of.is_inner == Yes
+    then "{of.file} {of.name}*"
+    else "{of.file} {of.name}"
+
+# What stands in front of the labels has no name.
+export product = labels -> {
+    names = labels.fold(
+        Listed(())
+        (all, name, _) -> if name == ""
+            then all
+            else Listed(all.put(all.len, name))
+    )
+    inside = names.join(",")
+    "({inside})"
+}

@@ -9,6 +9,8 @@ import syntax
 from source import Answer, No, Span, Yes
 import types
 from types import Outcome, Types
+import uses
+from uses import Used, Uses
 
 # What is kept of one function with its types.
 export Entry: (
@@ -17,6 +19,7 @@ export Entry: (
     .faults  -> Int -> Fault ?
     .notes   -> Int -> Note ?
     .calls   -> Int -> Called ?
+    .uses    -> Used
     # whether its type never ends
     .is_endless -> Answer
     # How far down it asked for something that wasn't ready.
@@ -209,6 +212,7 @@ until_same = (whole, work, key, at, open, round) -> {
         .faults     = ()
         .notes      = ()
         .calls      = ()
+        .uses       = Used(())
         .is_endless = No
         .lowest     = nobody
     )
@@ -231,6 +235,7 @@ until_same = (whole, work, key, at, open, round) -> {
         .faults     = Load!(here.faults)
         .notes      = Load!(here.notes)
         .calls      = Load!(here.calls)
+        .uses       = Load!(here.uses)
         .is_endless = defined.is_endless
         .lowest     = lows(at) or nobody
     )
@@ -258,6 +263,15 @@ until_same = (whole, work, key, at, open, round) -> {
             ? -> entry
         }
 }
+
+# What the checker found, by definition.
+export uses_in = entries ->
+    entries.fold(Uses(()), (all, _, entry) -> {
+        of = entry.work.of
+        key = uses.key(of.file, of.home)
+        before = all(key) or Used(())
+        Uses(all.put(key, uses.both(before, entry.uses)))
+    })
 
 forget = (whole, key) -> {
     ready = Load!(whole.ready)

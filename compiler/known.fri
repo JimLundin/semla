@@ -8,6 +8,8 @@ import types
 from types import Callee, Effect, Literal, Outcome, Reach
 from types import Reaches, Reason, Reasons, Site, Type, Types
 from types import Union, Whose
+import uses
+from uses import Used
 
 # For the whole program.
 export All: (
@@ -62,6 +64,8 @@ export Here: (
     .notes   -> Place(Notes)
     # what it calls, and where
     .calls -> Place(Calls)
+    # the types that its labels are used on
+    .uses -> Place(Used)
     # the call that is being worked out
     .call -> Place(Call)
     # how deep the comparison of two types is
@@ -104,6 +108,7 @@ export here = (all, of) -> Here(
     .faults      = New!(Faults(()))
     .notes       = New!(Notes(()))
     .calls       = New!(Calls(()))
+    .uses        = New!(Used(()))
     .call        = New!(Call(.at = of.value, .sent = ()))
     .deep        = 0
     .is_settling = No
@@ -166,6 +171,13 @@ export work_out = (here, of, takes) -> {
         }
     }
 }
+
+# A label is used on a value of this type.
+export using = (here, label, type) ->
+    Save!(
+        here.uses
+        uses.with(Load!(here.uses), label, type)
+    )
 
 export leaving = (here, reasons) -> {
     before = Load!(here.leaves)
