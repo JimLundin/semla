@@ -1,8 +1,11 @@
 # The contract and its bindings use the same node stream as checked domains.
 from archive import node
 import contracts
+import cover
 import fit
 import inferred
+import restore
+import syntax
 from memory import Load!, New!, Save!
 from source import No, None, Some
 from terminal import Print!
@@ -15,10 +18,18 @@ export send = summaries -> {
         contract = summary.contract
         Print!(at)
         count = contract.positional { None -> "", Some(arity) -> "{arity}" }
-        node!("contract", count, 2)
+        children = if contract.products.len == 0 then 2 else 3
+        node!("contract", count, children)
         node!("requires", "", contract.requires.len)
         contract.requires.each!((_, one) -> path!(one, one.labels.len))
         value!(contract.result)
+        contract.products.len > 0 {
+            -> {
+                node!("product_shapes", "", contract.products.len)
+                contract.products.each!((_, shape) -> product_shape!(shape))
+            }
+            ? -> ()
+        }
         Print!(summary.calls.len)
         summary.calls.each!((target, _) -> Print!(target))
     })
@@ -34,8 +45,28 @@ path = (one, count) -> if count == 0
         path!(one, count - 1)
     ]
 
+product_shape = shape -> {
+    tag = if shape.open == No then "closed_product" else "open_product"
+    node!(tag, "", shape.labels.len + 1)
+    path!(shape.path, shape.path.labels.len)
+    shape.labels.each!((label, _) -> node!("row_label", label, 0))
+}
+
 value = one -> one {
     contracts.From(of) -> path!(of, of.labels.len)
+    contracts.Product_tail(shape) -> {
+        node!("product_tail", "", 1)
+        product_shape!(shape)
+    }
+    contracts.Sum_tail(of) -> {
+        node!("sum_tail", "", of.excluded.len + 1)
+        path!(of.path, of.path.labels.len)
+        of.excluded.each!((_, choice) -> {
+            tag = choice.choice { Some(name) -> name, None -> "" }
+            node!("excluded_choice", tag, 1)
+            node!("contract_owner", choice.owner, 0)
+        })
+    }
     contracts.Record(fields) -> {
         node!("product", "", fields.len)
         fields.each!((label, part) -> {
@@ -64,8 +95,20 @@ Binding: (.path -> contracts.Path, .type -> types.Type)
 Bindings: (String -> Binding ?)
 
 bindings = (here, entry, summary) -> {
-    (entry.is_endless == No and entry.outcome.fails.len == 0
-        and entry.outcome.reaches.len == 0)?
+    (entry.is_endless == No and entry.outcome.reaches.len == 0)?
+    summary.result {
+        contracts.Sum_tail -> {
+            entry.outcome.fails.each((_, reason) -> reason {
+                types.Plain -> ()
+                ... -> ?
+            })?
+            ()
+        }
+        ... -> {
+            entry.outcome.fails.len == 0?
+            ()
+        }
+    }
     takes = entry.work.takes
     takes.len == contracts.arity(summary)?
     found = New!(Bindings(()))
@@ -79,19 +122,64 @@ bindings = (here, entry, summary) -> {
         Save!(found, Bindings(Load!(found).put(key, Binding(.path = one, .type = type))))
         type
     }
+    summary.products.each!((_, shape) -> {
+        rows = rows_for!(here, read, shape)?
+        shape.open == No {
+            -> {
+                (rows.labels.len == shape.labels.len and types.only_labels(rows))?
+                ()
+            }
+            ? -> ()
+        }
+    })?
     summary.requires.each!((_, one) -> {
         _ = read!(one)?
         ()
     })?
-    result = instantiate!(summary.result, read)?
+    result = instantiate!(here, entry.work.of.value.span, summary.result, read)?
     (fit.keep_maps!(here, result)).key == entry.outcome.gives.key?
     Load!(found)
 }
 
-instantiate = (value, read) -> value {
+rows_for = (here, read, shape) -> {
+    type = read!(shape.path)?
+    rows = fit.rows_of!(here, type)?
+    shape.labels.each((label, _) -> {
+        _ = rows.labels(label)?
+        ()
+    })?
+    rows
+}
+
+instantiate = (here, span, value, read) -> value {
     contracts.From(one) -> read!(one)?
+    contracts.Product_tail(shape) -> {
+        rows = rows_for!(here, read, shape)?
+        labels = types.Union(rows.labels.pick((label, _) ->
+            not shape.labels(label)?
+        ))
+        types.of_rows(types.Rows(.labels = labels, ...rows))
+    }
+    contracts.Sum_tail(of) -> {
+        source = read!(of.path)?
+        lines = cover.Lines(of.excluded.change((_, choice) -> {
+            tag = choice.choice { Some(name) -> name, None -> "" }
+            pattern = syntax.Pattern(
+                .span = span
+                .takes = syntax.Choice_is(
+                    .path = syntax.Path(
+                        .file = None
+                        .name = syntax.Name(.span = span, .name = "{restore.type_name(choice.owner)}.{tag}")
+                    )
+                    .holds = None
+                )
+            )
+            cover.Line((0 = Some(pattern)))
+        }))
+        cover.left!(here, lines, source)
+    }
     contracts.Record(fields) -> {
-        labels = fields.change!((_, part) -> instantiate!(part, read)?)?
+        labels = fields.change!((_, part) -> instantiate!(here, span, part, read)?)?
         types.of_rows(types.Rows(.labels = labels, ...types.no_rows))
     }
 }

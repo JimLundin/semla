@@ -168,14 +168,22 @@ pattern = head -> head {
     definitions.Any          -> node!("any", "", 0)
     definitions.Bound        -> node!("bound", "", 0)
     definitions.Unit         -> node!("unit", "", 0)
-    definitions.Fields(all) -> {
-        node!("fields", "", all.len)
-        all.each!((_, field) -> {
-            node!("field", field.name, 1)
-            pattern!(field.input)
-        })
-    }
+    definitions.Fields(all) -> pattern_fields!("fields", "", all)
+    definitions.Open_fields(of) -> pattern_fields!(
+        "open_fields"
+        if of.binds == Yes then "bound" else "ignored"
+        of.fields
+    )
     definitions.Is_amount(n) -> node!("amount", n, 0)
     definitions.Is_text(s)   -> node!("text", s, 0)
     definitions.Is(one) -> constructor!(one.of, one.holds, pattern)
+}
+
+
+pattern_fields = (tag, tail, all) -> {
+    node!(tag, tail, all.len)
+    all.each!((_, field) -> {
+        node!("field", field.name, 1)
+        pattern!(field.input)
+    })
 }
