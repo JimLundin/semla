@@ -1,13 +1,14 @@
 import stock
 from terminal import Print!
 
-report = (shop, name, n) -> shop.take(name, n) {
-    left               -> "stock is now worth {left.value}"
-    stock.Unknown?     -> "there is no {name}"
-    stock.Short(have)? -> "only {have} left"
-}
+report = (.shop = shop, .name = name, .n = n) ->
+    shop.take(.name = name, .n = n) |> {
+        left -> "stock is now worth {left.value}"
+        stock.Unknown? -> "there is no {name}"
+        stock.Short(have)? -> "only {have} left"
+    }
 
-export main = () -> {
+export main = () -> [
     shop = stock.Stock(
         0 = stock.Item(
             .name  = "bolt"
@@ -22,24 +23,24 @@ export main = () -> {
         )
     )
     Print!(report(
-        shop
-        "bolt"
-        4
+        .shop = shop
+        .name = "bolt"
+        .n    = 4
     ))
     Print!(report(
-        shop
-        "nut"
-        5
+        .shop = shop
+        .name = "nut"
+        .n    = 5
     ))
     Print!(report(
-        shop
-        "gear"
-        1
+        .shop = shop
+        .name = "gear"
+        .n    = 1
     ))
-}
+]
 
 test_unknown_item = () ->
-    stock.Stock().take("gear", 1) {
+    stock.Stock().take(.name = "gear", .n = 1) |> {
         ...    -> "there is no gear"?
         error? -> assert(error == stock.Unknown)
     }

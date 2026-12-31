@@ -110,8 +110,8 @@ try {
   reject(/nothing takes care of `\? String`/);
   chain("[ x |> Print!, x + 1 ]");
   reject(/needs a `!`/);
-  chain("x + 1", "(x, y)");
-  reject(/takes 2 values, but gets 1 value/);
+  chain("x + 1", "(.first = x, .second = y)");
+  reject(/no pattern here is for `Int`/);
   chain('x + "no"');
   reject(/each side of `\+`/);
 

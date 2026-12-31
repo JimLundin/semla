@@ -17,7 +17,7 @@ export main = () -> [
     } |> Print!
     Box(.order = Drink(Small)).order |> remove_small |> {
         ? -> "removed"
-        Drink(size) -> size {
+        Drink(size) -> size |> {
             Medium -> "medium"
             Large -> "large"
         }

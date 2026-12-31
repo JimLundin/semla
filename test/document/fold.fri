@@ -8,40 +8,61 @@ Order: (
 
 # one value for the whole map
 total = orders ->
-    orders.fold(0, (sum, _, order) -> sum + order.price)
+    orders.fold(
+        .start = 0
+
+        .step = (.so_far = sum, .value = order, ...) ->
+            sum + order.price
+    )
 
 # one value for each guest
-bills = orders -> orders.fold((), (bills, _, order) -> {
-    sum = bills(order.guest) or 0
-    bills.put(order.guest, sum + order.price)
-})
+bills = orders -> orders.fold(
+    .start = ()
+
+    .step = (.so_far = bills, .value = order, ...) -> [
+        sum = bills(order.guest) or 0
+        bills.put(
+            .key   = order.guest
+            .value = sum + order.price
+        )
+    ]
+)
 
 # two values at once
-by_price = orders -> {
+by_price = orders -> [
     start = (.dear = 0, .cheap = 0)
-    orders.fold(start, (n, _, order) -> if order.price > 30
-        then (.dear = n.dear + 1, ...n)
-        else (.cheap = n.cheap + 1, ...n)
+    orders.fold(
+        .start = start
+
+        .step = (
+            .so_far = n
+            .value  = order
+            ...
+        ) -> if order.price > 30
+            then (.dear = n.dear + 1, ...n)
+            else (.cheap = n.cheap + 1, ...n)
     )
-}
+]
 
 # stops when a drink is sold out
-serve = (shelf, orders) -> orders.fold(
-    shelf
-    (left, _, order) -> left.sell(order)?
+serve = (.shelf = shelf, .orders = orders) -> orders.fold(
+    .start = shelf
+
+    .step = (.so_far = left, .value = order, ...) ->
+        left.sell(order)?
 )?
 
 Shelf: (
     ...String -> Int ?
 
-    .sell = order -> {
+    .sell = order -> [
         count = this(order.drink) or 0
         count > 0 or "no {order.drink}"?
-        .put(order.drink, count - 1)
-    }
+        .put(.key = order.drink, .value = count - 1)
+    ]
 )
 
-export main = () -> {
+export main = () -> [
     orders = (
         1 = Order(
             .guest = "Ann"
@@ -67,9 +88,9 @@ export main = () -> {
     d = by_price(orders)
     g = bills(())
     shelf = Shelf("tea" = 5, "latte" = 1)
-    e = serve(shelf, orders) {
+    e = serve(.shelf = shelf, .orders = orders) |> {
         -> "ok"
         why? -> why
     }
     Print!("{a:?} {b:?} {c:?} {d:?} {g:?} {e}")
-}
+]

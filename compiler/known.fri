@@ -26,16 +26,35 @@ export All: (
 
 export Loose: (String -> Site ?)
 
-export start = program -> {
+export start = program -> [
     empty = Table(())
-    made = program.files.fold(empty, (all, file, one) ->
-        one.types.fold(all, (so_far, name, _) -> {
-            of = (.file = file, .name = name)
-            made_of(program, of) {
-                made -> so_far.put("{file} {name}", made)
-                ?    -> so_far
-            }
-        })
+    made = program.files.fold(
+        .start = empty
+
+        .step =
+            (.so_far = all, .key = file, .value = one) ->
+                one.types.fold(
+                    .start = all
+
+                    .step = (
+                        .so_far = so_far
+                        .key    = name
+                        ...
+                    ) -> [
+                        of = (.file = file, .name = name)
+                        made_of(
+                            .all = program
+                            .of  = of
+                        ) |> {
+                            made -> so_far.put(
+                                .key   = "{file} {name}"
+                                .value = made
+                            )
+
+                            ? -> so_far
+                        }
+                    ]
+                )
     )
     All(
         .program  = program
@@ -45,11 +64,12 @@ export start = program -> {
         .loose    = New!(Loose(()))
         .changes  = New!(0)
     )
-}
+]
 
 Table: (String -> Made ?)
 
-made_of = (all, of) -> program.made_of(all, of)?
+made_of = (.all = all, .of = of) ->
+    program.made_of(.program = all, .of = of)?
 
 # While one function is worked out for the types that it gets.
 export Here: (
@@ -122,10 +142,16 @@ export Read: (
 
 export Reads: (Int -> Read ?)
 
-export observe = (here, kind, span, subject, answer) -> {
-    (here.of.file == "graph") {
+export observe = (
+    .here    = here
+    .kind    = kind
+    .span    = span
+    .subject = subject
+    .answer  = answer
+) -> [
+    (here.of.file == "graph") |> {
         ? -> ()
-        -> {
+        -> [
             before = Load!(here.reads)
             one = Read(
                 .kind    = kind
@@ -133,12 +159,19 @@ export observe = (here, kind, span, subject, answer) -> {
                 .subject = subject
                 .answer  = answer
             )
-            Save!(here.reads, Reads(before.put(before.len, one)))
-        }
-    }
-}
+            Save!(
+                .place = here.reads
 
-export here = (all, of) -> Here(
+                .value = Reads(before.put(
+                    .key   = before.len
+                    .value = one
+                ))
+            )
+        ]
+    }
+]
+
+export here = (.all = all, .of = of) -> Here(
     .all         = all
     .of          = of
     .leaves      = New!(types.no_reasons)
@@ -156,12 +189,13 @@ export here = (all, of) -> Here(
 # to know about it is what this comes to.
 export Work: (.of -> Callee, .takes -> Int -> Type ?)
 
-export work_key = work -> {
-    takes = work.takes.change((_, one) -> one.key)
+export work_key = work -> [
+    takes =
+        work.takes.change((.value = one, ...) -> one.key)
     listed = takes.join(",")
     of = types.callee_key(work.of)
     "{of}({listed})"
-}
+]
 
 # Asks what a function comes to. Only whoever goes through the
 # program answers, so the work on one function never sees another.
@@ -169,33 +203,62 @@ export work_key = work -> {
 export Worked!: Work -> Outcome ? String
 
 # Asks what a call of this comes to, for the comparison of types.
-export Applied!: (Here, Type, Types) -> Outcome
+export Applied!: (
+    .here  -> Here
+    .f     -> Type
+    .takes -> Types
+) -> Outcome
 
 export call_now = here -> Load!(here.call)
 
-export calling = (here, at, sent) ->
-    Save!(here.call, Call(.at = at, .sent = sent))
-
-export fault = (here, span, says, help) ->
-    record_fault!(
-        here
-        Fault(.span = span, .says = says, .help = help)
+export calling = (.here = here, .at = at, .sent = sent) ->
+    Save!(
+        .place = here.call
+        .value = Call(.at = at, .sent = sent)
     )
 
-export uncovered = (here, span, says) ->
-    record_fault!(here, Fault(
-        .span          = span
-        .says          = says
-        .help          = "add an arm for the missing case"
-        .at_definition = Yes
-    ))
+export fault = (
+    .here = here
+    .span = span
+    .says = says
+    .help = help
+) ->
+    record_fault!(
+        .here = here
 
-record_fault = (here, one) -> {
+        .one =
+            Fault(.span = span, .says = says, .help = help)
+    )
+
+export uncovered =
+    (.here = here, .span = span, .says = says) ->
+        record_fault!(.here = here, .one = Fault(
+            .span = span
+            .says = says
+            .help = "add an arm for the missing case"
+            .at_definition = Yes
+        ))
+
+record_fault = (.here = here, .one = one) -> [
     before = Load!(here.faults)
-    Save!(here.faults, Faults(before.put(before.len, one)))
-}
+    Save!(
+        .place = here.faults
 
-export needless = (here, span, rule, is_so, says, help) -> {
+        .value = Faults(before.put(
+            .key   = before.len
+            .value = one
+        ))
+    )
+]
+
+export needless = (
+    .here  = here
+    .span  = span
+    .rule  = rule
+    .is_so = is_so
+    .says  = says
+    .help  = help
+) -> [
     before = Load!(here.notes)
     one = Note(
         .rule        = rule
@@ -204,57 +267,99 @@ export needless = (here, span, rule, is_so, says, help) -> {
         .help        = help
         .is_needless = is_so
     )
-    Save!(here.notes, Notes(before.put(before.len, one)))
-}
+    Save!(
+        .place = here.notes
 
-export work_out = (here, of, takes) -> {
-    call = call_now!(here)
-    work = Work(.of = of, .takes = takes)
-    before = Load!(here.calls)
-    one =
-        Called(.key = work_key(work), .span = call.at.span)
-    Save!(here.calls, Calls(before.put(before.len, one)))
-    Worked!(work) {
-        found -> found
+        .value = Notes(before.put(
+            .key   = before.len
+            .value = one
+        ))
+    )
+]
 
-        why? -> {
-            fault!(here, call.at.span, why, "")
-            types.broken
+export work_out =
+    (.here = here, .of = of, .takes = takes) -> [
+        call = call_now!(here)
+        work = Work(.of = of, .takes = takes)
+        before = Load!(here.calls)
+        one =
+            Called(
+                .key  = work_key(work)
+                .span = call.at.span
+            )
+        Save!(
+            .place = here.calls
+
+            .value = Calls(before.put(
+                .key   = before.len
+                .value = one
+            ))
+        )
+        Worked!(work) |> {
+            found -> found
+
+            why? -> [
+                fault!(
+                    .here = here
+                    .span = call.at.span
+                    .says = why
+                    .help = ""
+                )
+                types.broken
+            ]
         }
-    }
-}
+    ]
 
-export leaving = (here, reasons) -> {
+export leaving = (.here = here, .reasons = reasons) -> [
     before = Load!(here.leaves)
-    Save!(here.leaves, types.both(before, reasons))
-}
+    Save!(
+        .place = here.leaves
+        .value = types.both(.some = before, .more = reasons)
+    )
+]
 
-export reaching = (here, reaches) -> {
+export reaching = (.here = here, .reaches = reaches) -> [
     before = Load!(here.reaches)
-    Save!(here.reaches, Reaches((...before, ...reaches)))
-}
+    Save!(
+        .place = here.reaches
+        .value = Reaches((...before, ...reaches))
+    )
+]
 
-export content = (here, site) -> {
+export content = (.here = here, .site = site) -> [
     all = Load!(here.all.contents)
     all(types.site_key(site)) or site.start
-}
+]
 
-export replace = (here, site, type) -> {
-    all = Load!(here.all.contents)
-    key = types.site_key(site)
-    Save!(here.all.contents, Union(all.put(key, type)))
-}
+export replace =
+    (.here = here, .site = site, .type = type) -> [
+        all = Load!(here.all.contents)
+        key = types.site_key(site)
+        Save!(
+            .place = here.all.contents
+
+            .value =
+                Union(all.put(.key = key, .value = type))
+        )
+    ]
 
 export changed = here ->
-    Save!(here.all.changes, Load!(here.all.changes) + 1)
+    Save!(
+        .place = here.all.changes
+        .value = Load!(here.all.changes) + 1
+    )
 
-export loosen = (here, site) -> {
+export loosen = (.here = here, .site = site) -> [
     all = Load!(here.all.loose)
     key = types.site_key(site)
-    if not all(key) then loosened!(here, all.put(key, site))
-}
+    if not all(key)
+        then loosened!(
+            .here  = here
+            .sites = all.put(.key = key, .value = site)
+        )
+]
 
-loosened = (here, sites) -> {
-    Save!(here.all.loose, Loose(sites))
+loosened = (.here = here, .sites = sites) -> [
+    Save!(.place = here.all.loose, .value = Loose(sites))
     changed!(here)
-}
+]

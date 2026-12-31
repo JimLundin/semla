@@ -98,7 +98,8 @@ let is_seen c (e : expr) t ~what =
   | Some name -> fault_ c e.place "`%s` stands for any type here, so it can't be %s" name what
   | None ->
       if has_place c t then
-        fault_ c e.place "a place can't be %s" what ~help:"read what is in it first, with `Load!(place)`"
+        fault_ c e.place "a place can't be %s" what ~help:"read what is in it first, with `Load!(place)`";
+      if exists c (function Function _ -> true | _ -> false) t then fault_ c e.place "a function can't be %s" what
 
 let has_function c t =
   let is_function t = match settled c t with Function _ -> true | _ -> false in
@@ -263,9 +264,8 @@ let open_ u =
 
 let arms_of (e : expr) = match e.it with Function { takes; body } -> Some [ only_arm e takes body ] | _ -> None
 
-(** How many values a function takes. *)
-let count_of arms =
-  match List.find_map (fun arm -> List.nth_opt arm.choices 0) arms with Some all -> List.length all | None -> 1
+(** Whether the function is written as [() -> ..]. *)
+let takes_unit arms = List.for_all (fun arm -> List.for_all (List.for_all takes_nothing) arm.choices) arms
 
 let code c id = Must.find c.codes id ~why:"every function is kept"
 let file_of c id = (code c id).value.place.file
@@ -287,7 +287,7 @@ let own_arguments c id =
   | Some arms -> (
       match Hashtbl.find_opt c.owners id with
       | Some owner -> [ type_of_owner c id owner ]
-      | None -> List.init (count_of arms) (fun at -> Unknown (Parameter (id, at))))
+      | None -> [ (if takes_unit arms then nothing else Unknown (Parameter (id, 0))) ])
 
 (** Unknown types that have been settled since stand in the table as what they are. *)
 let settled_key c key = { key with takes = List.map (exact c) key.takes }
@@ -326,6 +326,29 @@ let stored c t name =
   in
   let found = List.filter_map field all in
   if found <> [] && List.compare_lengths all found = 0 then Some (join c found) else None
+
+(** What is sent under these labels to something built in, with the expressions if they are written there. *)
+let parts_sent c names t =
+  let e = sent_as c 0 in
+  let fits =
+    match base c t with
+    | Record all -> List.sort compare (List.map fst all) = List.sort compare names
+    | Unknown _ | Any -> true
+    | _ -> false
+  in
+  let part name =
+    let is_it = function Field_is ([ (own : name) ], value) when own.name = name -> Some value | _ -> None in
+    let written = match e.it with Record all -> List.find_map is_it all | _ -> None in
+    (match settled c t with Unknown u -> ask c u (Has name) | _ -> ());
+    (Option.value written ~default:e, Option.value (stored c t name) ~default:Any)
+  in
+  if fits then Some (List.map part names)
+  else (
+    fault c (frame c).at.place (fun show ->
+        Printf.sprintf "this takes `(%s)`, but gets %s"
+          (String.concat ", " (List.map (fun name -> "." ^ name ^ " = ..") names))
+          (show (Is t)));
+    None)
 
 let rec subject c (env : Patterns.env) (e : expr) =
   match e.it with
@@ -373,7 +396,12 @@ let rec work_out c code_ takes =
     let is_open = List.exists (has_unknown c) (key.takes @ List.map (fun (_, slot) -> slot.ty) code_.around) in
     (* A few rounds show that what starts as an empty map or an [Int] becomes something else. What an unknown
        function gives stays unknown, however often it is called. *)
-    let from_unknown = List.exists (function Unknown (Called _) -> true | _ -> false) key.takes in
+    let rec is_answer = function
+      | Unknown (Called _) -> true
+      | Record labels -> List.exists (fun (_, t) -> is_answer t) labels
+      | _ -> false
+    in
+    let from_unknown = List.exists is_answer key.takes in
     if is_open && same >= if from_unknown then 2 else different_open_calls then { broken with gives = Any }
     else if same >= different_calls then (
       fault_ c (frame c).at.place "%s calls itself with a new type every time" (code c code_.id).title;
@@ -452,8 +480,21 @@ and apply c f args =
     let outcome =
       match f with
       | Built_in (f, whole) ->
-          (frame c).sent <- at :: (frame c).sent;
-          for_type c f whole args
+          let sent = (frame c).sent in
+          let found =
+            match (f, args) with
+            | Put, [ one ] -> (
+                match parts_sent c [ "key"; "value" ] one with
+                | Some parts ->
+                    (frame c).sent <- at :: List.map fst parts;
+                    for_type c f whole (List.map snd parts)
+                | None -> { not_yet with gives = whole })
+            | _ ->
+                (frame c).sent <- at :: sent;
+                for_type c f whole args
+          in
+          (frame c).sent <- sent;
+          found
       | Written f -> on_total c f (call_written c f args)
       | Outside place -> call_effect c (Must.find c.effects place ~why:"every effect is kept") args
       | Signature (place, inputs) ->
@@ -488,7 +529,7 @@ and apply c f args =
       { not_yet with gives; fails }
   | t ->
       (match at.it with
-      | Call { f = { it = Access (_, name); _ }; args = []; _ } ->
+      | Call { f = { it = Access (_, name); _ }; args = [ { it = Record []; _ } ]; _ } ->
           fault_ c at.place "`%s` takes no input, so it is asked without `()`" name.name
       | _ -> fault c at.place (fun show -> "only a function can be called, and this is " ^ show (Is t)));
       broken
@@ -621,9 +662,14 @@ and call_effect c (effect_ : Program.effect_ Program.named) args =
     | Some Load, [ place ] ->
         let held, reaches = held_in c effect_ (sent_as c 0) place in
         { not_yet with gives = settled c held; reaches }
-    | Some Save, [ place; t ] ->
-        let held, reaches = held_in c effect_ (sent_as c 0) place in
-        let e = sent_as c 1 in
+    | Some Save, [ sent ] when parts_sent c [ "place"; "value" ] sent = None -> { broken with reaches }
+    | Some Save, [ sent ] ->
+        let at at =
+          Must.at (Option.value (parts_sent c [ "place"; "value" ] sent) ~default:[]) at ~why:"both are there"
+        in
+        let e, place = at 0 in
+        let held, reaches = held_in c effect_ e place in
+        let e, t = at 1 in
         is_data c e t;
         write_to c held t;
         List.iter (never_ends c) (List.filter_map (function Kept_at site -> Some site | _ -> None) (inside_of c held));
@@ -765,7 +811,7 @@ and call_written c f args =
   match arms_of (code c f.id).value with
   (* A value that is a function, such as [add = adder(1)]. *)
   | None -> apply c (work_out c f []).gives args
-  | Some arms -> if right_count c (count_of arms) (List.length args) then work_out c f args else broken
+  | Some _ -> work_out c f args
 
 (* --- expressions: the type, and the failures that nothing in them has taken care of *)
 
@@ -816,9 +862,10 @@ and expr_ c env (e : expr) : Types.t * Reasons.t =
       match Program.meaning c.program e with
       | Some _ -> good (name_ c env e name.name)
       | None ->
-          let t, fails = label c e value (sure c env value) name in
+          let whole = sure c env value in
+          let t, fails = label c e value whole name in
           let t = refined env e t in
-          if has_function c t then
+          if has_function c t && stored c whole name.name = None then
             fault_ c name.at "`%s` is a function, so it can't stand alone" name.name ~help:(handed_on c value name t);
           hint c e.place t ~fails;
           (t, fails))
@@ -1017,16 +1064,15 @@ and label c (e : expr) (value : expr) t (name : name) =
 
 (** How a function can go somewhere else together with the value it is about. *)
 and handed_on c (value : expr) (name : name) t =
-  let count = function
-    | Written f -> Option.fold (arms_of (code c f.id).value) ~none:1 ~some:count_of
-    | Built_in (f, _) -> takes_more f
-    | Outside _ | Signature _ -> 1
+  let nothing_sent = function
+    | Written f -> Option.fold (arms_of (code c f.id).value) ~none:false ~some:takes_unit
+    | Built_in _ | Outside _ | Signature _ -> false
   in
-  let takes = match settled c t with Function (first :: _) -> count first | _ -> 1 in
-  let sent = String.concat ", " (List.filteri (fun at _ -> at < takes) [ "x"; "y"; "z" ]) in
-  let front = if takes = 1 then sent else "(" ^ sent ^ ")" in
+  let takes_nothing = match settled c t with Function (first :: _) -> nothing_sent first | _ -> false in
   let of_ = match value.it with Name name -> name | _ -> "value" in
-  Printf.sprintf "to hand it on, write `%s -> %s.%s(%s)`" front of_ name.name sent
+  Printf.sprintf
+    (if takes_nothing then "to hand it on, write `() -> %s.%s()`" else "to hand it on, write `x -> %s.%s(x)`")
+    of_ name.name
 
 (** Whether something can have it. A file that is there for others doesn't know what they will send. *)
 and has_label c name =
@@ -1153,7 +1199,7 @@ and literal_of c (e : expr) =
 and record c env all =
   let fields = ref [] and rows = ref [] and deeper = ref [] and spreads = ref [] in
   let part = function
-    | Field_is ([ name ], value) -> fields := (name.name, data c env value) :: !fields
+    | Field_is ([ name ], value) -> fields := (name.name, sure c env value) :: !fields
     | Field_is (path, value) -> deeper := (path, value, data c env value) :: !deeper
     | Key_is (key, value) ->
         let own = data c env key in

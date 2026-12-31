@@ -6,14 +6,17 @@ from source import from_text
 from terminal import Print!
 from show_tree import show
 
-export main = () -> {
-    source = from_text(0, Read!("source.txt") or "")
+export main = () -> [
+    source = from_text(
+        .file = 0
+        .text = Read!("source.txt") or ""
+    )
     file = read!(source)
     if file.errors.len > 0
-        then file.errors.each!((_, why) ->
+        then file.errors.each!((.value = why, ...) ->
             Print!("{why.span.start} {why.span.stop} {why.says} {why.help}")
         )
-        else file.items.each!((_, item) ->
+        else file.items.each!((.value = item, ...) ->
             Print!(show(item))
         )
-}
+]

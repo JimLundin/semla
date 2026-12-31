@@ -6,7 +6,7 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .each = .size {
+    .each = .size |> {
         Small -> 20
         Large -> 27.5
     }
@@ -20,7 +20,7 @@ Drink: (
     )
 )
 
-export main = () -> {
+export main = () -> [
     tea = Drink(.name = "tea")
     Print!("{tea.each} {tea.bigger.twice}")
-}
+]

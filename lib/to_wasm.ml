@@ -1536,6 +1536,9 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
       let test = rows.get @ [ Is choice; Operate Zero_i32 ] @ fail_if around.fails nothing in
       code @ test @ into want Anything (rows.get @ [ help m "take" ])
   | Put ->
+      let sent =
+        match args with [ sent ] -> List.concat_map (value Anything) (labelled m sent [ "key"; "value" ]) | _ -> sent
+      in
       put_keys_in_order m name.at before_label;
       put_keys_in_order m name.at (types_in_calls m e);
       into want Anything (first Anything @ sent @ [ help m "put" ])
@@ -1590,14 +1593,32 @@ and built_in m around want (e : Syntax.expr) (name : name) (f : Program.built_in
       code @ text.get @ (Wasm_text.is_missing :: fails_if why) @ into want Words text.get
   | To_number -> refuse name.at "`%s`" name.name
 
+(** The values under the labels of what is sent to something that isn't written in the language. *)
+and labelled m (sent : Syntax.expr) names =
+  let part = function Field_is ([ (name : name) ], value) -> Some (name.name, value) | _ -> None in
+  let all = match sent.it with Record all -> List.filter_map part all | _ -> [] in
+  let values = List.filter_map (fun name -> List.assoc_opt name all) names in
+  if List.compare_lengths names values <> 0 then refuse sent.place "labels that aren't written in the call"
+  else if List.map fst all <> names && not (List.for_all (is_plain m) values) then
+    refuse sent.place "labels in another order than the function has them"
+  else values
+
 (** Asks for an effect. If nothing in the program answers it, whoever runs the program does. *)
 and reach m around want (effect_ : Program.effect_ Program.named) args =
   let signature = effect_.is.signature in
-  let types = List.map (in_effect m effect_) signature.takes in
+  let is_answered = Hashtbl.mem m.answered effect_.at && not m.is_for_maps in
+  let takes, args =
+    match (signature.takes, args) with
+    | [ { is = Product (_ :: _ as labels); _ } ], [ sent ] when not is_answered ->
+        (List.map (fun (l : label) -> l.ty) labels, labelled m sent (List.map (fun (l : label) -> l.name.name) labels))
+    | [ { is = Product []; _ } ], [ _ ] when not is_answered -> ([], [])
+    | _ -> (signature.takes, args)
+  in
+  let types = List.map (in_effect m effect_) takes in
   let forms = List.map (form_of m) types in
   if m.is_for_maps then
     into want Whole (List.concat (List.map2 (expr m around) forms args) @ [ Call "order"; Operate To_i64_signed ])
-  else if Hashtbl.mem m.answered effect_.at then
+  else if is_answered then
     let sent = List.concat (List.map2 (expr m around) forms args) in
     let form = form_of m (in_effect m effect_ signature.gives) in
     let code = sent @ [ Suspend (tag_of m effect_) ] in
@@ -1871,7 +1892,30 @@ let for_maps =
      | _ -> ());
      let functions = List.filter (fun (name, _) -> name <> "main" && name <> "uses") functions in
      let names = List.map (fun (name, value) -> (function_named m value, name)) functions in
+     (* What the compiler calls with the values one after another gets a function of its own that puts them together. *)
+     let labels (value : expr) =
+       match value.it with
+       | Function { takes = [ { takes = Map_is { slots; _ }; _ } ]; _ } ->
+           List.filter_map (function At_field name, _ -> Some name.name | _ -> None) slots
+       | _ -> []
+     in
+     let inner name = "labelled " ^ name in
+     let names =
+       let own name =
+         if labels (Must.some (List.assoc_opt name functions) ~why:"it is one of them") = [] then name else inner name
+       in
+       List.map (fun (made, name) -> (made, own name)) names
+     in
      let named name = Option.value (List.assoc_opt name names) ~default:name in
+     let from_outside (name, value) =
+       match labels value with
+       | [] -> None
+       | labels ->
+           let sorted = List.sort compare labels in
+           let get label = Get (Must.some (List.find_index (String.equal label) labels) ~why:"it is one of them") in
+           let body = List.map get sorted @ [ Make (record sorted); Call_last (inner name) ] in
+           Some { name; takes = List.map (fun _ -> Any) labels; gives = [ Any ]; locals = []; body }
+     in
      let rename = function
        | Call name -> [ Call (named name) ]
        | Call_last name -> [ Call_last (named name) ]
@@ -1881,7 +1925,7 @@ let for_maps =
        let one = Must.some (Option.join (Hashtbl.find_opt m.functions made)) ~why:"every function is finished" in
        { one with name; body = Wasm.change rename one.body }
      in
-     List.map one names)
+     List.map one names @ List.filter_map from_outside functions)
 
 let program (c : State.checker) =
   let main = Program.main_file c.program in
@@ -1896,4 +1940,4 @@ let program (c : State.checker) =
       Error (Diagnostic.make at "wasm needs `main` written as a function" ~help:"write `main = () -> ..`")
   | _ ->
       let place : place = { file = Must.last c.program.order ~why:"a program has a file"; start = 0; stop = 0 } in
-      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () -> { .. }`")
+      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () -> [ .. ]`")

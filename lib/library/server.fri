@@ -4,7 +4,12 @@ export Next!: Int -> (
     .body -> String
 )
 export Answer!: (
-    (.verb -> String, .path -> String, .body -> String)
-    Int
-    String
+    .request -> (
+        .verb -> String
+        .path -> String
+        .body -> String
+    )
+
+    .status -> Int
+    .body   -> String
 ) -> ()

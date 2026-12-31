@@ -11,19 +11,19 @@ from_code = code -> if code == 1
     then Unknown
     else "no such code"?
 
-show = n -> {
-    read(n) {
+show = n -> [
+    read(n) |> {
         text     -> Print!("text: {text}")
         problem? -> Print!("problem: {problem}")
     }
-    from_code(n) {
+    from_code(n) |> {
         Unknown     -> Print!("the code means Unknown")
         Short(have) -> Print!("short {have}")
         ?           -> Print!("bad code")
     }
-}
+]
 
-export main = () -> {
+export main = () -> [
     codes = (0 = 0, 1 = 1)
-    codes.each!((_, item) -> show!(item))
-}
+    codes.each!((.value = item, ...) -> show!(item))
+]

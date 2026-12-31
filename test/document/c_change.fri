@@ -10,9 +10,9 @@ Change(Item): (
     )
 )
 
-export main = () -> {
+export main = () -> [
     price = Change(.before = 30, .after = 35)
     name = Change(.before = "tea", .after = "chai")
     Print!("{price.swapped:?}")
     Print!("{name.swapped:?}")
-}
+]

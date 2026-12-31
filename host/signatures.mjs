@@ -10,17 +10,15 @@ export function signatureParts(node, id) {
     return [value, operands[0]];
   }));
   if (parts.size !== 4 || !parts.has("result")) throw Error("invalid signature fields");
-  const single = parts.has("input");
-  const inputId = parts.get(single ? "input" : "inputs");
-  const input = node(inputId);
+  // A value at the top of a file takes nothing.
+  const input = parts.get("input");
   const failures = node(parts.get("failures"));
   const effects = node(parts.get("effects"));
-  if ((!single && input.kind !== "inputs") || effects.kind !== "effects") {
+  if ((input === undefined && !parts.has("no_input")) || effects.kind !== "effects") {
     throw Error("invalid signature domains");
   }
   return {
-    arguments: single ? [inputId] : input.operands,
-    failures, effects, inputId,
+    input, failures, effects,
     result: parts.get("result"),
     failureId: parts.get("failures"),
   };
@@ -34,10 +32,8 @@ export function renderSignature(read, targets) {
   }
 
   function signature(id) {
-    const { arguments: domains, failures, effects, result: output, failureId } = signatureParts(node, id);
-    const args = domains.map(show);
-    const input = args.length === 1 ? args[0] : tuple(args);
-    let result = input + " -> " + show(output);
+    const { input, failures, effects, result: output, failureId } = signatureParts(node, id);
+    let result = (input === undefined ? "" : show(input) + " -> ") + show(output);
     if (failures.kind !== "sum" || failures.operands.length) {
       result += failures.kind === "product" && !failures.operands.length
         ? " ?" : " ? " + show(failureId);
@@ -57,6 +53,21 @@ export function renderSignature(read, targets) {
     return tuple(rows.map(show));
   }
 
+  function subset([owner, ...tags], nested = false) {
+    const name = show(owner);
+    const choices = tags.map(show);
+    if (!nested) return name + "." + union(choices);
+    return choices.length === 1 ? tuple(choices) : union(choices);
+  }
+
+  function tag(name, payload) {
+    if (!payload) return name;
+    const { kind, operands } = node(payload);
+    if (kind === "subset") return name + subset(operands, true);
+    if (kind === "union" || kind === "sum") return name + union(operands.map(show));
+    return name + "(" + show(payload) + ")";
+  }
+
   function show(id) {
     const { kind, value, operands } = node(id);
     const [first, second] = operands;
@@ -72,12 +83,12 @@ export function renderSignature(read, targets) {
       case "bytes": return "Bytes";
       case "unknown": return "unknown";
       case "text": return JSON.stringify(value).replace(/[{}]/g, "$&$&");
-      case "tag": return first ? value + "(" + show(first) + ")" : value;
+      case "tag": return tag(value, first);
       case "amount": case "rigid":
       case "library_type": case "library_function": case "library_site": return value;
       case "external": return value.split(".").at(-1);
       case "choice": return show(first) + "." + value;
-      case "subset": return show(first) + "." + union(operands.slice(1).map(show));
+      case "subset": return subset(operands);
       case "instance": return show(first) + tuple(operands.slice(1).map(show));
       case "inner": return show(first) + ".choices";
       case "sum": case "union": return union(operands.map(show));

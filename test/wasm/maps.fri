@@ -5,63 +5,85 @@ Shelf: String -> Int ?
 Color: { Red, Green, Blue(Int) }
 Prices: Color -> Int ?
 
-line_of = (called, items) -> {
-    rows = items.fold("", (text, key, item) ->
-        "{text} {key}={item}"
+line_of = (.called = called, .items = items) -> [
+    rows = items.fold(
+        .start = ""
+
+        .step =
+            (.so_far = text, .key = key, .value = item) ->
+                "{text} {key}={item}"
     )
     "{called}:{rows}"
-}
+]
 
 # a map that is taken apart by its keys
-parts = line -> {
-    line.split(" ") {
+parts = line -> [
+    line.split(" ") |> {
         (0 = "")                  -> "nothing"
         (0 = "add", 1 = a, 2 = b) -> "{a} and {b}"
 
-        (0 = "say", ...rest) -> {
+        (0 = "say", ...rest) -> [
             said = rest.join(" ")
             "says {said}"
-        }
+        ]
 
         (0 = "skip", 2 = third, ...) -> "third {third}"
         ...                          -> "something else"
     }
-}
+]
 
-first_of = items -> {
-    items.take {
-        row -> row.rest.take {
+first_of = items -> [
+    items.take |> {
+        row -> row.rest.take |> {
             next -> "{row.value}, {next.value}"
             ?    -> "only {row.value}"
         }
 
         ? -> "empty"
     }
-}
+]
 
-number = text -> {
-    text.to_int {
+number = text -> [
+    text.to_int |> {
         n    -> "{n}"
         why? -> why
     }
-}
+]
 
-export main = () -> {
+export main = () -> [
     shelf = Shelf("tea" = 5, "coffee" = 2, "milk" = 7)
-    Print!(line_of("shelf", shelf))
-    Print!(line_of("more", shelf.put("juice", 1)))
-    Print!(line_of("other", shelf.put("tea", 1)))
-    Print!(line_of("fewer", shelf.remove("milk")))
-    Print!(line_of("same", shelf.remove("cola")))
-    Print!(line_of("both", (...shelf, ...Shelf("a" = 1))))
-    Print!(line_of("won", (...shelf, "tea" = 9)))
+    Print!(line_of(.called = "shelf", .items = shelf))
+    Print!(line_of(
+        .called = "more"
+        .items  = shelf.put(.key = "juice", .value = 1)
+    ))
+    Print!(line_of(
+        .called = "other"
+        .items  = shelf.put(.key = "tea", .value = 1)
+    ))
+    Print!(line_of(
+        .called = "fewer"
+        .items  = shelf.remove("milk")
+    ))
+    Print!(line_of(
+        .called = "same"
+        .items  = shelf.remove("cola")
+    ))
+    Print!(line_of(
+        .called = "both"
+        .items  = (...shelf, ...Shelf("a" = 1))
+    ))
+    Print!(line_of(
+        .called = "won"
+        .items  = (...shelf, "tea" = 9)
+    ))
     Print!(shelf("tea") or 0)
     Print!(shelf("cola") or 0)
     Print!(shelf.len)
     prices = Prices(Green = 3, Red = 1)
     Print!(prices(Green) or 0)
     Print!(prices(Blue(3)) or 0)
-    Print!(prices.put(Blue(1), 5).sum)
+    Print!(prices.put(.key = Blue(1), .value = 5).sum)
     Print!(if Blue(2) == Blue(1) then "same" else "other")
     Print!(if "b" < "a" then "less" else "more")
     lines = (
@@ -72,10 +94,10 @@ export main = () -> {
         4 = "skip b c d"
         5 = "skip"
     )
-    lines.each!((_, line) -> {
+    lines.each!((.value = line, ...) -> [
         Print!(parts(line))
         ()
-    })
+    ])
     numbers = (
         0 = "12"
         1 = "-7"
@@ -83,11 +105,12 @@ export main = () -> {
         3 = ""
         4 = "1x"
     )
-    numbers.each!((_, text) -> {
+    numbers.each!((.value = text, ...) -> [
         Print!(number(text))
         ()
-    })
-    sorted = numbers.sort((a, b) -> a < b?)
+    ])
+    sorted =
+        numbers.sort((.first = a, .second = b) -> a < b?)
     Print!(sorted.join("|"))
     Print!(first_of(numbers))
     Print!(first_of(numbers.keep(1)))
@@ -97,4 +120,4 @@ export main = () -> {
     Print!(signs.chars.join("."))
     Print!(if "banana".contains("nan") then "in" else "out")
     Print!(if "banana".contains("nab") then "in" else "out")
-}
+]

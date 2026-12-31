@@ -14,54 +14,59 @@ FileError: {
 
 ParseError: { Empty }
 
-get = url -> {
+get = url -> [
     url != "" or Down?
     url != "old" or Status(404)?
     Get!(url) or Down?
-}
+]
 
-save = (name, page) -> {
+save = (.name = name, .page = page) -> [
     name != "" or Missing("no name")?
-    Write!(name, page) or Full?
-}
+    Write!(.path = name, .text = page) or Full?
+]
 # passes on both kinds without any wrapping
-load = (url, name) -> {
+load = (.url = url, .name = name) -> [
     page = get!(url)?
-    save!(name, page)?
+    save!(.name = name, .page = page)?
     page
-}
+]
 # a longer list takes everything from a shorter one
-load_all = (urls, name) -> {
+load_all = (.urls = urls, .name = name) -> [
     urls.len > 0 or Empty?
-    urls.change!((_, url) -> load!(url, name)?)?
-}
+    urls.change!((.value = url, ...) ->
+        load!(.url = url, .name = name)?
+    )?
+]
 
-retry = (tries, step) -> step!() {
+retry = (.tries = tries, .step = step) -> step!() |> {
     error? -> if tries > 1
-        then retry!(tries - 1, step)?
+        then retry!(.tries = tries - 1, .step = step)?
         else error?
 }
 
-explain = (url, name) ->
-    retry!(5, () -> load!(url, name)?) {
+explain = (.url = url, .name = name) ->
+    retry!(
+        .tries = 5
+        .step  = () -> load!(.url = url, .name = name)?
+    ) |> {
         Down?          -> "no network"
         Status(code)?  -> "the server said {code}"
         Missing(file)? -> "file: {file}"
         ?              -> "something else"
     }
 
-export main = () -> {
+export main = () -> [
     Print!(explain!(
-        "a.com"
-        "a.txt"
+        .url  = "a.com"
+        .name = "a.txt"
     ))
-    Print!(explain!("a.com", ""))
+    Print!(explain!(.url = "a.com", .name = ""))
     Print!(explain!(
-        "old"
-        "a.txt"
+        .url  = "old"
+        .name = "a.txt"
     ))
-    load_all!((), "a.txt") {
+    load_all!(.urls = (), .name = "a.txt") |> {
         pages    -> Print!("{pages:?}")
         problem? -> Print!("stopped: {problem:?}")
     }
-}
+]

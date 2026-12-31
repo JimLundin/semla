@@ -11,15 +11,15 @@ Point: (
 Cell: (
     ...{ Free, Cross, Nought }
 
-    .sign = this {
+    .sign = this |> {
         Free   -> "."
         Cross  -> "x"
         Nought -> "o"
     }
 )
 
-export main = () -> {
+export main = () -> [
     p = Point(.x = 1, .y = 2)
     q = p.times(3)
     Print!("{q:?} {p.dot(q)} {Cross.sign}")
-}
+]

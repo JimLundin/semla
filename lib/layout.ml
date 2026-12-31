@@ -15,7 +15,7 @@ type frame = {
   base : int;  (** where the line that opened it starts *)
 }
 
-let closer = function Open_round -> (Close_round, ")") | _ -> (Close_curly, "}")
+let closer = function Open_round -> (Close_round, ")") | Open_square -> (Close_square, "]") | _ -> (Close_curly, "}")
 
 let arrange text ~stop (tokens : token array) =
   let count = Array.length tokens in
@@ -41,7 +41,7 @@ let arrange text ~stop (tokens : token array) =
   let line index =
     let token = tokens.(index) and top = top () in
     if index = 0 then (if token.column > 0 then Diagnostic.error token.place "the first line can't be indented")
-    else if not (closes token.kind || token.kind = Then || token.kind = Else) then
+    else if not (closes token.kind || List.mem token.kind [ Then; Else; Pipe ]) then
       if opens tokens.(index - 1).kind then (
         if token.column <= top.base then astray index;
         top.column <- Some token.column)

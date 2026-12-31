@@ -6,16 +6,16 @@ Order: (
     ...Payment
     .number -> Int
 
-    .label = this {
+    .label = this |> {
         Cash       -> "{.number}: cash"
         Card(last) -> "{.number}: card {last}"
     }
 )
 
-export main = () -> {
+export main = () -> [
     ann = Order(...Card(42), .number = 1)
     bo = Order(...Cash, .number = 2)
     Print!(ann.label)
     Print!(bo.label)
     Print!("{Payment(ann):?}")
-}
+]

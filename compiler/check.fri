@@ -5,15 +5,19 @@ from input import Line!
 from program import at_path, load
 from terminal import Print!
 
-export main = () -> go!() {
+export main = () -> go!() |> {
     done -> Print!(done)
     why? -> Print!(why)
 }
 
-go = () -> {
+go = () -> [
     from_here = at_path(Line!()?)
     name = from_here.name
-    all = load!(from_here.folder, name)?
-    checked = check!(all, from_here.folder, name)?
+    all = load!(.folder = from_here.folder, .name = name)?
+    checked = check!(
+        .all    = all
+        .folder = from_here.folder
+        .name   = name
+    )?
     "{name}: nothing wrong, {checked.entries.len} pieces of work"
-}
+]

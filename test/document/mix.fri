@@ -17,8 +17,8 @@ Pie: (
 
     .less = n -> .price - n
 )
-export main = () -> {
+export main = () -> [
     all = ("a" = Tea(.name = "tea"), "b" = Pie(.price = 9))
-    some = all.change((_, x) -> x.less(1))
+    some = all.change((.value = x, ...) -> x.less(1))
     Print!("{some:?}")
-}
+]

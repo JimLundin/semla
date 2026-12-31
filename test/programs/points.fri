@@ -9,8 +9,8 @@ export Point: (
     .dot   = q -> .x * q.x + .y * q.y
 )
 
-export main = () -> {
+export main = () -> [
     p = Point(.x = 1, .y = 2)
     q = p.times(3)
     Print!("{q.x} {q.y} {p.dot(q)}")
-}
+]

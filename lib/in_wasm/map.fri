@@ -18,212 +18,381 @@ Tree: {
 Something: { One(Int), Else }
 
 # less than 0, 0 or more than 0
-Order!: (Something, Something) -> Int
+Order!: (.first -> Something, .second -> Something) -> Int
 
-size = tree -> tree {
+size = tree -> tree |> {
     Empty   -> 0
     Node(n) -> n.size
 }
 
-node = (left, key, item, right) -> Node(
-    .item  = item
-    .key   = key
+node = (
     .left  = left
+    .key   = key
+    .item  = item
     .right = right
-    .size  = size(left) + size(right) + 1
-)
+) ->
+    Node(
+        .item  = item
+        .key   = key
+        .left  = left
+        .right = right
+        .size  = size(left) + size(right) + 1
+    )
 
 # One side may have three times as many rows as the other.
 # With more than that, a row from there comes to the top.
-balanced = (left, key, item, right) -> {
+balanced = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) -> [
     a = size(left)
     b = size(right)
-    a + b < 2 {
-        -> node(left, key, item, right)
+    a + b < 2 |> {
+        -> node(
+            .left  = left
+            .key   = key
+            .item  = item
+            .right = right
+        )
 
-        ? -> b > a * 3 {
-            -> from_right(left, key, item, right)
+        ? -> b > a * 3 |> {
+            -> from_right(
+                .left  = left
+                .key   = key
+                .item  = item
+                .right = right
+            )
 
-            ? -> a > b * 3 {
-                -> from_left(left, key, item, right)
-                ? -> node(left, key, item, right)
+            ? -> a > b * 3 |> {
+                -> from_left(
+                    .left  = left
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+
+                ? -> node(
+                    .left  = left
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
             }
         }
     }
-}
+]
 
-from_right = (left, key, item, right) -> right {
-    Empty -> node(left, key, item, right)
-
-    Node(r) -> r.left {
-        Node(m) -> if m.size < size(r.right) * 2
-            then node(
-                node(left, key, item, r.left)
-                r.key
-                r.item
-                r.right
-            )
-            else node(
-                node(left, key, item, m.left)
-                m.key
-                m.item
-                node(m.right, r.key, r.item, r.right)
-            )
-
+from_right = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    right |> {
         Empty -> node(
-            node(left, key, item, Empty)
-            r.key
-            r.item
-            r.right
+            .left  = left
+            .key   = key
+            .item  = item
+            .right = right
         )
+
+        Node(r) -> r.left |> {
+            Node(m) -> if m.size < size(r.right) * 2
+                then node(
+                    .left = node(
+                        .left  = left
+                        .key   = key
+                        .item  = item
+                        .right = r.left
+                    )
+
+                    .key   = r.key
+                    .item  = r.item
+                    .right = r.right
+                )
+                else node(
+                    .left = node(
+                        .left  = left
+                        .key   = key
+                        .item  = item
+                        .right = m.left
+                    )
+
+                    .key  = m.key
+                    .item = m.item
+
+                    .right = node(
+                        .left  = m.right
+                        .key   = r.key
+                        .item  = r.item
+                        .right = r.right
+                    )
+                )
+
+            Empty -> node(
+                .left = node(
+                    .left  = left
+                    .key   = key
+                    .item  = item
+                    .right = Empty
+                )
+
+                .key   = r.key
+                .item  = r.item
+                .right = r.right
+            )
+        }
     }
-}
 
-from_left = (left, key, item, right) -> left {
-    Empty -> node(left, key, item, right)
-
-    Node(l) -> l.right {
-        Node(m) -> if m.size < size(l.left) * 2
-            then node(
-                l.left
-                l.key
-                l.item
-                node(l.right, key, item, right)
-            )
-            else node(
-                node(l.left, l.key, l.item, m.left)
-                m.key
-                m.item
-                node(m.right, key, item, right)
-            )
-
+from_left = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    left |> {
         Empty -> node(
-            l.left
-            l.key
-            l.item
-            node(Empty, key, item, right)
+            .left  = left
+            .key   = key
+            .item  = item
+            .right = right
         )
+
+        Node(l) -> l.right |> {
+            Node(m) -> if m.size < size(l.left) * 2
+                then node(
+                    .left = l.left
+                    .key  = l.key
+                    .item = l.item
+
+                    .right = node(
+                        .left  = l.right
+                        .key   = key
+                        .item  = item
+                        .right = right
+                    )
+                )
+                else node(
+                    .left = node(
+                        .left  = l.left
+                        .key   = l.key
+                        .item  = l.item
+                        .right = m.left
+                    )
+
+                    .key  = m.key
+                    .item = m.item
+
+                    .right = node(
+                        .left  = m.right
+                        .key   = key
+                        .item  = item
+                        .right = right
+                    )
+                )
+
+            Empty -> node(
+                .left = l.left
+                .key  = l.key
+                .item = l.item
+
+                .right = node(
+                    .left  = Empty
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+            )
+        }
     }
-}
 
-put = (tree, key, item) -> tree {
-    Empty -> node(Empty, key, item, Empty)
+put = (.tree = tree, .key = key, .item = item) -> tree |> {
+    Empty -> node(
+        .left  = Empty
+        .key   = key
+        .item  = item
+        .right = Empty
+    )
 
-    Node(n) -> {
-        order = Order!(key, n.key)
-        order {
-            0 -> node(n.left, key, item, n.right)
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
+            0 -> node(
+                .left  = n.left
+                .key   = key
+                .item  = item
+                .right = n.right
+            )
 
             ... -> if order < 0
                 then balanced(
-                    put!(n.left, key, item)
-                    n.key
-                    n.item
-                    n.right
+                    .left = put!(
+                        .tree = n.left
+                        .key  = key
+                        .item = item
+                    )
+
+                    .key   = n.key
+                    .item  = n.item
+                    .right = n.right
                 )
                 else balanced(
-                    n.left
-                    n.key
-                    n.item
-                    put!(n.right, key, item)
+                    .left = n.left
+                    .key  = n.key
+                    .item = n.item
+
+                    .right = put!(
+                        .tree = n.right
+                        .key  = key
+                        .item = item
+                    )
                 )
         }
-    }
+    ]
 }
 
 # the part of the tree with this key at its top
-find = (tree, key) -> tree {
+find = (.tree = tree, .key = key) -> tree |> {
     Empty -> Empty
 
-    Node(n) -> {
-        order = Order!(key, n.key)
-        order {
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
             0 -> tree
 
             ... -> if order < 0
-                then find!(n.left, key)
-                else find!(n.right, key)
+                then find!(.tree = n.left, .key = key)
+                else find!(.tree = n.right, .key = key)
         }
-    }
+    ]
 }
 
-remove = (tree, key) -> tree {
+remove = (.tree = tree, .key = key) -> tree |> {
     Empty -> Empty
 
-    Node(n) -> {
-        order = Order!(key, n.key)
-        order {
-            0 -> together(n.left, n.right)
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
+            0 -> together(.left = n.left, .right = n.right)
 
             ... -> if order < 0
                 then balanced(
-                    remove!(n.left, key)
-                    n.key
-                    n.item
-                    n.right
+                    .left =
+                        remove!(.tree = n.left, .key = key)
+
+                    .key   = n.key
+                    .item  = n.item
+                    .right = n.right
                 )
                 else balanced(
-                    n.left
-                    n.key
-                    n.item
-                    remove!(n.right, key)
+                    .left = n.left
+                    .key  = n.key
+                    .item = n.item
+
+                    .right =
+                        remove!(.tree = n.right, .key = key)
                 )
         }
-    }
+    ]
 }
 
 # All keys on the left come before those on the right.
-together = (left, right) -> right {
+together = (.left = left, .right = right) -> right |> {
     Empty -> left
 
-    Node(r) -> {
-        row = first(r.left, r.key, r.item, r.right)
-        balanced(left, row.key, row.value, row.rest)
-    }
+    Node(r) -> [
+        row = first(
+            .left  = r.left
+            .key   = r.key
+            .item  = r.item
+            .right = r.right
+        )
+        balanced(
+            .left  = left
+            .key   = row.key
+            .item  = row.value
+            .right = row.rest
+        )
+    ]
 }
 
 # the first row of a node, and all others
-first = (left, key, item, right) -> left {
-    Empty -> (.key = key, .rest = right, .value = item)
+first = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    left |> {
+        Empty -> (.key = key, .rest = right, .value = item)
 
-    Node(l) -> {
-        row = first(l.left, l.key, l.item, l.right)
-        (
-            .key   = row.key
-            .rest  = balanced(row.rest, key, item, right)
-            .value = row.value
-        )
+        Node(l) -> [
+            row = first(
+                .left  = l.left
+                .key   = l.key
+                .item  = l.item
+                .right = l.right
+            )
+            (
+                .key = row.key
+
+                .rest = balanced(
+                    .left  = row.rest
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+
+                .value = row.value
+            )
+        ]
     }
-}
 
 # Whoever calls this knows that there is a row.
-take = tree -> tree {
-    Empty   -> first(Empty, Else, Else, Empty)
-    Node(n) -> first(n.left, n.key, n.item, n.right)
+take = tree -> tree |> {
+    Empty -> first(
+        .left  = Empty
+        .key   = Else
+        .item  = Else
+        .right = Empty
+    )
+
+    Node(n) -> first(
+        .left  = n.left
+        .key   = n.key
+        .item  = n.item
+        .right = n.right
+    )
 }
 
 # Rows of `more` win.
-join = (tree, more) -> more {
+join = (.tree = tree, .more = more) -> more |> {
     Empty -> tree
 
-    Node(m) -> {
-        before = join!(tree, m.left)
-        now = put!(before, m.key, m.item)
-        join!(now, m.right)
-    }
+    Node(m) -> [
+        before = join!(.tree = tree, .more = m.left)
+        now = put!(
+            .tree = before
+            .key  = m.key
+            .item = m.item
+        )
+        join!(.tree = now, .more = m.right)
+    ]
 }
 
 # This only says with what the functions are called.
-export main = () -> uses!() {
-    Order!(_, _) -> 0
-    done         -> done
+export main = () -> uses!() |> {
+    Order! -> 0
+    done   -> done
 }
 
-uses = () -> {
-    all = put!(Empty, Else, Else)
+uses = () -> [
+    all = put!(.tree = Empty, .key = Else, .item = Else)
     row = take(all)
-    _ = find!(row.rest, Else)
-    _ = remove!(all, Else)
-    _ = join!(all, all)
+    _ = find!(.tree = row.rest, .key = Else)
+    _ = remove!(.tree = all, .key = Else)
+    _ = join!(.tree = all, .more = all)
     ()
-}
+]

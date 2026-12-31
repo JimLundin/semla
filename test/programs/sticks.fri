@@ -6,18 +6,18 @@ Sticks: (
     ...Int
 
     .moves = (0 = 1, 1 = 2, 2 = 3)
-        .pick((_, n) -> n <= this?)
-        .change((_, n) -> Sticks(this - n))
+        .pick((.value = n, ...) -> n <= this?)
+        .change((.value = n, ...) -> Sticks(this - n))
 
     .result = -1
 )
 
-export main = () -> {
+export main = () -> [
     starts = (0 = 7, 1 = 8)
-    starts.each!((_, item) -> show!(item))
-}
+    starts.each!((.value = item, ...) -> show!(item))
+]
 
-show = left -> solve.best(Sticks(left)) {
+show = left -> solve.best(Sticks(left)) |> {
     next ->
         Print!("{left} sticks: leave {next}, score {solve.score(Sticks(left))}")
 

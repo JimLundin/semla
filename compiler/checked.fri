@@ -22,24 +22,58 @@ export Checked: (
 )
 
 # Fails with all that is wrong, ready to be shown.
-export check = (all, folder, name) ->
-    check_with!(all, folder, name, whole.Plans(()))?
+export check =
+    (.all = all, .folder = folder, .name = name) ->
+        check_with!(
+            .all    = all
+            .folder = folder
+            .name   = name
+            .plans  = whole.Plans(())
+        )?
 
-export check_with = (all, folder, name, plans) -> {
-    check_names(all, folder)?
+export check_with = (
+    .all    = all
+    .folder = folder
+    .name   = name
+    .plans  = plans
+) -> [
+    check_names(.all = all, .folder = folder)?
     checked = known.start!(all)
-    starts = whole.starts_of!(checked, name)
+    starts = whole.starts_of!(.all = checked, .name = name)
         or "error: `{name}` has no `main`"?
     file = all.files(name) or no_file
-    wrong = starts.fold(Problems(()), (so_far, _, start) ->
-        entry_point(file, so_far, start)
+    wrong = starts.fold(
+        .start = Problems(())
+
+        .step = (.so_far = so_far, .value = start, ...) ->
+            entry_point(
+                .file  = file
+                .all   = so_far
+                .start = start
+            )
     )
     if wrong.len > 0
-        then fail(shown(all, folder, wrong))?
-    entries = whole.check!(checked, starts, plans)
-    found = report.report!(checked, starts, entries)
+        then fail(shown(
+            .all    = all
+            .folder = folder
+            .found  = wrong
+        ))?
+    entries = whole.check!(
+        .all    = checked
+        .starts = starts
+        .plans  = plans
+    )
+    found = report.report!(
+        .all     = checked
+        .starts  = starts
+        .entries = entries
+    )
     if found.problems.len > 0
-        then fail(shown(all, folder, found.problems))?
+        then fail(shown(
+            .all    = all
+            .folder = folder
+            .found  = found.problems
+        ))?
     start = starts(0) or "error: no entry point"?
     main = found.entries(whole.key_of(start))
         or "error: no type for `main`"?
@@ -48,64 +82,90 @@ export check_with = (all, folder, name, plans) -> {
         .main    = main
         .entries = found.entries
 
-        .roots = starts.fold((), (keys, _, one) ->
-            keys.put(whole.key_of(one), ())
+        .roots = starts.fold(
+            .start = ()
+
+            .step = (.so_far = keys, .value = one, ...) ->
+                keys.put(
+                    .key   = whole.key_of(one)
+                    .value = ()
+                )
         )
     )
-}
+]
 
-takes_unit = value -> value.it {
-    syntax.Function(f) -> if f.takes.len == 1
-        then syntax.is_unit_pattern(f.takes(0)?)?
-        else ?
-    ... -> ?
+takes_unit = value -> value.it |> {
+    syntax.Function(f) -> syntax.is_unit_pattern(f.takes)?
+    ...                -> ?
 }
 
 # Both the host and the checker start these functions with ().
 entry_point =
-    (file, all, start) -> if takes_unit(start.value)
+    (
+        .file  = file
+        .all   = all
+        .start = start
+    ) -> if takes_unit(start.value)
         then all
-        else Problems(all.put(all.len, Problem(
-            .span =
-                file.places(start.home) or start.value.span
+        else Problems(all.put(
+            .key = all.len
 
-            .says =
-                "{start.title} has to be a function that takes no input"
+            .value = Problem(
+                .span =
+                    file.places(start.home)
+                        or start.value.span
 
-            .help = "write `{start.home} = () -> ..`"
-        )))
+                .says =
+                    "{start.title} has to be a function that takes no input"
+
+                .help = "write `{start.home} = () -> ..`"
+            )
+        ))
 
 fail = why -> why?
 
 # Resolving a definition doesn't require a call to main.
-export check_names = (all, folder) -> {
+export check_names = (.all = all, .folder = folder) -> [
     problems = names_in(all)
     if problems.len > 0
-        then fail(shown(all, folder, problems))?
-}
+        then fail(shown(
+            .all    = all
+            .folder = folder
+            .found  = problems
+        ))?
+]
 
-names_in = all -> {
+names_in = all -> [
     found = New!(Problems(()))
-    names.check!(all) {
+    names.check!(all) |> {
         -> Load!(found)
 
-        Wrong!(one) -> {
+        Wrong!(one) -> [
             before = Load!(found)
             Save!(
-                found
-                Problems(before.put(before.len, one))
-            )
-        }
-    }
-}
+                .place = found
 
-export shown = (all, folder, found) -> {
-    lines = found.change((_, one) -> {
-        name = all.numbers(one.span.file) or "?"
-        file = all.files(name) or no_file
-        if file.stored == Yes
-            then "error: {one.says}\n  --> graph node {one.span.start}"
-            else show("{folder}{name}.fri", file.text, one)
-    })
-    lines.join("\n\n")
-}
+                .value = Problems(before.put(
+                    .key   = before.len
+                    .value = one
+                ))
+            )
+        ]
+    }
+]
+
+export shown =
+    (.all = all, .folder = folder, .found = found) -> [
+        lines = found.change((.value = one, ...) -> [
+            name = all.numbers(one.span.file) or "?"
+            file = all.files(name) or no_file
+            if file.stored == Yes
+                then "error: {one.says}\n  --> graph node {one.span.start}"
+                else show(
+                    .path    = "{folder}{name}.fri"
+                    .text    = file.text
+                    .problem = one
+                )
+        ])
+        lines.join("\n\n")
+    ]

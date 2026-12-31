@@ -12,7 +12,7 @@ Part: (
 
 Counts: String -> Int ?
 
-export main = () -> {
+export main = () -> [
     a = (
         "nut"  = 3
         "bolt" = 10
@@ -36,16 +36,22 @@ export main = () -> {
     assert(("nut" = 9, ...a).len == 3)
     small = Part(.name = "nut", .size = Small)
     large = Part(.name = "nut", .size = Large)
-    p = ().put(small, 1).put(large, 2)
-    q = ().put(large, 2).put(small, 1)
+    p = ()
+        .put(.key = small, .value = 1)
+        .put(.key = large, .value = 2)
+    q = ()
+        .put(.key = large, .value = 2)
+        .put(.key = small, .value = 1)
     assert(p == q)
     outer1 = ()
-        .put(a, 1)
-        .put(a.remove("nut"), 2)
+        .put(.key = a, .value = 1)
+        .put(.key = a.remove("nut"), .value = 2)
     outer2 = ()
-        .put(b.remove("nut"), 2)
-        .put(b, 1)
+        .put(.key = b.remove("nut"), .value = 2)
+        .put(.key = b, .value = 1)
     assert(outer1 == outer2)
-    a.each!((key, n) -> Print!("{key}: {n}"))
+    a.each!((.key = key, .value = n) ->
+        Print!("{key}: {n}")
+    )
     Print!("all map checks passed")
-}
+]

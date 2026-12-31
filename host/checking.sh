@@ -45,6 +45,14 @@ EOF
 Impossible: {}
 export main = () -> Impossible()
 EOF
+  refuse 'what `Drink` holds has to be `{}`, but this is `()`' wrong.fri:2:27 <<'EOF'
+Order: { Drink{}, Receipt }
+export main = () -> Drink(())
+EOF
+  refuse 'a choice that holds nothing has no brackets' wrong.fri:1:15 <<'EOF'
+Order: { Drink{ () }, Receipt }
+export main = () -> Receipt
+EOF
   refuse '`value` has to be `{}`, but this is `()`' wrong.fri:2:34 <<'EOF'
 Box: (.value -> {})
 export main = () -> Box(.value = ())
@@ -98,8 +106,8 @@ EOF
 1
 2
 EOF
-  refuse '`assert` takes one test' wrong.fri:1:21 <<'EOF'
-export main = () -> assert()
+  refuse 'a function takes one input' wrong.fri:1:27 <<'EOF'
+export main = () -> assert(1 == 1, 2 == 2)
 EOF
   cp "$root/test/selfhost/unit_calls.fri" .
   run "$compiler" unit_calls
@@ -136,59 +144,84 @@ EOF
 Ask!: () -> String
 export main = () -> Ask!()
 EOF
-  refuse '`Ask` sends 1 value, but this takes 0 values' wrong.fri:2:31 <<'EOF'
-Ask!: Int -> Int
-export main = () -> Ask!(1) { Ask! -> 10 }
+  # Every function takes one input. The forms this replaces are refused with the form to write.
+  refuse 'a function takes one input' wrong.fri:2:24 <<'EOF'
+sum = (.first = a, .second = b) -> a + b
+export main = () -> sum(5, 4)
+EOF
+  refuse 'several values have labels' wrong.fri:1:7 <<'EOF'
+sum = (a, b) -> a + b
+export main = () -> ()
+EOF
+  refuse 'several values have labels' wrong.fri:1:8 <<'EOF'
+Keep!: (String, String) -> ()
+export main = () -> ()
+EOF
+  refuse 'every part in `( )` needs a label or a key' wrong.fri:2:21 <<'EOF'
+sum = (.first = a, .second = b) -> a + b
+export main = () -> (5, 4) |> sum
+EOF
+  refuse 'an effect takes one input' wrong.fri:2:60 <<'EOF'
+Pick!: (.left -> Int, .right -> Int) -> Int
+export main = () -> Pick!(.left = 1, .right = 2) |> { Pick!(a, b) -> a + b, ...n -> n }
+EOF
+  refuse 'steps stand in `[ ]`' wrong.fri:1:21 <<'EOF'
+export main = () -> {
+    ()
+}
+EOF
+  refuse 'a `|>` stands before arms' wrong.fri:1:23 <<'EOF'
+export main = () -> 1 { 1 -> 0, ... -> 2 }
 EOF
   refuse "can't have \`? String\`" wrong.fri:1:8 <<'EOF'
 export main = () -> "no"?
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
-export main = () -> 1 { ...Status(n) -> n }
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:28 <<'EOF'
+export main = () -> 1 |> { ...Status(n) -> n }
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:25 <<'EOF'
-export main = () -> 1 { ...why? -> 0 }
+  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:28 <<'EOF'
+export main = () -> 1 |> { ...why? -> 0 }
 EOF
-  refuse 'put alternative patterns in braces' wrong.fri:1:27 <<'EOF'
-export main = () -> 1 { 1 | 2 -> 3, ... -> 0 }
+  refuse 'put alternative patterns in braces' wrong.fri:1:30 <<'EOF'
+export main = () -> 1 |> { 1 | 2 -> 3, ... -> 0 }
 EOF
-  refuse 'a narrowing arrow needs a type or choice' wrong.fri:1:25 <<'EOF'
-f = n -> n { (.value -> x) -> x }
+  refuse 'a narrowing arrow needs a type or choice' wrong.fri:1:28 <<'EOF'
+f = n -> n |> { (.value -> x) -> x }
 export main = () -> ()
 EOF
-  refuse 'stands alone in its arm' wrong.fri:1:27 <<'EOF'
-export main = () -> 1 { { ...x, 2 } -> x }
+  refuse 'stands alone in its arm' wrong.fri:1:30 <<'EOF'
+export main = () -> 1 |> { { ...x, 2 } -> x }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:39 <<'EOF'
+export main = () -> 1 |> { ...x -> x, ... -> 0 }
 EOF
   refuse 'this arm takes a value that another arm takes too' wrong.fri:1:36 <<'EOF'
-export main = () -> 1 { ...x -> x, ... -> 0 }
+export main = () -> 1 |> { 1 -> 0, x -> x }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:33 <<'EOF'
-export main = () -> 1 { 1 -> 0, x -> x }
+  refuse 'there is nothing called `x`' wrong.fri:1:33 <<'EOF'
+export main = () -> 1 |> { 1 -> x, ...x -> x }
 EOF
-  refuse 'there is nothing called `x`' wrong.fri:1:30 <<'EOF'
-export main = () -> 1 { 1 -> x, ...x -> x }
+  refuse 'each side of `+` has to be `Number`' wrong.fri:1:47 <<'EOF'
+export main = () -> "a" |> { "" -> 0, ...x -> x + 1 }
 EOF
-  refuse 'each side of `+` has to be `Number`' wrong.fri:1:44 <<'EOF'
-export main = () -> "a" { "" -> 0, ...x -> x + 1 }
+  refuse 'no pattern here is for `String`' wrong.fri:1:30 <<'EOF'
+export main = () -> "x" |> { (.name = n, ...) -> n, ...v -> v }
 EOF
-  refuse 'no pattern here is for `String`' wrong.fri:1:27 <<'EOF'
-export main = () -> "x" { (.name = n, ...) -> n, ...v -> v }
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:34 <<'EOF'
+export main = () -> 1 |> { -> 3, 1 -> 5 }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:31 <<'EOF'
-export main = () -> 1 { -> 3, 1 -> 5 }
-EOF
-  refuse 'two alternatives in this arm take the same value' wrong.fri:2:14 <<'EOF'
+  refuse 'two alternatives in this arm take the same value' wrong.fri:2:17 <<'EOF'
 Pair: (.left -> Int, .right -> Int)
-f = p -> p { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
+f = p -> p |> { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
 export main = () -> f(Pair(.left = 1, .right = 2))
 EOF
   # Both callers pass a valid Item. Report the missing case once, at the opening brace.
-  refuse 'no arm takes `Item` with `Count` in `value`' wrong.fri:5:24 <<'EOF'
+  refuse 'no arm takes `Item` with `Count` in `value`' wrong.fri:5:27 <<'EOF'
 Price: (.amount -> Int)
 Note: (.text -> String)
 Count: (.twice -> Int)
 Item: (.value -> { Price, Note, Count })
-measure = item -> item {
+measure = item -> item |> {
     Item(.value -> Price) -> item.value.amount
     Item(.value -> Note) -> item.value.text.len
 }
@@ -196,12 +229,12 @@ export main = () -> measure(Item(.value = Price(.amount = 7)))
 test_note = () -> measure(Item(.value = Note(.text = "tea")))
 EOF
   test "$(grep -c '^error:' message)" = 1
-  refuse 'no arm takes `Count`' wrong.fri:5:30 <<'EOF'
+  refuse 'no arm takes `Count`' wrong.fri:5:33 <<'EOF'
 Price: (.amount -> Int)
 Note: (.text -> String)
 Count: (.twice -> Int)
 Item: (.value -> { Price, Note, Count })
-measure = item -> item.value {
+measure = item -> item.value |> {
     Price -> item.value.amount
     Note -> item.value.text.len
 }
@@ -210,21 +243,21 @@ EOF
   # A specific argument outside the function's domain is still a call error.
   refuse '`price` has no arm for `Large`' wrong.fri:3:21 <<'EOF'
 Size: { Small, Large }
-price = size -> size { Small -> 20 }
+price = size -> size |> { Small -> 20 }
 export main = () -> price(Large)
 EOF
-  refuse 'has no label `twice`' wrong.fri:4:42 <<'EOF'
+  refuse 'has no label `twice`' wrong.fri:4:45 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Box: (.value -> { Price, Note })
-f = value -> value { Price(data) -> data.twice, Note -> 0 }
+f = value -> value |> { Price(data) -> data.twice, Note -> 0 }
 export main = () -> f(Box(.value = Price(.amount = 7)).value)
 EOF
   refuse 'has no label `twice`' wrong.fri:6:40 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> item {
+f = item -> item |> {
     Item(.value -> Price) -> 1
     Item(.value -> Note) -> item.value.twice
 }
@@ -234,7 +267,7 @@ EOF
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> item {
+f = item -> item |> {
     Item(.value -> { Price, Note }) -> item.value.twice
 }
 export main = () -> f(Item(.value = Note(.text = "tea")))
@@ -243,7 +276,7 @@ EOF
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.stored -> { Price, Note }, .value = .stored)
-f = item -> item.value {
+f = item -> item.value |> {
     Price -> item.value.twice
     Note -> 0
 }
@@ -253,7 +286,7 @@ EOF
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> item {
+f = item -> item |> {
     Item(.value -> { Price, Price }) -> 1
     Item(.value -> Note) -> 2
 }
@@ -263,13 +296,13 @@ EOF
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> {
-    n = item {
+f = item -> [
+    n = item |> {
         Item(.value -> Price) -> item.value.twice
         Item(.value -> Note) -> 2
     }
     item.value.twice + n
-}
+]
 export main = () -> f(Item(.value = Note(.text = "tea")))
 EOF
   echo "$compiler refused invalid programs without writing wasm"
@@ -306,6 +339,32 @@ EOF
 medium
 removed
 removed
+EOF
+  run "$compiler" "$root/test/selfhost/choice_payloads"
+  test -s choice_payloads.wasm
+  run choice_payloads.wasm '' >result
+  diff -u - result <<'EOF'
+1
+2
+2
+3
+4
+0
+EOF
+  refuse 'a union of patterns needs a member' wrong.fri:3:44 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+export main = () -> Drink(Small) |> { Drink{} -> 1, ... -> 2 }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:5:5 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+price = {
+    Drink{ Medium, Large } -> 27
+    Drink(Large) -> 25
+    ... -> 20
+}
+export main = () -> price(Drink(Large))
 EOF
   refuse 'no arm takes `Drink` with `Large` in it' wrong.fri:5:74 <<'EOF'
 Size: { Small, Medium, Large }
@@ -480,12 +539,9 @@ EOF
   refuse "a pipe can't select a receiver method" wrong.fri:1:30 <<'EOF'
 export main = () -> "tea" |> .split(" ")
 EOF
-  refuse 'the inputs to a pipe go on its left' wrong.fri:2:30 <<'EOF'
+  refuse 'the input to a pipe goes on its left' wrong.fri:2:30 <<'EOF'
 keep = x -> x
 export main = () -> 1 |> keep()
-EOF
-  refuse 'inline arms take one subject' wrong.fri:1:21 <<'EOF'
-export main = () -> (1, 2) |> { n -> n }
 EOF
   refuse 'a `]` is missing before it' wrong.fri:3:1 <<'EOF'
 export main = () -> [
@@ -516,9 +572,10 @@ if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
 for tool in check graph lint identity codebase; do
-  run "$out/rostfri.wasm" "$root/compiler/$tool"
-  test -s "$tool.wasm"
+  run "$out/rostfri.wasm" "$root/compiler/$tool" &
 done
+wait
+for tool in check graph lint identity codebase; do test -s "$tool.wasm"; done
 cat >calls.fri <<'EOF'
 from terminal import Print!
 keep = x -> x
@@ -540,11 +597,13 @@ if grep -q 'unused' calls.dot; then exit 1; fi
 run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
 grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Ok, Created } -> String'
 grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
+run graph.wasm "$root/test/selfhost/choice_payloads" >payloads.dot
+grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Medium, Large }, Special{ Tea, Coffee }, Receipt } ?' payloads.dot
 cat >arm_calls.fri <<'EOF'
 Ticket!: () -> Int
 work = () -> () |> Ticket!
-add = (fee, n) -> fee + n
-with_fee = fee -> { n -> (fee, n) |> add }
+add = (.fee = fee, .n = n) -> fee + n
+with_fee = fee -> { n -> (.fee = fee, .n = n) |> add }
 export main = () -> [
     fee = () |> work! |> { Ticket! -> 7 }
     price = fee |> with_fee
@@ -558,7 +617,7 @@ grep -Fq 'arm_calls.with_fee: Int -> a function' arm_calls.dot
 main=$(sed -n '/arm_calls.main: /s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
 work_node=$(sed -n '/arm_calls.work: /s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
 applied=$(sed -n '/arm_calls.with_fee: Int -> Int/s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
-add_node=$(sed -n '/arm_calls.add: (Int, Int)/s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
+add_node=$(sed -n '/arm_calls.add: (.fee -> Int, .n -> Int)/s/^  \(n[0-9]*\) .*/\1/p' arm_calls.dot)
 grep -Fxq "  $main -> $work_node;" arm_calls.dot
 grep -Fxq "  $main -> $applied;" arm_calls.dot
 grep -Fxq "  $applied -> $add_node;" arm_calls.dot
@@ -594,13 +653,13 @@ grep -Fq 'needs no `!`' message
 grep -Fq 'the `or` is never used' message
 test "$(grep -c 'marks.fri:2:14' message)" = 2
 compiler=lint.wasm
-refuse 'the other arms leave nothing for `...`' wrong.fri:1:33 <<'EOF'
-export main = () -> 1 { 1 -> 0, ...x -> x }
+refuse 'the other arms leave nothing for `...`' wrong.fri:1:36 <<'EOF'
+export main = () -> 1 |> { 1 -> 0, ...x -> x }
 EOF
-refuse 'this arm is never used' wrong.fri:3:37 <<'EOF_HANDLER'
+refuse 'this arm is never used' wrong.fri:3:40 <<'EOF_HANDLER'
 Ask!: () -> Int
 get = () -> 3
-export main = () -> get() { n -> n, Ask! -> 2 }
+export main = () -> get() |> { n -> n, Ask! -> 2 }
 EOF_HANDLER
 
 # A test needs the fallback. A second application of use supplies an effectful function.
@@ -609,29 +668,35 @@ from terminal import Print!
 try_one = f -> f(1) or 0
 always = n -> n
 sometimes = n -> if n == 1 then ? else n
-use = (f, key) -> f!(key)
+use = (.f = f, .key = key) -> f!(key)
 say = n -> Print!(n)
-export main = () -> {
-    use((1 = ()), 1)
+export main = () -> [
+    use(.f = (1 = ()), .key = 1)
     try_one(always)
-}
-test_other = () -> {
-    use!(say, 1)
+]
+test_other = () -> [
+    use!(.f = say, .key = 1)
     try_one(sometimes)
-}
+]
 EOF_NEEDED
 
 lint() {
-  run lint.wasm "$1" >message
-  cat message
-  grep -Fxq "${1##*/}: lint passed" message
+  run lint.wasm "$1" >"${1##*/}.linted"
+}
+passed() {
+  cat "$1.linted"
+  grep -Fxq "$1: lint passed" "$1.linted"
 }
 lint needed
-lint "$root/test/selfhost/subunion"
-lint "$root/test/wasm/remainder"
-for tool in compile check graph identity lint tokens tree codebase; do
-  lint "$root/compiler/$tool"
+passed needed
+for name in test/selfhost/subunion test/selfhost/choice_payloads test/wasm/remainder; do
+  lint "$root/$name"
+  passed "${name##*/}"
 done
+tools="compile check graph identity lint tokens tree codebase"
+for tool in $tools; do lint "$root/compiler/$tool" & done
+wait
+for tool in $tools; do passed "$tool"; done
 "$root/host/identity.sh" "$work/identity.wasm"
 ROSTFRI_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
 mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm "$out/"

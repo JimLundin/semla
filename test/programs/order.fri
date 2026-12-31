@@ -26,28 +26,28 @@ Order: (
         ...this
     )
 
-    .send = (product, sent) -> {
+    .send = (.product = product, .sent = sent) -> [
         lines = .lines.change(
-            (_, line) -> if line.product == product
+            (.value = line, ...) -> if line.product == product
                 then Line(.delivery = sent, ...line)
                 else line
         )
         Order(.lines = lines, ...this)
-    }
+    ]
 
-    .delay = (tracking, days) -> {
-        lines = .lines.change((_, line) -> Line(
+    .delay = (.tracking = tracking, .days = days) -> [
+        lines = .lines.change((.value = line, ...) -> Line(
             .delivery = line.delivery.delay(
-                tracking
-                days
+                .tracking = tracking
+                .days     = days
             )
 
             ...line
         ))
         Order(.lines = lines, ...this)
-    }
+    ]
 
-    .remind = {
+    .remind = [
         Invoice(invoice) = .payment
             or "order {.id} has no invoice"?
         reminded = Invoice(
@@ -55,12 +55,13 @@ Order: (
             ...invoice
         )
         Order(.payment = reminded, ...this)
-    }
+    ]
 
-    .total = {
-        costs = .lines.change((_, line) -> line.cost)
+    .total = [
+        costs =
+            .lines.change((.value = line, ...) -> line.cost)
         costs.sum
-    }
+    ]
 )
 
 Line: (
@@ -90,23 +91,24 @@ Delivery: (
         )
     }
 
-    .delay = (tracking, days) -> this {
-        Sent(parcel) -> if parcel.tracking == tracking
-            then Sent(
-                .days = parcel.days + days
-                ...parcel
-            )
-            else this
+    .delay =
+        (.tracking = tracking, .days = days) -> this |> {
+            Sent(parcel) -> if parcel.tracking == tracking
+                then Sent(
+                    .days = parcel.days + days
+                    ...parcel
+                )
+                else this
 
-        ... -> this
-    }
+            ... -> this
+        }
 
-    .refund = this {
+    .refund = this |> {
         Returned(back) -> back.refund
         ...            -> 0
     }
 
-    .describe = this {
+    .describe = this |> {
         Waiting -> "is waiting"
 
         Sent(parcel) ->
@@ -130,7 +132,7 @@ Payment: (
         )
     }
 
-    .describe = this {
+    .describe = this |> {
         Unpaid -> "not paid"
 
         Card(card) ->
@@ -141,7 +143,7 @@ Payment: (
     }
 )
 
-export main = () -> {
+export main = () -> [
     town = (
         .name     = "Lund"
         .postcode = "22100"
@@ -191,14 +193,14 @@ export main = () -> {
     )
     changed = order
         .fix_postcode("22222")
-        .send("lamp", parcel)
-        .delay("A1", 3)
-    changed.lines.each!((_, line) ->
+        .send(.product = "lamp", .sent = parcel)
+        .delay(.tracking = "A1", .days = 3)
+    changed.lines.each!((.value = line, ...) ->
         Print!(line.describe)
     )
     Print!("{changed.customer.address.town.postcode}, {changed.total} to pay")
-    changed.remind {
+    changed.remind |> {
         reminded -> Print!(reminded.payment.describe)
         problem? -> Print!(problem)
     }
-}
+]

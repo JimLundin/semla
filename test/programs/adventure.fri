@@ -7,13 +7,15 @@ Room: (
     .about -> String
     .exits -> Int -> Exit ?
 
-    .exit = way -> {
+    .exit = way -> [
         fits =
-            .exits.pick((_, exit) -> exit.way == way?)
+            .exits.pick((.value = exit, ...) ->
+                exit.way == way?
+            )
         fits.first or "you can't go {way}"?
-    }
+    ]
 
-    .ways = .exits.change((_, exit) -> exit.way)
+    .ways = .exits.change((.value = exit, ...) -> exit.way)
 )
 
 Exit: (
@@ -37,32 +39,32 @@ Game: (
 
     .things = .lying(.here) or ()
 
-    .look = {
+    .look = [
         room = .room?
         "{room.about} You see {listed(.things)}. You can go {listed(room.ways)}."
-    }
+    ]
 
-    .go = way -> {
+    .go = way -> [
         room = .room?
         exit = room.exit(way)?
         moved = Game(.here = exit.to, ...this)
         says = moved.look?
         (.game = moved, .says = says)
-    }
+    ]
 
-    .take = thing -> {
+    .take = thing -> [
         found = .things
         found.contains(thing) or "there is no {thing} here"?
-        left = found.pick((_, t) -> t != thing?)
+        left = found.pick((.value = t, ...) -> t != thing?)
         after = Game(
             .bag = .bag.put(
-                .bag.len
-                thing
+                .key   = .bag.len
+                .value = thing
             )
 
             .lying = .lying.put(
-                .here
-                left
+                .key   = .here
+                .value = left
             )
 
             ...this
@@ -71,9 +73,9 @@ Game: (
             .game = after
             .says = "You take the {thing}."
         )
-    }
+    ]
 
-    .unlock = {
+    .unlock = [
         .here == "garden"
             or "there is nothing to unlock here"?
         .bag.contains("key") or "you need a key"?
@@ -85,13 +87,13 @@ Game: (
 
             .says = "The gate opens. You are out!"
         )
-    }
+    ]
 
-    .play = line -> line.split(" ") {
-        (0 = "look") -> {
+    .play = line -> line.split(" ") |> {
+        (0 = "look") -> [
             says = .look?
             (.game = this, .says = says)
-        }
+        ]
 
         (0 = "bag") -> (
             .game = this
@@ -102,27 +104,27 @@ Game: (
         (0 = "go", 1 = way)     -> .go(way)?
         (0 = "take", 1 = thing) -> .take(thing)?
 
-        ... -> {
+        ... -> [
             word = line.split(" ").first or "say something"?
             "I don't understand {word}"?
-        }
+        ]
     }
 
-    .to_text = {
+    .to_text = [
         bag = .bag.join(",")
         lying = .lying.change(room_line)
         rooms = lying.join("\n")
         "{.here}\n{bag}\n{rooms}"
-    }
+    ]
 
     # one line after another, until the gate is open or there are no more lines
-    .play_all = () -> Line!() {
+    .play_all = () -> Line!() |> {
         line -> .play_line!(line)
         ?    -> this
     }
 
-    .play_line = line -> {
-        turn = .play(line) {
+    .play_line = line -> [
+        turn = .play(line) |> {
             problem? -> (
                 .game = this
                 .says = "Sorry, {problem}."
@@ -131,13 +133,13 @@ Game: (
         Print!(turn.says)
         next = turn.game
         if next.gate == Open then next else next.play_all!()
-    }
+    ]
 )
 
-room_line = (name, lying) -> {
+room_line = (.key = name, .value = lying) -> [
     things = lying.join(",")
     "{name}={things}"
-}
+]
 
 Rooms: String -> Room ?
 
@@ -181,7 +183,7 @@ rooms = Rooms(
     )
 )
 
-new_game = () -> {
+new_game = () -> [
     lying = (
         "library" = (
             0 = "key"
@@ -195,9 +197,9 @@ new_game = () -> {
         .bag   = ()
         .lying = lying
     )
-}
+]
 
-listed = all -> all.take {
+listed = all -> all.take |> {
     row -> if row.rest == ()
         then row.value
         else several(all)
@@ -205,47 +207,49 @@ listed = all -> all.take {
     ? -> "nothing"
 }
 
-several = all -> {
+several = all -> [
     size = all.len - 1
     start = all.keep(size).join(", ")
     last = all.skip(size).join("")
     "{start} and {last}"
-}
+]
 
-names = written -> {
+names = written -> [
     parts = written.split(",")
-    parts.pick((_, name) -> name != ""?)
-}
+    parts.pick((.value = name, ...) -> name != ""?)
+]
 
-from_text = saved -> {
+from_text = saved -> [
     (0 = here, 1 = bag, ...lines) = saved.split("\n")
         or "the saved game is too short"?
-    lying = lines.build((_, line) -> read_room(line)?)?
+    lying = lines.build((.value = line, ...) ->
+        read_room(line)?
+    )?
     Game(
         .here  = here
         .bag   = names(bag)
         .lying = lying
     )
-}
+]
 
-read_room = line -> line.split("=") {
+read_room = line -> line.split("=") |> {
     (0 = room, 1 = written) ->
-        ().put(room, names(written))
+        ().put(.key = room, .value = names(written))
 
     ... -> "bad line in the saved game: {line}"?
 }
 
-export main = () -> {
+export main = () -> [
     game = new_game().play_all!()
     Write!(
-        "game.txt"
-        game.to_text
-    ) {
+        .path = "game.txt"
+        .text = game.to_text
+    ) |> {
         ...      -> Print!("Saved.")
         problem? -> Print!("Couldn't save: {problem}")
     }
-    from_text(game.to_text) {
-        again -> {
+    from_text(game.to_text) |> {
+        again -> [
             same = if Game(
                 .gate = Open
                 ...again
@@ -253,8 +257,8 @@ export main = () -> {
                 then "true"
                 else "false"
             Print!(same)
-        }
+        ]
 
         problem? -> Print!(problem)
     }
-}
+]

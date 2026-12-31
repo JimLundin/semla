@@ -35,32 +35,37 @@ Cash(5 + n)
 2 * Cash(5)
 Short(n)?
 Cash(5).show
-f(Cash(5), x -> x, (.a = 1))
+f(Cash(5))
+f(x -> x)
+f((.a = 1))
+f()
+f(())
+f(Cash(5), x)
 f(.a = 1, "b" = 2)
 Sent(Item(.count = 5)) == y
 x -> if a then b else c
 if a then (if b then c else d) else e
 if a then if b then c
-if a then b { c -> d } else e
+if a then b |> { c -> d } else e
 if a then b
 if a and b or c then d
-a { b -> c }
-a { b? -> c, ? -> d, ... -> e }
-a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
-Ask!() { Ask! -> 10 }
-Ask!() { Ask!() -> 10 }
-input.Line!() { input.Line! -> "yes" }
-a { { 1, 2 } -> c, ... -> d }
-a { ...other -> other, 1 -> 0 }
-a { Card(5) -> c, Drink(.size -> Small, ...) -> d, (.a = x, ...rest) -> e }
+a |> { b -> c }
+a |> { b? -> c, ? -> d, ... -> e }
+a!() |> { Ask!(1) -> c, file.Read!(x) -> d }
+Ask!() |> { Ask! -> 10 }
+Ask!() |> { Ask!() -> 10 }
+input.Line!() |> { input.Line! -> "yes" }
+a |> { { 1, 2 } -> c, ... -> d }
+a |> { ...other -> other, 1 -> 0 }
+a |> { Card(5) -> c, Drink(.size -> Small, ...) -> d, (.a = x, ...rest) -> e }
 a {}
-a { Price -> a.twice, Note -> 0 }
-a { Price(_) -> a.twice, Note -> 0 }
-a { -> 1, Bad? -> 0 }
-a { _ -> 1, Bad(_)? -> 0 }
-a + b { 0 -> 0, ... -> 1 }
-a or b { -> 1, ? -> 0 }
-match(a) { x -> x }
+a |> { Price -> a.twice, Note -> 0 }
+a |> { Price(_) -> a.twice, Note -> 0 }
+a |> { -> 1, Bad? -> 0 }
+a |> { _ -> 1, Bad(_)? -> 0 }
+a + b |> { 0 -> 0, ... -> 1 }
+a or b |> { -> 1, ? -> 0 }
+match(a) |> { x -> x }
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
 (.a = 5, .b.c = 6, ...d)
 (a -> 5)
@@ -73,8 +78,10 @@ Cash(5)
 "a {b + }"
 "a {}"
 (x) -> 5
-(x, (.a = y)) -> 5
-(n: Number, _) -> 5
+(.a = y) -> 5
+((.a = y)) -> 5
+(x, y) -> 5
+(n: Number) -> 5
 () -> 5
 a -> a, b
 prices("tea") or 0 > 5
@@ -87,7 +94,17 @@ a.b.c!(d)(e).f
 "{a.b(c)}"
 ...a
 { a }
+x -> [ y = 1, y ]
 x -> { y = 1, y }
+a { b -> c }
+a |> f
+a |> b.f!
+(.a = 1, .b = 2) |> f
+a |> f(b)
+a |> f or b |> g
+a |> { b -> c } |> f?
+{ Small -> 1, ... -> 2 }
+[ a ]
 >>>
 a + b * -c - d
     (- (+ a (* b (- c))) d)
@@ -157,10 +174,20 @@ Short(n)?
     (fail (Short n))
 Cash(5).show
     (Cash 5).show
-f(Cash(5), x -> x, (.a = 1))
-    (call f (Cash 5) (function x -> x) (map (a 1)))
+f(Cash(5))
+    (call f (Cash 5))
+f(x -> x)
+    (call f (function x -> x))
+f((.a = 1))
+    (call f (map (a 1)))
+f()
+    (call f (map))
+f(())
+    (call f (map))
+f(Cash(5), x)
+    1: a function takes one input
 f(.a = 1, "b" = 2)
-    1: a function takes its values in order, without names
+    (call f (map (a 1) (key "b" 2)))
 Sent(Item(.count = 5)) == y
     (== (Sent (Item (map (count 5)))) y)
 x -> if a then b else c
@@ -169,45 +196,45 @@ if a then (if b then c else d) else e
     (if a (then (if b (then c) (else d))) (else e))
 if a then if b then c
     1: an `if` can't stand right after `then`
-if a then b { c -> d } else e
+if a then b |> { c -> d } else e
     (if a (then (match b (answers (arm c -> d)))) (else e))
 if a then b
     (if a (then b))
 if a and b or c then d
     (if (and a (or b c)) (then d))
-a { b -> c }
+a |> { b -> c }
     (match a (answers (arm b -> c)))
-a { b? -> c, ? -> d, ... -> e }
+a |> { b? -> c, ? -> d, ... -> e }
     (match a (answers (arm ... -> e)) (failures (arm b -> c) (arm ... -> d)))
-a!() { Ask!(1, _) -> c, file.Read!(x) -> d }
-    (match (call! a) (effects (Ask! (arm ( 1 _) -> c)) (file.Read! (arm x -> d))))
-Ask!() { Ask! -> 10 }
-    (match (call! Ask!) (effects (Ask! (arm () -> 10))))
-Ask!() { Ask!() -> 10 }
-    (match (call! Ask!) (effects (Ask! (arm () -> 10))))
-input.Line!() { input.Line! -> "yes" }
-    (match (call! input.Line!) (effects (input.Line! (arm () -> "yes"))))
-a { { 1, 2 } -> c, ... -> d }
+a!() |> { Ask!(1) -> c, file.Read!(x) -> d }
+    (match (call! a (map)) (effects (Ask! (arm 1 -> c)) (file.Read! (arm x -> d))))
+Ask!() |> { Ask! -> 10 }
+    (match (call! Ask! (map)) (effects (Ask! (arm _ -> 10))))
+Ask!() |> { Ask!() -> 10 }
+    (match (call! Ask! (map)) (effects (Ask! (arm (map) -> 10))))
+input.Line!() |> { input.Line! -> "yes" }
+    (match (call! input.Line! (map)) (effects (input.Line! (arm _ -> "yes"))))
+a |> { { 1, 2 } -> c, ... -> d }
     (match a (answers (arm 1 2 -> c) (arm ... -> d)))
-a { ...other -> other, 1 -> 0 }
+a |> { ...other -> other, 1 -> 0 }
     (match a (answers (arm ...other -> other) (arm 1 -> 0)))
-a { Card(5) -> c, Drink(.size -> Small, ...) -> d, (.a = x, ...rest) -> e }
+a |> { Card(5) -> c, Drink(.size -> Small, ...) -> d, (.a = x, ...rest) -> e }
     (match a (answers (arm (Card 5) -> c) (arm (Drink (map (size Small) ...)) -> d) (arm (map (a x) ...rest) -> e)))
 a {}
-    1: there are no arms here
-a { Price -> a.twice, Note -> 0 }
+    1: a `|>` stands before arms
+a |> { Price -> a.twice, Note -> 0 }
     (match a (answers (arm Price -> a.twice) (arm Note -> 0)))
-a { Price(_) -> a.twice, Note -> 0 }
+a |> { Price(_) -> a.twice, Note -> 0 }
     (match a (answers (arm Price -> a.twice) (arm Note -> 0)))
-a { -> 1, Bad? -> 0 }
+a |> { -> 1, Bad? -> 0 }
     (match a (answers (arm _ -> 1)) (failures (arm Bad -> 0)))
-a { _ -> 1, Bad(_)? -> 0 }
+a |> { _ -> 1, Bad(_)? -> 0 }
     (match a (answers (arm _ -> 1)) (failures (arm Bad -> 0)))
-a + b { 0 -> 0, ... -> 1 }
+a + b |> { 0 -> 0, ... -> 1 }
     (match (+ a b) (answers (arm 0 -> 0) (arm ... -> 1)))
-a or b { -> 1, ? -> 0 }
+a or b |> { -> 1, ? -> 0 }
     (match (or a b) (answers (arm _ -> 1)) (failures (arm ... -> 0)))
-match(a) { x -> x }
+match(a) |> { x -> x }
     (match (call match a) (answers (arm x -> x)))
 ("tea" = 5, 2 = 6, Small = 7, stock.Large -> 8)
     1: a value has `=` after a label or a key
@@ -233,12 +260,16 @@ Cash(5)
     1: nothing stands in these braces
 (x) -> 5
     (function x -> 5)
-(x, (.a = y)) -> 5
-    (function x (map (a y)) -> 5)
-(n: Number, _) -> 5
+(.a = y) -> 5
+    (function (map (a y)) -> 5)
+((.a = y)) -> 5
+    (function (map (a y)) -> 5)
+(x, y) -> 5
+    1: a function takes one input
+(n: Number) -> 5
     1: an input has no type
 () -> 5
-    (function -> 5)
+    (function (map) -> 5)
 a -> a, b
     1: a comma can only stand inside brackets
 prices("tea") or 0 > 5
@@ -260,6 +291,26 @@ a.b.c!(d)(e).f
 ...a
     1: expected a value, but there is `...`
 { a }
-    1: a value has no braces
-x -> { y = 1, y }
+    1: expected `->`, but there is `}`
+x -> [ y = 1, y ]
     (function x -> (block (let y 1) y))
+x -> { y = 1, y }
+    1: steps stand in `[ ]`
+a { b -> c }
+    1: a `|>` stands before arms
+a |> f
+    (call f a)
+a |> b.f!
+    (call! b.f a)
+(.a = 1, .b = 2) |> f
+    (call f (map (a 1) (b 2)))
+a |> f(b)
+    1: the input to a pipe goes on its left
+a |> f or b |> g
+    (call g (or (call f a) b))
+a |> { b -> c } |> f?
+    (pass (call f (match a (answers (arm b -> c)))))
+{ Small -> 1, ... -> 2 }
+    (function $subject0 -> (match $subject0 (answers (arm Small -> 1) (arm ... -> 2))))
+[ a ]
+    a

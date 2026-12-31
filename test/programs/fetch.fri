@@ -3,28 +3,28 @@ from net import Get!
 from terminal import Print!
 
 # tries again until it works; the last error is passed on
-retry = (tries, step) -> step!() {
+retry = (.tries = tries, .step = step) -> step!() |> {
     problem? -> if tries > 1
-        then retry!(tries - 1, step)?
+        then retry!(.tries = tries - 1, .step = step)?
         else problem?
 }
 
-load = url -> {
-    page = retry!(5, () -> Get!(url)?)?
-    Write!("cache.txt", page)?
+load = url -> [
+    page = retry!(.tries = 5, .step = () -> Get!(url)?)?
+    Write!(.path = "cache.txt", .text = page)?
     page
-}
+]
 
-export main = () -> {
+export main = () -> [
     urls = (
         0 = "a.com"
         1 = "b.com"
     )
-    urls.each!((_, item) -> show!(item))
+    urls.each!((.value = item, ...) -> show!(item))
     Print!("done")
-}
+]
 
-show = url -> load!(url) {
+show = url -> load!(url) |> {
     page     -> Print!(page)
     problem? -> Print!("{url}: {problem}")
 }

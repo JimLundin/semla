@@ -8,19 +8,19 @@ cost = name -> if name == "tea" then 20 else NoPrice(name)?
 
 even = n -> if n > 10 then n else Odd(n)?
 
-export main = () -> {
-    out = cost("cake") or even(3) {
+export main = () -> [
+    out = cost("cake") or even(3) |> {
         n       -> "{n}"
         Odd(n)? -> "odd {n}"
     }
-    both = cost("tea") and even(3) {
+    both = cost("tea") and even(3) |> {
         n              -> "{n}"
         NoPrice(name)? -> "no {name}"
         Odd(n)?        -> "odd {n}"
     }
-    last = cost("tea") and even(12) {
+    last = cost("tea") and even(12) |> {
         n    -> "{n}"
         why? -> "{why:?}"
     }
     Print!("{out}, {both}, {last}")
-}
+]

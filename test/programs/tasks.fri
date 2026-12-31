@@ -11,67 +11,72 @@ Task: (
     .title    -> String
     .progress -> Progress = Todo
 
-    .show = {
+    .show = [
         mark = if .progress == Done then "x" else " "
         "[{mark}] {.id} {.title}"
-    }
+    ]
 )
 
 State: (
     .tasks -> Int -> Task ?
     .next  -> Int
 
-    .add = title -> {
+    .add = title -> [
         task = Task(
             .id    = .next
             .title = title
         )
         State(
             .tasks = .tasks.put(
-                .next
-                task
+                .key   = .next
+                .value = task
             )
 
             .next = .next + 1
         )
-    }
+    ]
 
-    .finish = id -> {
+    .finish = id -> [
         known =
-            .tasks.pick((_, task) -> task.id == id?)
+            .tasks.pick((.value = task, ...) ->
+                task.id == id?
+            )
         known.len > 0 or "there is no task {id}"?
-        tasks = .tasks.change((_, task) -> if task.id == id
-            then Task(.progress = Done, ...task)
-            else task
+        tasks = .tasks.change(
+            (.value = task, ...) -> if task.id == id
+                then Task(.progress = Done, ...task)
+                else task
         )
         State(.tasks = tasks, ...this)
-    }
+    ]
 
-    .run = command -> command {
+    .run = command -> command |> {
         Add(title) -> .add(title)
         Finish(id) -> .finish(id)?
 
-        Show -> {
-            .tasks.each!((_, task) ->
+        Show -> [
+            .tasks.each!((.value = task, ...) ->
                 Print!(task.show)
             )
             this
-        }
+        ]
     }
 
-    .step = line -> {
+    .step = line -> [
         command = read_command(line)?
         .run!(command)?
-    }
+    ]
 
     .run_all = lines -> lines.fold!(
-        this
-        (now, _, line) -> now.step!(line) {
-            problem? -> {
-                Print!(problem)
-                now
+        .start = this
+
+        .step = (.so_far = now, .value = line, ...) ->
+            now.step!(line) |> {
+                problem? -> [
+                    Print!(problem)
+                    now
+                ]
             }
-        }
     )
 )
 
@@ -81,26 +86,26 @@ Command: {
     Show
 }
 
-read_command = line -> {
+read_command = line -> [
     words = line.split(" ")
     rest = words.skip(1).join(" ")
     name = words.first or ""
-    name {
+    name |> {
         "add" -> if rest == ""
             then "add needs a title"?
             else Add(rest)
 
-        "done" -> {
+        "done" -> [
             id = rest.to_int?
             Finish(id)
-        }
+        ]
 
         "show" -> Show
         ...    -> "I don't know {name}"?
     }
-}
+]
 
-export main = () -> {
+export main = () -> [
     lines = (
         0 = "add buy milk"
         1 = "add call Ann"
@@ -116,4 +121,4 @@ export main = () -> {
         .next  = 1
     ).run_all!(lines)
     ()
-}
+]

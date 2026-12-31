@@ -1,12 +1,11 @@
 // The compiler supplies input paths. Group them as open product
 // requirements for display and name equal paths with the same variable.
 export function renderContract(read, id, ownerName) {
-  const { value: arity, operands: [requires, result, shapes] } = read(id);
+  const { operands: [requires, result, shapes] } = read(id);
   const variables = new Map();
   const pathOf = id => {
     const { kind, value, operands } = read(id);
-    if (kind === "input") return [0];
-    if (kind === "parameter") return [Number(value)];
+    if (kind === "input") return [];
     if (kind === "stored_label") return [...pathOf(operands[0]), value];
     throw Error("invalid contract path");
   };
@@ -19,11 +18,10 @@ export function renderContract(read, id, ownerName) {
     return variables.get(key);
   };
   const product = fields => "(" + fields.join(", ") + ")";
-  const inputs = Array.from({ length: arity === "" ? 1 : Number(arity) }, () => new Map());
+  const labels = new Map();
   for (const id of read(requires).operands) {
-    const [input, ...labels] = pathOf(id);
-    let rows = inputs[input];
-    for (const label of labels) {
+    let rows = labels;
+    for (const label of pathOf(id)) {
       if (!rows.has(label)) rows.set(label, new Map());
       rows = rows.get(label);
     }
@@ -32,9 +30,8 @@ export function renderContract(read, id, ownerName) {
   for (const id of shapes ? read(shapes).operands : []) {
     const shape = read(id);
     const path = pathOf(shape.operands[0]);
-    const [arg, ...labels] = path;
-    let rows = inputs[arg];
-    for (const label of labels) {
+    let rows = labels;
+    for (const label of path) {
       if (!rows.has(label)) rows.set(label, new Map());
       rows = rows.get(label);
     }
@@ -84,8 +81,8 @@ export function renderContract(read, id, ownerName) {
     if (kind === "product_tail") {
       const [source, ...excluded] = read(operands[0]).operands;
       const path = pathOf(source);
-      let rows = inputs[path[0]];
-      for (const label of path.slice(1)) rows = rows.get(label);
+      let rows = labels;
+      for (const label of path) rows = rows.get(label);
       const without = new Set(excluded.map(label => read(label).value));
       const fields = [...rows].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).flatMap(([label, child]) =>
         without.has(label) ? [] : ["." + label + " -> " + input(child, [...path, label])]);
@@ -99,6 +96,5 @@ export function renderContract(read, id, ownerName) {
       return "." + label + " -> " + output(part);
     }));
   }
-  const args = inputs.map((rows, i) => input(rows, [i]));
-  return (args.length === 1 ? args[0] : product(args)) + " -> " + output(result);
+  return input(labels, []) + " -> " + output(result);
 }

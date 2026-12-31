@@ -13,98 +13,105 @@ Json: {
 
 peek = text -> text.first or "the end"
 
-trim = text -> text.take {
+trim = text -> text.take |> {
     (.value = " ", .rest = rest, ...)  -> trim(rest)
     (.value = "\n", .rest = rest, ...) -> trim(rest)
     ...                                -> text
     ?                                  -> text
 }
 
-unescape = c -> c {
+unescape = c -> c |> {
     "n" -> "\n"
     "t" -> "\t"
     ... -> c
 }
 
-read_text = signs -> {
+read_text = signs -> [
     sign = signs.take or "a text is never closed"?
     rest = sign.rest
-    sign.value {
+    sign.value |> {
         "\"" -> (.value = "", .rest = rest)
 
-        "\\" -> {
+        "\\" -> [
             next = rest.take or "a text is never closed"?
-            go_on(unescape(next.value), next.rest)?
-        }
+            go_on(
+                .start = unescape(next.value)
+                .rest  = next.rest
+            )?
+        ]
 
-        ... -> go_on(sign.value, rest)?
+        ... -> go_on(.start = sign.value, .rest = rest)?
     }
-}
+]
 
-go_on = (start, rest) -> {
+go_on = (.start = start, .rest = rest) -> [
     more = read_text(rest)?
     (.value = "{start}{more.value}", .rest = more.rest)
-}
+]
 
-digits = text -> text.take {
+digits = text -> text.take |> {
     row -> if "-0123456789."
         .contains(row.value)
         then digits(row.rest).put(
-            row.key
-            row.value
+            .key   = row.key
+            .value = row.value
         )
         else ()
 
     ? -> ()
 }
 
-read_number = text -> {
+read_number = text -> [
     found = digits(text)
     n = found.join("").to_number?
     (
         .value = Whole(n)
         .rest  = text.skip(found.len)
     )
-}
+]
 
-read_word = (text, word, meaning) -> {
-    size = word.chars.len
-    if text.keep(size).join("") == word
-        then (
-            .value = meaning
-            .rest  = text.skip(size)
-        )
-        else "expected {word}"?
-}
+read_word =
+    (.text = text, .word = word, .meaning = meaning) -> [
+        size = word.chars.len
+        if text.keep(size).join("") == word
+            then (
+                .value = meaning
+                .rest  = text.skip(size)
+            )
+            else "expected {word}"?
+    ]
 
-read_items = (found, text) -> {
+read_items = (.found = found, .text = text) -> [
     item = read_value(text)?
-    all = found.put(found.len, item.value)
+    all = found.put(.key = found.len, .value = item.value)
     rest = trim(item.rest)
-    peek(rest) {
-        "," -> read_items(all, rest.skip(1))?
+    peek(rest) |> {
+        "," ->
+            read_items(.found = all, .text = rest.skip(1))?
+
         "]" -> (.value = List(all), .rest = rest.skip(1))
         ... -> "expected , or ] but found {peek(rest)}"?
     }
-}
+]
 
-expect = (text, wanted) -> {
+expect = (.text = text, .wanted = wanted) -> [
     rest = trim(text)
     c = peek(rest)
     if c == wanted
         then rest.skip(1)
         else "expected {wanted} but found {c}"?
-}
+]
 
-read_fields = (found, text) -> {
-    start = expect(text, "\"")?
+read_fields = (.found = found, .text = text) -> [
+    start = expect(.text = text, .wanted = "\"")?
     name = read_text(start)?
-    after = expect(name.rest, ":")?
+    after = expect(.text = name.rest, .wanted = ":")?
     item = read_value(after)?
-    all = found.put(name.value, item.value)
+    all = found.put(.key = name.value, .value = item.value)
     rest = trim(item.rest)
-    peek(rest) {
-        "," -> read_fields(all, rest.skip(1))?
+    peek(rest) |> {
+        "," ->
+            read_fields(.found = all, .text = rest.skip(1))?
 
         "}}" -> (
             .value = Object(...all)
@@ -114,97 +121,115 @@ read_fields = (found, text) -> {
         ... ->
             "expected a comma or closing brace but found {peek(rest)}"?
     }
-}
+]
 
-read_value = text -> {
+read_value = text -> [
     start = trim(text)
     rest = start.skip(1)
     inside = trim(rest)
-    peek(start) {
+    peek(start) |> {
         "{{" -> if peek(inside) == "}}"
             then (.value = Object(), .rest = inside.skip(1))
-            else read_fields((), inside)?
+            else read_fields(.found = (), .text = inside)?
 
         "[" -> if peek(inside) == "]"
             then (.value = List(), .rest = inside.skip(1))
-            else read_items((), inside)?
+            else read_items(.found = (), .text = inside)?
 
-        "\"" -> {
+        "\"" -> [
             found = read_text(rest)?
             (
                 .value = Text(found.value)
                 .rest  = found.rest
             )
-        }
+        ]
 
-        "t" -> read_word(start, "true", True)?
-        "f" -> read_word(start, "false", False)?
-        "n" -> read_word(start, "null", Null)?
+        "t" -> read_word(
+            .text    = start
+            .word    = "true"
+            .meaning = True
+        )?
+
+        "f" -> read_word(
+            .text    = start
+            .word    = "false"
+            .meaning = False
+        )?
+
+        "n" -> read_word(
+            .text    = start
+            .word    = "null"
+            .meaning = Null
+        )?
+
         ... -> read_number(start)?
     }
-}
+]
 
-read_json = text -> {
+read_json = text -> [
     found = read_value(text.chars)?
-    trim(found.rest) {
+    trim(found.rest) |> {
         ()  -> found.value
         ... -> "there is something after the end"?
     }
-}
+]
 
-quote = text -> {
+quote = text -> [
     safe = text
         .chars
-        .change((_, item) -> escape(item))
+        .change((.value = item, ...) -> escape(item))
         .join("")
     "\"{safe}\""
-}
+]
 
-escape = c -> c {
+escape = c -> c |> {
     "\"" -> "\\\""
     "\\" -> "\\\\"
     "\n" -> "\\n"
     ...  -> c
 }
 
-write_json = json -> json {
+write_json = json -> json |> {
     Null       -> "null"
     True       -> "true"
     False      -> "false"
     Whole(n)   -> "{n}"
     Text(text) -> quote(text)
 
-    List(items) -> {
-        parts = items.change((_, item) -> write_json(item))
-        inside = parts.join(", ")
-        "[{inside}]"
-    }
-
-    Object(fields) -> {
-        parts = fields.change((name, item) ->
-            "{quote(name)}: {write_json(item)}"
+    List(items) -> [
+        parts = items.change((.value = item, ...) ->
+            write_json(item)
         )
         inside = parts.join(", ")
+        "[{inside}]"
+    ]
+
+    Object(fields) -> [
+        parts =
+            fields.change((.key = name, .value = item) ->
+                "{quote(name)}: {write_json(item)}"
+            )
+        inside = parts.join(", ")
         "{{{inside}}}"
-    }
+    ]
 }
 
-show = text -> read_json(text) {
+show = text -> read_json(text) |> {
     json     -> Print!(write_json(json))
     problem? -> Print!("problem: {problem}")
 }
 
-export main = () -> {
+export main = () -> [
     show!("{{ \"name\": \"bolt\", \"sizes\": [1, 2, -30], \"stock\": {{\"left\": 4, \"ok\": true}}, \"note\": null }}")
     show!("[\"a \\\"quoted\\\" word\", [], {{}}]")
     show!("[1, 2")
     show!("{{\"a\" 1}}")
     show!("[tru]")
     show!("1 2")
-}
+]
 
-test_order_does_not_matter = () -> {
+test_order_does_not_matter = () -> [
     a = read_json("{{\"a\": 1, \"b\": 2}}")?
     b = read_json("{{\"b\": 2, \"a\": 1}}")?
     assert(a == b)
-}
+]

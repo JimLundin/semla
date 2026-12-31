@@ -98,7 +98,7 @@ For `Nat`, the payload of `Succ` points to a `ref` expression. The only referenc
 
 ## Inspect an inferred call
 
-The [compiler adapter](inferred.fri) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. Older positional signatures use an `inputs` row with an ordered list of domains. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
+The [compiler adapter](inferred.fri) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
 
 The `result` and `failures` rows both point to domains. A function that can only fail with text has `{}` as its result and `String` as its failure domain. A successful function that cannot fail has `{}` in the failure row. A plain `?` carries `()`. The store sorts inferred union members and effects by expression ID because their order has no meaning. The order of choices in a declared sum remains part of its definition.
 
@@ -126,11 +126,7 @@ ORDER BY c.root DESC, row.slot;
 
 For `main`, the `input` and `result` rows share the empty product. The empty sum in `failures` means no failure can escape. For `price`, the `input` row points to a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
 
-A narrowed choice domain is stored as a `subset` with a reference to its
-owner and the selected tags. The same domain can appear inside a checked
-product field. These domains belong to checked signatures and observations.
-Reuse currently checks them afresh under the same rules as other richer
-domains.
+A narrowed choice domain is stored as a `subset` with a reference to its owner and the selected tags. A tag can carry another subset. In [the order example](core.md#nested-alternatives), the `Drink` tag points to the subset of `Size` containing `Medium` and `Large`. The call view prints `Drink{ Medium, Large }`. Both owner references remain in the database. A checked product field can also carry a subset. Incremental builds recheck calls with these refinements.
 
 The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
@@ -148,13 +144,13 @@ host/codebase "$db" contracts size_of
 size_of: (.size -> T, ...) -> T
 ```
 
-An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The input can have additional fields. The [current display](core.md#what-remains-in-a-row) omits that fact. The printed notation describes the generated contract and introduces no source syntax.
+An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The [open tail](core.md#what-remains-in-a-row) `...` allows additional fields. The printed notation describes the generated contract and introduces no source syntax.
 
-The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Legacy positional functions root paths at a parameter index. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T, ...), ...) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
+The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T, ...), ...) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
 
 A closed product pattern lists every row. A projection or a pattern ending in `...` leaves an anonymous tail. Returning the remainder of `(.x = x, ...rest)` instead gives `(.x -> T, ...R) -> (...R)`, where both occurrences of `R` refer to the same rows. A match that fails on named choices and returns its remainder derives a sum contract, such as `{ @1.Small, ...R } -> { ...R } ?`. The member reference identifies the nominal owner of the excluded choice.
 
-`general_contract` links a graph member to a shared `contract` expression. The expression contains required stored-label paths and the result. A legacy positional contract also records its parameter count. It contains no nominal owners, definition names, concrete domains or compiler work keys. The member supplies the resolved body, and `contract_dependency` links its summary to the summaries of direct callees used during inference. Equivalent direct and composed projections can share the same contract node. [Contract tables](../host/contracts.sql)
+`general_contract` links a graph member to a shared `contract` expression. The expression contains required stored-label paths and the result. It contains no nominal owners, definition names, concrete domains or compiler work keys. The member supplies the resolved body, and `contract_dependency` links its summary to the summaries of direct callees used during inference. Equivalent direct and composed projections can share the same contract node. [Contract tables](../host/contracts.sql)
 
 After a successful concrete check, the compiler binds the contract's paths using the checked inputs and verifies the instantiated result against the checked result. `contract_application` links that call to a node containing the contract and its concrete bindings. A path explored only to reach a nested field contributes the existence of its intermediate stored labels. The terminal domain contributes a binding. A path returned as a value also contributes its domain, even when a longer path is required. An extra field can leave the general contract and application node intact while the concrete checker rechecks the changed nominal input. A different required domain changes the binding. A missing required field is still reported by the concrete checker and yields no application. [Application validation](contract_wire.fri)
 
@@ -215,17 +211,17 @@ rostfri-terms-v3
 
 ### Applications
 
-The [single-input design](core.md#one-input-per-function) removes arity from functions, value applications, signatures and contracts. `f()` and `f(())` have the same input node. Selecting `clock.now` and applying `clock.now()` remain distinct. The latter also supplies the empty product to the selected value.
+Functions, value applications, signatures and contracts have [one input](core.md#one-input-per-function), so none of them records a count. `f()` and `f(())` have the same input node. Selecting `clock.now` and applying `clock.now()` remain distinct. The latter also supplies the empty product to the selected value.
 
-The current graph format still records arity for positional function heads. A single-input function records its input pattern and body. A labelled product pattern has labelled operands. Its local references follow the bindings in pattern traversal order. The contract checker can derive field requirements from these bindings.
+A function records its input pattern and body. A labelled product pattern has labelled operands. Its local references follow the bindings in pattern traversal order. The contract checker can derive field requirements from these bindings.
 
-The graph uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. A single-input application records its input expression after the receiver. Legacy positional calls and external effect requests record their operands in order. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
+The graph uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. An application or an external effect request records its input expression after the receiver. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
 
 The scalar `receiver` evaluates the receiver before the inputs and requires successful operands. The scalar `inputs` evaluates the inputs before the receiver and forwards operand failures, short-circuiting when there is no value to apply. A pipe can use `receiver` when its receiver is a known function, an external effect or an already bound value, and its inputs are provably simple and total. The proof is conservative. It excludes label reads, computed calls and potentially failing arithmetic. The wire order always puts the receiver in slot zero for traversal and occurrence numbering. The scalar determines evaluation order.
 
 An appended `!` preserves the application's effect permission and a resolved external effect keeps its module and operation. Result and failure arms keep their subject and handlers in a separate `match` node. A receiver-first application of a label selection retains the direct method context. An inputs-first application evaluates the target as a value and uses the checker rules for that context. Computed label declarations, user effects and effect handlers remain outside the stored subset. [Definition reader](definitions.fri) [Graph reader](restore.fri)
 
-The same authored graph drives concrete checking and structural contract inference. Checked signatures, reads, call edges and contract applications remain derived records. Format 1 graphs remain readable with their original IDs and can coexist with format 2 in the same database. Reimporting an application from format 1 creates its format 2 identity.
+The same authored graph drives concrete checking and structural contract inference. Checked signatures, reads, call edges and contract applications remain derived records. The current format is `rostfri-graph-3`. The tool refuses a graph in an older format and asks for the definition to be imported again.
 
 The identity experiment records simple result and failure arms, including literal tests, bindings and remainders. A standalone value arm group has the same term as a function that takes one input and immediately dispatches on it. External effects retain their library and operation names. The graph distinguishes calls that carry `!`. Inspection happens before type checking.
 
@@ -266,7 +262,7 @@ For incremental compilation, record the facts a check relied on, including store
 
 Widening `Item.value` to `{ Price, Note, Count }` is a valid edit. The arm group inside `measure` now leaves one possibility uncovered. Its coverage check depends on the alternatives of `Item.value`. That dependency explains why the error appeared. The group identifies where to fix it.
 
-In the self-hosted compiler, both `item |> { … }` and `item.value |> { … }` point at the opening brace. Two calls with an `Item` produce one gap. Add `Item(.value -> Count) -> item.value |> double` to the first group to cover `Count`. A specific input that falls entirely outside the accepted domain, such as `Small |> large_price` for `large_price = (Large) -> 27`, remains a call error.
+In the self-hosted compiler, both `item |> { … }` and `item.value |> { … }` point at the opening brace. Two calls with an `Item` produce one gap. Add `Item(.value -> Count) -> item.value |> double` to the first group to cover `Count`. A specific input that falls entirely outside the accepted domain, such as `Small |> large_price` for `large_price = { Large -> 27 }`, remains a call error.
 
 In the database the diagnostic should refer to the checked call and the group within its definition. A view maps that group to the brace or highlights the group itself. A change of layout only changes this mapping.
 
@@ -303,7 +299,7 @@ Consider `price: Size -> Int` in the [example above](#follow-a-type-edit-in-sqli
 
 Four relations explain that decision.
 
-- `checked_query` identifies a candidate by context and input domains. The context covers the body, the role of each reference, the codebase tool and the installed library. A direct function reference contributes its input form. A positional reference still includes the parameter count. A type reference contributes its resolved target. The checker's temporary work keys stay inside one build.
+- `checked_query` identifies a candidate by context and input domains. The context covers the body, the role of each reference, the codebase tool and the installed library. A direct function reference contributes its input form. A type reference contributes its resolved target. The checker's temporary work keys stay inside one build.
 - `call_edge` records each request in evaluation order. Following the edge to the child's signature gives the argument domains and the outcome the caller saw. The [store](../host/incremental.mjs) locates the site relative to the caller's body and resolves the reference in the current graph. That allows slots to move between revisions.
 - `checked_read` records the subject and answer at a graph occurrence. A label read connects the receiver to the selected domain. A coverage check connects the domain examined by a value arm group to `()` on success. The group itself holds the patterns. A failed check reports a diagnostic and publishes no new answers.
 - `query_type` links each reusable call to the declarations reachable through its references, inputs, outcomes, reads and direct call signatures. The store checks these links, including distinct occurrences of otherwise identical nominal declarations. Unrelated declarations can change independently.

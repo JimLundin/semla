@@ -174,6 +174,10 @@ and replace_in f { takes; gives; fails; reaches } =
 (** Whether a pattern takes any value, whatever it is. *)
 let takes_all (pattern : pattern) = match pattern.takes with Any | Named_as _ -> true | _ -> false
 
+(** The pattern [()], for the one value that says nothing. *)
+let takes_nothing (pattern : pattern) =
+  match pattern.takes with Map_is { slots = []; others = None_left } -> true | _ -> false
+
 (** A function has one arm, which takes what it takes. *)
 let only_arm (e : expr) takes body = { at = e.place; is_rest = false; choices = [ takes ]; body }
 

@@ -18,6 +18,8 @@ type kind =
   | Close_round
   | Open_curly
   | Close_curly
+  | Open_square  (** steps one after another *)
+  | Close_square
   | Comma
   | Colon
   | Is  (** [=] *)
@@ -25,6 +27,7 @@ type kind =
   | Old_arrow  (** [=>], which only an error needs *)
   | Ampersand
   | Bar
+  | Pipe  (** [|>] *)
   | Question
   | Bang
   | Dot
@@ -52,8 +55,8 @@ type token = {
 type comment = { at : Source.place; own_line : bool; column : int; before : int  (** the number of tokens before it *) }
 type t = { tokens : token array; comments : comment list }
 
-let opens = function Open_round | Open_curly -> true | _ -> false
-let closes = function Close_round | Close_curly -> true | _ -> false
+let opens = function Open_round | Open_curly | Open_square -> true | _ -> false
+let closes = function Close_round | Close_curly | Close_square -> true | _ -> false
 
 (** What a comment starts with, to the end of its line. *)
 let comment_mark = "#"
@@ -87,10 +90,13 @@ let marks =
     (")", Close_round);
     ("{", Open_curly);
     ("}", Close_curly);
+    ("[", Open_square);
+    ("]", Close_square);
     (",", Comma);
     (":", Colon);
     ("=", Is);
     ("&", Ampersand);
+    ("|>", Pipe);
     ("|", Bar);
     ("?", Question);
     ("!", Bang);
@@ -185,12 +191,7 @@ let read_part ~file text start stop =
     match List.find_opt (fun (mark, _) -> starts_with mark text at stop) marks with
     | Some (mark, kind) -> push kind at (at + String.length mark)
     | None ->
-        let help =
-          match text.[at] with
-          | ';' -> Some "start a new line instead"
-          | '[' | ']' -> Some "a map is written with `( )`, and asked with `prices(\"tea\")`"
-          | _ -> None
-        in
+        let help = match text.[at] with ';' -> Some "start a new line instead" | _ -> None in
         Diagnostic.error ?help (place at (at + 1)) (Printf.sprintf "`%c` means nothing in Rostfri" text.[at])
   in
   let paused at size name ~help = Diagnostic.error (place at (at + size)) (name ^ " on pause") ~help in

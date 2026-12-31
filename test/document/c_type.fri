@@ -6,7 +6,7 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .price = .size {
+    .price = .size |> {
         Small -> 20
         Large -> 27.5
     }
@@ -14,9 +14,9 @@ Drink: (
     .less = percent -> .price * (100 - percent) / 100
 )
 
-export main = () -> {
+export main = () -> [
     tea = Drink(.name = "tea")
     large = Drink(.size = Large, ...tea)
     Print!("{tea.price} {large.price} {large.less(10)}")
     Print!("{large:?}")
-}
+]

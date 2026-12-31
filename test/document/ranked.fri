@@ -23,11 +23,11 @@ Version: (
         else .major < other.major?
 )
 
-export main = () -> {
+export main = () -> [
     a = Money(.kr = 20)
     b = Money(.kr = 5)
     Print!(if a.after(b) then "more" else "not more")
     old = Version(.major = 1, .minor = 9)
     new = Version(.major = 1, .minor = 10)
     Print!(if old.after(new) then "newer" else "older")
-}
+]

@@ -21,79 +21,79 @@ Reply: {
     Bad(Problem)
 }
 
-load = n -> {
+load = n -> [
     n != 0 or Down?
     n != 2 or Status(500)?
     n != 3 or Text("bad")?
     n
-}
+]
 
-one = n -> load(n) {
+one = n -> load(n) |> {
     Down? -> 0
     ?     -> 9
 }
 
-chain = n -> load(n) {
+chain = n -> load(n) |> {
     Down?      -> 1
     Status(c)? -> c
 
-    Text(text)? -> {
+    Text(text)? -> [
         why = Text(text)
         "{why:?}"
-    }
+    ]
 }
 
-again = n -> load(n) {
+again = n -> load(n) |> {
     Down? -> load(n + 5) or 7
     ?     -> 7
 }
 
-some = n -> load(n) {
+some = n -> load(n) |> {
     why? -> weight(why)
 }
 
-weight = why -> why {
+weight = why -> why |> {
     Status(404) -> 0
     Down        -> -1
     Text("bad") -> -1
     ...         -> 1
 }
 
-partly = n -> load(n) {
+partly = n -> load(n) |> {
     Down? -> Status(1)?
 }?
 
-piped = n -> {
-    x = load(n) {
+piped = n -> [
+    x = load(n) |> {
         Down? -> 1
         ?     -> 2
     }
     x * 2
-}
+]
 
-shape = line -> {
+shape = line -> [
     (0 = a, 1 = b) = line.split(",")
         or line.split(";")
         or "{line} has no two parts"?
     "{a}{b.len}"
-}
+]
 
-pair = line -> {
+pair = line -> [
     (0 = _, 1 = b) = line.split(",")?
     b
-}
+]
 
-value = (map, key) -> {
+value = (.map = map, .key = key) -> [
     Status(n) = map(key) or "none"?
     n
-}
+]
 
-typed = v -> {
+typed = v -> [
     n = v
     n + 1
-}
+]
 
-deep = r -> r {
+deep = r -> r |> {
     Good(0 = Red, ...)     -> "starts red"
     Good(0 = Green, 1 = _) -> "ends green"
     Bad(Status(404))       -> "not found"
@@ -101,34 +101,41 @@ deep = r -> r {
     ...                    -> "else"
 }
 
-counted = counts -> counts.pick((color, _) -> color == Red?)
+counted = counts ->
+    counts.pick((.key = color, ...) -> color == Red?)
 
-second = xs -> xs.pick((i, _) -> i == 1?)
+second = xs -> xs.pick((.key = i, ...) -> i == 1?)
 
 whole = n -> if n > 9 then n else Low?
 
-als = n -> whole(n) {
+als = n -> whole(n) |> {
     x    -> x
     Low? -> 0
 }
 
 all = n -> one(n)
 
-told = f -> f() {
+told = f -> f() |> {
     why? -> "[{why}]"
 }
 
-export main = () -> {
+export main = () -> [
     numbers = (0 = 0, 1 = 1, 2 = 2, 3 = 3)
-    ones = numbers.change((_, item) -> all(item))
-    chains = numbers.change((_, item) -> chain(item))
-    agains = numbers.change((_, item) -> again(item))
-    somes = numbers.change((_, item) -> some(item))
+    ones = numbers.change((.value = item, ...) -> all(item))
+    chains =
+        numbers.change((.value = item, ...) -> chain(item))
+    agains =
+        numbers.change((.value = item, ...) -> again(item))
+    somes =
+        numbers.change((.value = item, ...) -> some(item))
     partlys =
-        (0 = 0, 1 = 1).change((_, n) -> partly(n) {
-            why? -> why
-        })
-    pipeds = numbers.change((_, item) -> piped(item))
+        (0 = 0, 1 = 1).change((.value = n, ...) ->
+            partly(n) |> {
+                why? -> why
+            }
+        )
+    pipeds =
+        numbers.change((.value = item, ...) -> piped(item))
     Print!("{ones:?} {chains:?} {agains:?}")
     Print!("{somes:?} {partlys:?} {pipeds:?}")
     a = told(() -> shape("a;bc")?)
@@ -144,7 +151,9 @@ export main = () -> {
         1 = "b"
         2 = "c"
     )
-    e = wanted.change((_, key) -> value(map, key) or 0)
+    e = wanted.change((.value = key, ...) ->
+        value(.map = map, .key = key) or 0
+    )
     Print!("{a} {b} {c} {d} {e:?} {typed(4)}")
     results = (
         0 = Good(0 = Red)
@@ -158,14 +167,14 @@ export main = () -> {
         3 = Bad(Down)
         4 = Good()
     )
-    f = results.change((_, item) -> deep(item))
-    colors = counted((
+    f = results.change((.value = item, ...) -> deep(item))
+    colors = counted(
         Red   = 3
         Green = 4
-    ))
-    s = second((
+    )
+    s = second(
         0 = 5
         1 = 6
-    ))
+    )
     Print!("{f:?} {colors:?} {s:?} {als(3)} {als(10)}")
-}
+]

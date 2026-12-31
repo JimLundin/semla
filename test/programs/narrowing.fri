@@ -10,22 +10,22 @@ Item: (
 Parcel: (.item -> Item)
 
 # A test preserves the nominal receiver and its stored fields.
-by_item = item -> item {
+by_item = item -> item |> {
     Item(.value -> Price) -> double(item.value) + item.fee
     Item(.value -> Note)  -> item.value.text.len + item.fee
 }
 
-by_field = item -> item.value {
+by_field = item -> item.value |> {
     ...   -> item.value.text.len
     Price -> item.value.twice
 }
 
-by_shape = item -> item {
+by_shape = item -> item |> {
     (.value -> Note)  -> item.value.text.len
     (.value -> Price) -> item.value.twice
 }
 
-nested = parcel -> parcel {
+nested = parcel -> parcel |> {
     Parcel(.item -> Item(.value -> Price)) ->
         () -> parcel.item.value.twice
 
@@ -33,10 +33,10 @@ nested = parcel -> parcel {
         () -> parcel.item.value.text.len
 }
 
-inspect = item -> {
+inspect = item -> [
     deeper = nested(Parcel(.item = item))
     Print!("{by_item(item)} {by_field(item)} {by_shape(item)} {deeper()}")
-}
+]
 
 # Collect the other fields, then spread them into a new bill.
 Bill: (
@@ -44,26 +44,26 @@ Bill: (
     .fee   -> Int
     .code  -> String
 )
-replace = bill -> bill {
+replace = bill -> bill |> {
     Bill(.value -> Price, ...rest) ->
         Bill(.value = Note(.text = rest.code), ...rest)
 
     Bill(.value -> Note, ...rest) ->
         Bill(.value = Price(.amount = rest.fee), ...rest)
 }
-receipt = bill -> {
+receipt = bill -> [
     other = replace(bill)
-    value = other.value {
+    value = other.value |> {
         Price -> other.value.twice
         Note  -> other.value.text.len
     }
     Print!("{value} {other.fee} {other.code}")
-}
+]
 
 Size: { Small, Medium, Large }
 Order: (.size -> Size, .rush -> Size)
 
-priority = order -> order {
+priority = order -> order |> {
     Order(.size -> {
         Small
         Medium
@@ -75,15 +75,15 @@ priority = order -> order {
 }
 
 Ask!: Size -> Int
-price = size -> Ask!(size) {
+price = size -> Ask!(size) |> {
     Ask!({ Small, Medium }) -> 20
     Ask!(Large)             -> 27
 }
 
 # A product remainder can itself be taken apart.
 Bundle: (.left -> Int, .right -> Int, .middle -> Int)
-peel = whole -> whole {
-    (.left = left, ...rest) -> rest {
+peel = whole -> whole |> {
+    (.left = left, ...rest) -> rest |> {
         (.right = right, ...last) ->
             left + right + last.middle
     }
@@ -91,47 +91,47 @@ peel = whole -> whole {
 
 double = p -> p.twice
 
-measure = value -> value {
+measure = value -> value |> {
     Price -> double(value)
     Note  -> value.text.len
 }
 
-unpack = value -> value {
+unpack = value -> value |> {
     ...         -> () -> value.text.len
     Price(data) -> () -> value.twice + data.amount
 }
 
-show = value -> {
-    by_name = value {
+show = value -> [
+    by_name = value |> {
         Note     -> value.text.len
         ...price -> price.twice
     }
     Print!("{measure(value)} {unpack(value)()} {by_name}")
-}
+]
 
 # The tag is part of the lookup key even for identical data.
 A: Int
 B: Int
 Box: (.value -> { A, B })
 
-forward = v -> v { A -> 1, B -> 2 }
-reverse = v -> v { B -> 2, A -> 1 }
-remaining = v -> v { ... -> 2, A -> 1 }
+forward = v -> v |> { A -> 1, B -> 2 }
+reverse = v -> v |> { B -> 2, A -> 1 }
+remaining = v -> v |> { ... -> 2, A -> 1 }
 
-which = v -> {
+which = v -> [
     Print!("{forward(v)} {reverse(v)} {remaining(v)}")
-}
+]
 
 Problem: { Down, Status(Int), Text(String) }
 
-explain = p -> p {
+explain = p -> p |> {
     Status(404) -> "missing"
     Down        -> "down"
     Status(500) -> "server"
     ...         -> "other"
 }
 
-backwards = p -> p {
+backwards = p -> p |> {
     ...         -> "other"
     Status(500) -> "server"
     Down        -> "down"
@@ -141,19 +141,19 @@ backwards = p -> p {
 report = p -> Print!("{explain(p)} {backwards(p)}")
 
 # Missing the inner key leaves the whole input for the outer arm.
-change = groups -> groups {
-    (0 = (0 = "say", ...words), ...more) -> {
+change = groups -> groups |> {
+    (0 = (0 = "say", ...words), ...more) -> [
         text = words.join(" ")
         "{text} {more.len}"
-    }
+    ]
 
     ...whole -> "unchanged {whole.len}"
 }
 
-export main = () -> {
+export main = () -> [
     Print!("{price(Small)} {price(Medium)} {price(Large)}")
     Print!(peel(Bundle(.left = 1, .right = 2, .middle = 4)))
-    Print!(peel((.left = 11, .right = 22, .middle = 44)))
+    Print!(peel(.left = 11, .right = 22, .middle = 44))
     receipt!(Bill(
         .value = Price(.amount = 7)
         .fee   = 3
@@ -179,6 +179,6 @@ export main = () -> {
     report!(Status(500))
     report!(Down)
     report!(Text("no"))
-    Print!(change((0 = "say tea now".split(" "), 1 = ())))
-    Print!(change((0 = "keep this".split(" "))))
-}
+    Print!(change(0 = "say tea now".split(" "), 1 = ()))
+    Print!(change(0 = "keep this".split(" ")))
+]

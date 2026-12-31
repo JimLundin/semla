@@ -10,7 +10,7 @@ Drink: (
 Shelf: (
     ...String -> Int ?
 
-    .low = .pick((_, count) -> count < 3?)
+    .low = .pick((.value = count, ...) -> count < 3?)
 )
 
 Ask!: String -> Int
@@ -18,10 +18,21 @@ Ask!: String -> Int
 command = line -> line.split(" ").first or ""
 
 total = items ->
-    items.fold(0, (sum, _, item) -> sum + item.price)
+    items.fold(
+        .start = 0
 
-count = items -> items.fold((), (all, _, item) ->
-    all.put(item.name, (all(item.name) or 0) + 1)
+        .step = (.so_far = sum, .value = item, ...) ->
+            sum + item.price
+    )
+
+count = items -> items.fold(
+    .start = ()
+
+    .step = (.so_far = all, .value = item, ...) ->
+        all.put(
+            .key   = item.name
+            .value = (all(item.name) or 0) + 1
+        )
 )
 
 last = items -> items.skip(items.len - 1).first?
@@ -30,17 +41,27 @@ call = shelf -> shelf.low
 
 small = word -> word.len < 5?
 
-apply = (items, start, step) -> items.take {
-    row -> apply(row.rest, step(start, row.value), step)
-    ?   -> start
-}
+apply = (.items = items, .start = start, .step = step) ->
+    items.take |> {
+        row -> apply(
+            .items = row.rest
 
-joined = (shelf, other) -> (...shelf, ...other)
+            .start =
+                step(.so_far = start, .item = row.value)
+
+            .step = step
+        )
+
+        ? -> start
+    }
+
+joined = (.shelf = shelf, .other = other) ->
+    (...shelf, ...other)
 
 # a written map has only its own keys
 prices = ("tea" = 20, "pie" = 30.5)
 
-cost = drink -> drink {
+cost = drink -> drink |> {
     "tea" -> 20
     "pie" -> 30
 }
@@ -49,26 +70,26 @@ ask = name -> cost(name)
 
 known = name -> prices(name)
 
-other = name -> name {
+other = name -> name |> {
     "tea" -> 20
     ...   -> "no {name}"?
 }
 
-bill = order -> {
-    costs = order.change((name, count) ->
+bill = order -> [
+    costs = order.change((.key = name, .value = count) ->
         count * (other(name) or 0)
     )
     costs.sum
-}
+]
 
-answered = ask -> file.Read!(ask("tea")) {
+answered = ask -> file.Read!(ask("tea")) |> {
     text -> "{text}"
     why? -> why
 }
 
 part = n -> Ask!("{n}") + 1
 
-whole = n -> part!(n) {
+whole = n -> part!(n) |> {
     answer     -> answer
     Ask!(name) -> name.len
 }

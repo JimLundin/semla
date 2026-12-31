@@ -1,19 +1,19 @@
 # Functions as values.
 from terminal import Print!
 
-twice = (f, x) -> f(f(x))
+twice = (.f = f, .x = x) -> f(f(x))
 
-times = (n, f, x) -> if n == 0
+times = (.n = n, .f = f, .x = x) -> if n == 0
     then x
-    else times(n - 1, f, f(x))
+    else times(.n = n - 1, .f = f, .x = f(x))
 
-join = (f, g) -> x -> g(f(x))
+join = (.f = f, .g = g) -> x -> g(f(x))
 
-export main = () -> {
+export main = () -> [
     by = 7
-    Print!(twice(x -> x + by, 1))
-    Print!(times(10, x -> x * 2, 1))
-    both = join(x -> x + 1, x -> "<{x}>")
+    Print!(twice(.f = x -> x + by, .x = 1))
+    Print!(times(.n = 10, .f = x -> x * 2, .x = 1))
+    both = join(.f = x -> x + 1, .g = x -> "<{x}>")
     Print!(both(4))
-    Print!(twice(x -> "{x}!", "hey"))
-}
+    Print!(twice(.f = x -> "{x}!", .x = "hey"))
+]

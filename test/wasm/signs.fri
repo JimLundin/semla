@@ -1,16 +1,22 @@
 from terminal import Print!
 
-export main = () -> {
+export main = () -> [
     text = "aå😀b漢😀"
     Print!("{text.len}")
-    text.chars.each!((at, sign) -> Print!("{at} {sign}"))
+    text.chars.each!((.key = at, .value = sign) ->
+        Print!("{at} {sign}")
+    )
     "😀-😀--é"
         .split("-")
-        .each!((at, part) -> Print!("{at} [{part}]"))
+        .each!((.key = at, .value = part) ->
+            Print!("{at} [{part}]")
+        )
     "abc"
         .split("abc")
-        .each!((at, part) -> Print!("{at} [{part}]"))
+        .each!((.key = at, .value = part) ->
+            Print!("{at} [{part}]")
+        )
     Print!(if text.contains("漢😀") then "yes" else "no")
     Print!(if text.contains("") then "yes" else "no")
     Print!(if text.contains("漢😀x") then "yes" else "no")
-}
+]

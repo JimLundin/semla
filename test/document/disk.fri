@@ -3,36 +3,36 @@ from terminal import Print!
 
 Ticket!: () -> Int ? String
 
-order = name -> {
+order = name -> [
     number = Ticket!()?
     "{name} has number {number}"
-}
+]
 
-morning = () -> {
+morning = () -> [
     ann = order!("Ann")?
     bo = order!("Bo")?
     "{ann}, {bo}"
-}
+]
 
-on_disk = (work, path) -> work!() {
+on_disk = (.work = work, .path = path) -> work!() |> {
     text -> text
 
-    Ticket! -> {
+    Ticket! -> [
         text = Read!(path)?
         number = text.to_int?
-        Write!(path, "{number + 1}")?
+        Write!(.path = path, .text = "{number + 1}")?
         number
-    }
+    ]
 }?
 
-show = path -> on_disk!(morning, path) {
+show = path -> on_disk!(.work = morning, .path = path) |> {
     text -> Print!(text)
     why? -> Print!("No numbers today: {why}")
 }
 
-export main = () -> {
+export main = () -> [
     show!("next.txt")
     show!("next.txt")
     show!("gone.txt")
     show!("words.txt")
-}
+]

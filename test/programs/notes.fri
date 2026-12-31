@@ -9,21 +9,23 @@ State: (
 
     .find = id -> .notes(id) or Missing(id)?
 
-    .all = {
+    .all = [
         lines =
-            .notes.change((id, text) -> "{id}. {text}")
+            .notes.change((.key = id, .value = text) ->
+                "{id}. {text}"
+            )
         (
             .state  = this
             .status = 200
             .body   = lines.join("; ")
         )
-    }
+    ]
 
-    .add = body -> {
+    .add = body -> [
         body != "" or Empty?
         id = .next
         changed = State(
-            .notes = .notes.put(id, body)
+            .notes = .notes.put(.key = id, .value = body)
             .next  = id + 1
         )
         (
@@ -31,22 +33,22 @@ State: (
             .status = 201
             .body   = "{id}"
         )
-    }
+    ]
 
-    .show = id -> {
+    .show = id -> [
         note = .find(id)?
         (
             .state  = this
             .status = 200
             .body   = note
         )
-    }
+    ]
 
-    .change = (id, body) -> {
+    .change = (.id = id, .body = body) -> [
         old = .find(id)?
         body != "" or Empty?
         changed = State(
-            .notes = .notes.put(id, body)
+            .notes = .notes.put(.key = id, .value = body)
             ...this
         )
         (
@@ -54,9 +56,9 @@ State: (
             .status = 200
             .body   = "was: {old}"
         )
-    }
+    ]
 
-    .remove = id -> {
+    .remove = id -> [
         old = .find(id)?
         changed = State(
             .notes = .notes.remove(id)
@@ -67,49 +69,51 @@ State: (
             .status = 200
             .body   = "removed: {old}"
         )
-    }
+    ]
 
-    .handle = request -> request.path.split("/") {
-        (0 = "", 1 = "notes") -> request.verb {
+    .handle = request -> request.path.split("/") |> {
+        (0 = "", 1 = "notes") -> request.verb |> {
             "GET"  -> .all
             "POST" -> .add(request.body)?
             ...    -> NotAllowed(request.verb)?
         }
 
-        (0 = "", 1 = "notes", 2 = written) -> {
+        (0 = "", 1 = "notes", 2 = written) -> [
             id = read_id(written)?
-            request.verb {
+            request.verb |> {
                 "GET" -> .show(id)?
 
                 "PUT" -> .change(
-                    id
-                    request.body
+                    .id   = id
+                    .body = request.body
                 )?
 
                 "DELETE" -> .remove(id)?
                 ...      -> NotAllowed(request.verb)?
             }
-        }
+        ]
 
         ... -> NoPage?
     }
 
-    .save = () -> {
+    .save = () -> [
         lines =
-            .notes.change((id, text) -> "{id} {text}")
+            .notes.change((.key = id, .value = text) ->
+                "{id} {text}"
+            )
         Write!(
-            "notes.txt"
-            lines.join("\n")
-        ) {
+            .path = "notes.txt"
+            .text = lines.join("\n")
+        ) |> {
             ...      -> ""
             problem? -> "couldn't save: {problem}"
         }
-    }
+    ]
 
     # answers one request after another and never ends
-    .serve = () -> {
+    .serve = () -> [
         request = Next!(8080)
-        reply = .handle(request) {
+        reply = .handle(request) |> {
             problem? -> (
                 .state  = this
                 .status = problem.status
@@ -121,12 +125,12 @@ State: (
             else ""
         if trouble != "" then Print!(trouble)
         Answer!(
-            request
-            reply.status
-            reply.body
+            .request = request
+            .status  = reply.status
+            .body    = reply.body
         )
         reply.state.serve!()
-    }
+    ]
 )
 
 Problem: (
@@ -138,7 +142,7 @@ Problem: (
         NotAllowed(String)
     }
 
-    .status = this {
+    .status = this |> {
         Missing    -> 404
         NoPage     -> 404
         BadId      -> 400
@@ -146,7 +150,7 @@ Problem: (
         NotAllowed -> 405
     }
 
-    .explain = this {
+    .explain = this |> {
         Missing(id)      -> "there is no note {id}"
         NoPage           -> "there is no such page"
         NotAllowed(verb) -> "{verb} doesn't work here"

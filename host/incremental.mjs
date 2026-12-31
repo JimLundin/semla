@@ -40,10 +40,10 @@ function analyze({ members, occurrences }, version, targetKey, identity) {
         roles.push(["type", owners[target]]);
       } else {
         const { kind: op, value: mode } = occurrences[parent];
-        const appliesInputs = op === "apply" && inputModes.has(mode);
-        if (operand !== 0 || !(appliesInputs || op === "call" || op === "pipe") || !eligible(target)) return false;
+        const appliesInput = op === "apply" && inputModes.has(mode);
+        if (operand !== 0 || !appliesInput || !eligible(target)) return false;
         direct.set(parent, target);
-        roles.push(["call", roots[target].value]);
+        roles.push(["call"]);
       }
     }
     contexts.set(slot, identity(["rostfri-query-1", version, body, roles]));
@@ -82,18 +82,16 @@ export function inference(db, graph, version, read, targetKey, identity) {
     }
     function call(target, type) {
       const parts = signatureParts(node, type);
-      const args = parts.arguments;
-      const head = occurrences[members[target].position].value;
-      if (String(args.length) !== (head === "input" ? "1" : head)) return;
-      lines.push(String(target), String(args.length));
-      if (!args.every(domain) || !domain(parts.result) || !domain(parts.failureId)) return;
+      if (parts.input === undefined) return;
+      lines.push(String(target));
+      if (!domain(parts.input) || !domain(parts.result) || !domain(parts.failureId)) return;
       lines.push(String(parts.effects.operands.length));
       for (const effect of parts.effects.operands) {
         const { kind, value } = node(effect);
         if (kind !== "external") return;
         lines.push(value);
       }
-      return parts.inputId;
+      return parts.input;
     }
     const inputs = call(slot, signature);
     if (!inputs) return;

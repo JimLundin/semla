@@ -5,34 +5,45 @@ World: (
     .turn    -> Int
     .players -> String -> Player ?
 
-    .harvest = (who, where, amount) -> {
-        player = .players(who)
-            or "there is no player {who}"?
-        city = player.cities(where)
-            or "{who} has no city {where}"?
-        stored = city.store("grain", amount)
-        cities = player.cities.put(where, stored)
-        richer = Player(.cities = cities, ...player)
-        players = .players.put(who, richer)
-        World(.players = players, ...this)
-    }
+    .harvest =
+        (.who = who, .where = where, .amount = amount) -> [
+            player = .players(who)
+                or "there is no player {who}"?
+            city = player.cities(where)
+                or "{who} has no city {where}"?
+            stored =
+                city.store(
+                    .what   = "grain"
+                    .amount = amount
+                )
+            cities =
+                player.cities.put(
+                    .key   = where
+                    .value = stored
+                )
+            richer = Player(.cities = cities, ...player)
+            players =
+                .players.put(.key = who, .value = richer)
+            World(.players = players, ...this)
+        ]
 
-    .end_turn = {
+    .end_turn = [
         players = .players
         World(
             .turn = .turn + 1
 
-            .players = players.change((_, player) ->
-                player.end_turn
-            )
+            .players =
+                players.change((.value = player, ...) ->
+                    player.end_turn
+                )
         )
-    }
+    ]
 
     .show_harvest = place -> .harvest(
-        place.who
-        place.where
-        7
-    ) {
+        .who    = place.who
+        .where  = place.where
+        .amount = 7
+    ) |> {
         next     -> Print!("{next.end_turn:?}")
         problem? -> Print!(problem)
     }
@@ -42,12 +53,12 @@ Player: (
     .gold   -> Int
     .cities -> String -> City ?
 
-    .end_turn = {
-        cities = .cities.change((_, city) ->
+    .end_turn = [
+        cities = .cities.change((.value = city, ...) ->
             City(.work = city.work.end_turn, ...city)
         )
         Player(.cities = cities, ...this)
-    }
+    ]
 )
 
 City: (
@@ -55,11 +66,14 @@ City: (
     .work   -> Work
     .stores -> String -> Int ?
 
-    .store = (what, amount) -> {
+    .store = (.what = what, .amount = amount) -> [
         stored = .stores(what) or 0
-        stores = .stores.put(what, stored + amount)
+        stores = .stores.put(
+            .key   = what
+            .value = stored + amount
+        )
         City(.stores = stores, ...this)
-    }
+    ]
 )
 
 Work: (
@@ -76,10 +90,10 @@ Work: (
         )
     }
 
-    .end_turn = this {
+    .end_turn = this |> {
         Idle -> Idle
 
-        Building(project) -> {
+        Building(project) -> [
             left = project.left - project.crew
             if left <= 0
                 then Idle
@@ -87,7 +101,7 @@ Work: (
                     .left = left
                     ...project
                 )
-        }
+        ]
 
         Training(course) -> if course.left <= 1
             then Idle
@@ -98,7 +112,7 @@ Work: (
     }
 )
 
-export main = () -> {
+export main = () -> [
     wall = Building(
         .what = "wall"
         .left = 5
@@ -150,5 +164,7 @@ export main = () -> {
             .where = "Lund"
         )
     )
-    places.each!((_, place) -> world.show_harvest!(place))
-}
+    places.each!((.value = place, ...) ->
+        world.show_harvest!(place)
+    )
+]

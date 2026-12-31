@@ -98,11 +98,11 @@ try {
 
   const nested = publish("pair", size + `
 nested = envelope -> size_of(envelope.box)
-pair = (.left = left, .right = right) -> {
+pair = (.left = left, .right = right) -> [
     a = size_of(left)
     b = right |> nested
     (.first = a, .second = b)
-}
+]
 `, "pair");
   const pairView = run(["contracts", "pair"]);
   assert.match(pairView, /^pair: \(\.left -> \(\.size -> T, \.\.\.\), \.right -> \(\.box -> \(\.size -> U, \.\.\.\), \.\.\.\)\) -> \(\.first -> T, \.second -> U\)$/m);
@@ -115,10 +115,10 @@ pair = (.left = left, .right = right) -> {
   const nestedContract = composed.contracts.find(row => row.member === nestedMember).contract;
 
   const discarded = publish("discarded", size + `
-keep_box = box -> {
+keep_box = box -> [
     _ = size_of(box)
     box
-}
+]
 `, "keep_box");
   assert.match(run(["contracts", "discarded"]), /^discarded: T with \(\.size -> U, \.\.\.\) -> T$/m);
   assert.equal(snapshot(discarded).calls.length, 1);
@@ -128,12 +128,12 @@ from terminal import Print!
 Counted: (.size -> Int)
 Named: (.size -> String, .other -> Int)
 Envelope: (.box -> Named)
-take_both = (a, b) -> (.first = size_of(a), .second = size_of(b.box))
-export main = () -> {
-    both = take_both(Counted(.size = 17), Envelope(.box = Named(.size = "tea", .other = 1)))
+take_both = (.a = a, .b = b) -> (.first = size_of(a), .second = size_of(b.box))
+export main = () -> [
+    both = take_both(.a = Counted(.size = 17), .b = Envelope(.box = Named(.size = "tea", .other = 1)))
     both.first |> Print!
     both.second |> Print!
-}
+]
 `);
   const checked = exercise("multi", multi, "17\ntea\n");
   const sizeMembers = checked.contracts.filter(row => row.contract === sizeContract);
@@ -222,20 +222,21 @@ Box: (.order -> Order)
 remove_small = { Drink(Small) -> ?, ...other -> other }
 export main = () -> Box(.order = Drink(Medium)).order |> remove_small |> {
     ? -> "removed"
-    Drink(Medium) -> "medium"
-    Drink(Large) -> "large"
+    Drink{ Medium, Large } -> "drink"
     Receipt -> "receipt"
 } |> Print!
 `;
   const nestedRest = publish("nested_rest", nestedSource);
+  const grouped = nestedSource.replace("Drink{ Medium, Large }", "Drink({ Medium, Large })");
+  assert.equal(publish("nested_grouped", grouped), nestedRest);
   run(["build", "nested_rest", "nested.wasm"]);
   const nestedCalls = run(["calls", "nested_rest"], 0, offline);
-  assert.match(nestedCalls, /Drink\([^)]*Medium[^)]*Large[^)]*\)/);
+  assert.match(nestedCalls, / -> @\d+\.\{ Drink\{ Medium, Large \}, Receipt \} \?$/m);
   const nestedChecked = snapshot(nestedRest);
   run(["build", "nested_rest", "nested-clean.wasm", "--clean"]);
   assert.deepEqual(snapshot(nestedRest), nestedChecked);
 
-  publish("nested_missing", nestedSource.replace('    Drink(Large) -> "large"\n', ""));
+  publish("nested_missing", nestedSource.replace("Drink{ Medium, Large }", "Drink(Medium)"));
   reject("nested_missing", /no arm takes `Drink` with `Large` in it/);
 
   const unsupported = [

@@ -17,73 +17,144 @@ import restore
 from terminal import Print!
 import types
 
-export main = () -> go!() {
+export main = () -> go!() |> {
     -> ()
     why? -> Print!(why)
 }
 
-go = () -> Line!()? {
-    "import" -> {
+go = () -> (Line!()?) |> {
+    "import" -> [
         path = program.at_path(Line!()?)
-        graph = resolve!(path, Line!()?)?
+        graph = resolve!(.path = path, .name = Line!()?)?
         archive.send!(graph)
         contract_wire.send!(contracts.infer!(graph))
-    }
+    ]
 
-    "show" -> {
+    "show" -> [
         all = restore.read!()?
-        graph = definitions.graph!(all, "graph", restore.root(all))?
+        graph = definitions.graph!(
+            .all  = all
+            .file = "graph"
+            .name = restore.root(all)
+        )?
         Print!(render(graph))
-    }
+    ]
 
-    "infer" -> {
+    "infer" -> [
         all = restore.read!()?
         contract_wire.send!(summaries!(all)?)
-    }
+    ]
 
-    "build" -> {
+    "build" -> [
         all = restore.read!()?
         plans = previous.read!(all)?
-        checked = check_with!(all, "", "graph", plans)?
-        _ = build!(checked, "", "graph")?
+        checked = check_with!(
+            .all    = all
+            .folder = ""
+            .name   = "graph"
+            .plans  = plans
+        )?
+        _ = build!(
+            .checked = checked
+            .folder  = ""
+            .name    = "graph"
+        )?
         Print!("rostfri-check-4")
         found = summaries!(all)?
         contract_wire.send!(found)
         owners = inferred.owners(all)
         file = all.files("graph") or program.no_file
-        members = file.items.fold((), (positions, at, item) -> positions.put(item.span.start, at))
-        record = (id, root, here, entry) ->
-            call!(id, root, here, owners, entry, members, found)
-        visit!(checked, record, edge) {
-            known.Applied!(_, _, _) -> types.broken
+        members = file.items.fold(
+            .start = ()
+
+            .step = (
+                .so_far = positions
+                .key    = at
+                .value  = item
+            ) ->
+                positions.put(
+                    .key   = item.span.start
+                    .value = at
+                )
+        )
+        record = (
+            .id    = id
+            .root  = root
+            .here  = here
+            .entry = entry
+        ) ->
+            call!(
+                .id        = id
+                .root      = root
+                .here      = here
+                .owners    = owners
+                .entry     = entry
+                .members   = members
+                .summaries = found
+            )
+        visit!(
+            .checked = checked
+            .node    = record
+            .edge    = edge
+        ) |> {
+            known.Applied! -> types.broken
         }?
-    }
+    ]
+
     ... -> "unknown codebase operation"?
 }
 
-summaries = all -> contracts.infer!(definitions.stored_graph!(all)?)
+summaries = all ->
+    contracts.infer!(definitions.stored_graph!(all)?)
 
-call = (id, root, here, owners, entry, members, summaries) -> [
+call = (
+    .id        = id
+    .root      = root
+    .here      = here
+    .owners    = owners
+    .entry     = entry
+    .members   = members
+    .summaries = summaries
+) -> [
     Print!("call")
     Print!(id)
     Print!(root)
     Print!(if entry.reused == Yes then 1 else 0)
-    inferred.send!(here, owners, entry)
+    inferred.send!(
+        .here   = here
+        .owners = owners
+        .entry  = entry
+    )
     of = entry.work.of
-    summary_of(of, members, summaries) {
+    summary_of(
+        .of        = of
+        .members   = members
+        .summaries = summaries
+    ) |> {
         ? -> Print!(0)
-        one -> contract_wire.application!(here, owners, entry, one)
+
+        one -> contract_wire.application!(
+            .here    = here
+            .owners  = owners
+            .entry   = entry
+            .summary = one
+        )
     }
 ]
 
-summary_of = (of, members, summaries) -> {
+summary_of = (
+    .of        = of
+    .members   = members
+    .summaries = summaries
+) -> [
     (of.file == "graph" and of.around.len == 0)?
     summaries(members(of.value.span.start)?)?
-}
+]
 
-edge = (caller, callee, span) -> {
-    Print!("edge")
-    Print!(caller)
-    Print!(callee)
-    Print!(span.start)
-}
+edge =
+    (.caller = caller, .callee = callee, .span = span) -> [
+        Print!("edge")
+        Print!(caller)
+        Print!(callee)
+        Print!(span.start)
+    ]

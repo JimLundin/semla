@@ -6,30 +6,44 @@ import syntax
 export Names: (String -> () ?)
 
 # All names that stand in an expression.
-export names_in = (e, found) -> e.it {
-    syntax.Variable(name) -> Names(found.put(name, ()))
+export names_in = (.e = e, .found = found) -> e.it |> {
+    syntax.Variable(name) ->
+        Names(found.put(.key = name, .value = ()))
 
-    ... -> inside(e).fold(found, (so_far, _, one) ->
-        names_in(one, so_far)
+    ... -> inside(e).fold(
+        .start = found
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            names_in(.e = one, .found = so_far)
     )
 }
 
 # The expressions right inside this one.
-export inside = e -> e.it {
+export inside = e -> e.it |> {
     syntax.Amount      -> ()
     syntax.Variable    -> ()
     syntax.Effect_name -> ()
 
     syntax.Text(all) ->
-        all.fold(none, (so_far, _, one) -> one {
-            syntax.Plain    -> so_far
-            syntax.Hole(of) -> add(so_far, of.value)
-        })
+        all.fold(
+            .start = none
 
-    syntax.Make(of)      -> maybe(of.holds)
-    syntax.Record(parts) -> parts.fold(none, with_part)
+            .step = (.so_far = so_far, .value = one, ...) ->
+                one |> {
+                    syntax.Plain -> so_far
+
+                    syntax.Hole(of) ->
+                        add(.all = so_far, .one = of.value)
+                }
+        )
+
+    syntax.Make(of) -> maybe(of.holds)
+
+    syntax.Record(parts) ->
+        parts.fold(.start = none, .step = with_part)
+
     syntax.Access(of)    -> (0 = of.value)
-    syntax.Call(of)      -> add(of.args, of.f)
+    syntax.Call(of)      -> (0 = of.f, 1 = of.input)
     syntax.Negate(of)    -> (0 = of)
     syntax.Calculate(of) -> (0 = of.left, 1 = of.right)
     syntax.Compare(of)   -> (0 = of.left, 1 = of.right)
@@ -40,47 +54,74 @@ export inside = e -> e.it {
     syntax.Fail(of)      -> (0 = of)
     syntax.Pass(of)      -> (0 = of)
 
-    syntax.If(of) -> {
+    syntax.If(of) -> [
         no = maybe(of.no)
-        add(add(no, of.test), of.yes)
-    }
-
-    syntax.Match(of) -> {
-        start = Many((0 = of.ask))
-        answers = of.answers.fold(start, with_arm)
-        failures = of.failures.fold(answers, with_arm)
-        of.effects.fold(failures, (so_far, _, one) ->
-            add(so_far, one.arm.body)
+        add(
+            .all = add(.all = no, .one = of.test)
+            .one = of.yes
         )
-    }
+    ]
+
+    syntax.Match(of) -> [
+        start = Many((0 = of.ask))
+        answers = of.answers.fold(
+            .start = start
+            .step  = with_arm
+        )
+        failures = of.failures.fold(
+            .start = answers
+            .step  = with_arm
+        )
+        of.effects.fold(
+            .start = failures
+
+            .step = (.so_far = so_far, .value = one, ...) ->
+                add(.all = so_far, .one = one.arm.body)
+        )
+    ]
 
     syntax.Function(of) -> (0 = of.body)
 
     syntax.Block(all) ->
-        all.fold(none, (so_far, _, one) -> one {
-            syntax.Let(of) -> add(so_far, of.value)
-            syntax.Do(of)  -> add(so_far, of)
-        })
+        all.fold(
+            .start = none
+
+            .step = (.so_far = so_far, .value = one, ...) ->
+                one |> {
+                    syntax.Let(of) ->
+                        add(.all = so_far, .one = of.value)
+
+                    syntax.Do(of) ->
+                        add(.all = so_far, .one = of)
+                }
+        )
 }
 
 export Many: (Int -> Expr ?)
 
 none = Many(())
 
-maybe = e -> e {
+maybe = e -> e |> {
     Some(one) -> Many((0 = one))
     None      -> none
 }
 
-with_arm = (so_far, _, arm) -> add(so_far, arm.body)
+with_arm = (.so_far = so_far, .value = arm, ...) ->
+    add(.all = so_far, .one = arm.body)
 
-with_part = (so_far, _, part) -> part {
-    syntax.Field_is(of) -> add(so_far, of.value)
+with_part = (.so_far = so_far, .value = part, ...) ->
+    part |> {
+        syntax.Field_is(of) ->
+            add(.all = so_far, .one = of.value)
 
-    syntax.Key_is(of) ->
-        add(add(so_far, of.key), of.value)
+        syntax.Key_is(of) ->
+            add(
+                .all = add(.all = so_far, .one = of.key)
+                .one = of.value
+            )
 
-    syntax.Spread(of) -> add(so_far, of)
-}
+        syntax.Spread(of) -> add(.all = so_far, .one = of)
+    }
 
-add = (all, one) -> all.put(all.len, one)
+add = (.all = all, .one = one) ->
+    all.put(.key = all.len, .value = one)

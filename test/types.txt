@@ -11,7 +11,7 @@ Drink: (
 Shelf: (
     ...String -> Int ?
 
-    .low = .pick((_, count«: Int») -> count < 3?)«: String -> Int ?»
+    .low = .pick((.value = count«: Int», ...) -> count < 3?)«: String -> Int ?»
 )
 «Shelf.low: (String -> Int ?)»
 
@@ -21,12 +21,23 @@ command = line«: String» -> line.split(" ")«: Int -> String ?».first«: Stri
 «command: String -> String»
 
 total = items«: K -> A ?» ->
-    items.fold(0, (sum«: Number», _, item«: A») -> sum + item.price«: Number»)«: Number»
+    items.fold(
+        .start = 0
+
+        .step = (.so_far = sum«: Number», .value = item«: A», ...) ->
+            sum + item.price«: Number»
+    )«: Number»
 «total: (K -> A ?) -> Number»
 «  where A has .price -> Number»
 
-count = items«: K -> A ?» -> items.fold((), (all«: B -> Int ?», _, item«: A») ->
-    all.put(item.name«: B», (all(item.name«: B»)«: Int ?» or 0) + 1)«: B -> Int ?»
+count = items«: K -> A ?» -> items.fold(
+    .start = ()
+
+    .step = (.so_far = all«: B -> Int ?», .value = item«: A», ...) ->
+        all.put(
+            .key   = item.name«: B»
+            .value = (all(item.name«: B»)«: Int ?» or 0) + 1
+        )«: B -> Int ?»
 )«: B -> Int ?»
 «count: (K -> A ?) -> B -> Int ?»
 «  where A has .name -> B»
@@ -42,21 +53,33 @@ small = word«: A» -> word.len«: Number» < 5?
 «small: A -> Number ?»
 «  where A has .len -> Number»
 
-apply = (items«: K -> A ?», start«: B», step«: C») -> items.take«: (.key -> K, .rest -> K -> A ?, .value -> A) ?» {
-    row«: (.key -> K, .rest -> K -> A ?, .value -> A)» -> apply(row.rest«: K -> A ?», step(start, row.value«: A»)«: D», step)«: { .., D }»
-    ?   -> start
-}
-«apply: (K -> A ?, B, C) -> { .., B, D }»
-«  where C is a function (B, A) -> D, and is a function (D, A) -> F»
+apply = (.items = items«: K -> D ?», .start = start«: B», .step = step«: F») ->
+    items.take«: (.key -> K, .rest -> K -> D ?, .value -> D) ?» |> {
+        row«: (.key -> K, .rest -> K -> D ?, .value -> D)» -> apply(
+            .items = row.rest«: K -> D ?»
 
-joined = (shelf«: K -> A ?», other«: K2 -> B ?») -> (...shelf, ...other)«: { K, K2 } -> { A, B } ?»
-«joined: (K -> A ?, K2 -> B ?) -> { K, K2 } -> { A, B } ?»
+            .start =
+                step(.so_far = start, .item = row.value«: D»)«: C»
+
+            .step = step
+        )«: { .., C }»
+
+        ? -> start
+    }
+«apply: A -> { .., B, C }»
+«  where A has .items -> K -> D ? and .start -> B and .step -> F»
+«        F is a function (.item -> D, .so_far -> B) -> C, and is a function (.item -> D, .so_far -> C) -> G»
+
+joined = (.shelf = shelf«: K2 -> C ?», .other = other«: K -> B ?») ->
+    (...shelf, ...other)«: { K, K2 } -> { B, C } ?»
+«joined: A -> { K, K2 } -> { B, C } ?»
+«  where A has .other -> K -> B ? and .shelf -> K2 -> C ?»
 
 # a written map has only its own keys
 prices = ("tea" = 20, "pie" = 30.5)
 «prices: { "pie", "tea" } -> Number»
 
-cost = drink«: String» -> drink {
+cost = drink«: String» -> drink |> {
     "tea" -> 20
     "pie" -> 30
 }
@@ -68,21 +91,21 @@ ask = name«: String» -> cost(name)«: Int»
 known = name«: String» -> prices(name)«: Number»
 «known: { "pie", "tea" } -> Number»
 
-other = name«: String» -> name {
+other = name«: String» -> name |> {
     "tea" -> 20
     ...   -> "no {name}"?
 }
 «other: String -> Int ? String»
 
-bill = order«: String -> Number ?» -> {
-    costs«: String -> Number ?» = order.change((name«: String», count«: Number») ->
+bill = order«: String -> Number ?» -> [
+    costs«: String -> Number ?» = order.change((.key = name«: String», .value = count«: Number») ->
         count * (other(name)«: Int ? String» or 0)«: Number»
     )
     costs.sum«: Number»
-}
+]
 «bill: (String -> Number ?) -> Number»
 
-answered = ask«: String -> String» -> file.Read!(ask("tea")«: String»)«: String ? String ! file.Read» {
+answered = ask«: String -> String» -> file.Read!(ask("tea")«: String»)«: String ? String ! file.Read» |> {
     text«: String» -> "{text}"
     why«: String»? -> why
 }
@@ -92,7 +115,7 @@ part = n«: A» -> Ask!("{n}")«: Int ! Ask» + 1«: Int»
 «part: A -> Int ! Ask»
 «  where A can stand in a text»
 
-whole = n«: A» -> part!(n)«: Int ! Ask» {
+whole = n«: A» -> part!(n)«: Int ! Ask» |> {
     answer«: Int»     -> answer
     Ask!(name«: String») -> name.len«: Int»
 }
@@ -123,43 +146,43 @@ Reply: {
     Bad(Problem)
 }
 
-load = n«: Number» -> {
+load = n«: Number» -> [
     n != 0 or Down?
     n != 2 or Status(500)?
     n != 3 or Text("bad")?
     n
-}
+]
 «load: Number -> Number ? Problem»
 
-one = n«: Number» -> load(n)«: Number ? Problem» {
+one = n«: Number» -> load(n)«: Number ? Problem» |> {
     Down? -> 0
     ?     -> 9
 }
 «one: Number -> Number»
 
-chain = n«: Number» -> load(n)«: Number ? Problem» {
+chain = n«: Number» -> load(n)«: Number ? Problem» |> {
     Down?      -> 1
     Status(c«: Int»)? -> c
 
-    Text(text«: String»)? -> {
+    Text(text«: String»)? -> [
         why«: Problem» = Text(text)
         "{why:?}"
-    }
+    ]
 }
 «chain: Number -> { Number, String }»
 
-again = n«: Number» -> load(n)«: Number ? Problem» {
+again = n«: Number» -> load(n)«: Number ? Problem» |> {
     Down? -> load(n + 5)«: Number ? Problem» or 7
     ?     -> 7
 }
 «again: Number -> Number»
 
-some = n«: Number» -> load(n)«: Number ? Problem» {
+some = n«: Number» -> load(n)«: Number ? Problem» |> {
     why«: Problem»? -> weight(why)«: Int»
 }
 «some: Number -> Number»
 
-weight = why«: Problem» -> why {
+weight = why«: Problem» -> why |> {
     Status(404) -> 0
     Down        -> -1
     Text("bad") -> -1
@@ -167,47 +190,48 @@ weight = why«: Problem» -> why {
 }
 «weight: Problem -> Int»
 
-partly = n«: Number» -> load(n)«: Number ? Problem» {
+partly = n«: Number» -> load(n)«: Number ? Problem» |> {
     Down? -> Status(1)?
 }?
 «partly: Number -> Number ? Problem»
 
-piped = n«: Number» -> {
-    x«: Number» = load(n)«: Number ? Problem» {
+piped = n«: Number» -> [
+    x«: Number» = load(n)«: Number ? Problem» |> {
         Down? -> 1
         ?     -> 2
     }
     x * 2«: Number»
-}
+]
 «piped: Number -> Number»
 
-shape = line«: String» -> {
+shape = line«: String» -> [
     (0 = a«: String», 1 = b«: String») = line.split(",")«: Int -> String ?»
         or line.split(";")«: Int -> String ?»
         or "{line} has no two parts"?
     "{a}{b.len«: Int»}"
-}
+]
 «shape: String -> String ? String»
 
-pair = line«: String» -> {
+pair = line«: String» -> [
     (0 = _, 1 = b«: String») = line.split(",")«: Int -> String ?»?
     b
-}
+]
 «pair: String -> String ?»
 
-value = (map«: A -> Problem ? E», key«: A») -> {
+value = (.map = map«: B -> Problem ? E», .key = key«: B») -> [
     Status(n«: Int») = map(key)«: Problem ? E» or "none"?
     n
-}
-«value: (A -> Problem ? E, A) -> Int ? String»
+]
+«value: A -> Int ? String»
+«  where A has .key -> B and .map -> B -> Problem ? E»
 
-typed = v«: Number» -> {
+typed = v«: Number» -> [
     n«: Number» = v
     n + 1«: Number»
-}
+]
 «typed: Number -> Number»
 
-deep = r«: Reply» -> r {
+deep = r«: Reply» -> r |> {
     Good(0 = Red, ...)     -> "starts red"
     Good(0 = Green, 1 = _) -> "ends green"
     Bad(Status(404))       -> "not found"
@@ -216,16 +240,17 @@ deep = r«: Reply» -> r {
 }
 «deep: Reply -> String»
 
-counted = counts«: K -> A ?» -> counts.pick((color«: K», _) -> color == Red?)«: K -> A ?»
+counted = counts«: K -> A ?» ->
+    counts.pick((.key = color«: K», ...) -> color == Red?)«: K -> A ?»
 «counted: (K -> A ?) -> K -> A ?»
 
-second = xs«: Number -> A ?» -> xs.pick((i«: Number», _) -> i == 1?)«: Number -> A ?»
+second = xs«: Number -> A ?» -> xs.pick((.key = i«: Number», ...) -> i == 1?)«: Number -> A ?»
 «second: (Number -> A ?) -> Number -> A ?»
 
 whole = n«: Number» -> if n > 9 then n else Low?
 «whole: Number -> Number ? Size»
 
-als = n«: Number» -> whole(n)«: Number ? Size» {
+als = n«: Number» -> whole(n)«: Number ? Size» |> {
     x«: Number»    -> x
     Low? -> 0
 }
@@ -234,22 +259,28 @@ als = n«: Number» -> whole(n)«: Number ? Size» {
 all = n«: Number» -> one(n)«: Number»
 «all: Number -> Number»
 
-told = f«: () -> A ? E» -> f()«: A ? E» {
+told = f«: () -> A ? E» -> f()«: A ? E» |> {
     why«: E»? -> "[{why}]"
 }
 «told: (() -> A ? E) -> { String, A }»
 
-export main = () -> {
+export main = () -> [
     numbers«: Int -> Int ?» = (0 = 0, 1 = 1, 2 = 2, 3 = 3)
-    ones«: Int -> Int ?» = numbers.change((_, item«: Int») -> all(item)«: Int»)
-    chains«: Int -> { Int, String } ?» = numbers.change((_, item«: Int») -> chain(item)«: { Int, String }»)
-    agains«: Int -> Int ?» = numbers.change((_, item«: Int») -> again(item)«: Int»)
-    somes«: Int -> Int ?» = numbers.change((_, item«: Int») -> some(item)«: Int»)
+    ones«: Int -> Int ?» = numbers.change((.value = item«: Int», ...) -> all(item)«: Int»)
+    chains«: Int -> { Int, String } ?» =
+        numbers.change((.value = item«: Int», ...) -> chain(item)«: { Int, String }»)
+    agains«: Int -> Int ?» =
+        numbers.change((.value = item«: Int», ...) -> again(item)«: Int»)
+    somes«: Int -> Int ?» =
+        numbers.change((.value = item«: Int», ...) -> some(item)«: Int»)
     partlys«: Int -> { Int, Problem } ?» =
-        (0 = 0, 1 = 1).change((_, n«: Int») -> partly(n)«: Int ? Problem» {
-            why«: Problem»? -> why
-        })
-    pipeds«: Int -> Int ?» = numbers.change((_, item«: Int») -> piped(item)«: Int»)
+        (0 = 0, 1 = 1).change((.value = n«: Int», ...) ->
+            partly(n)«: Int ? Problem» |> {
+                why«: Problem»? -> why
+            }
+        )
+    pipeds«: Int -> Int ?» =
+        numbers.change((.value = item«: Int», ...) -> piped(item)«: Int»)
     Print!("{ones:?} {chains:?} {agains:?}")
     Print!("{somes:?} {partlys:?} {pipeds:?}")
     a«: String» = told(() -> shape("a;bc")«: String ? String»?)
@@ -265,7 +296,9 @@ export main = () -> {
         1 = "b"
         2 = "c"
     )
-    e«: Int -> Int ?» = wanted.change((_, key«: String») -> value(map, key)«: Int ? String» or 0)
+    e«: Int -> Int ?» = wanted.change((.value = key«: String», ...) ->
+        value(.map = map, .key = key)«: Int ? String» or 0
+    )
     Print!("{a} {b} {c} {d} {e:?} {typed(4)«: Int»}")
     results«: Int -> Reply ?» = (
         0 = Good(0 = Red)
@@ -279,17 +312,17 @@ export main = () -> {
         3 = Bad(Down)
         4 = Good()
     )
-    f«: Int -> String ?» = results.change((_, item«: Reply») -> deep(item)«: String»)
-    colors«: Color -> Int ?» = counted((
+    f«: Int -> String ?» = results.change((.value = item«: Reply», ...) -> deep(item)«: String»)
+    colors«: Color -> Int ?» = counted(
         Red   = 3
         Green = 4
-    ))
-    s«: Int -> Int ?» = second((
+    )
+    s«: Int -> Int ?» = second(
         0 = 5
         1 = 6
-    ))
+    )
     Print!("{f:?} {colors:?} {s:?} {als(3)«: Int»} {als(10)«: Int»}")
-}
+]
 «main: () -> () ! Print»
 
 --- order.fri
@@ -321,28 +354,28 @@ Order: (
         ...this
     )«: Order»
 
-    .send = (product«: String», sent«: Delivery») -> {
+    .send = (.product = product«: String», .sent = sent«: Delivery») -> [
         lines«: Int -> Line ?» = .lines«: Int -> Line ?».change(
-            (_, line«: Line») -> if line.product«: String» == product
+            (.value = line«: Line», ...) -> if line.product«: String» == product
                 then Line(.delivery = sent, ...line)«: Line»
                 else line
         )
         Order(.lines = lines, ...this)«: Order»
-    }
+    ]
 
-    .delay = (tracking«: String», days«: Number») -> {
-        lines«: Int -> Line ?» = .lines«: Int -> Line ?».change((_, line«: Line») -> Line(
+    .delay = (.tracking = tracking«: String», .days = days«: Number») -> [
+        lines«: Int -> Line ?» = .lines«: Int -> Line ?».change((.value = line«: Line», ...) -> Line(
             .delivery = line.delivery«: Delivery».delay(
-                tracking
-                days
+                .tracking = tracking
+                .days     = days
             )«: Delivery»
 
             ...line
         )«: Line»)
         Order(.lines = lines, ...this)«: Order»
-    }
+    ]
 
-    .remind = {
+    .remind = [
         Invoice(invoice«: (.days -> Int, .number -> Int, .reminders -> Int)») = .payment«: Payment»
             or "order {.id«: Int»} has no invoice"?
         reminded«: Payment» = Invoice(
@@ -350,16 +383,19 @@ Order: (
             ...invoice
         )
         Order(.payment = reminded, ...this)«: Order»
-    }
+    ]
 
-    .total = {
-        costs«: Int -> Number ?» = .lines«: Int -> Line ?».change((_, line«: Line») -> line.cost«: Number»)
+    .total = [
+        costs«: Int -> Number ?» =
+            .lines«: Int -> Line ?».change((.value = line«: Line», ...) -> line.cost«: Number»)
         costs.sum«: Number»
-    }
+    ]
 )
 «Order.fix_postcode: String -> Order»
-«Order.send: (String, Delivery) -> Order»
-«Order.delay: (String, Number) -> Order»
+«Order.send: A -> Order»
+«  where A has .product -> String and .sent -> Delivery»
+«Order.delay: A -> Order»
+«  where A has .days -> Number and .tracking -> String»
 «Order.remind: Order ? String»
 «Order.total: Number»
 
@@ -392,23 +428,24 @@ Delivery: (
         )
     }
 
-    .delay = (tracking«: String», days«: Number») -> this {
-        Sent(parcel«: (.carrier -> String, .days -> Int, .tracking -> String)») -> if parcel.tracking«: String» == tracking
-            then Sent(
-                .days = parcel.days«: Int» + days
-                ...parcel
-            )«: Delivery»
-            else this
+    .delay =
+        (.tracking = tracking«: String», .days = days«: Number») -> this |> {
+            Sent(parcel«: (.carrier -> String, .days -> Int, .tracking -> String)») -> if parcel.tracking«: String» == tracking
+                then Sent(
+                    .days = parcel.days«: Int» + days
+                    ...parcel
+                )«: Delivery»
+                else this
 
-        ... -> this
-    }
+            ... -> this
+        }
 
-    .refund = this {
+    .refund = this |> {
         Returned(back«: (.reason -> String, .refund -> Number)») -> back.refund«: Number»
         ...            -> 0
     }
 
-    .describe = this {
+    .describe = this |> {
         Waiting -> "is waiting"
 
         Sent(parcel«: (.carrier -> String, .days -> Int, .tracking -> String)») ->
@@ -417,7 +454,8 @@ Delivery: (
         Returned(back«: (.reason -> String, .refund -> Number)») -> "came back: {back.reason«: String»}"
     }
 )
-«Delivery.delay: (String, Number) -> Delivery»
+«Delivery.delay: A -> Delivery»
+«  where A has .days -> Number and .tracking -> String»
 «Delivery.refund: Number»
 «Delivery.describe: String»
 
@@ -435,7 +473,7 @@ Payment: (
         )
     }
 
-    .describe = this {
+    .describe = this |> {
         Unpaid -> "not paid"
 
         Card(card«: (.day -> String, .last_digits -> String)») ->
@@ -447,7 +485,7 @@ Payment: (
 )
 «Payment.describe: String»
 
-export main = () -> {
+export main = () -> [
     town«: (.name -> "Lund", .postcode -> "22100")» = (
         .name     = "Lund"
         .postcode = "22100"
@@ -497,17 +535,17 @@ export main = () -> {
     )
     changed«: Order» = order
         .fix_postcode("22222")«: Order»
-        .send("lamp", parcel)«: Order»
-        .delay("A1", 3)
-    changed.lines«: Int -> Line ?».each!((_, line«: Line») ->
+        .send(.product = "lamp", .sent = parcel)«: Order»
+        .delay(.tracking = "A1", .days = 3)
+    changed.lines«: Int -> Line ?».each!((.value = line«: Line», ...) ->
         Print!(line.describe«: String»)
     )
     Print!("{changed.customer«: (.address -> (.street -> String, .town -> (.name -> String, .postcode -> String)), .name -> String)».address«: (.street -> String, .town -> (.name -> String, .postcode -> String))».town«: (.name -> String, .postcode -> String)».postcode«: String»}, {changed.total«: Number»} to pay")
-    changed.remind«: Order ? String» {
+    changed.remind«: Order ? String» |> {
         reminded«: Order» -> Print!(reminded.payment«: Payment».describe«: String»)
         problem«: String»? -> Print!(problem)
     }
-}
+]
 «main: () -> () ! Print»
 
 --- reasons.fri
@@ -521,122 +559,129 @@ Problem: {
     Status(Int)
 }
 
-load = n«: Number» -> {
+load = n«: Number» -> [
     n != 0 or Down?
     n != 2 or Status(500)?
     n
-}
+]
 «load: Number -> Number ? Problem»
 
-keyed = words«: K -> String ?» -> words.build((_, word«: String») ->
-    ().put(word, word.to_int«: Int ? String» or 0)«: String -> Int ?»
+keyed = words«: K -> String ?» -> words.build((.value = word«: String», ...) ->
+    ().put(.key = word, .value = word.to_int«: Int ? String» or 0)«: String -> Int ?»
 )«: String -> Int ?»
 «keyed: (K -> String ?) -> String -> Int ?»
 
 keyed_why = words«: K -> String ?» ->
-    words.build((_, word«: String») -> word.to_int«: Int ? String» {
-        n«: Int»    -> ().put(word, "{n}")«: String -> String ?»
-        why«: String»? -> ().put(word, why)«: String -> String ?»
+    words.build((.value = word«: String», ...) -> word.to_int«: Int ? String» |> {
+        n«: Int»    -> ().put(.key = word, .value = "{n}")«: String -> String ?»
+        why«: String»? -> ().put(.key = word, .value = why)«: String -> String ?»
     })«: String -> String ?»
 «keyed_why: (K -> String ?) -> String -> String ?»
 
-keyed_arms = ns«: K -> Number ?» -> ns.build((_, n«: Number») -> load(n)«: Number ? Problem» {
-    page«: Number»       -> ().put(n, page)«: Number -> Number ?»
-    Down?      -> ().put(n, -1)«: Number -> Int ?»
-    Status(c«: Int»)? -> ().put(n, c)«: Number -> Int ?»
-})«: Number -> Number ?»
+keyed_arms = ns«: K -> Number ?» ->
+    ns.build((.value = n«: Number», ...) -> load(n)«: Number ? Problem» |> {
+        page«: Number»       -> ().put(.key = n, .value = page)«: Number -> Number ?»
+        Down?      -> ().put(.key = n, .value = -1)«: Number -> Int ?»
+        Status(c«: Int»)? -> ().put(.key = n, .value = c)«: Number -> Int ?»
+    })«: Number -> Number ?»
 «keyed_arms: (K -> Number ?) -> Number -> Number ?»
 
 nested = table«: K -> K2 -> Number ? ?» ->
-    table.build((i«: K», row«: K2 -> Number ?») -> row.build((j«: K2», n«: Number») -> ().put(
-        (.row = i, .n = j)
-        if n > 1 then n else row.len«: Int»
-    )«: (.n -> K2, .row -> K) -> Number ?»)«: (.n -> K2, .row -> K) -> Number ?»)«: (.n -> K2, .row -> K) -> Number ?»
+    table.build((.key = i«: K», .value = row«: K2 -> Number ?») ->
+        row.build((.key = j«: K2», .value = n«: Number») -> ().put(
+            .key   = (.row = i, .n = j)
+            .value = if n > 1 then n else row.len«: Int»
+        )«: (.n -> K2, .row -> K) -> Number ?»)«: (.n -> K2, .row -> K) -> Number ?»
+    )«: (.n -> K2, .row -> K) -> Number ?»
 «nested: (K -> K2 -> Number ? ?) -> (.n -> K2, .row -> K) -> Number ?»
 
-line = n«: Number» -> {
-    load(n)«: Number ? Problem» {
+line = n«: Number» -> [
+    load(n)«: Number ? Problem» |> {
         why«: Problem»? -> Wrapped(why)?
     }
     n
-}
+]
 «line: Number -> Number ? Outer»
 
-skip = n«: Number» -> {
-    page«: { Number, String }» = load(n)«: Number ? Problem» {
+skip = n«: Number» -> [
+    page«: { Number, String }» = load(n)«: Number ? Problem» |> {
         Down?         -> 7
         Status(code«: Int»)? -> "Status({code})"
     }
     page
-}
+]
 «skip: Number -> { Number, String }»
 
-deep = n«: Number» -> {
-    x«: Number» = load(n)«: Number ? Problem» or load(n + 2)«: Number ? Problem» {
+deep = n«: Number» -> [
+    x«: Number» = load(n)«: Number ? Problem» or load(n + 2)«: Number ? Problem» |> {
         Down?      -> 1
         Status(c«: Int»)? -> c
     }
     x * 2«: Number»
-}
+]
 «deep: Number -> Number»
 
-inside = n«: Number» -> {
+inside = n«: Number» -> [
     page«: Number» = load(n)«: Number ? Problem» or 5
     if page > 4 then "yes" else "no"
-}
+]
 «inside: Number -> String»
 
-passed = (n«: A», f«: A -> B ? E») -> f(n)«: B ? E» {
+passed = (.n = n«: C», .f = f«: C -> B ? E») -> f(n)«: B ? E» |> {
     x«: B»    -> x
     why«: E»? -> why
 }
-«passed: (A, A -> B ? E) -> { B, E }»
+«passed: A -> { B, E }»
+«  where A has .f -> C -> B ? E and .n -> C»
 
-passed_or = (n«: A», f«: A -> B ? E») -> f(n)«: B ? E» or "none"
-«passed_or: (A, A -> B ? E) -> { String, B }»
+passed_or = (.n = n«: C», .f = f«: C -> B ? E») -> f(n)«: B ? E» or "none"
+«passed_or: A -> { String, B }»
+«  where A has .f -> C -> B ? E and .n -> C»
 
-apart = ns«: K -> Number ?» -> ns.first«: Number ? String» {
-    first«: Number» -> load(first)«: Number ? Problem» {
+apart = ns«: A» -> ns.first«: Number ? E» |> {
+    first«: Number» -> load(first)«: Number ? Problem» |> {
         why«: Problem»? -> "{why:?}"
     }
 
     ? -> "()"
 }
-«apart: (K -> Number ?) -> { Number, String }»
+«apart: A -> { Number, String }»
+«  where A has .first -> Number ?»
 
-passed_if = (n«: A», f«: A -> B ? E») -> if f(n)«: B ? E» then "a" else "b"
-«passed_if: (A, A -> B ? E) -> String»
+passed_if = (.n = n«: B», .f = f«: B -> C ? E») -> if f(n)«: C ? E» then "a" else "b"
+«passed_if: A -> String»
+«  where A has .f -> B -> C ? E and .n -> B»
 
-export main = () -> {
-    a«: String -> Int ?» = keyed((
+export main = () -> [
+    a«: String -> Int ?» = keyed(
         0 = "1"
         1 = "x"
-    ))
-    b«: String -> String ?» = keyed_why((
+    )
+    b«: String -> String ?» = keyed_why(
         0 = "1"
         1 = "x"
-    ))
-    c«: Int -> Int ?» = keyed_arms((
+    )
+    c«: Int -> Int ?» = keyed_arms(
         0 = 0
         1 = 1
         2 = 2
-    ))
+    )
     Print!("{a:?} {b:?} {c:?}")
-    h«: { Int, String }» = line(0)«: Int ? Outer» {
+    h«: { Int, String }» = line(0)«: Int ? Outer» |> {
         why«: Outer»? -> "{why:?}"
     }
     Print!(h)
-    d«: (.n -> Int, .row -> Int) -> Int ?» = nested((
+    d«: (.n -> Int, .row -> Int) -> Int ?» = nested(
         0 = (0 = 1, 1 = 2)
         1 = (0 = 3)
-    ))
+    )
     Print!("{d:?} {skip(0)«: { Int, String }»} {skip(1)«: { Int, String }»} {skip(2)«: { Int, String }»}")
-    e«: { Int, Problem }» = passed(0, n«: Int» -> load(n)«: Int ? Problem»?)
-    f«: { Int, String }» = passed_or(0, n«: Int» -> load(n)«: Int ? Problem»?)
-    i«: { Int, String }» = apart((0 = 2))
-    g«: String» = passed_if(0, n«: Int» -> load(n)«: Int ? Problem»?)
+    e«: { Int, Problem }» = passed(.n = 0, .f = n«: Int» -> load(n)«: Int ? Problem»?)
+    f«: { Int, String }» = passed_or(.n = 0, .f = n«: Int» -> load(n)«: Int ? Problem»?)
+    i«: { Int, String }» = apart(0 = 2)
+    g«: String» = passed_if(.n = 0, .f = n«: Int» -> load(n)«: Int ? Problem»?)
     Print!("{deep(0)«: Int»} {deep(1)«: Int»} {inside(0)«: String»} {inside(1)«: String»} {e:?} {f} {g} {i}")
-}
+]
 «main: () -> () ! Print»
 
 --- loops.fri
@@ -655,56 +700,62 @@ fetch = url«: String» -> if url == "up"
     else "down"?
 «fetch: String -> (.text -> String) ? String»
 
-fetch_retry = (tries«: Number», url«: String») -> fetch(url)«: (.text -> String) ? String» {
-    problem«: String»? -> if tries > 1
-        then fetch_retry(tries - 1, url)«: (.text -> String) ? String»?
-        else problem?
-}
-«fetch_retry: (Number, String) -> (.text -> String) ? String»
+fetch_retry = (.tries = tries«: Number», .url = url«: String») ->
+    fetch(url)«: (.text -> String) ? String» |> {
+        problem«: String»? -> if tries > 1
+            then fetch_retry(
+                .tries = tries - 1
+                .url   = url
+            )«: (.text -> String) ? String»?
+            else problem?
+    }
+«fetch_retry: A -> (.text -> String) ? String»
+«  where A has .tries -> Number and .url -> String»
 # a loop that can fail: the first error leaves the function
 read_all = words«: K -> String ?» ->
-    words.change((_, word«: String») -> word.to_int«: Int ? String»?)«: (K -> Int ?) ? String»?
+    words.change((.value = word«: String», ...) -> word.to_int«: Int ? String»?)«: (K -> Int ?) ? String»?
 «read_all: (K -> String ?) -> K -> Int ? ? String»
 # a word that can't be read counts as 0
 read_or_zero = words«: K -> String ?» ->
-    words.change((_, word«: String») -> word.to_int«: Int ? String» or 0)«: K -> Int ?»
+    words.change((.value = word«: String», ...) -> word.to_int«: Int ? String» or 0)«: K -> Int ?»
 «read_or_zero: (K -> String ?) -> K -> Int ?»
 # all the errors, and none of the values
 problems = words«: K -> String ?» -> words
-    .pick((_, item«: String») -> failed(item)«: String ?»?)«: K -> String ?»
-    .change((_, word«: String») -> failed(word)«: String ?» or "")«: K -> String ?»
+    .pick((.value = item«: String», ...) -> failed(item)«: String ?»?)«: K -> String ?»
+    .change((.value = word«: String», ...) -> failed(word)«: String ?» or "")«: K -> String ?»
 «problems: (K -> String ?) -> K -> String ?»
 
-failed = word«: String» -> word.to_int«: Int ? String» {
+failed = word«: String» -> word.to_int«: Int ? String» |> {
     ...      -> ?
     problem«: String»? -> problem
 }
 «failed: String -> String ?»
 
-show = url«: String» -> fetch_retry(5, url)«: (.text -> String) ? String» {
+show = url«: String» -> fetch_retry(.tries = 5, .url = url)«: (.text -> String) ? String» |> {
     page«: (.text -> String)»     -> Print!(page.text«: String»)
     problem«: String»? -> Print!("{url}: {problem}")
 }
 «show: String -> () ! Print»
 
-show_numbers = words«: K -> String ?» -> read_all(words)«: (K -> Int ?) ? String» {
+show_numbers = words«: K -> String ?» -> read_all(words)«: (K -> Int ?) ? String» |> {
     numbers«: K -> Int ?»  -> Print!("{numbers:?}")
     problem«: String»? -> Print!(problem)
 }
 «show_numbers: (K -> String ?) -> () ! Print»
 
-gcd = (a«: Number», b«: Number») -> a % b {
-    rest«: Number» -> gcd(b, rest)«: Number»
+gcd = (.a = a«: Number», .b = b«: Number») -> a % b |> {
+    rest«: Number» -> gcd(.a = b, .b = rest)«: Number»
     ?    -> a
 }
-«gcd: (Number, Number) -> Number»
+«gcd: A -> Number»
+«  where A has .a -> Number and .b -> Number»
 
 squares_from = n«: Number» -> if n * n >= 50
     then ()
-    else squares_from(n + 1)«: (Number -> Number ?)».put(n, n * n)«: Number -> Number ?»
+    else squares_from(n + 1)«: (Number -> Number ?)».put(.key = n, .value = n * n)«: Number -> Number ?»
 «squares_from: Number -> Number -> Number ?»
 
-export main = () -> {
+export main = () -> [
     nut«: Item» = Item(
         .name  = "nut"
         .count = 3
@@ -726,57 +777,68 @@ export main = () -> {
         1 = Order(.items = (0 = nut))
     )
     costs«: (.item -> Int, .order -> Int) -> Int ?» = orders
-        .build((i«: Int», order«: Order») ->
-            order.items«: Int -> Item ?».build((j«: Int», item«: Item») -> ().put(
-                (
-                    .order = i
-                    .item  = j
-                )
-                item
-            )«: (.item -> Int, .order -> Int) -> Item ?»)«: (.item -> Int, .order -> Int) -> Item ?»
+        .build((.key = i«: Int», .value = order«: Order») ->
+            order.items«: Int -> Item ?».build((.key = j«: Int», .value = item«: Item») ->
+                ().put(
+                    .key = (
+                        .order = i
+                        .item  = j
+                    )
+
+                    .value = item
+                )«: (.item -> Int, .order -> Int) -> Item ?»
+            )«: (.item -> Int, .order -> Int) -> Item ?»
         )«: (.item -> Int, .order -> Int) -> Item ?»
-        .pick((_, item«: Item») -> item.count«: Int» < 5?)«: (.item -> Int, .order -> Int) -> Item ?»
-        .change((_, item«: Item») -> item.count«: Int» * item.price«: Int»)
+        .pick((.value = item«: Item», ...) -> item.count«: Int» < 5?)«: (.item -> Int, .order -> Int) -> Item ?»
+        .change((.value = item«: Item», ...) ->
+            item.count«: Int» * item.price«: Int»
+        )
     total«: Int» = costs.sum
     numbers«: Int -> Int ?» = (0 = 1, 1 = 2, 2 = 3)
     pairs«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?» = numbers
-        .build((_, a«: Int») ->
-            numbers.pick((_, b«: Int») -> b >= a?)«: Int -> Int ?».build((_, b«: Int») ->
-                ().put((.a = a, .b = b), (
-                    .a = a
-                    .b = b
-                ))«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
-            )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
+        .build((.value = a«: Int», ...) ->
+            numbers
+                .pick((.value = b«: Int», ...) -> b >= a?)«: Int -> Int ?»
+                .build((.value = b«: Int», ...) ->
+                    ().put(
+                        .key = (.a = a, .b = b)
+
+                        .value = (
+                            .a = a
+                            .b = b
+                        )
+                    )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
+                )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
         )«: (.a -> Int, .b -> Int) -> (.a -> Int, .b -> Int) ?»
-        .pick((_, pair«: (.a -> Int, .b -> Int)») -> pair.a«: Int» + pair.b«: Int» > 4?)
+        .pick((.value = pair«: (.a -> Int, .b -> Int)», ...) -> pair.a«: Int» + pair.b«: Int» > 4?)
     squares«: Int -> Int ?» = squares_from(0)
     show!("up")
     show!("x")
-    show_numbers!((
+    show_numbers!(
         0 = "1"
         1 = "2"
-    ))
-    show_numbers!((
+    )
+    show_numbers!(
         0 = "1"
         1 = "two"
         2 = "3"
         3 = "four"
-    ))
-    zeros«: Int -> Int ?» = read_or_zero((
+    )
+    zeros«: Int -> Int ?» = read_or_zero(
         0 = "1"
         1 = "two"
         2 = "3"
         3 = "four"
-    ))
-    wrong«: Int -> String ?» = problems((
+    )
+    wrong«: Int -> String ?» = problems(
         0 = "1"
         1 = "two"
         2 = "3"
         3 = "four"
-    ))
-    g«: Int» = gcd(48, 18)
+    )
+    g«: Int» = gcd(.a = 48, .b = 18)
     Print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
-}
+]
 «main: () -> () ! Print»
 
 --- funcs.fri
@@ -787,25 +849,28 @@ Problem: (
     .about -> String
 )
 
-apply = (n«: A», change«: A -> B») -> change(n)«: B»
-«apply: (A, A -> B) -> B»
+apply = (.n = n«: C», .change = change«: C -> B») -> change(n)«: B»
+«apply: A -> B»
+«  where A has .change -> C -> B and .n -> C»
 
-parse = (line«: Int», word«: String») -> word.to_int«: Int ? String» {
+parse = (.line = line«: Int», .word = word«: String») -> word.to_int«: Int ? String» |> {
     about«: String»? -> Problem(
         .line  = line
         .about = about
     )?
 }
-«parse: (Int, String) -> Int ? Problem»
+«parse: A -> Int ? Problem»
+«  where A has .line -> Int and .word -> String»
 
 # two checks before the real work, without nesting
-share = (total«: Number», people«: Number») -> {
+share = (.total = total«: Number», .people = people«: Number») -> [
     people != 0 or "nobody to share with"?
     total >= people or "not enough for {people}"?
     half«: Number» = total / 2
     half + people«: Number»
-}
-«share: (Number, Number) -> Number ? String»
+]
+«share: A -> Number ? String»
+«  where A has .people -> Number and .total -> Number»
 
 try_twice = step«: () -> A ? E ! ..» -> step!()«: A ? E ! ..» or step!()«: A ? E ! ..»?
 «try_twice: (() -> A ? E ! ..) -> A ? E ! ..»
@@ -813,22 +878,23 @@ try_twice = step«: () -> A ? E ! ..» -> step!()«: A ? E ! ..» or step!()«: 
 busy = n«: Number» -> if n > 0 then 404? else n
 «busy: Number -> Number ? Int»
 
-show_parsed = word«: String» -> parse(3, word)«: Int ? Problem» {
+show_parsed = word«: String» -> parse(.line = 3, .word = word)«: Int ? Problem» |> {
     n«: Int»  -> Print!("read {n}")
     p«: Problem»? -> Print!("line {p.line«: Int»}: {p.about«: String»}")
 }
 «show_parsed: String -> () ! Print»
 
-show_share = people«: Number» -> share(10, people)«: Number ? String» {
-    each«: Number»     -> Print!("{each}")
-    problem«: String»? -> Print!(problem)
-}
+show_share = people«: Number» ->
+    share(.total = 10, .people = people)«: Number ? String» |> {
+        each«: Number»     -> Print!("{each}")
+        problem«: String»? -> Print!(problem)
+    }
 «show_share: Number -> () ! Print»
 
-export main = () -> {
+export main = () -> [
     step«: Int» = 10
     add = x«: Int» -> x + step«: Int»
-    a«: Int» = apply(1, add)
+    a«: Int» = apply(.n = 1, .change = add)
     b«: Int» = add(5)
     Print!("{a} {b}")
 
@@ -836,23 +902,23 @@ export main = () -> {
     say!("Jim")
 
     words«: Int -> String ?» = (0 = "7", 1 = "x")
-    words.each!((_, item«: String») -> show_parsed!(item))
+    words.each!((.value = item«: String», ...) -> show_parsed!(item))
     crowds«: Int -> Int ?» = (
         0 = 3
         1 = 0
         2 = 11
     )
-    crowds.each!((_, item«: Int») -> show_share!(item))
-    attempt = () -> {
+    crowds.each!((.value = item«: Int», ...) -> show_share!(item))
+    attempt = () -> [
         Print!("trying")
         n«: Int» = busy(1)«: Int ? Int»?
         n
-    }
-    try_twice!(attempt)«: Int ? Int ! Print» {
+    ]
+    try_twice!(attempt)«: Int ? Int ! Print» |> {
         n«: Int»     -> Print!("{n}")
         code«: Int»? -> Print!("error {code}")
     }
-}
+]
 «main: () -> () ! Print»
 
 --- kiosk.fri
@@ -874,27 +940,28 @@ Item: (
 Shelf: (
     ...String -> Item ?
 
-    .sell = order«: String -> Number ? E ! ..» -> {
-        left«: String -> Item ?» = .change((name«: String», item«: Item») ->
+    .sell = order«: String -> Number ? E ! ..» -> [
+        left«: String -> Item ?» = .change((.key = name«: String», .value = item«: Item») ->
             item.less(order(name)«: Number ? E ! ..» or 0)«: Item»
         )«: (String -> Item ?) ! ..»
         Shelf(left)«: Shelf»
-    }
+    ]
 
     # what is about to run out
-    .low = .pick((_, item«: Item») -> item.count«: Int» < 3?)«: String -> Item ?»
+    .low = .pick((.value = item«: Item», ...) -> item.count«: Int» < 3?)«: String -> Item ?»
 
     # reads an order, such as "tea 2, coffee 1"
 
     # what an order costs
-    .cost = order«: String -> Number ?» -> {
-        costs«: String -> Number ?» = order.change((name«: String», count«: Number») ->
-            .price(name)«: Int» * count«: Number»
-        )
+    .cost = order«: String -> Number ?» -> [
+        costs«: String -> Number ?» =
+            order.change((.key = name«: String», .value = count«: Number») ->
+                .price(name)«: Int» * count«: Number»
+            )
         costs.sum«: Number»
-    }
+    ]
 
-    .price = name«: String» -> this(name)«: Item ?» {
+    .price = name«: String» -> this(name)«: Item ?» |> {
         item«: Item» -> item.price«: Int»
         ?    -> 0
     }
@@ -904,20 +971,22 @@ Shelf: (
 «Shelf.cost: (String -> Number ?) -> Number»
 «Shelf.price: String -> Int»
 
-read_order = line«: String» -> {
+read_order = line«: String» -> [
     parts«: Int -> String ?» = line.split(", ")
-    parts.build((_, part«: String») -> read_part(part)«: (String -> Int ?) ? String» or ())«: String -> Int ?»
-}
+    parts.build((.value = part«: String», ...) ->
+        read_part(part)«: (String -> Int ?) ? String» or ()
+    )«: String -> Int ?»
+]
 «read_order: String -> String -> Int ?»
 
-read_part = part«: String» -> {
+read_part = part«: String» -> [
     pair«: (.after -> String, .before -> String)» = part.cut(" ")«: (.after -> String, .before -> String) ? String»?
     count«: Int» = pair.after«: String».to_int«: Int ? String»?
-    ().put(pair.before«: String», count)«: String -> Int ?»
-}
+    ().put(.key = pair.before«: String», .value = count)«: String -> Int ?»
+]
 «read_part: String -> String -> Int ? ? String»
 
-export main = () -> {
+export main = () -> [
     shelf«: Shelf» = Shelf(
         "tea" = Item(
             .count = 5
@@ -939,22 +1008,32 @@ export main = () -> {
         "Ann" = "tea 2, cake 1"
         "Bo"  = "coffee 1, tea 1, cake lots"
     )
-    orders«: String -> String -> Int ? ?» = lines.change((_, item«: String») -> read_order(item)«: String -> Int ?»)
+    orders«: String -> String -> Int ? ?» = lines.change((.value = item«: String», ...) ->
+        read_order(item)«: String -> Int ?»
+    )
     Print!("orders: {orders:?}")
 
-    bills«: String -> Int ?» = orders.change((_, order«: String -> Int ?») -> shelf.cost(order)«: Int»)
-    bills.each!((who«: String», sum«: Int») -> Print!("{who} pays {sum} kr"))
+    bills«: String -> Int ?» = orders.change((.value = order«: String -> Int ?», ...) ->
+        shelf.cost(order)«: Int»
+    )
+    bills.each!((.key = who«: String», .value = sum«: Int») ->
+        Print!("{who} pays {sum} kr")
+    )
 
     after«: Shelf» = orders.fold(
-        shelf
-        (left«: Shelf», _, order«: String -> Int ?») -> left.sell(order)«: Shelf»
+        .start = shelf
+
+        .step = (.so_far = left«: Shelf», .value = order«: String -> Int ?», ...) ->
+            left.sell(order)«: Shelf»
     )
-    after.each!((name«: String», item«: Item») -> Print!("{name}: {item:?}"))
+    after.each!((.key = name«: String», .value = item«: Item») ->
+        Print!("{name}: {item:?}")
+    )
     after
         .low«: String -> Item ?»
-        .each!((name«: String», item«: Item») ->
+        .each!((.key = name«: String», .value = item«: Item») ->
             Print!("only {item.count«: Int»} {name} left")
         )
-}
+]
 «main: () -> () ! Print»
 

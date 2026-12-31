@@ -92,7 +92,7 @@ cat >values.fri <<'SOURCE'
 from terminal import Print!
 names = (200 = "ok", 201 = "créé\n世界")
 describe = { 200 -> "ok", 201 -> "créé\n世界" }
-apply = (code, f) -> code |> f
+apply = (.code = code, .f = f) -> code |> f
 label = f -> 200 |> f
 make = n -> x -> x + n
 stop = n -> if n == 0 then "stopped"? else n
@@ -107,8 +107,8 @@ show = n -> [
     }
 ]
 export main = () -> [
-    (201, names) |> apply |> Print!
-    (201, describe) |> apply |> Print!
+    (.code = 201, .f = names) |> apply |> Print!
+    (.code = 201, .f = describe) |> apply |> Print!
     names |> label |> Print!
     0 |> show!
     1 |> show!
@@ -449,10 +449,9 @@ db.exec(`
   SELECT c.graph, c.callee, c.signature, value.kind, value.id
   FROM checked_call c
   JOIN operand row ON row.expression = c.signature
-  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value IN ('input', 'inputs')
-  JOIN operand inputs ON inputs.expression = field.id
-  LEFT JOIN operand argument ON field.value = 'inputs' AND argument.expression = inputs.child
-  JOIN expression value ON value.id = CASE field.value WHEN 'input' THEN inputs.child ELSE argument.child END
+  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value = 'input'
+  JOIN operand input ON input.expression = field.id
+  JOIN expression value ON value.id = input.child
 `);
 const applied = db.prepare(`
   SELECT a.signature, a.id AS closure, owner.position
@@ -526,13 +525,13 @@ keyed = box -> box("size")
 zero = f -> f()
 unit = f -> f(())
 marked = f -> f!()
-computed = (f, n) -> f(n)(n)
-inputs_first = (f, n) -> n |> (f(n))
-export main = () -> {
+computed = (.f = f, .n = n) -> f(n)(n)
+inputs_first = (.f = f, .n = n) -> n |> (f(n))
+export main = () -> [
     order = Box(.size = Small)
     size = size_of(order)
     price(size) |> Print!
-}
+]
 SOURCE
 for definition in size_of keyed equivalent equivalent_pipe literal literal_pipe direct piped zero unit marked computed inputs_first; do
   codebase import "$definition" applications.fri "$definition"
@@ -569,7 +568,7 @@ for (const [left, right] of [
 const application = db.prepare(`
   SELECT e.kind, e.value, count(child.slot) AS operands
   FROM definition d JOIN expression fn ON fn.id = d.body
-  JOIN operand body ON body.expression = fn.id AND body.slot = CASE fn.value WHEN 'input' THEN 1 ELSE 0 END
+  JOIN operand body ON body.expression = fn.id AND body.slot = 1
   JOIN expression e ON e.id = body.child
   LEFT JOIN operand child ON child.expression = e.id
   WHERE d.id = ? GROUP BY e.id
@@ -586,22 +585,22 @@ JS
 
 cat >evaluation.fri <<'SOURCE'
 from terminal import Print!
-receiver = () -> {
+receiver = () -> [
     Print!("receiver")
     n -> n
-}
-input = () -> {
+]
+input = () -> [
     Print!("input")
     7
-}
-export main = () -> {
+]
+export main = () -> [
     receiver!()(input!()) |> Print!
     input!() |> (receiver!()) |> Print!
-    "tea:coffee".cut(":") {
+    "tea:coffee".cut(":") |> {
         parts -> Print!(parts.before)
         ? -> Print!("missing")
     }
-}
+]
 SOURCE
 codebase import evaluation evaluation.fri
 rm evaluation.fri
@@ -623,14 +622,14 @@ sum = (.first = a, .second = b) -> a + b
 first = (.value = value) -> value
 make = n -> x -> n + x
 use = (.value = n, .lookup = f) -> n |> f
-export main = () -> {
+export main = () -> [
     sum(.first = 5, .second = 4) |> Print!
     use(.value = 3, .lookup = make(4)) |> Print!
     product = (.lookup = make(6))
     saved = product.lookup
     saved(5) |> Print!
     product.lookup(6) |> Print!
-}
+]
 SOURCE
 codebase import labelled labelled_inputs.fri >labelled-result
 codebase import first_input labelled_inputs.fri first

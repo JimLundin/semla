@@ -9,9 +9,9 @@ Payment: {
     )
 }
 
-longer = (a, b) -> a.len > b.len?
+longer = (.a = a, .b = b) -> a.len > b.len?
 
-describe = payment -> payment {
+describe = payment -> payment |> {
     Unpaid -> "not paid"
 
     Status(code) -> if code == 404
@@ -21,7 +21,7 @@ describe = payment -> payment {
     Invoice(it) -> "due in {it.days} days"
 }
 
-escape = c -> c {
+escape = c -> c |> {
     "<" -> "&lt;"
     ">" -> "&gt;"
     ... -> c
@@ -33,7 +33,7 @@ prices = (
     "latte" = 45
 )
 
-state = (name, count) -> count {
+state = (.name = name, .count = count) -> count |> {
     0    -> "no {name}"
     1    -> "one {name} left"
     ...n -> "{n} {name} left"
@@ -41,19 +41,21 @@ state = (name, count) -> count {
 
 # cut gives the text before the mark,
 # and the text after it
-order = text -> text.cut(" ") {
+order = text -> text.cut(" ") |> {
     (.before = n, .after = drink) -> "{n} of {drink}"
     ?                             -> "can't read it"
 }
 
-export main = () -> {
+export main = () -> [
     a = describe(Status(404))
     b = describe(Status(5))
     c = describe(Invoice(.number = 1))
     e = escape("<")
-    g = state("tea", 3)
+    g = state(.name = "tea", .count = 3)
     i = order("2 tea")
-    d = if longer("abc", "ab") then "longer" else "shorter"
+    d = if longer(.a = "abc", .b = "ab")
+        then "longer"
+        else "shorter"
     Print!("{a}, {b}, {c}, {e}, {g}")
     Print!("{d}, {i}, {prices.len}")
-}
+]

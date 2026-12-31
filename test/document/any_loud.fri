@@ -8,7 +8,7 @@ Change(Item): (
 
 Title: (...String, .loud = "{this}!")
 
-export main = () -> {
+export main = () -> [
     word = Change(
         .before = Title("tea")
         .after  = Title("chai")
@@ -16,4 +16,4 @@ export main = () -> {
     Print!(word.loud)
     twice = Change(.before = word, .after = word)
     Print!(twice.loud)
-}
+]

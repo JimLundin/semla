@@ -44,7 +44,7 @@ Item: (
     .count -> Int
 )
 
-export main = () -> {
+export main = () -> [
     nut = Item(.name = "nut", .count = 3)
     # a new item; nut is untouched
     fewer = Item(.count = 2, ...nut)
@@ -52,7 +52,7 @@ export main = () -> {
     prices = Prices("tea" = 20)
     drink = "coffee"
     # the key is what drink holds
-    more = prices.put(drink, 25)
+    more = prices.put(.key = drink, .value = 25)
     stock = Stock(
         Red   = 5
         Green = 0
@@ -74,4 +74,4 @@ export main = () -> {
     Print!("{nut:?} {fewer:?} {paid:?}")
     Print!("{more:?} {w:?} {j:?}")
     Print!("{i:?} {a} {b} {c}")
-}
+]

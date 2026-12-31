@@ -5,14 +5,14 @@ Drawing: (
     .title  -> String
     .layers -> Int -> Layer ?
 
-    .on_layer = (name, step) -> {
+    .on_layer = (.name = name, .step = step) -> [
         layers = .layers.change(
-            (_, layer) -> if layer.name == name
+            (.value = layer, ...) -> if layer.name == name
                 then layer.change(step)
                 else layer
         )
         Drawing(.layers = layers, ...this)
-    }
+    ]
 )
 
 Sight: {
@@ -27,7 +27,9 @@ Layer: (
 
     .change = step -> Layer(
         .shapes =
-            .shapes.change((_, item) -> step(item))
+            .shapes.change((.value = item, ...) ->
+                step(item)
+            )
 
         ...this
     )
@@ -55,7 +57,7 @@ Shape: (
     }
 
     # the same change for every kind of shape, also inside groups
-    .paint = color -> this {
+    .paint = color -> this |> {
         Circle(circle) -> Circle(
             .style.fill = color
             ...circle
@@ -64,12 +66,13 @@ Shape: (
         Box(box)     -> Box(.style.fill = color, ...box)
         Label(label) -> Label(.color = color, ...label)
 
-        Group(shapes) -> Group(shapes.change((_, inner) ->
-            inner.paint(color)
-        ))
+        Group(shapes) ->
+            Group(shapes.change((.value = inner, ...) ->
+                inner.paint(color)
+            ))
     }
 
-    .thicken = by -> this {
+    .thicken = by -> this |> {
         Circle(circle) -> Circle(
             .style = circle.style.thicken(by)
             ...circle
@@ -82,22 +85,25 @@ Shape: (
 
         Label -> this
 
-        Group(shapes) -> Group(shapes.change((_, inner) ->
-            inner.thicken(by)
-        ))
+        Group(shapes) ->
+            Group(shapes.change((.value = inner, ...) ->
+                inner.thicken(by)
+            ))
     }
 
-    .area = this {
+    .area = this |> {
         Circle(circle) ->
             3.14159 * circle.radius * circle.radius
 
         Box(box) -> box.width * box.height
         Label    -> 0
 
-        Group(shapes) -> {
-            areas = shapes.change((_, inner) -> inner.area)
+        Group(shapes) -> [
+            areas = shapes.change((.value = inner, ...) ->
+                inner.area
+            )
             areas.sum
-        }
+        ]
     }
 )
 
@@ -126,7 +132,7 @@ Color: (
     .blue  -> Int
 )
 
-export main = () -> {
+export main = () -> [
     black = Color(
         .red   = 0
         .green = 0
@@ -181,16 +187,16 @@ export main = () -> {
     )
     changed = drawing
         .on_layer(
-            "ground"
-            shape -> shape.paint(red)
+            .name = "ground"
+            .step = shape -> shape.paint(red)
         )
         .on_layer(
-            "sky"
-            shape -> shape.thicken(2)
+            .name = "sky"
+            .step = shape -> shape.thicken(2)
         )
-    changed.layers.each!((_, layer) ->
-        layer.shapes.each!((_, shape) ->
+    changed.layers.each!((.value = layer, ...) ->
+        layer.shapes.each!((.value = shape, ...) ->
             Print!("{layer.name}: {shape.area} {shape:?}")
         )
     )
-}
+]

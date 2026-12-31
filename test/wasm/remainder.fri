@@ -5,35 +5,35 @@ Drink: (.size -> Size)
 
 large_price = (Large) -> 27
 
-price = drink -> drink.size {
+price = drink -> drink.size |> {
     ...size -> large_price(size)
     Small   -> 20
 }
 
 Order: (.value -> { Size, String })
 
-measure = order -> order.value {
+measure = order -> order.value |> {
     Small   -> 1
     Large   -> 2
     ...name -> name.len
 }
 
-read = text -> {
+read = text -> [
     Print!("reading {text}")
     text
-}
+]
 
-escape = text -> read!(text) {
+escape = text -> read!(text) |> {
     "<"      -> () -> "&lt;"
     ...other -> () -> other
 }
 
-change = words -> words {
+change = words -> words |> {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other             -> other
 }
 
-export main = () -> {
+export main = () -> [
     Print!(price(Drink(.size = Small)))
     Print!(price(Drink(.size = Large)))
     Print!(measure(Order(.value = Large)))
@@ -42,4 +42,4 @@ export main = () -> {
     Print!(escape!("x")())
     Print!(change("say tea now".split(" ")).join(" "))
     Print!(change("keep this".split(" ")).join(" "))
-}
+]

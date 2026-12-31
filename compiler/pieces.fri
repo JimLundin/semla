@@ -58,11 +58,12 @@ export Symbol: {
         .label -> String
     )
     # Finds a label in whichever type a value has. The second
-    # one also calls what is there, with so many values.
+    # one also calls what is there.
     Label_of(String)
     # The anonymous product left after collecting these fields.
     Without(String)
-    Method(.label -> String, .count -> Int)
+    # Sent with these labels, or without any as one value.
+    Method(.label -> String, .sent -> Int -> String ?)
     # calls a function value or a map
     Apply(Int)
     # written in wasm
@@ -128,8 +129,10 @@ export no_bytes = "".bytes
 export octet = n -> n.byte or no_bytes
 
 export octets = all -> all.fold(
-    no_bytes
-    (made, _, n) -> made.add(octet(n))
+    .start = no_bytes
+
+    .step = (.so_far = made, .value = n, ...) ->
+        made.add(octet(n))
 )
 
 # a number without a sign
@@ -138,138 +141,170 @@ export count = n -> if n < 128
     else octet(n % 128 + 128).add(count(n // 128))
 
 # a number that can be negative
-export signed = n -> {
+export signed = n -> [
     low = n % 128
     rest = n // 128
-    if signed_ends(low, rest)
+    if signed_ends(.low = low, .rest = rest)
         then octet(low)
         else octet(low + 128).add(signed(rest))
-}
+]
 
-signed_ends = (low, rest) -> if low < 64
+signed_ends = (.low = low, .rest = rest) -> if low < 64
     then rest == 0?
     else rest == 0 - 1?
 
 # By halves, since `add` copies what it gets.
 export together = parts ->
-    between(Parts(parts), 0, parts.len)
+    between(
+        .parts = Parts(parts)
+        .start = 0
+        .stop  = parts.len
+    )
 
 Parts: (Int -> Bytes ?)
 
-between = (parts, start, stop) -> stop - start {
-    0 -> no_bytes
-    1 -> parts(start) or no_bytes
+between = (.parts = parts, .start = start, .stop = stop) ->
+    stop - start |> {
+        0 -> no_bytes
+        1 -> parts(start) or no_bytes
 
-    ... -> {
-        middle = (start + stop) // 2
-        first = between(parts, start, middle)
-        first.add(between(parts, middle, stop))
+        ... -> [
+            middle = (start + stop) // 2
+            first = between(
+                .parts = parts
+                .start = start
+                .stop  = middle
+            )
+            first.add(between(
+                .parts = parts
+                .start = middle
+                .stop  = stop
+            ))
+        ]
     }
-}
 
 # --- lists
 
-export add = (all, one) -> all.put(all.len, one)
+export add = (.all = all, .one = one) ->
+    all.put(.key = all.len, .value = one)
 
-export times = (n, one) -> if n > 0
-    then add(times(n - 1, one), one)
+export times = (.n = n, .one = one) -> if n > 0
+    then add(
+        .all = times(.n = n - 1, .one = one)
+        .one = one
+    )
     else ()
 
-export anythings = n -> letters(n, "a")
+export anythings = n -> letters(.n = n, .letter = "a")
 
-export letters = (n, letter) -> if n > 0
-    then "{letter}{letters(n - 1, letter)}"
+export letters = (.n = n, .letter = letter) -> if n > 0
+    then "{letter}{letters(.n = n - 1, .letter = letter)}"
     else ""
 
 # --- code
 
 export empty = All(())
 
-export two = (a, b) -> All((0 = a, 1 = b))
-export three = (a, b, c) -> All((0 = a, 1 = b, 2 = c))
-export four = (a, b, c, d) ->
+export two = (.a = a, .b = b) -> All((0 = a, 1 = b))
+export three = (.a = a, .b = b, .c = c) ->
+    All((0 = a, 1 = b, 2 = c))
+export four = (.a = a, .b = b, .c = c, .d = d) ->
     All((0 = a, 1 = b, 2 = c, 3 = d))
 
-export branch_table = (depths, absent) -> octet(14)
-    .add(count(depths.len))
-    .add(together(depths.change((_, depth) ->
-        count(depth)
-    )))
-    .add(count(absent))
+export branch_table =
+    (.depths = depths, .absent = absent) ->
+        octet(14)
+            .add(count(depths.len))
+            .add(together(depths.change((.value = depth, ...) ->
+                count(depth)
+            )))
+            .add(count(absent))
 
 export by_index = size -> Raw(branch_table(
-    times(size, 0).change((at, _) -> at)
-    size
+    .depths = times(.n = size, .one = 0).change(
+        (.key = at, ...) -> at
+    )
+
+    .absent = size
 ))
 
 export op = n -> Raw(octet(n))
 export get = at -> Raw(octet(32).add(count(at)))
 export small = n -> Raw(octet(65).add(signed(n)))
 export large = n -> Raw(octet(66).add(signed(n)))
-export call = symbol -> two(op(16), Function_at(symbol))
+export call = symbol ->
+    two(.a = op(16), .b = Function_at(symbol))
 export call_last = symbol ->
-    two(op(18), Function_at(symbol))
+    two(.a = op(18), .b = Function_at(symbol))
 
 # The instructions for what the garbage collector takes care of.
 gc = n -> Raw(octet(251).add(octet(n)))
 
-export new = shape -> two(gc(0), Shape_at(shape))
+export new = shape -> two(.a = gc(0), .b = Shape_at(shape))
 
-export field = (shape, at) -> three(
-    gc(2)
-    Shape_at(shape)
-    Raw(count(at))
+export field = (.shape = shape, .at = at) -> three(
+    .a = gc(2)
+    .b = Shape_at(shape)
+    .c = Raw(count(at))
 )
 
 export set_field = shape -> three(
-    gc(5)
-    Shape_at(shape)
-    Raw(count(0))
+    .a = gc(5)
+    .b = Shape_at(shape)
+    .c = Raw(count(0))
 )
 
-export fits = shape -> two(gc(20), Signed_shape(shape))
-export cast = shape -> two(gc(22), Signed_shape(shape))
-export number = n -> two(large(n), new(Boxed))
-export text = words -> two(Raw(text_start), Text_at(words))
+export fits = shape ->
+    two(.a = gc(20), .b = Signed_shape(shape))
+export cast = shape ->
+    two(.a = gc(22), .b = Signed_shape(shape))
+export number = n -> two(.a = large(n), .b = new(Boxed))
+export text = words ->
+    two(.a = Raw(text_start), .b = Text_at(words))
 
-text_start = octets((0 = 251, 1 = 130, 2 = 1))
+text_start = octets(0 = 251, 1 = 130, 2 = 1)
 
 export make_small = gc(28)
 
 # `()`, which is also the map without rows: the choice 0
-export nothing = two(small(0), make_small)
+export nothing = two(.a = small(0), .b = make_small)
 
 export drop = op(26)
 export stop = op(0)
 export end = op(11)
-export throw = Raw(octets((0 = 8, 1 = 0)))
+export throw = Raw(octets(0 = 8, 1 = 0))
 
 # where a failure would be
-export no_failure = Raw(octets((0 = 208, 1 = 113)))
+export no_failure = Raw(octets(0 = 208, 1 = 113))
 
-export any_block = Raw(octets((0 = 2, 1 = 110)))
-export plain_block = Raw(octets((0 = 2, 1 = 64)))
+export any_block = Raw(octets(0 = 2, 1 = 110))
+export plain_block = Raw(octets(0 = 2, 1 = 64))
 
 # the highest local that something is kept in, or -1
-export highest = code -> code {
-    All(parts) -> parts.fold(0 - 1, (most, _, part) ->
-        larger(most, highest(part))
+export highest = code -> code |> {
+    All(parts) -> parts.fold(
+        .start = 0 - 1
+
+        .step = (.so_far = most, .value = part, ...) ->
+            larger(.a = most, .b = highest(part))
     )
 
     Keep(at) -> at
     ...      -> 0 - 1
 }
 
-larger = (a, b) -> if a > b then a else b
+larger = (.a = a, .b = b) -> if a > b then a else b
 
 # A function in the program, which takes and gives anything.
-export func = (name, takes, code) -> Func(
-    .name   = name
-    .takes  = anythings(takes)
-    .gives  = anythings(1)
-    .locals = anythings(highest(code) + 1 - takes)
-    .code   = code
-)
+export func =
+    (.name = name, .takes = takes, .code = code) ->
+        Func(
+            .name   = name
+            .takes  = anythings(takes)
+            .gives  = anythings(1)
+            .locals = anythings(highest(code) + 1 - takes)
+            .code   = code
+        )
 
 # --- wasm as text
 
@@ -280,36 +315,68 @@ export func = (name, takes, code) -> Func(
 #
 # A name after `call` is a helper, and after `run` a function in
 # `library/runtime.fri`.
-export wasm = words -> read(words.split(" "), 0, ())
+export wasm = words ->
+    read(.words = words.split(" "), .at = 0, .made = ())
 
-read = (words, at, made) -> words(at) {
-    word -> if word == ""
-        then read(words, at + 1, made)
-        else read_one(words, at, made, word)
+read = (.words = words, .at = at, .made = made) ->
+    words(at) |> {
+        word -> if word == ""
+            then read(
+                .words = words
+                .at    = at + 1
+                .made  = made
+            )
+            else read_one(
+                .words = words
+                .at    = at
+                .made  = made
+                .word  = word
+            )
 
-    ? -> All(made)
-}
+        ? -> All(made)
+    }
 
-read_one = (words, at, made, word) -> {
+read_one = (
+    .words = words
+    .at    = at
+    .made  = made
+    .word  = word
+) -> [
     next = words(at + 1) or ""
     last = words(at + 2) or ""
-    by_itself(word) {
-        code -> read(words, at + 1, add(made, code))
+    by_itself(word) |> {
+        code -> read(
+            .words = words
+            .at    = at + 1
+            .made  = add(.all = made, .one = code)
+        )
 
-        ? -> with_one(word, next) {
-            code -> read(words, at + 2, add(made, code))
+        ? -> with_one(.word = word, .next = next) |> {
+            code -> read(
+                .words = words
+                .at    = at + 2
+                .made  = add(.all = made, .one = code)
+            )
 
-            ? -> {
-                code = with_two(word, next, last)
-                read(words, at + 3, add(made, code))
-            }
+            ? -> [
+                code = with_two(
+                    .word = word
+                    .next = next
+                    .last = last
+                )
+                read(
+                    .words = words
+                    .at    = at + 3
+                    .made  = add(.all = made, .one = code)
+                )
+            ]
         }
     }
-}
+]
 
 whole = text -> text.to_int or 0
 
-with_one = (word, next) -> word {
+with_one = (.word = word, .next = next) -> word |> {
     "get"  -> get(whole(next))
     "set"  -> Raw(octet(33).add(count(whole(next))))
     "tee"  -> Raw(octet(34).add(count(whole(next))))
@@ -331,12 +398,15 @@ export runtime = name -> Top(
     .name = name
 )
 
-with_two = (word, next, last) -> word {
-    "field" -> field(shape(next), whole(last))
-    ...     -> stop
-}
+with_two = (.word = word, .next = next, .last = last) ->
+    word |> {
+        "field" ->
+            field(.shape = shape(next), .at = whole(last))
 
-shape = name -> name {
+        ... -> stop
+    }
+
+shape = name -> name |> {
     "boxed"   -> Boxed
     "holding" -> Holding
     "base"    -> Base
@@ -344,31 +414,37 @@ shape = name -> name {
     ...       -> Cell
 }
 
-by_itself = word -> word {
-    "save"        -> set_field(Cell)
-    "octets.new"  -> on_octets(7)
-    "octets.one"  -> two(on_octets(8), Raw(count(1)))
-    "octets.at"   -> on_octets(13)
-    "octets.copy" -> two(on_octets(17), Shape_at(Octets))
-    ...           -> Raw(codes(word)?)
+by_itself = word -> word |> {
+    "save"       -> set_field(Cell)
+    "octets.new" -> on_octets(7)
+
+    "octets.one" ->
+        two(.a = on_octets(8), .b = Raw(count(1)))
+
+    "octets.at" -> on_octets(13)
+
+    "octets.copy" ->
+        two(.a = on_octets(17), .b = Shape_at(Octets))
+
+    ... -> Raw(codes(word)?)
 }
 
-on_octets = n -> two(gc(n), Shape_at(Octets))
+on_octets = n -> two(.a = gc(n), .b = Shape_at(Octets))
 
 one = n -> octet(n)
-gc_two = n -> octets((0 = 251, 1 = n))
-on_text = n -> octets((0 = 251, 1 = n, 2 = 1))
+gc_two = n -> octets(0 = 251, 1 = n)
+on_text = n -> octets(0 = 251, 1 = n, 2 = 1)
 
 Codes: (String -> Bytes ?)
 
 codes = Codes((
     "stop"     = one(0)
-    "loop"     = octets((0 = 3, 1 = 64))
-    "if"       = octets((0 = 4, 1 = 64))
-    "if_i32"   = octets((0 = 4, 1 = 127))
-    "if_i64"   = octets((0 = 4, 1 = 126))
-    "if_any"   = octets((0 = 4, 1 = 110))
-    "if_words" = octets((0 = 4, 1 = 103))
+    "loop"     = octets(0 = 3, 1 = 64)
+    "if"       = octets(0 = 4, 1 = 64)
+    "if_i32"   = octets(0 = 4, 1 = 127)
+    "if_i64"   = octets(0 = 4, 1 = 126)
+    "if_any"   = octets(0 = 4, 1 = 110)
+    "if_words" = octets(0 = 4, 1 = 103)
     "else"     = one(5)
     "end"      = one(11)
     "return"   = one(15)
@@ -397,18 +473,18 @@ codes = Codes((
     "to_i64"   = one(172)
     "null"     = one(209)
     "small"    = gc_two(28)
-    "is_small" = octets((0 = 251, 1 = 20, 2 = 108))
+    "is_small" = octets(0 = 251, 1 = 20, 2 = 108)
 
-    "as_small" = octets((
+    "as_small" = octets(
         0 = 251
         1 = 22
         2 = 108
         3 = 251
         4 = 29
-    ))
+    )
 
-    "as_words"      = octets((0 = 251, 1 = 23, 2 = 103))
-    "fail"          = octets((0 = 8, 1 = 0))
+    "as_words"      = octets(0 = 251, 1 = 23, 2 = 103)
+    "fail"          = octets(0 = 8, 1 = 0)
     "octets.len"    = gc_two(15)
     "text.join"     = on_text(136)
     "text.order"    = on_text(168)

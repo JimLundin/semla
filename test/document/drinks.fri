@@ -8,7 +8,7 @@ Size: (
         Large
     }
 
-    .text = this {
+    .text = this |> {
         Small -> "\"small\""
         Large -> "\"large\""
     }
@@ -20,7 +20,7 @@ Price: (
     .text = "{this}"
 )
 
-export main = () -> {
+export main = () -> [
     sizes = (
         "ann" = Small
         "bo"  = Large
@@ -29,4 +29,4 @@ export main = () -> {
     Print!(json.object(sizes))
     Print!(json.object(prices))
     Print!(json.write(Small))
-}
+]

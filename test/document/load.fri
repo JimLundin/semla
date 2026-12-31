@@ -7,7 +7,7 @@ NetError: { Offline, TimedOut(Int) }
 LoadError: (
     ...{ ...FileError, ...NetError, Unreadable(Int) }
 
-    .explain = this {
+    .explain = this |> {
         NotFound(name)   -> "there is no {name}"
         NoAccess         -> "the file is locked"
         Offline          -> "there is no network"
@@ -16,26 +16,26 @@ LoadError: (
     }
 )
 
-read = path -> path {
+read = path -> path |> {
     "menu.txt" -> "tea, 30"
     "pay.txt"  -> NoAccess?
     ...        -> NotFound(path)?
 }
 
-load = path -> {
+load = path -> [
     if path == "slow.txt" then TimedOut(30)?
     text = read(path)?
     if text == "" then Unreadable(1)? else text
-}
+]
 
-show = path -> load(path) {
+show = path -> load(path) |> {
     text -> Print!(text)
     why? -> Print!(LoadError(why).explain)
 }
 
-export main = () -> {
+export main = () -> [
     show!("menu.txt")
     show!("pay.txt")
     show!("tea.txt")
     show!("slow.txt")
-}
+]

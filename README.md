@@ -4,7 +4,7 @@ Rostfri has a [self-hosted compiler](#the-compiler-in-rostfri) that turns progra
 
 In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
 
-Most examples here use syntax shared with the OCaml tools. The [self-hosted compiler](compiler/arms.md#agreed-syntax-direction) also accepts pipes for application, standalone value arms and square brackets for sequences. See [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
+The self-hosted compiler and the OCaml tools read the same language, except that only the self-hosted compiler takes [alternatives inside a choice](compiler/core.md#nested-alternatives), as in `Drink{ Medium, Large }`. See [its syntax](compiler/arms.md#agreed-syntax-direction) and [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
 
 This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
 
@@ -18,16 +18,24 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .price = .size {
+    .price = .size |> {
         Small -> 20
         Large -> 27.5
     }
 )
 
-export main = () -> {
+export main = () -> [
     tea = Drink(.name = "tea")
     Print!("{tea.name}: {tea.price} kr")
-}
+]
+```
+
+Every function takes one input. Several values have labels, in the head of the function and in the call. `f()` sends the empty product, `()`. Functions in the library and effects follow the same rule.
+
+```text
+sum = (.first = a, .second = b) -> a + b
+five = sum(.first = 2, .second = 3)
+total = prices.fold(.start = 0, .step = (.so_far = so_far, .value = price, ...) -> so_far + price)
 ```
 
 More are in `examples/`. Start with `rostfri run cafe.fri` in that folder, since it reads the text files there.
@@ -44,14 +52,14 @@ rostfri wasm FILE               make a wasm file of a program, and say what is i
 
 ## Testing a stored field
 
-A type says what can be stored. A pattern can ask for a smaller set of those values. Write the arms after the expression they inspect.
+A type says what can be stored. A pattern can ask for a smaller set of those values. Write `|>` and the arms after the expression they inspect.
 
 ```text
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note }, .fee = 1)
 
-measure = item -> item {
+measure = item -> item |> {
     Item(.value -> Price) -> item.value.twice + item.fee
     Item(.value -> Note)  -> item.value.text.len + item.fee
 }
@@ -59,7 +67,7 @@ measure = item -> item {
 
 The first arm keeps the whole `Item` and knows that `item.value` is a `Price`. Its computed label `.twice` is available there. The second arm can read `.text`. In a construction, `Item(.value = v)` puts `v` into the item. In a pattern it binds the stored value to `v`. The formatter writes a named field test with `->`, including when it reads the older `.value = Price` spelling.
 
-For a single field, `item.value { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the [runnable program](test/programs/narrowing.fri).
+For a single field, `item.value |> { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the [runnable program](test/programs/narrowing.fri).
 
 Braces group alternatives, as in `{ Small, Medium } -> 20` or `{ Down, Full }? -> 0`. Parentheses put requirements together. Every ordinary pattern must be disjoint, including alternatives sharing a body. Swapping arms preserves the result. A bare `->` accepts any answer and ignores it. A bare constructor such as `Price` ignores its payload.
 
@@ -68,7 +76,7 @@ Braces group alternatives, as in `{ Small, Medium } -> 20` or `{ Down, Full }? -
 In a pattern, `...name` collects what remains. When building a value, `...name` spreads those entries back out.
 
 ```text
-change = words -> words {
+change = words -> words |> {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other             -> other
 }
@@ -78,23 +86,23 @@ For `"say tea now".split(" ")`, the first pattern takes key `0`. It collects key
 
 A remainder arm covers the complement of all ordinary value patterns, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
 
-The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
+The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
 
 ## Answering an effect
 
-Write `Ask!()` to perform a request with no arguments. In an arm, parentheses hold the patterns for the arguments. With no arguments to bind, write `Ask! ->`.
+Write `Ask!()` to perform a request that sends nothing. In an arm, parentheses hold the pattern for what was sent. To ignore it, write `Ask! ->`.
 
 ```text
 Ask!: () -> Int
 work = () -> Ask!() + 1
 
-run = () -> work!() {
+run = () -> work!() |> {
     result -> result * 2
     Ask!   -> 10
 }
 ```
 
-`run()` gives `22`. The arm supplies `10`, `work` resumes and returns `11`, and the result arm doubles it. An effect with an argument still takes a pattern, as in `Tell!(msg) -> Print!(msg)`. Both compilers accept older `Ask!() ->` arms. The formatter removes the empty parentheses only in the arm.
+`run()` gives `22`. The arm supplies `10`, `work` resumes and returns `11`, and the result arm doubles it. An effect with an input takes a pattern, as in `Tell!(msg) -> Print!(msg)` or `Write!(.path = path, .text = text) -> Print!(text)`.
 
 ## Building it
 
@@ -180,7 +188,7 @@ host/checking.sh _build/bootstrap
 
 For later builds, `host/itself.sh _build/bootstrap` reuses the working compiler in that directory. An explicit seed takes precedence. Run `host/checking.sh _build/bootstrap --programs-only` for the diagnostic and runtime tests without rebuilding the tools. New cases can live in `test/selfhost/` and run directly through this suite.
 
-For an empty directory without a seed, follow the [recovery guide](compiler/bootstrap.md#recover-a-seed). Local recovery and [CI](.github/workflows/test.yml) build the seed from the same pinned revision. The resulting Wasm compiler reads today's sources.
+For an empty directory without a seed, follow the [recovery guide](compiler/bootstrap.md#recover-a-seed). Local recovery and [CI](.github/workflows/test.yml) build the seed from the same pinned revisions. The resulting Wasm compiler reads today's sources.
 
 The seed builds `rostfri.wasm`, which compiles the compiler again. Both new generations must produce a program that computes `fib(20) = 6765` and reject a type error without writing Wasm. The compiler can change instruction selection, layout and metadata freely. A failed rebuild leaves the previous compiler in place.
 
@@ -188,7 +196,7 @@ The seed builds `rostfri.wasm`, which compiles the compiler again. Both new gene
 
 #### Formatting and linting Rostfri
 
-- The OCaml formatter normalizes field tests, ignored payloads and zero-input effect arms for the older syntax. CI checks it against a pinned snapshot of the compiler. A self-hosted formatter for the new syntax is still needed.
+- The OCaml formatter normalizes field tests, ignored payloads, spare parentheses around labels and effect arms that ignore their input. CI checks the compiler sources with it. A self-hosted formatter is still needed.
 - [The self-hosted linter](compiler/lint.fri) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
 - The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `rostfri check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
 
@@ -296,7 +304,7 @@ The compiler on GitHub is built from OCaml's newest code once a day. So a check 
 ```text
 Item: (.price -> Number)
 
-cheap = items«: K -> A ?» -> items.pick((_, item«: A») -> item.price«: Number» < 50?)«: K -> A ?»
+cheap = items«: K -> A ?» -> items.pick((.value = item«: A», ...) -> item.price«: Number» < 50?)«: K -> A ?»
 «cheap: (K -> A ?) -> K -> A ?»
 «  where A has .price -> Number»
 ```
@@ -305,7 +313,7 @@ cheap = items«: K -> A ?» -> items.pick((_, item«: A») -> item.price«: Numb
 
 ## What the formatter does
 
-It decides spaces and indentation, four spaces for each step in. What stands in `{ }` is on one line or has a line for each part, and so do the `then` and `else` of an `if`, one step in. The `if` itself stays on the line of its `->` or `=`. In rows of one line next to each other in the same block, the same sign stands in a column. A row over several lines has an empty line around it. Brackets around one plain input go, `(line) -> ..`. Other line breaks, comments and single empty lines stay where they are.
+It decides spaces and indentation, four spaces for each step in. What stands in `{ }` or `[ ]` is on one line or has a line for each part, and so do the `then` and `else` of an `if`, one step in. The `if` itself stays on the line of its `->` or `=`. In rows of one line next to each other in the same block, the same sign stands in a column. A row over several lines has an empty line around it. Brackets around one plain input go, `(line) -> ..`, and so do spare ones around labels, `f((.a = 1))`. Other line breaks, comments and single empty lines stay where they are.
 
 A line that is longer than 60 signs is broken, first at the outermost place: `then` and `else`, after `->` or `=`, before `and` or `or`, between the parts in a bracket, or before the dot of a call. Texts and comments are never broken, so a line with a long text can still be longer. Both numbers are one line each in `format.ml`, `widest` and `step`.
 

@@ -14,7 +14,7 @@ Run `host/itself.sh _build/bootstrap` again to use the compiler in that director
 
 ## Recover a seed
 
-A clean checkout can recover a seed from a pinned Git revision. `host/seed.sh` builds the OCaml compiler from that revision and compiles the Rostfri sources from the same revision. It fetches the commit if it is missing in a shallow clone.
+A clean checkout can recover a seed from pinned Git revisions. `host/seed.sh` builds the OCaml compiler of the first revision, which compiles the Rostfri sources of that revision. The compiler this gives then builds the compiler of the next revision in the list `steps`, and so on. The last one reads the sources of today. The script fetches a commit if it is missing in a shallow clone, and needs Node 27 as well as OCaml.
 
 ```sh
 opam switch create rostfri-recovery 5.5.2
@@ -25,9 +25,7 @@ host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
 
 If the output directory is empty and no seed was supplied, `host/itself.sh` uses the same recovery script. Run it in the opam switch in that case. CI caches the recovered seed and installs the recovery tools on a cache miss.
 
-Direct labelled product heads and calls are available in the self-hosted compiler. The compiler sources still use syntax accepted by the pinned recovery seed.
-
-Before adopting new syntax in the compiler's source, preserve a revision that the recovery seed can build and that accepts the new syntax. Use that compiler as an intermediate seed or publish a verified seed for the new syntax. A fresh checkout must still be able to reach the current compiler through the documented seed path.
+Before the compiler's source adopts new syntax, commit a revision that the last compiler in the list can build and that accepts the new syntax. Add that revision to `steps`. Remove the old syntax in a later commit. A fresh checkout can then still reach the current compiler. Commit `b4d8cf7` is such a step: it passes one input everywhere and reads both the older sources and those of today.
 
 ## Inspect source
 
@@ -53,7 +51,7 @@ rm -rf "$work"
 
 ## Remaining OCaml callers
 
-- The CLI and web worker use the OCaml formatter. A self-hosted formatter needs to preserve program meaning and comments, produce stable layout on repeated runs, and support the new syntax. CI checks the legacy formatter against the last compiler sources it was required to format.
+- The CLI and web worker use the OCaml formatter. A self-hosted formatter needs to preserve program meaning and comments, produce stable layout on repeated runs, and support the new syntax. CI checks that the compiler sources are in the layout of the OCaml formatter.
 - The CLI interpreter provides exact rational arithmetic, runs named tests, and supports input, files, HTTP clients and servers. The Wasm runner covers a subset of those operations today. Replace the interpreter and its tests once the supported commands and world operations have equivalent behavior.
 - The OCaml checker infers functions that have no concrete caller. Its diagnostics, colored source and type display are used by the CLI and web worker. The self-hosted checker describes reachable calls, and the codebase tool also shows [structural contracts](graph.md#inspect-a-structural-contract) for eligible definitions without callers. Remove the OCaml checker when those users have an equivalent way to inspect their programs.
 - The OCaml Wasm command, its snapshots and `host/check.sh` cover the legacy backend. Keep them while the published CLI uses that backend. A self-hosted replacement needs a CLI contract for output files and diagnostics, with runtime checks for the supported targets.

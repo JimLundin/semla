@@ -5,27 +5,30 @@ from lexer import read
 from source import from_text, No, Yes
 from terminal import Print!
 
-export main = () -> {
-    source = from_text(0, Read!("source.txt") or "")
-    read(source) {
-        lexed -> {
-            lexed.tokens.each!((_, token) ->
-                Print!("{shown(source, token.span)} {token.column} {answer(token.first)}")
+export main = () -> [
+    source = from_text(
+        .file = 0
+        .text = Read!("source.txt") or ""
+    )
+    read(source) |> {
+        lexed -> [
+            lexed.tokens.each!((.value = token, ...) ->
+                Print!("{shown(.source = source, .span = token.span)} {token.column} {answer(token.first)}")
             )
-            lexed.comments.each!((_, found) ->
-                Print!("# {shown(source, found.span)} {found.column} {answer(found.own_line)} {found.before}")
+            lexed.comments.each!((.value = found, ...) ->
+                Print!("# {shown(.source = source, .span = found.span)} {found.column} {answer(found.own_line)} {found.before}")
             )
-        }
+        ]
 
         why? ->
             Print!("{why.span.start} {why.span.stop} {why.says} {why.help}")
     }
-}
+]
 
-shown = (source, span) ->
-    "{span.start} {span.stop} {source.slice(span.start, span.stop)}"
+shown = (.source = source, .span = span) ->
+    "{span.start} {span.stop} {source.slice(.start = span.start, .stop = span.stop)}"
 
-answer = yes -> yes {
+answer = yes -> yes |> {
     Yes -> "first"
     No  -> "-"
 }

@@ -12,7 +12,7 @@ These rules explain why `{}` disappears when joined with another type. They also
 
 ## One input per function
 
-Every function takes one value. Each value arm has one pattern for that value. A pattern can bind any number of names. These examples run in the [self-hosted compiler](arms.md#one-input-in-the-current-compiler). It still accepts older positional functions alongside them.
+Every function takes one value. Each value arm has one pattern for that value. A pattern can bind any number of names. The rule holds for functions in the standard library and for effects too. A head with several patterns, `(a, b) ->`, and a call with several values, `f(a, b)`, are errors.
 
 ```text
 identity = x -> x
@@ -23,13 +23,21 @@ pair = (.first = 5, .second = 4)
 
 `identity()` returns the empty product. Both `constant()` and `constant(())` supply that same value and return `42`. The pattern `()` requires the empty product. An arm that omits its pattern accepts any value and ignores it.
 
-`sum(pair)` and `sum(.first = 5, .second = 4)` both give `9`. The second form builds the product at the call site. The labels identify its parts. The positional call `sum(5, 4)` cannot supply that product. Supplying only `.first` leaves a required field missing.
+`sum(pair)` and `sum(.first = 5, .second = 4)` both give `9`. The second form builds the product at the call site. The labels identify its parts. The call `sum(5, 4)` is refused with the message that a function takes one input. Supplying only `.first` leaves a required field missing.
 
 To accept the values at different times, write `add = a -> b -> a + b`. Now `add(5)` returns a function and `add(5)(4)` gives `9`. Factoring the function this way changes its type.
 
 ```text
 sum: (.first -> Int, .second -> Int) -> Int
 add: Int -> Int -> Int
+```
+
+A function in the library that needs more than one value takes a product with labels. `fold` takes `(.start, .step)`, and its step gets `(.so_far, .key, .value)`. The function sent to `change`, `pick`, `each`, `build` or `group` gets a row, `(.key, .value)`.
+
+```text
+prices.change(row -> row.value * 2)
+prices.fold(.start = 0, .step = (.so_far = sum, .value = price, ...) -> sum + price)
+prices.put(.key = "tea", .value = 20)
 ```
 
 The graph needs one input pattern per value arm and one input expression per value application. A checked signature has one input domain. Every required path in a structural contract starts at that input. The Wasm backend can omit the empty product or pass the fields of a larger product separately without changing the authored graph.
@@ -50,7 +58,7 @@ remove_small = {
 
 For `remove_x(.x = 3)`, the remaining product has no fields. The call succeeds with `()`. For `remove_small(Small)`, the explicit arm fails. If `Small` is the only possible input, the remaining sum has no alternatives. The checker reports `{}` as the success domain and `()` as the failure domain.
 
-An open product requirement such as `(.x -> T, ...)` permits more fields. A closed pattern such as `(.x = x)` accounts for the whole product. The current contract display prints `(.x -> T) -> T` for both `p -> p.x` and `(.x = x) -> x`. Only the first accepts `(.x = 3, .y = 4)`. The second needs `...` in the pattern to accept that input.
+The inferred contract for `p -> p.x` is `(.x -> T, ...) -> T`. The dots allow the caller to supply more fields. The closed pattern in `(.x = x) -> x` gives `(.x -> T) -> T`. To accept `(.x = 3, .y = 4)` with that pattern, write `(.x = x, ...) -> x`.
 
 For an input with domain `Size`, the success domain of `remove_small` is the
 `{ Medium, Large }` subset of `Size`. A caller can handle that result with
@@ -59,20 +67,35 @@ subset and its owner, including when a returned product carries the
 refined value. A payload pattern excludes a choice only if it covers all
 the payloads of that choice.
 
-### Proposal for open sums
+### Nested alternatives
 
-In a type, `{ Small, ...R }` would allow a row of other alternatives named `R`. Each value still chooses one alternative. The name `other` in the pattern binds that one value. The name `R` in the signature tracks which alternatives it can have.
+```text
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+remove_small_drinks = { Drink(Small) -> ?, ...other -> other }
+describe = order -> order |> remove_small_drinks |> {
+    Drink{ Medium, Large } -> "drink"
+    Receipt -> "receipt"
+    ? -> "removed"
+}
+```
+
+For an `Order` input, the checker infers `remove_small_drinks: Order -> { Drink{ Medium, Large }, Receipt } ?`. The remainder keeps the two possible sizes inside `Drink` and the separate `Receipt` choice. The [stored graph](graph.md) gives `Drink{ Medium, Large }` and `Drink({ Medium, Large })` the same pattern identity. A value carries one size, as in `Drink(Medium)`.
+
+In a declaration, braces after a choice describe a union of existing types. The [runnable example](../test/selfhost/choice_payloads.fri) declares `Special{ Tea, Coffee }` using two product types. It uses `Drink(Size)` because `Small`, `Medium` and `Large` are choices of `Size`. The SQLite importer supports the nested pattern and the empty sum. It cannot yet store the anonymous union of `Tea` and `Coffee`.
+
+In `Order: { Drink{}, Receipt }`, no value can supply a payload for `Drink`. An arm for `Receipt` covers every possible order. A bare `Drink` in a declaration would instead make `Drink` a possible value with no payload. The compiler rejects `Drink{}` in an arm because the pattern could never match.
+
+### Open row contracts
+
+In an inferred contract, `{ Small, ...R }` names the other alternatives `R`. Each value still chooses one alternative. The name `other` in the pattern binds that one value. The name `R` in the signature tracks which alternatives it can have.
 
 ```text
 remove_x: (.x -> T, ...R) -> (...R)
 remove_small: { Small, ...R } -> { ...R } ?
 ```
 
-These contracts describe the relationship for any input row. The store
-derives them from eligible product patterns and choice remainders, and
-records refined domains for concrete calls. A
-spread of an existing sum in a declaration, such as
-`{ ...Size, ExtraLarge }`, already lists a known set of choices.
+The store infers these contracts for product patterns and for functions that fail on whole choices and return the remainder. For nested exclusions such as `Drink(Small)`, the checker records the remaining sizes at each concrete call. A spread in a declaration, such as `{ ...Size, ExtraLarge }`, includes a known set of choices.
 
 ## Recursion needs a reference
 

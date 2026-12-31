@@ -1,30 +1,33 @@
 from terminal import Print!
 
 # somebody else chooses one of two
-Pick!(Item): (Item, Item) -> Item ? String
+Pick!(Item): (
+    .left  -> Item
+    .right -> Item
+) -> Item ? String
 
-lunch = () -> {
-    dish = Pick!("soup", "pie")?
-    price = Pick!(90, 110)?
+lunch = () -> [
+    dish = Pick!(.left = "soup", .right = "pie")?
+    price = Pick!(.left = 90, .right = 110)?
     "{dish} for {price + 5}"
-}
+]
 
-show = work -> work!() {
+show = work -> work!() |> {
     answer -> Print!("{answer}")
     why?   -> Print!("? {why}")
 }
 
-first = () -> lunch!()? {
-    answer        -> answer
-    Pick!(one, _) -> one
+first = () -> (lunch!()?) |> {
+    answer                  -> answer
+    Pick!(.left = one, ...) -> one
 }
 
-nobody = () -> lunch!()? {
-    answer      -> answer
-    Pick!(_, _) -> "nobody could choose"?
+nobody = () -> (lunch!()?) |> {
+    answer -> answer
+    Pick!  -> "nobody could choose"?
 }
 
-export main = () -> {
+export main = () -> [
     show!(first)
     show!(nobody)
-}
+]

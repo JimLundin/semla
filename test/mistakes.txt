@@ -6,12 +6,12 @@ after its last line. After a change on purpose, `dune promote` writes this file 
 Item: (.name -> String, .count -> Int = "none")
 size = items -> items.len
 double = n -> n * 2
-main = () -> {
+main = () -> [
     a = size(3)
     b = Item(.name = "nut", .count = double(2))
     c = Item(.name = "nut", .count = double(2.5))
     Print!(b.count + c.count)
-}
+]
 >>>
 1: `count` has to be `Int`, but this is `String`
 2: `Int` has no label `len`
@@ -20,42 +20,43 @@ main = () -> {
    3: the `Number` is made here
 
 --- fold
-main = () -> {
-    a = ("a" = 1, "b" = 2).fold(0, (sum, _, n) -> sum + n / 2)
-    b = ("a" = "x", "b" = "y").fold((), (all, _, w) -> all.put(w, w))
+main = () -> [
+    a = ("a" = 1, "b" = 2).fold(.start = 0, .step = (.so_far = sum, .value = n, ...) -> sum + n / 2)
+    b = ("a" = "x", "b" = "y").fold(.start = (), .step = (.so_far = all, .value = w, ...) -> all.put(.key = w, .value = w))
     Print!(a)
     Print!(b.join(" "))
-}
+]
 >>>
 
 --- a step that takes too little
-main = () -> {
-    a = ("a" = 1).fold(0, (sum, n) -> sum + n)
+main = () -> [
+    a = ("a" = 1).fold(.start = 0, .step = (.so_far = sum, .value = n) -> sum + n)
     Print!("{a}")
-}
+]
 >>>
-2: `Map.fold` doesn't work with `Int`, a function: this function takes 2 values, but gets 3 values
+2: this says nothing about `key`
+   2: because of this call
 
 --- failures
 Problem: {
     Empty
     Long(Int)
 }
-check = word -> {
+check = word -> [
     word != "" or Empty?
     word.len < 9 or Long(word.len)?
     word
-}
-a = word -> check(word) { w -> w, Empty? -> "-" }
+]
+a = word -> check(word) |> { w -> w, Empty? -> "-" }
 b = word -> check(word)
 c = n -> n + 1 or 0
-d = n -> n + 1 { m -> m, ? -> 0 }
-e = n -> n > 0 { why? -> why }
+d = n -> n + 1 |> { m -> m, ? -> 0 }
+e = n -> n > 0 |> { why? -> why }
 f = word -> if word.to_int then "number" else "word"
-main = () -> {
+main = () -> [
     x = b("a")
     Print!("{x}")
-}
+]
 >>>
 10: nothing takes care of `? Long(Int)`
 11: nothing takes care of `? Problem`
@@ -64,16 +65,16 @@ main = () -> {
 14: the reason is always empty here, so there is nothing to take
 
 --- passed on
-twice = step -> {
+twice = step -> [
     step()
     step()
-}
+]
 half = n -> "{n}".to_int
-main = () -> {
+main = () -> [
     twice!(() -> Print!("hi"))
     twice(() -> Print!("hi"))
     twice(() -> "3".to_int?)
-}
+]
 >>>
 5: nothing takes care of `? String`
 8: this call has `! Print`, so it needs a `!`
@@ -85,35 +86,35 @@ Prices: String -> Int ?
 prices = Prices("tea" = 20)
 find = name -> prices(name) or "no {name}"?
 free = name -> 0
-always = f -> f("tea") { n -> "{n} kr" }
-maybe = f -> f("cake") { n -> "{n} kr", why? -> why }
-main = () -> {
+always = f -> f("tea") |> { n -> "{n} kr" }
+maybe = f -> f("cake") |> { n -> "{n} kr", why? -> why }
+main = () -> [
     Print!(always(free))
     Print!(always(find))
     Print!(maybe(find))
     Print!(maybe(free))
-}
+]
 >>>
 9: `always` doesn't work with a function: nothing takes care of `? String`
    5: it goes wrong here
 
 --- arms
 Light: { Red, Green }
-turn = light -> light {
+turn = light -> light |> {
     Red -> Green
     Green -> Red
     ... -> Red
 }
-name = light -> light {
+name = light -> light |> {
     Red -> "red"
 }
-main = () -> {
-    a = turn(Red) { Red -> 1 }
-    b = turn(Red) { Red -> 1, Red -> 2, Green -> 3 }
-    c = turn(Red) { Red -> 1, 3 -> 2, ... -> 3 }
+main = () -> [
+    a = turn(Red) |> { Red -> 1 }
+    b = turn(Red) |> { Red -> 1, Red -> 2, Green -> 3 }
+    c = turn(Red) |> { Red -> 1, 3 -> 2, ... -> 3 }
     Print!("{name(Red)}")
     Print!("{name(Green)}")
-}
+]
 >>>
 5: the other arms leave nothing for `...`
 11: no arm takes `Green`
@@ -122,11 +123,11 @@ main = () -> {
 15: `name` has no arm for `Green`
 
 --- names nobody calls
-f = x -> {
+f = x -> [
     a = x + 1
     b = x.split(",")
     "{a} {b.len}"
-}
+]
 g = x -> x.lenght
 h = x -> x.name + 1
 main = () -> Print!("1")
@@ -137,7 +138,7 @@ main = () -> Print!("1")
 
 --- key
 Prices: String -> Int ?
-main = () -> {
+main = () -> [
     xs = (0 = "a", 1 = "b")
     a = xs(1.5)
     prices = Prices("tea" = 20)
@@ -145,43 +146,43 @@ main = () -> {
     c = 3
     d = c("a")
     Print!("{a:?} {b}")
-}
+]
 >>>
 4: the key has to be `Int`, but this is `Number`
 6: the key has to be `String`, but this is `Int`
 8: only a function can be called, and this is `Int`
 
 --- empty
-total = xs -> xs.fold(0, (a, _, b) -> a + b)
+total = xs -> xs.fold(.start = 0, .step = (.so_far = a, .value = b, ...) -> a + b)
 first_or = xs -> if xs.len > 0 then xs else ()
-main = () -> {
+main = () -> [
     Print!("{total(())}")
     Print!("{first_or((0 = 1)).len}")
     some = if total(()) == 0 then 5 else ()
     Print!("{some + 1}")
-}
+]
 >>>
 7: each side of `+` has to be `Number`, but this is `{ Int, () }`
    6: the `()` is made here
 
 --- a value that nobody takes
-main = () -> {
+main = () -> [
     ("tea" = 1).len
     Print!("1")
-}
+]
 >>>
 2: nothing uses this value, which is `Int`
 
 --- a written map says what it has
 prices = ("tea" = 20, "pie" = 30)
-main = () -> {
+main = () -> [
     a = prices("tea")
     b = prices("cola")
     c = prices("cola") or 0
     key = "tea".chars.join("")
     d = prices(key) or 0
     Print!("{a} {d}")
-}
+]
 >>>
 4: `prices` has no `"cola"`
 5: `prices` has no `"cola"`
@@ -190,14 +191,14 @@ main = () -> {
 --- a written map that is a type with any key
 Shelf: String -> Int ?
 prices = ("tea" = 20, "pie" = 30)
-main = () -> {
+main = () -> [
     shelf = Shelf(prices)
     a = shelf("cola") or 0
     b = shelf("cola")
-    c = shelf.put(3, 4)
-    d = shelf.put("x", "y")
+    c = shelf.put(.key = 3, .value = 4)
+    d = shelf.put(.key = "x", .value = "y")
     Print!("{a}")
-}
+]
 >>>
 6: nothing takes care of `?`
 7: the key in `Shelf` has to be `String`, but this is `Int`
@@ -208,23 +209,23 @@ Size: { Small, Large }
 Stock: Size -> Int
 half = (Small = 1)
 both = (Small = 1, Large = 2)
-main = () -> {
+main = () -> [
     a = Stock(both)
     b = Stock(half)
     c = Stock(...half, Large = 4)
     Print!("{a(Small) + c(Large)}")
-}
+]
 >>>
 7: what `Stock` holds has to be `Size -> Int`, but this is `Size -> Int ?`
 
 --- a missing arm shows where the function is called
 Size: { Small, Large }
 Order: (.size -> Size, .count -> Int)
-cost = drink -> drink { "tea" -> 20, "pie" -> 30 }
-fee = order -> order { (.size -> Small, .count = n) -> n }
+cost = drink -> drink |> { "tea" -> 20, "pie" -> 30 }
+fee = order -> order |> { (.size -> Small, .count = n) -> n }
 sure = f -> f("cola")
 maybe = f -> f("cola") or 0
-main = () -> {
+main = () -> [
     a = cost("tea")
     b = cost("cola")
     c = cost("x".chars.join(""))
@@ -232,7 +233,7 @@ main = () -> {
     e = sure(cost)
     f = maybe(cost)
     Print!("{a}")
-}
+]
 >>>
 5: `f` has no arm for `"cola"`
    12: because of this call
@@ -245,27 +246,27 @@ main = () -> {
 --- a missing arm for something made in the function
 Size: { Small, Large }
 turn = size -> if size == Small then Large else Small
-name = size -> turn(size) { Small -> "small" }
+name = size -> turn(size) |> { Small -> "small" }
 main = () -> Print!(name(Small))
 >>>
 3: no arm takes `Large`
 
 --- a failure with no arm
 Problem: { Down, Status(Int) }
-load = n -> {
+load = n -> [
     n != 0 or Down?
     n != 2 or Status(500)?
     n
-}
-a = n -> load(n) { x -> x }
-b = n -> load(n) { x -> x, Down? -> 0 }
-c = n -> load(n) { x -> x, Down? -> 0, Status? -> 1, ? -> 2 }
-d = n -> load(n) { x -> x, why? -> 1, ? -> 2 }
-e = n -> load(n) { x -> x, Status(404)? -> 0, Status? -> 1, ? -> 2 }
-main = () -> {
+]
+a = n -> load(n) |> { x -> x }
+b = n -> load(n) |> { x -> x, Down? -> 0 }
+c = n -> load(n) |> { x -> x, Down? -> 0, Status? -> 1, ? -> 2 }
+d = n -> load(n) |> { x -> x, why? -> 1, ? -> 2 }
+e = n -> load(n) |> { x -> x, Status(404)? -> 0, Status? -> 1, ? -> 2 }
+main = () -> [
     x = "{a(1)} {b(1)} {c(1)} {d(1)} {e(1)}"
     Print!(x)
-}
+]
 >>>
 7: nothing takes care of `? Problem`
 8: nothing takes care of `? Status(Int)`
@@ -277,8 +278,8 @@ main = () -> {
 Problem: { Down, Status(Int) }
 Other: { Up }
 load = n -> if n > 0 then n else Down?
-a = n -> load(n) { x -> x, Up? -> 0 }
-b = n -> load(n) { x -> x, Down? -> 0, Up? -> 1 }
+a = n -> load(n) |> { x -> x, Up? -> 0 }
+b = n -> load(n) |> { x -> x, Down? -> 0, Up? -> 1 }
 main = () -> Print!("{a(1)} {b(1)}")
 >>>
 4: nothing takes care of `? Problem`
@@ -289,22 +290,22 @@ main = () -> Print!("{a(1)} {b(1)}")
 --- the wrong type in place of a failure
 Problem: { Down, Status(Int) }
 load = n -> if n > 1 then n else Down?
-a = n -> load(n) { x -> x, why? -> why }
+a = n -> load(n) |> { x -> x, why? -> why }
 main = () -> Print!("{a(1) + 1}")
 >>>
 4: each side of `+` has to be `Number`, but this is `{ Int, Problem }`
    3: the `Problem` is made here
 
 --- a failure after a reason
-f = w -> w.to_int { n -> n, why? -> why.to_int }
-g = w -> {
-    x = f(w) { n -> n, why? -> "{why}!"? }
+f = w -> w.to_int |> { n -> n, why? -> why.to_int }
+g = w -> [
+    x = f(w) |> { n -> n, why? -> "{why}!"? }
     1
-}
-main = () -> {
+]
+main = () -> [
     x = f("1")
     Print!("{x}")
-}
+]
 >>>
 1: nothing takes care of `? String`
 3: this never fails, so the arms for a failure are never used
@@ -312,10 +313,10 @@ main = () -> {
 --- a failure that is not answered
 half = word -> word.to_int / 2
 add = word -> 1 + word.to_int
-main = () -> {
+main = () -> [
     x = half("3")
     Print!("{x}")
-}
+]
 >>>
 1: nothing takes care of `? String`
 2: nothing takes care of `? String`
@@ -331,19 +332,19 @@ main = () -> Print!("1")
 3: this always succeeds, so it is no test
 
 --- not a function that can fail
-twice = step -> {
+twice = step -> [
     a = step()
     b = step()
     a + b
-}
+]
 safe = step -> step() or 0
 fails = () -> "1".to_int?
-main = () -> {
+main = () -> [
     Print!("{twice(() -> 1)}")
     Print!("{safe(() -> 1)}")
     Print!("{safe(fails)}")
     Print!("{twice(fails)}")
-}
+]
 >>>
 12: `twice` doesn't work with a function: nothing takes care of `? String`
    2: it goes wrong here
@@ -351,65 +352,65 @@ main = () -> {
 --- a pattern in a step
 Only: { One(Int) }
 Many: { Two(Int), Three }
-a = line -> {
+a = line -> [
     (.before = x, .after = y) = line.cut(",")
     x
-}
-b = m -> {
+]
+b = m -> [
     Two(n) = m or 3?
     n
-}
-c = o -> {
+]
+c = o -> [
     One(n) = o
     n
-}
-d = m -> {
+]
+d = m -> [
     Two(n) = m
     n
-}
-main = () -> {
+]
+main = () -> [
     x = b(Three) or 0
     y = c(One(2))
     z = d(Three)
     Print!("{x} {y}")
-}
+]
 >>>
 4: nothing takes care of `? String`
 16: this pattern may not fit
 
 --- maps in arms
-a = map -> map {
+a = map -> map |> {
     () -> "none"
     ("tea" = n) -> "only tea"
     ("tea" = n, ...) -> "tea"
     ... -> "other"
 }
-c = map -> map {
+c = map -> map |> {
     () -> 0
     ("tea" = n) -> n
 }
-f = map -> map {
+f = map -> map |> {
     (.name = n, ...) -> n
 }
-main = () -> {
+main = () -> [
     x = c(("tea" = 1))
     y = c(("nut" = 1, "pie" = 2))
     z = f((.name = "a", .count = 2))
     Print!("{x}")
-}
+]
 >>>
 4: this arm takes a value that another arm takes too
 16: `c` has no arm for a map with only `"nut"` and `"pie"`
 
 --- a pattern that says nothing about a part
 Drink: (.name -> String, .count -> Int)
-name = drink -> drink { (.name = name) -> name }
-rest = drink -> drink { (.name = name, ...) -> name }
-main = () -> {
+name = drink -> drink |> { (.name = name) -> name }
+rest = drink -> drink |> { (.name = name, ...) -> name }
+main = () -> [
     drink = Drink(.name = "tea", .count = 2)
     Print!(name(drink))
     Print!(rest(drink))
-}
+]
 >>>
 2: this says nothing about `count`
    6: because of this call
@@ -438,11 +439,11 @@ main = () -> e!("1")
 6: this never reaches outside the program, so it needs no `!`
 
 --- effect through a function
-main = () -> {
-    ("a" = "1").each!((_, x) -> Print!(x))
-    ("a" = "1").each((_, x) -> Print!(x))
-    ("a" = 1).each!((_, x) -> ())
-}
+main = () -> [
+    ("a" = "1").each!((.value = x, ...) -> Print!(x))
+    ("a" = "1").each((.value = x, ...) -> Print!(x))
+    ("a" = 1).each!((.value = x, ...) -> ())
+]
 >>>
 3: this call has `! Print`, so it needs a `!`
 4: this never reaches outside the program, so it needs no `!`
@@ -453,19 +454,19 @@ Ask!: String -> Int
 Tell!: String -> ()
 Try!: String -> Int ? String
 f = () -> Ask!("a")
-g = () -> f!() { n -> n, Ask!(_) -> 3 }
-h = () -> f!() { n -> n, Ask!(_) -> "no" }
-i = () -> f!() { n -> n, Ask!(_) -> "no"? }
-j = () -> Try!("a") { n -> n, ? -> 0, Try!(_) -> "no"? }
-k = () -> Try!("a") { n -> n, ? -> 0, Try!(_) -> 3? }
-l = () -> f!() { n -> n, Tell!(_) -> () }
-m = () -> Ask!("b") + Ask!("c") { n -> n, Ask!("b") -> 1, Ask!("c") -> 2 }
-n = () -> f!() { n -> n, Ask!(3) -> 1, Ask!(_) -> 2 }
-p = () -> f!() { n -> n, Ask!(_) -> Ask!("again") }
-main = () -> {
+g = () -> f!() |> { n -> n, Ask!(_) -> 3 }
+h = () -> f!() |> { n -> n, Ask!(_) -> "no" }
+i = () -> f!() |> { n -> n, Ask!(_) -> "no"? }
+j = () -> Try!("a") |> { n -> n, ? -> 0, Try!(_) -> "no"? }
+k = () -> Try!("a") |> { n -> n, ? -> 0, Try!(_) -> 3? }
+l = () -> f!() |> { n -> n, Tell!(_) -> () }
+m = () -> Ask!("b") + Ask!("c") |> { n -> n, Ask!("b") -> 1, Ask!("c") -> 2 }
+n = () -> f!() |> { n -> n, Ask!(3) -> 1, Ask!(_) -> 2 }
+p = () -> f!() |> { n -> n, Ask!(_) -> Ask!("again") }
+main = () -> [
     Print!("{g()}")
     Print!("{p()}")
-}
+]
 >>>
 7: the answer to `Ask` has to be `Int`, but this is `String`
 8: this has `? String`, and `Ask` doesn't say so
@@ -496,19 +497,19 @@ main = hello
 >>>
 
 --- main fails
-main = () -> {
+main = () -> [
     n = "a".to_int?
     Print!("{n}")
-}
+]
 >>>
 1: `main` can't have `? String`
 
 --- main asks
 Ask!: String -> Int
-main = () -> {
+main = () -> [
     n = Ask!("a")
     Print!("{n}")
-}
+]
 >>>
 2: nothing answers `Ask!`
 
@@ -540,15 +541,15 @@ Pen: (
     .price = .cost
 )
 Cup: (.cost -> Number)
-main = () -> {
+main = () -> [
     a = priced.total(("a" = Book(.cost = 1)))
     b = priced.total(("a" = Cup(.cost = 1)))
     Print!("{a}")
-}
+]
 >>>
 13: `.price` has to be `Number`, but this is `String`
 18: `total` doesn't work with `String -> Cup ?`: `Cup` has no label `price`
-   priced.fri:5: it goes wrong here
+   priced.fri:6: it goes wrong here
 
 --- a label that misses a choice
 import half
@@ -558,13 +559,13 @@ Size: (
         Large
     }
 
-    .price = this { Small -> 5 }
+    .price = this |> { Small -> 5 }
 )
-main = () -> {
+main = () -> [
     tea = half.cost(Small)
     all = half.cost(Large)
     Print!("{tea} {all}")
-}
+]
 === half.fri
 export cost = x -> x.price
 >>>
@@ -582,7 +583,7 @@ Size: { Small, Large }
 Shelf: (
     ...String -> Int ?
 
-    .cost = this { Small -> 1 }
+    .cost = this |> { Small -> 1 }
 )
 >>>
 5: no pattern here is for `Shelf`
@@ -592,23 +593,23 @@ Size: { Small, Large }
 Drink: (
     .name -> String, .size -> Size
 
-    .price = this { Drink(.size -> Small, ...) -> 20 }
+    .price = this |> { Drink(.size -> Small, ...) -> 20 }
     .twice = .price * 2
 )
-main = () -> {
+main = () -> [
     tea = Drink(.name = "tea", .size = Small)
     Print!("{tea.twice}")
-}
+]
 >>>
 5: no arm takes `Drink` with `String` in `name` and `Large` in `size`
 
 --- a private label and a private method
 import shop
-main = () -> {
+main = () -> [
     item = shop.nut
     Print!("{item.name} {item.secret}")
     Print!("{item.hidden} {item.open}")
-}
+]
 === shop.fri
 export Item: (
     .name -> String, private .secret -> Int
@@ -625,22 +626,22 @@ export nut = Item(.name = "nut", .secret = 5)
 f = n -> if n > 0 then n else ()
 g = () -> ()
 a = x -> if x == 0 then () else ("a" = 1)
-main = () -> {
+main = () -> [
     Print!("{f(1) + 1}")
     Print!("{a(1).len + g().len}")
-}
+]
 >>>
 5: each side of `+` has to be `Number`, but this is `{ Int, () }`
    1: the `()` is made here
 
 --- not a choice of it
 Light: { Red, Green }
-f = light -> light { Red -> 1, Green -> 2 }
-main = () -> {
+f = light -> light |> { Red -> 1, Green -> 2 }
+main = () -> [
     a = f("Red")
     b = Red == 1
     Print!("1")
-}
+]
 >>>
 4: `f` doesn't work with `String`: no pattern here is for `String`
    2: it goes wrong here
@@ -650,52 +651,52 @@ main = () -> {
 --- a choice in two types
 Light: { Red, Green }
 Wine: { Red, White }
-main = () -> {
-    a = Red { Red -> 1, Green -> 2 }
+main = () -> [
+    a = Red |> { Red -> 1, Green -> 2 }
     b = White
     Print!("{b:?}")
-}
+]
 >>>
 4: `Red` is a choice of `Light` and `Wine`
 4: `Red` is a choice of `Light` and `Wine`
 
 --- contradiction in a function
-f = x -> {
+f = x -> [
     a = x + 1
     if x == "a" then a else 0
-}
+]
 main = () -> Print!("1")
 >>>
 3: `Number` and `String` can never be equal
 
 --- a tree
 Tree: (.name -> String, .below -> Int -> Tree ?)
-count = tree -> 1 + tree.below.change((_, t) -> count(t)).sum
-names = tree -> {
-    inside = tree.below.change((_, t) -> names(t)).join(" ")
+count = tree -> 1 + tree.below.change((.value = t, ...) -> count(t)).sum
+names = tree -> [
+    inside = tree.below.change((.value = t, ...) -> names(t)).join(" ")
     "{tree.name} {inside}"
-}
-main = () -> {
+]
+main = () -> [
     t = Tree(.name = "a", .below = (0 = Tree(.name = "b", .below = ())))
     Print!("{count(t)} {names(t)}")
-}
+]
 >>>
 
 --- a function that gives a function
 adder = n -> m -> n + m
-main = () -> {
+main = () -> [
     f = adder(2)
     a = f(3)
     b = f("a")
     Print!("{a}")
-}
+]
 >>>
 5: this function doesn't work with `String`: each side of `+` has to be `Number`, but this is `String`
    1: it goes wrong here
 
 --- grows
-f = (x, n) -> if n == 0 then 0 else f((.in = x), n - 1)
-main = () -> Print!("{f(1, 3)}")
+f = (.x = x, .n = n) -> if n == 0 then 0 else f(.x = (.in = x), .n = n - 1)
+main = () -> Print!("{f(.x = 1, .n = 3)}")
 >>>
 1: `f` calls itself with a new type every time
    2: because of this call
@@ -733,7 +734,7 @@ g = m -> ("a" = m, ...m(("b" = m)))
 
 --- never a value
 f = n -> "no"?
-main = () -> f(1) {
+main = () -> f(1) |> {
     x -> Print!(x.foo)
     ? -> Print!("no")
 }
@@ -744,13 +745,13 @@ main = () -> f(1) {
 A: (.name -> String, .x -> Int)
 B: (.name -> String, .y -> Int)
 name = v -> v.name
-main = () -> {
+main = () -> [
     a = A(.name = "a", .x = 1)
     b = B(.name = "b", .y = 2)
     Print!(name(a))
     Print!(name(b))
-    (0 = a, 1 = b).each!((_, v) -> Print!("{v.x}"))
-}
+    (0 = a, 1 = b).each!((.value = v, ...) -> Print!("{v.x}"))
+]
 >>>
 9: `B` has no label `x`
    9: because of this call
@@ -762,11 +763,11 @@ Board: (
     .top = this(0) or 0
 )
 f = board -> board.top
-main = () -> {
+main = () -> [
     Print!("{f(Board(0 = 1))}")
     Print!("{f((0 = 1))}")
     Print!("{(0 = 1).top}")
-}
+]
 >>>
 9: `f` doesn't work with `Int -> Int ?`: `Int -> Int ?` has no label `top`
    6: it goes wrong here
@@ -774,14 +775,14 @@ main = () -> {
 
 --- labels of a type
 Item: (.name -> String, .count -> Int)
-main = () -> {
+main = () -> [
     a = Item(.name = "a")
     b = Item(.name = "a", .count = 1, .price = 2)
     c = Item(.name = 1, .count = 2)
     d = Item(0 = 1)
     e = Item(.count = 2, ...Item(.name = "a", .count = 1))
     Print!("{e.price}")
-}
+]
 >>>
 3: `Item` needs `count`
 4: `Item` has no label `price`
@@ -799,7 +800,7 @@ T: (.turn -> Int, String -> Int ?)
 
 --- a type that holds itself in arms
 Word: { Written(Word), Blank }
-f = word -> word {
+f = word -> word |> {
     Written(Blank) -> 1
     Written(Written) -> 2
     Blank -> 3
@@ -810,26 +811,26 @@ main = () -> Print!("{f(Written(Written(Blank)))}")
 --- a failure taken twice
 Bad: { Low, High }
 f = n -> if n > 1 then n else Low?
-main = () -> {
-    a = f(1) { n -> n, problem? -> 1, ? -> 2 }
-    b = f(1) { n -> n, Low? -> 1, Low? -> 2, High? -> 3 }
+main = () -> [
+    a = f(1) |> { n -> n, problem? -> 1, ? -> 2 }
+    b = f(1) |> { n -> n, Low? -> 1, Low? -> 2, High? -> 3 }
     Print!("{a} {b}")
-}
+]
 >>>
 4: the other arms leave nothing for `?`
 5: this arm takes a value that another arm takes too
 
 --- where the value was made
 count = word -> word
-total = words -> {
-    counts = words.change((_, word) -> count(word))
+total = words -> [
+    counts = words.change((.value = word, ...) -> count(word))
     first = counts(0) or 0
     first * 2
-}
-main = () -> {
+]
+main = () -> [
     x = total((0 = "a"))
     Print!("{x}")
-}
+]
 >>>
 5: each side of `*` has to be `Number`, but this is `{ Int, String }`
    4: the `String` is made here
@@ -837,24 +838,24 @@ main = () -> {
 
 --- not a request
 from server import Next!, Answer!
-main = () -> {
+main = () -> [
     request = Next!(80)
-    Answer!(request, 200, "yes")
-    Answer!((.path = "/"), 200, "yes")
-}
+    Answer!(.request = request, .status = 200, .body = "yes")
+    Answer!(.request = (.path = "/"), .status = 200, .body = "yes")
+]
 >>>
-5: what this takes has to be `(.body -> String, .path -> String, .verb -> String)`, but this is `(.path -> "/")`
+5: what this takes has to be `(.body -> String, .request -> (.body -> String, .path -> String, .verb -> String), .status -> Int)`, but this is `(.body -> "yes", .request -> (.path -> "/"), .status -> 200)`
 
 --- nothing is wrong when a function goes through many types
-turn = (n, a, b, c, d, e, f, z) -> if n == 0 then a else turn(n - 1, b, c, d, e, f, "end", z)
-same = z -> turn(9, 1, 2, 3, 4, 5, 6, z) == "end"?
-run = (n, value, step) -> if n == 0 then value else run(n - 1, step(value), step)
-next = step -> run(3, 0, step) == "end"?
-main = () -> {
+turn = (.n = n, .a = a, .b = b, .c = c, .d = d, .e = e, .f = f, .z = z) -> if n == 0 then a else turn(.n = n - 1, .a = b, .b = c, .c = d, .d = e, .e = f, .f = "end", .z = z)
+same = z -> turn(.n = 9, .a = 1, .b = 2, .c = 3, .d = 4, .e = 5, .f = 6, .z = z) == "end"?
+run = (.n = n, .value = value, .step = step) -> if n == 0 then value else run(.n = n - 1, .value = step(value), .step = step)
+next = step -> run(.n = 3, .value = 0, .step = step) == "end"?
+main = () -> [
     a = same(1) or "no"
     b = next(v -> "end") or "no"
     Print!("{a:?} {b:?}")
-}
+]
 >>>
 
 --- types that are not there
@@ -899,7 +900,7 @@ hidden = 2
 --- names
 a = nope
 a = 2
-b = x -> (x, y) -> x
+b = x -> (.a = x, .b = y) -> x
 c = Nope(5)
 d = shop.thing
 E: (.a -> Thing)
@@ -914,19 +915,19 @@ main = () -> 1
 6: there is no type or choice called `Thing`
 
 --- names, once all are there
-b = x -> (x, y) -> x
+b = x -> (.a = x, .b = y) -> x
 f = 5.nope
 main = () -> 1
 >>>
 1: `x` already has a value here
 
 --- questions
-prices = name -> name { "tea" -> 20, ... -> "no"? }
+prices = name -> name |> { "tea" -> 20, ... -> "no"? }
 a = name -> if prices(name) and prices("nut") then 1 else 0
-b = name -> prices(name) and prices("nut") { n -> n + 1, ? -> 0 }
-c = name -> prices(name) or prices("nut") { n -> n + 1, ? -> 0 }
+b = name -> prices(name) and prices("nut") |> { n -> n + 1, ? -> 0 }
+c = name -> prices(name) or prices("nut") |> { n -> n + 1, ? -> 0 }
 d = name -> if not prices(name) then 0 else 1
-e = name -> prices(name) or 5 { n -> n, ? -> 3 }
+e = name -> prices(name) or 5 |> { n -> n, ? -> 3 }
 g = name -> if not 5 then 1 else 2
 main = () -> Print!("1")
 >>>
@@ -935,14 +936,14 @@ main = () -> Print!("1")
 
 --- an if without else
 f = n -> if n > 1 then 2
-g = n -> {
+g = n -> [
     if n > 1 then Print!("a")
     3
-}
-main = () -> {
+]
+main = () -> [
     x = g!(1)
     Print!("{x}")
-}
+]
 >>>
 1: this gives `Int`, but there is no `else`
 
@@ -961,7 +962,7 @@ f = x ->
 --- old: a loop
 f = xs -> for [i] -> x in xs then [i] -> x
 >>>
-1: `[` means nothing in Rostfri
+1: expected a new line, but there is `[`
 
 --- old: from in a loop
 f = xs -> for _ -> n in xs from sum = 0 then all -> sum + n
@@ -1007,22 +1008,22 @@ size = ("a") -> 1, ("b") -> 2
 --- old: a key in brackets
 prices = (["tea"] -> 20)
 >>>
-1: `[` means nothing in Rostfri
+1: expected a comma, a new line or `)`, but there is `->`
 
 --- old: asking with brackets
 f = prices -> prices["tea"]
 >>>
-1: `[` means nothing in Rostfri
+1: expected a new line, but there is `[`
 
 --- old: a map type with brackets
 Shelf: [String] -> Int
 >>>
-1: `[` means nothing in Rostfri
+1: expected a type, but there is `[`
 
 --- old: an array
 xs = [1, 2]
 >>>
-1: `[` means nothing in Rostfri
+1: nothing uses this value, which is `Int`
 
 --- old: a method outside its type
 Shelf: String -> Int ?
@@ -1066,7 +1067,7 @@ import file
 --- old: braces after then
 f = x -> if x then { 1 } else { 2 }
 >>>
-1: one expression stands after `then`, without braces
+1: expected `->`, but there is `}`
 
 --- old: an if after else
 f = x -> if x > 1 then 2 else if x > 0 then 3 else 4
@@ -1085,10 +1086,57 @@ f = x ->
 >>>
 2: expected a new line, but there is `=`
 
---- old: a pipe
-f = x -> x |> g
+--- old: several values in order
+sum = (a, b) -> a + b
+f = () -> sum(5, 4)
+Move!: (Int, Int) -> ()
+g = () -> f() |> { Move!(x, y) -> () }
+h = () -> (5, 4) |> sum
+Point: (.x -> Int, .y -> Int)
+i = Point(1, 2)
 >>>
-1: expected a new line, but there is `|`
+1: a function takes one input
+2: a function takes one input
+3: a function takes one input
+4: an effect takes one input
+5: every part in `( )` needs a label or a key
+7: a type or a choice holds one value
+
+--- old: arms without a pipe
+f = size -> size { Small -> 20, Large -> 27 }
+g = n -> f(n) { x -> x, ? -> 0 }
+h = n -> [
+    f(n) {
+        x -> x
+    }
+]
+>>>
+1: a `|>` stands before arms
+2: a `|>` stands before arms
+4: a `|>` stands before arms
+
+--- old: steps in braces
+f = n -> {
+    m = n + 1
+    m * 2
+}
+g = n -> {
+    f(n)
+    n
+}
+main = () -> { Print!("a") }
+>>>
+1: steps stand in `[ ]`
+5: steps stand in `[ ]`
+9: steps stand in `[ ]`
+
+--- one input, however it is written
+one = n -> n
+f = () -> one((.a = 1)).a + one(.a = 2).a + ((.a = 3) |> one).a
+empty = () -> 5
+g = () -> empty() + empty(()) + (() |> empty)
+main = () -> Print!("{f()} {g()}")
+>>>
 
 --- old: impl
 impl Shelf { shelf.sell -> 1 }
@@ -1106,7 +1154,7 @@ f = (g: Int -> String) -> g
 1: an input has no type
 
 --- old: a type in an arm
-f = x -> x { n: Int -> n }
+f = x -> x |> { n: Int -> n }
 >>>
 1: expected `->`, but there is `:`
 
@@ -1116,10 +1164,10 @@ fn f(x) { x }
 1: expected `=` after the name, but there is `f`
 
 --- old: let
-f = x -> {
+f = x -> [
     let y = 2
     y
-}
+]
 >>>
 2: expected `=`, but there is `y`
 
@@ -1146,12 +1194,12 @@ size2 = 1
 1: a value gets its name with `=`
 
 --- braces that hold a value
-f = x -> { y = 1 }
+f = x -> [ y = 1 ]
 >>>
 1: the last line of a function has to be what it gives
 
 --- an empty body
-f = x -> { }
+f = x -> [ ]
 >>>
 1: a function has to give something
 
@@ -1235,19 +1283,19 @@ a = (.x = 1, "y" = 2)
 >>>
 
 --- the rest is not last
-f = x -> x { (..., .a = b) -> b }
+f = x -> x |> { (..., .a = b) -> b }
 >>>
 1: nothing can stand after `...` in a pattern
 
 --- the answer to an effect with a question
-f = x -> x { Ask!(_)? -> 1 }
+f = x -> x |> { Ask!(_)? -> 1 }
 >>>
 1: expected `->`, but there is `?`
 
 --- old: every failure, with more than a question mark
-f = n -> g(n) { x -> x, ...? -> 0 }
-f = n -> g(n) { x -> x, _? -> 0 }
-f = n -> g(n) { x -> x, { Down, ? }? -> 0 }
+f = n -> g(n) |> { x -> x, ...? -> 0 }
+f = n -> g(n) |> { x -> x, _? -> 0 }
+f = n -> g(n) |> { x -> x, { Down, ? }? -> 0 }
 h = _
 >>>
 1: a `?` alone takes every failure
@@ -1270,12 +1318,12 @@ g = 1 + ?
 --- a question mark that stands apart
 f = n -> g(n) ?
 g = n -> f(n)??
-h = n -> f(n) { Down ? -> 1 }
-i = n -> f(n) { ()? -> 1 }
-j = n -> {
+h = n -> f(n) |> { Down ? -> 1 }
+i = n -> f(n) |> { ()? -> 1 }
+j = n -> [
     f(n)
         ?
-}
+]
 >>>
 1: a `?` stands right after what it belongs to
 2: expected a new line, but there is `?`
@@ -1285,16 +1333,16 @@ j = n -> {
 
 --- a match that leaves failures
 OrderError: { SoldOut(String), Closed, Late(Int) }
-order = n -> {
+order = n -> [
     if n > 9 then Late(3)?
     if n > 5 then SoldOut("tea")?
     if n > 2 then Closed? else n
-}
-one = n -> order(n) { SoldOut? -> 0 }?
-a = n -> one(n) { Closed? -> 2 }
-b = n -> one(n) { SoldOut? -> 1, ? -> 2 }
-c = n -> one(n) { Closed? -> 2, Late? -> 3 }?
-d = n -> one(n) { Late(1)? -> 2, Closed? -> 3 }
+]
+one = n -> order(n) |> { SoldOut? -> 0 }?
+a = n -> one(n) |> { Closed? -> 2 }
+b = n -> one(n) |> { SoldOut? -> 1, ? -> 2 }
+c = n -> one(n) |> { Closed? -> 2, Late? -> 3 }?
+d = n -> one(n) |> { Late(1)? -> 2, Closed? -> 3 }
 main = () -> Print!("{a(1)} {b(1)} {c(1)} {d(1)}")
 >>>
 8: nothing takes care of `? Late(Int)`
@@ -1303,22 +1351,22 @@ main = () -> Print!("{a(1)} {b(1)} {c(1)} {d(1)}")
 11: nothing takes care of `? Late(Int)`
 
 --- an arm that only passes on every failure
-f = n -> g(n) { n -> n, ? -> ? }
+f = n -> g(n) |> { n -> n, ? -> ? }
 >>>
 1: this arm only passes the failure on
 
 --- an arm that only passes on every failure with its reason
-f = n -> g(n) { why? -> why? }
+f = n -> g(n) |> { why? -> why? }
 >>>
 1: this arm only passes the failure on
 
 --- an arm that only passes on the other failures
-f = n -> g(n) { No? -> 0, why? -> why? }
+f = n -> g(n) |> { No? -> 0, why? -> why? }
 >>>
 1: this arm only passes the failure on
 
 --- a question mark far from its match
-f = n -> g(n) { No? -> 0 } ?
+f = n -> g(n) |> { No? -> 0 } ?
 >>>
 1: a `?` stands right after what it belongs to
 
@@ -1335,10 +1383,10 @@ b = () -> cafe("tea")
 c = () -> cafe(5) or 0
 d = () -> stock("pie")
 e = () -> fixed(2)
-f = () -> fixed.put(2, "x")
-g = () -> fixed.put(1, 5)
+f = () -> fixed.put(.key = 2, .value = "x")
+g = () -> fixed.put(.key = 1, .value = 5)
 h = () -> cafe.remove(3)
-i = () -> cafe.put("x", "y")
+i = () -> cafe.put(.key = "x", .value = "y")
 j = () -> Both(1 = "a").len
 k = () -> cafe == stock or 0
 main = () -> ()
@@ -1390,14 +1438,14 @@ Both: (1 -> String, ...String -> Int ?)
 cafe = Cafe(.name = "Rost", "tea" = 5)
 stock = Stock("tea" = 5)
 fixed = Fixed(.name = "a", 1 = "one")
-a = () -> {
+a = () -> [
     (.name = n) = cafe
     n
-}
-b = () -> cafe { (.name = n) -> n }
-c = () -> cafe { ("tea" = t) -> t, ... -> 0 }
-d = () -> cafe { (.name = n, 5 = t, ...) -> t, ... -> 0 }
-e = () -> cafe { (.name = "x", ...) -> 1, (.name = _) -> 2, ... -> 3 }
+]
+b = () -> cafe |> { (.name = n) -> n }
+c = () -> cafe |> { ("tea" = t) -> t, ... -> 0 }
+d = () -> cafe |> { (.name = n, 5 = t, ...) -> t, ... -> 0 }
+e = () -> cafe |> { (.name = "x", ...) -> 1, (.name = _) -> 2, ... -> 3 }
 main = () -> ()
 >>>
 9: this pattern may not fit
@@ -1471,7 +1519,7 @@ Drink: (
     .shout = () -> Print!("{.name}!")
     .less = percent -> .price - percent
 )
-main = () -> {
+main = () -> [
     a = Drink(.name = "tea")
     b = Drink(.name = "tea", .price = 3)
     c = a.shout
@@ -1480,7 +1528,7 @@ main = () -> {
     a.shout!()
     f = a.name()
     Print!("{e}")
-}
+]
 >>>
 10: `Drink` fills in `.price` itself, so it can't be given
 11: `shout` is a function, so it can't stand alone
@@ -1490,7 +1538,7 @@ main = () -> {
 
 --- a pattern for what a type fills in
 Drink: (.name -> String, .price = 20)
-f = drink -> drink { Drink(.price = p, ...) -> p }
+f = drink -> drink |> { Drink(.price = p, ...) -> p }
 main = () -> ()
 >>>
 2: `Drink` fills in `.price`, so it is no part of a value
@@ -1502,20 +1550,20 @@ Tea: (
     .name -> String
 
     .price = if .name == "tea" then 3 else "no price"?
-    .less = n -> {
+    .less = n -> [
         Print!("x")
         n
-    }
+    ]
 )
 Pie: (...Priced, .price = "much", .less = n -> "{n}")
 Bun: (...Priced, .name -> String)
 Shelf: (.best -> Priced)
-main = () -> {
+main = () -> [
     a = Bun(.name = "bun", .price = 3)
     b = Shelf(.best = Pie())
     c = Priced(Pie())
     Print!("x")
-}
+]
 >>>
 6: `.price` can fail, and what `Tea` takes in doesn't say so
 7: `.less` can have `! Print`, and what `Tea` takes in doesn't say so
@@ -1550,11 +1598,11 @@ b = n -> n + 1?
 d = n -> 5 % n
 e = n -> n // 2 or 3
 f = n -> 1 + 5 / n?
-main = () -> {
+main = () -> [
     Print!("{d(1)}")
     g = 1 / f(3)
     "a" / 2
-}
+]
 >>>
 1: this can't fail, so there is nothing to pass on
 2: this can't fail, so there is nothing to pass on
@@ -1591,17 +1639,17 @@ main = () -> ()
 
 --- places
 from memory import New!, Load!, Save!, Place
-a = () -> {
+a = () -> [
     place = New!("a")
-    Save!(place, 5)
+    Save!(.place = place, .value = 5)
     Load!(place) + 1
-}
+]
 b = () -> New!(n -> n)
 c = () -> New!(1) == New!(1)
-d = () -> {
+d = () -> [
     place = New!(1)
     "{place:?}"
-}
+]
 e = () -> Load!(5)
 Cell: (.at -> Place(Int))
 f = () -> Cell(.at = New!("a"))
@@ -1645,12 +1693,12 @@ main = () -> ()
 6: each side of `+` has to be `Number`, but this is `String`
 
 --- an answer for any type
-Pick!(Item): (Item, Item) -> Item
-ask = () -> Pick!(1, 2) + 1
-a = () -> ask!() { Pick!(x, _) -> x }
-b = () -> ask!() { Pick!(x, _) -> 5 }
-c = () -> ask!() { Pick!(x, y) -> if x > y then x else y }
-d = () -> ask!() { Pick!(x, _) -> { Print!("{x}"), x } }
+Pick!(Item): (.one -> Item, .two -> Item) -> Item
+ask = () -> Pick!(.one = 1, .two = 2) + 1
+a = () -> ask!() |> { Pick!(.one = x, ...) -> x }
+b = () -> ask!() |> { Pick!(.one = x, ...) -> 5 }
+c = () -> ask!() |> { Pick!(.one = x, .two = y) -> if x > y then x else y }
+d = () -> ask!() |> { Pick!(.one = x, ...) -> [ Print!("{x}"), x ] }
 main = () -> ()
 >>>
 4: the answer to `Pick` has to be `Item`, but this is `Int`
@@ -1718,7 +1766,7 @@ f = x => x
 --- the wrong sign
 tea = Drink(.name -> "tea")
 prices = ("tea" -> 20)
-f = size -> size { Small = 20 }
+f = size -> size |> { Small = 20 }
 A: (.name = String)
 B: (.name: String)
 >>>
@@ -1729,12 +1777,12 @@ B: (.name: String)
 
 --- a place inside itself
 from memory import New!, Save!
-f = () -> {
+f = () -> [
     a = New!(1)
     b = New!(a)
-    Save!(a, a)
-    Save!(a, b)
-}
+    Save!(.place = a, .value = a)
+    Save!(.place = a, .value = b)
+]
 main = () -> ()
 >>>
 5: the type of what this place holds never ends
@@ -1742,27 +1790,27 @@ main = () -> ()
 
 --- an item of a tree in place of the tree
 Tree(Item): { Leaf, Node(.low -> Tree(Item), .item -> Item) }
-add = (tree, new) -> tree {
+add = (.tree = tree, .new = new) -> tree |> {
     Leaf -> Node(.low = Leaf, .item = new)
     Node(.low = low, .item = item) ->
-        Node(.low = add(item, new), .item = item)
+        Node(.low = add(.tree = item, .new = new), .item = item)
 }
-one = () -> add(Leaf, 5)
-two = () -> add(one(), 5)
+one = () -> add(.tree = Leaf, .new = 5)
+two = () -> add(.tree = one(), .new = 5)
 main = () -> ()
 >>>
-8: `add` doesn't work with `Tree(Int)`, `Int`: no pattern here is for `Int`
+8: `add` doesn't work with `(.new -> 5, .tree -> Tree(Int))`: no pattern here is for `Int`
    3: it goes wrong here
 
 --- a row that replaces one that was taken in, with another type
 from terminal import Print!
 Drink: (.name -> String, .price = 20, .more = .price + 1)
 Free: (...Drink, .price = "nothing")
-main = () -> {
+main = () -> [
     free = Free(.name = "Water")
     Print!(free.price)
     Print!("{free.more}")
-}
+]
 >>>
 3: `Drink.more` doesn't work with `Free`: each side of `+` has to be `Number`, but this is `String`
    2: it goes wrong here
@@ -1797,7 +1845,7 @@ main = () -> Print!(r"C:\new")
 1: texts that start with `r` are on pause
 
 --- the first row in a pattern is on pause
-f = m -> m {
+f = m -> m |> {
     (_ = x, ...rest) -> x
     ... -> 0
 }
@@ -1806,7 +1854,7 @@ main = () -> f(())
 2: patterns for the first row of a map are on pause
 
 --- a remainder cannot filter the input again
-f = n -> n {
+f = n -> n |> {
     Status(404) -> 0
     ...Status(code) -> code
 }
@@ -1815,7 +1863,7 @@ main = () -> f(1)
 3: only a name can follow `...` in a value arm
 
 --- an arm for a failure that may overlap others is on pause
-f = n -> g(n) {
+f = n -> g(n) |> {
     Low? -> 0
     ...why? -> 1
 }
@@ -1824,13 +1872,13 @@ main = () -> f(1)
 3: only a name can follow `...` in a value arm
 
 --- what is left, beside other patterns in one arm
-f = n -> n { { 1, ... } -> 0 }
+f = n -> n |> { { 1, ... } -> 0 }
 main = () -> f(1)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- two arms for what is left
-f = n -> n {
+f = n -> n |> {
     1 -> 0
     ... -> 1
     ... -> 2
@@ -1840,62 +1888,62 @@ main = () -> f(1)
 4: this arm takes a value that another arm takes too
 
 --- named remainder with another alternative
-f = n -> n { { ...x, 1 } -> x }
+f = n -> n |> { { ...x, 1 } -> x }
 main = () -> f(2)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- named remainder after another alternative
-f = n -> n { { 1, ...x } -> x }
+f = n -> n |> { { 1, ...x } -> x }
 main = () -> f(2)
 >>>
 1: a `...` that takes what is left stands alone in its arm
 
 --- one remainder with a name and another without
-f = n -> n { ...x -> x, ... -> 0 }
+f = n -> n |> { ...x -> x, ... -> 0 }
 main = () -> f(2)
 >>>
 1: this arm takes a value that another arm takes too
 
 --- two named remainders
-f = n -> n { ...x -> x, ...y -> y }
+f = n -> n |> { ...x -> x, ...y -> y }
 main = () -> f(2)
 >>>
 1: this arm takes a value that another arm takes too
 
 --- an ordinary name still overlaps
-f = n -> n { 1 -> 0, x -> x }
+f = n -> n |> { 1 -> 0, x -> x }
 main = () -> f(1)
 >>>
 1: this arm takes a value that another arm takes too
 
 --- the name belongs only to the remainder
-f = n -> n { 0 -> x, ...x -> x }
+f = n -> n |> { 0 -> x, ...x -> x }
 main = () -> f(2)
 >>>
 1: there is nothing called `x` here
 
 --- the remainder uses the same binding rules as other patterns
-f = n -> n { 0 -> 0, ...n -> n }
+f = n -> n |> { 0 -> 0, ...n -> n }
 main = () -> f(2)
 >>>
 1: `n` already has a value here
 
 --- a remainder with no value left
 Light: { Red, Green }
-f = light -> light { Red -> 1, Green -> 2, ...x -> x }
+f = light -> light |> { Red -> 1, Green -> 2, ...x -> x }
 main = () -> f(Red)
 >>>
 2: the other arms leave nothing for `...`
 
 --- the type of a named remainder is checked
-f = text -> text { "" -> 0, ...x -> x + 1 }
+f = text -> text |> { "" -> 0, ...x -> x + 1 }
 main = () -> f("tea")
 >>>
 1: each side of `+` has to be `Number`, but this is `String`
 
 --- every function returned by the arms must accept the argument
-choose = text -> text {
+choose = text -> text |> {
     "add" -> n -> n + 1
     ...other -> _ -> other
 }
@@ -1904,11 +1952,10 @@ export main = () -> Print!(choose("add")("bad"))
 2: each side of `+` has to be `Number`, but this is `String`
    5: because of this call
 
---- a bare effect arm has no inputs
+--- a bare effect arm takes any input
 Ask!: Int -> Int
-export main = () -> Ask!(1) { Ask! -> 10 }
+export main = () -> Ask!(1) |> { Ask! -> 10 }
 >>>
-2: `Ask` sends 1 value, but this takes 0 values
 
 --- a bare effect in an expression does not call it
 Ask!: () -> Int
@@ -1918,19 +1965,19 @@ export main = () -> Ask!
 
 --- alternatives may not bind different parts of the same input
 Pair: (.left -> Int, .right -> Int)
-f = p -> p { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
+f = p -> p |> { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
 main = () -> f(Pair(.left = 1, .right = 2))
 >>>
 2: two alternatives in this arm take the same value
 
 --- a bare answer accepts every answer
-main = () -> 1 { -> 3, 1 -> 5 }
+main = () -> 1 |> { -> 3, 1 -> 5 }
 >>>
 1: this arm takes a value that another arm takes too
 
 --- a type without a payload still overlaps a pattern on its contents
 A: Int
-main = () -> A(1) { A -> 2, A(n) -> n }
+main = () -> A(1) |> { A -> 2, A(n) -> n }
 >>>
 2: this arm takes a value that another arm takes too
 
@@ -1938,7 +1985,7 @@ main = () -> A(1) { A -> 2, A(n) -> n }
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Box: (.value -> { Price, Note })
-f = value -> value { Price(data) -> data.twice, Note -> 0 }
+f = value -> value |> { Price(data) -> data.twice, Note -> 0 }
 main = () -> f(Box(.value = Price(.amount = 7)).value)
 >>>
 4: `(.amount -> Int)` has no label `twice`
@@ -1947,26 +1994,26 @@ main = () -> f(Box(.value = Price(.amount = 7)).value)
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Box: (.value -> { Price, Note })
-f = value -> {
-    n = value { Price -> value.twice, Note -> 0 }
+f = value -> [
+    n = value |> { Price -> value.twice, Note -> 0 }
     value.twice + n
-}
+]
 main = () -> f(Box(.value = Price(.amount = 7)).value)
 >>>
 6: `Note` has no label `twice`
 
 --- a union of patterns uses braces
-f = n -> n { 1 | 2 -> 3, ... -> 0 }
+f = n -> n |> { 1 | 2 -> 3, ... -> 0 }
 >>>
 1: put alternative patterns in braces
 
 --- an empty union is no pattern
-f = n -> n { {} -> 3, ... -> 0 }
+f = n -> n |> { {} -> 3, ... -> 0 }
 >>>
 1: a union of patterns needs a member
 
 --- a field name binds with equals
-f = n -> n { (.value -> x) -> x }
+f = n -> n |> { (.value -> x) -> x }
 >>>
 1: a narrowing arrow needs a type or choice
 
@@ -1974,7 +2021,7 @@ f = n -> n { (.value -> x) -> x }
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> item {
+f = item -> item |> {
     Item(.value -> Price) -> 1
     Item(.value -> Note) -> item.value.twice
 }
@@ -1986,7 +2033,7 @@ export main = () -> f(Item(.value = Note(.text = "tea")))
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> item {
+f = item -> item |> {
     Item(.value -> { Price, Note }) -> item.value.twice
 }
 export main = () -> f(Item(.value = Note(.text = "tea")))
@@ -1997,7 +2044,7 @@ export main = () -> f(Item(.value = Note(.text = "tea")))
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.stored -> { Price, Note }, .value = .stored)
-f = item -> item.value {
+f = item -> item.value |> {
     Price -> item.value.twice
     Note -> 0
 }
@@ -2010,7 +2057,7 @@ export main = () -> f(Item(.stored = Note(.text = "tea")))
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> item {
+f = item -> item |> {
     Item(.value -> { Price, Price }) -> 1
     Item(.value -> Note) -> 2
 }
@@ -2022,13 +2069,13 @@ export main = () -> f(Item(.value = Note(.text = "tea")))
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
-f = item -> {
-    n = item {
+f = item -> [
+    n = item |> {
         Item(.value -> Price) -> item.value.twice
         Item(.value -> Note) -> 2
     }
     item.value.twice + n
-}
+]
 export main = () -> f(Item(.value = Note(.text = "tea")))
 >>>
 9: `Note` has no label `twice`

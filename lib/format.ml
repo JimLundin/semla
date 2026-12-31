@@ -94,6 +94,10 @@ let prepare source (parsed : Parser.parsed) =
   }
 
 let kind f token = f.tokens.(token).kind
+
+(** What stands in these is on one line, or has a line for each part. *)
+let is_brace f token = List.mem (kind f token) [ Open_curly; Open_square ]
+
 let starts_line f token = f.breaks.(token) || f.after_comment.(token) || token = 0
 
 (** A comma at the end of a line says the same as the new line, so it is left out. *)
@@ -256,7 +260,7 @@ let parts_of f opener =
 type row = { from : int; until : int;  (** its last token *) sign : int }
 
 let rows_in f opener =
-  let is_block = kind f opener = Open_curly && opener > 0 && f.body_end.(opener - 1) <> None in
+  let is_block = kind f opener = Open_square in
   let can_start token =
     kind f opener = Open_curly
     ||
@@ -410,7 +414,8 @@ let never_first f =
     token > 0 && f.breaks.(token)
     &&
     match kind f token with
-    | Open_curly -> not (f.items.(token) || List.mem (kind f (token - 1)) [ Comma; Open_round; Open_curly ])
+    | Open_curly | Open_square ->
+        not (f.items.(token) || List.mem (kind f (token - 1)) [ Comma; Open_round; Open_curly; Open_square ])
     | If -> is_after_sign f token && not f.after_comment.(token)
     | _ -> false
   in
@@ -422,7 +427,7 @@ let improve_bracket f opener =
   let parts = parts_of f opener in
   let is_broken = List.exists (starts_line f) in
   if parts = [] then change f false (List.filter (fun token -> not f.after_comment.(token)) [ stop ])
-  else if kind f opener = Open_curly then is_broken (between opener stop) && spread f opener
+  else if is_brace f opener then is_broken (between opener stop) && spread f opener
   else if is_broken parts then (
     let new_lines = List.filter (starts_line f) (List.drop 1 parts) in
     let are_known = List.for_all (fun token -> f.items.(token)) new_lines in
@@ -481,7 +486,7 @@ let shorten f line =
     let end_below token = line.indent + step + end_of_line - column_of line (word_of (token + 1)) in
     let break_after fits token =
       let is_inside =
-        token < last && not (starts_line f (token + 1) || List.mem (kind f (token + 1)) [ Open_curly; If ])
+        token < last && not (starts_line f (token + 1) || List.mem (kind f (token + 1)) [ Open_curly; Open_square; If ])
       in
       is_inside && fits (end_below token) && change f true [ token + 1 ]
     in
@@ -497,7 +502,7 @@ let shorten f line =
       List.exists of_question f.questions
     in
     let braces () =
-      let is_whole token = kind f token = Open_curly && token < last && not (starts_line f (token + 1)) in
+      let is_whole token = is_brace f token && token < last && not (starts_line f (token + 1)) in
       List.exists (spread f) (List.filter is_whole tokens)
     in
     let bodies fits =
@@ -506,7 +511,16 @@ let shorten f line =
         kind f token = Is && around >= 0 && kind f around = Open_round && f.within.(first) = around
       in
       let is_it token = f.body_end.(token) <> None && (kind f token = Gives || is_row_sign token) in
-      List.exists (break_after fits) (List.filter is_it tokens)
+      (* What a function takes is broken instead of moved, unless it fits on the next line. *)
+      let takes_labels token =
+        is_last_resort
+        && kind f token = Is
+        && token < last
+        && kind f (token + 1) = Open_round
+        && partner f (token + 1) < last
+        && kind f (partner f (token + 1) + 1) = Gives
+      in
+      List.exists (break_after fits) (List.filter (fun token -> is_it token && not (takes_labels token)) tokens)
     in
     (* Not where the part before the first one is too long already: that has to be broken first. *)
     let break_all tokens =
@@ -518,6 +532,8 @@ let shorten f line =
       let is_joining token = has_space_between f (token - 1) token && has_space_between f token (token + 1) in
       break_all (List.filter is_joining (of_kind kinds))
     in
+    (* The arms stay on the line of what they are for. *)
+    let pipes () = break_all (List.filter (fun token -> kind f (token + 1) <> Open_curly) (of_kind [ Pipe ])) in
     let hug opener =
       match last_function f opener with
       | Some arrow
@@ -528,10 +544,10 @@ let shorten f line =
             | Some { words; _ } when kind f (arrow + 1) = If -> words
             | _ -> [ arrow + 1 ]
           in
-          if kind f (arrow + 1) = Open_curly then spread f (arrow + 1) else change f true (partner f opener :: below)
+          if is_brace f (arrow + 1) then spread f (arrow + 1) else change f true (partner f opener :: below)
       | _ -> false
     in
-    let brackets ?(of_pattern = false) ~of_call () =
+    let brackets ?(of_pattern = false) ?(least = least_in_brackets) ~of_call () =
       let is_worth opener =
         let stop = partner f opener in
         let is_pattern =
@@ -544,13 +560,26 @@ let shorten f line =
         is_pattern = of_pattern
         && marks.tight_before.(opener) = of_call
         && (List.length (parts_of f opener) > 1 || has_one)
-        && stop - start > least_in_brackets
+        && stop - start > least
         && not (starts_line f (opener + 1))
       in
       let all = List.filter (fun token -> kind f token = Open_round && is_worth token) tokens in
       List.exists (fun opener -> hug opener || spread f opener) (List.rev all)
     in
-    let values = List.filter (fun token -> kind f token = Is && token < last) tokens in
+    let in_pattern token =
+      let around = f.within.(token) in
+      around >= 0
+      &&
+      let after = partner f around + 1 in
+      after < Array.length f.tokens && (kind f after = Is || (kind f after = Gives && f.body_end.(after) <> None))
+    in
+    (* A label that shares its line with others keeps its value beside it. *)
+    let has_own_line token =
+      let around = f.within.(token) in
+      around < 0 || kind f around <> Open_round || starts_line f (around + 1)
+    in
+    let is_value token = kind f token = Is && token < last && has_own_line token && not (in_pattern token) in
+    let values = List.filter is_value tokens in
     let calls () =
       let is_long dots = List.length dots > 1 && List.exists is_here dots in
       List.exists
@@ -567,11 +596,11 @@ let shorten f line =
       || brackets ~of_pattern:true ~of_call:false ()
       || List.exists (break_after is_shorter) values
       || List.exists joined [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Ampersand ] ]
-      || names ()
+      || brackets ~least:0 ~of_call:true () || names ()
     in
     if is_last_resort then last_resort ()
     else
-      parts () || questions () || braces () || bodies fits || joined [ And ] || joined [ Or ]
+      parts () || questions () || braces () || bodies fits || pipes () || joined [ And ] || joined [ Or ]
       || brackets ~of_call:false ()
       || List.exists (break_after fits) values
       || calls () || brackets ~of_call:true ()

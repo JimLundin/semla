@@ -22,20 +22,33 @@ export Domain: {
 export Rows: (Int -> Row ?)
 export Row: (.name -> String, .domain -> Domain)
 
-export Constructor: (.owner -> Int, .choice -> Maybe(String))
+export Constructor: (
+    .owner  -> Int
+    .choice -> Maybe(String)
+)
 
-export Application: (.receiver -> Term, .selector -> Selector)
+export Application: (
+    .receiver -> Term
+    .selector -> Selector
+)
 export Selector: {
     Label(String)
-    Input(.value -> Term, .order -> Evaluation, .reaches -> Answer)
-    Inputs(.args -> Int -> Term ?, .order -> Evaluation, .reaches -> Answer)
+    Input(
+        .value   -> Term
+        .order   -> Evaluation
+        .reaches -> Answer
+    )
 }
 export Evaluation: { Receiver_first, Inputs_first }
 
-export application_mode = (order, reaches) -> {
-    first = order { Receiver_first -> "receiver", Inputs_first -> "inputs" }
-    if reaches == Yes then "{first}!" else first
-}
+export application_mode =
+    (.order = order, .reaches = reaches) -> [
+        first = order |> {
+            Receiver_first -> "receiver"
+            Inputs_first   -> "inputs"
+        }
+        if reaches == Yes then "{first}!" else first
+    ]
 
 export Term: {
     Local(Int)
@@ -46,8 +59,7 @@ export Term: {
     Entries(Int -> Entry ?)
     Apply(Application)
     Make(.of -> Constructor, .holds -> Maybe(Term))
-    Input_function(.input -> Head, .body -> Term)
-    Function(.arity -> Int, .body -> Term)
+    Function(.input -> Head, .body -> Term)
     Bind(.value -> Term, .body -> Term)
     Do(.value -> Term, .body -> Term)
     Match(
@@ -88,7 +100,10 @@ export Head: {
     Bound
     Unit
     Fields(Int -> Field_pattern ?)
-    Open_fields(.fields -> Int -> Field_pattern ?, .binds -> Answer)
+    Open_fields(
+        .fields -> Int -> Field_pattern ?
+        .binds  -> Answer
+    )
     Is_amount(String)
     Is_text(String)
     Is(.of -> Constructor, .holds -> Maybe(Head))
@@ -108,37 +123,71 @@ Index: (
 
 key = where -> "{where.file} {where.name}"
 
-export graph = (all, file, name) -> {
+export graph = (.all = all, .file = file, .name = name) -> [
     root = Location(.file = file, .name = name)
-    resolved!(all, Locations((0 = root)))?
-}
+    resolved!(.all = all, .order = Locations((0 = root)))?
+]
 
 # The graph reader already assigned member slots. In particular,
 # presenting a pipe may change which reference is visited first.
-export stored_graph = all -> {
+export stored_graph = all -> [
     file = all.files("graph") or program.no_file
-    order = file.items.fold(Locations(()), (before, at, item) -> item.is {
-        syntax.Value(of) -> Locations(before.put(at, Location(.file = "graph", .name = of.name.name)))
-        syntax.New_type(of) -> Locations(before.put(at, Location(.file = "graph", .name = of.name.name)))
-        ... -> before
-    })
-    resolved!(all, order)?
-}
+    order = file.items.fold(
+        .start = Locations(())
 
-resolved = (all, order) -> {
+        .step =
+            (.so_far = before, .key = at, .value = item) ->
+                item.is |> {
+                    syntax.Value(of) ->
+                        Locations(before.put(
+                            .key = at
+
+                            .value = Location(
+                                .file = "graph"
+                                .name = of.name.name
+                            )
+                        ))
+
+                    syntax.New_type(of) ->
+                        Locations(before.put(
+                            .key = at
+
+                            .value = Location(
+                                .file = "graph"
+                                .name = of.name.name
+                            )
+                        ))
+
+                    ... -> before
+                }
+    )
+    resolved!(.all = all, .order = order)?
+]
+
+resolved = (.all = all, .order = order) -> [
     index = New!(Index(
-        .numbers = order.fold((), (before, at, where) -> before.put(key(where), at))
-        .order   = order
-    ))
-    read!(all, index, Graph(()))?
-}
+        .numbers = order.fold(
+            .start = ()
 
-read = (all, index, found) -> {
+            .step = (
+                .so_far = before
+                .key    = at
+                .value  = where
+            ) ->
+                before.put(.key = key(where), .value = at)
+        )
+
+        .order = order
+    ))
+    read!(.all = all, .index = index, .found = Graph(()))?
+]
+
+read = (.all = all, .index = index, .found = found) -> [
     at = found.len
-    Load!(index).order(at) {
+    Load!(index).order(at) |> {
         ? -> found
 
-        where -> {
+        where -> [
             file = all.files(where.file)
                 or "missing namespace"?
             scope = Scope(
@@ -148,42 +197,63 @@ read = (all, index, found) -> {
                 .locals  = ()
                 .depth   = 0
             )
-            body = file.values(where.name) {
-                value -> Value(term!(scope, value)?)
+            body = file.values(where.name) |> {
+                value -> Value(
+                    term!(.scope = scope, .e = value)?
+                )
 
-                ? -> {
+                ? -> [
                     declared = file.types(where.name)
                         or "no definition called `{where.name}`"?
                     if declared.inputs.len > 0
                         then unsupported("a generic type")?
                     if declared.fills.len > 0
                         then unsupported("a computed label")?
-                    Type(domain!(scope, declared.holds)?)
-                }
+                    Type(
+                        domain!(
+                            .scope = scope
+                            .type  = declared.holds
+                        )?
+                    )
+                ]
             }
-            read!(all, index, Graph(found.put(at, body)))?
-        }
-    }
-}
+            read!(
+                .all   = all
+                .index = index
 
-reference = (index, of) -> {
+                .found = Graph(found.put(
+                    .key   = at
+                    .value = body
+                ))
+            )?
+        ]
+    }
+]
+
+reference = (.index = index, .of = of) -> [
     where = Location(.file = of.file, .name = of.name)
     before = Load!(index)
-    before.numbers(key(where)) {
+    before.numbers(key(where)) |> {
         at -> at
 
-        ? -> {
+        ? -> [
             at = before.order.len
-            Save!(index, Index(
+            Save!(.place = index, .value = Index(
                 .numbers =
-                    before.numbers.put(key(where), at)
+                    before.numbers.put(
+                        .key   = key(where)
+                        .value = at
+                    )
 
-                .order = before.order.put(at, where)
+                .order = before.order.put(
+                    .key   = at
+                    .value = where
+                )
             ))
             at
-        }
+        ]
     }
-}
+]
 
 Scope: (
     .program -> program.Program
@@ -193,25 +263,42 @@ Scope: (
     .depth   -> Int
 )
 
-type_number = (scope, path) ->
-    program.meaning_of(scope.program, scope.file, path) {
-        program.A_type(of) -> reference!(scope.index, of)
+type_number = (.scope = scope, .path = path) ->
+    program.meaning_of(
+        .program = scope.program
+        .file    = scope.file
+        .path    = path
+    ) |> {
+        program.A_type(of) ->
+            reference!(.index = scope.index, .of = of)
+
         ... -> unsupported("this type reference")?
         ?   -> unsupported("an unresolved type")?
     }
 
-constructor = (scope, path) ->
-    program.meaning_of(scope.program, scope.file, path) {
+constructor = (.scope = scope, .path = path) ->
+    program.meaning_of(
+        .program = scope.program
+        .file    = scope.file
+        .path    = path
+    ) |> {
         program.A_choice(of) -> Constructor(
-            .owner = reference!(scope.index, Location(
-                .file = of.file
-                .name = of.type
-            ))
+            .owner = reference!(
+                .index = scope.index
+
+                .of = Location(
+                    .file = of.file
+                    .name = of.type
+                )
+            )
+
             .choice = Some(of.name)
         )
 
         program.A_type(of) -> Constructor(
-            .owner = reference!(scope.index, of)
+            .owner =
+                reference!(.index = scope.index, .of = of)
+
             .choice = None
         )
 
@@ -221,59 +308,97 @@ constructor = (scope, path) ->
 
 Labels: (String -> syntax.Label ?)
 
-domain = (scope, type) -> type.is {
+domain = (.scope = scope, .type = type) -> type.is |> {
     syntax.Whole  -> Whole
     syntax.Exact  -> Exact
     syntax.Words  -> Words
     syntax.Octets -> Octets
 
     syntax.Named(of) -> if of.inputs.len == 0
-        then Named(type_number!(scope, of.path)?)
+        then Named(
+            type_number!(.scope = scope, .path = of.path)?
+        )
         else unsupported("a generic type")?
 
-    syntax.Product(labels) -> {
-        sorted = labels.fold(Labels(()), (all, _, label) ->
-            Labels(all.put(label.name.name, label))
+    syntax.Product(labels) -> [
+        sorted = labels.fold(
+            .start = Labels(())
+
+            .step = (.so_far = all, .value = label, ...) ->
+                Labels(all.put(
+                    .key   = label.name.name
+                    .value = label
+                ))
         )
-        Product(sorted.fold!(Rows(()), (rows, name, label) -> {
-            if label.is_private == Yes
-                then unsupported("a private label")?
-            label.default {
-                Some -> unsupported("a default value")?
-                None -> ()
-            }
-            row = Row(
-                .name   = name
-                .domain = domain!(scope, label.type)?
-            )
-            Rows(rows.put(rows.len, row))
-        })?)
-    }
+        Product(
+            sorted.fold!(
+                .start = Rows(())
+
+                .step = (
+                    .so_far = rows
+                    .key    = name
+                    .value  = label
+                ) -> [
+                    if label.is_private == Yes
+                        then unsupported("a private label")?
+                    label.default |> {
+                        Some ->
+                            unsupported("a default value")?
+
+                        None -> ()
+                    }
+                    row = Row(
+                        .name = name
+
+                        .domain = domain!(
+                            .scope = scope
+                            .type  = label.type
+                        )?
+                    )
+                    Rows(rows.put(
+                        .key   = rows.len
+                        .value = row
+                    ))
+                ]
+            )?
+        )
+    ]
 
     syntax.Choices(of) -> if of.puts_in.len > 0
         then unsupported("a sum spread")?
-        else Sum(Rows(of.own.change!((_, choice) -> Row(
-            .name = choice.name.name
-            .domain = choice.holds {
-                None       -> Product(Rows(()))
-                Some(held) -> domain!(scope, held)?
-            }
-        ))?))
+        else Sum(Rows(
+            of.own.change!((.value = choice, ...) -> Row(
+                .name = choice.name.name
+
+                .domain = choice.holds |> {
+                    None -> Product(Rows(()))
+
+                    Some(held) ->
+                        domain!(
+                            .scope = scope
+                            .type  = held
+                        )?
+                }
+            ))?
+        ))
 
     syntax.Either(all) -> if all.len == 0
         then Sum(Rows(()))
         else unsupported("an anonymous union")?
 
     syntax.Mapping -> unsupported("a function type")?
-    syntax.Rows    -> unsupported("an open or keyed product")?
+    syntax.Rows -> unsupported("an open or keyed product")?
 }
 
-bind = (scope, pattern) -> {
-    locals = pattern.takes {
+bind = (.scope = scope, .pattern = pattern) -> [
+    locals = pattern.takes |> {
         syntax.Any -> scope.locals
 
         syntax.Named_as(one) ->
-            scope.locals.put(one.name, scope.depth)
+            scope.locals.put(
+                .key   = one.name
+                .value = scope.depth
+            )
 
         ... -> unsupported("a pattern")?
     }
@@ -282,13 +407,14 @@ bind = (scope, pattern) -> {
         .depth  = scope.depth + 1
         ...scope
     )
-}
+]
 
 # A local can hide an import. A label needs type information
 # to resolve, so don't guess what it refers to.
-qualified = (scope, of) -> of.value.it {
-    syntax.Variable(name) -> {
-        if program.has(scope.locals, name) then ?
+qualified = (.scope = scope, .of = of) -> of.value.it |> {
+    syntax.Variable(name) -> [
+        if program.has(.map = scope.locals, .key = name)
+            then ?
         path = syntax.Path(
             .file = Some(syntax.Name(
                 .name = name
@@ -297,179 +423,254 @@ qualified = (scope, of) -> of.value.it {
 
             .name = of.name
         )
-        program.meaning_of(scope.program, scope.file, path)?
-    }
+        program.meaning_of(
+            .program = scope.program
+            .file    = scope.file
+            .path    = path
+        )?
+    ]
 
     ... -> ?
 }
 
-target = (scope, meaning) -> meaning {
-    program.A_value(of) -> Reference(reference!(scope.index, of))
-    ...                 -> unsupported("this reference")?
-}
+target = (.scope = scope, .meaning = meaning) ->
+    meaning |> {
+        program.A_value(of) -> Reference(reference!(
+            .index = scope.index
+            .of    = of
+        ))
 
-fixed_target = (scope, f) -> f {
-    { Local, Function, Input_function, External } -> ()
+        ... -> unsupported("this reference")?
+    }
 
-    Reference(at) -> {
+fixed_target = (.scope = scope, .f = f) -> f |> {
+    { Local, Function, External } -> ()
+
+    Reference(at) -> [
         where = Load!(scope.index).order(at)?
         file = scope.program.files(where.file)?
         value = file.values(where.name)?
-        value.it { syntax.Function -> (), ... -> ? }
-    }
+        value.it |> { syntax.Function -> (), ... -> ? }
+    ]
 
     ... -> ?
 }
 
 # A pipe can forward a failure from an input. Erase the spelling
 # only when the input cannot fail and the callee is already known.
-simple = term -> term {
-    { Local, Amount, Text, Function, Input_function } -> ()
-    Entries(all) -> all.len == 0?
-    Make(of) -> of.holds { None -> (), Some(value) -> simple(value)? }
-    Calculate(op) -> op.sign {
+simple = term -> term |> {
+    { Local, Amount, Text, Function } -> ()
+    Entries(all)                      -> all.len == 0?
+
+    Make(of) -> of.holds |> {
+        None        -> ()
+        Some(value) -> simple(value)?
+    }
+
+    Calculate(op) -> op.sign |> {
         { syntax.Add, syntax.Subtract, syntax.Multiply } ->
             (simple(op.left) and simple(op.right))?
 
         ... -> ?
     }
+
     Negate(one) -> simple(one)?
-    ... -> ?
+    ...         -> ?
 }
 
-evaluation = (scope, piped, f, args) -> piped {
-    No -> Receiver_first
-    Yes -> {
-        other = args.pick((_, arg) -> not simple(arg)?)
-        if other.len == 0 and fixed_target!(scope, f)
+evaluation = (
+    .scope = scope
+    .piped = piped
+    .f     = f
+    .input = input
+) ->
+    piped |> {
+        No -> Receiver_first
+
+        Yes -> if simple(input)
+            and fixed_target!(.scope = scope, .f = f)
             then Receiver_first
             else Inputs_first
     }
-}
 
-external = (scope, path) ->
-    program.meaning_of(scope.program, scope.file, path) {
-        program.An_effect(of) -> {
+external = (.scope = scope, .path = path) ->
+    program.meaning_of(
+        .program = scope.program
+        .file    = scope.file
+        .path    = path
+    ) |> {
+        program.An_effect(of) -> [
             name = program.at_path(of.file).name
-            if program.is_library(name) and of.file == "library/{name}"
-                then External(.module = name, .name = of.name)
+            if program.is_library(name)
+                and of.file == "library/{name}"
+                then External(
+                    .module = name
+                    .name   = of.name
+                )
                 else unsupported("a user effect")?
-        }
+        ]
+
         ... -> unsupported("this effect")?
-        ? -> unsupported("this effect")?
+        ?   -> unsupported("this effect")?
     }
 
-term = (scope, e) -> e.it {
+term = (.scope = scope, .e = e) -> e.it |> {
     syntax.Amount(n) -> Amount(n)
 
-    syntax.Text(words) -> {
-        text = words.fold("", (before, _, piece) ->
-            piece {
-                syntax.Plain(one) -> "{before}{one}"
+    syntax.Text(words) -> [
+        text = words.fold(
+            .start = ""
 
-                syntax.Hole ->
-                    unsupported("interpolation")?
-            }
+            .step =
+                (.so_far = before, .value = piece, ...) ->
+                    piece |> {
+                        syntax.Plain(one) -> "{before}{one}"
+
+                        syntax.Hole ->
+                            unsupported("interpolation")?
+                    }
         )?
         Text(text)
-    }
+    ]
 
-    syntax.Record(parts) -> Entries(parts.change!((_, part) -> part {
-        syntax.Key_is(row) -> Key(
-            .key   = term!(scope, row.key)?
-            .value = term!(scope, row.value)?
-        )
-        syntax.Field_is(row) -> if row.names.len == 1
-            then Field(
-                .name  = (row.names(0) or unsupported("a missing label")?).name
-                .value = term!(scope, row.value)?
+    syntax.Record(parts) -> Entries(
+        parts.change!((.value = part, ...) -> part |> {
+            syntax.Key_is(row) -> Key(
+                .key = term!(.scope = scope, .e = row.key)?
+
+                .value =
+                    term!(.scope = scope, .e = row.value)?
             )
-            else unsupported("a nested label update")?
 
-        syntax.Spread -> unsupported("a spread")?
-    })?)
+            syntax.Field_is(row) -> if row.names.len == 1
+                then Field(
+                    .name = (
+                        row.names(0)
+                            or unsupported("a missing label")?
+                    ).name
+
+                    .value =
+                        term!(
+                            .scope = scope
+                            .e     = row.value
+                        )?
+                )
+                else unsupported("a nested label update")?
+
+            syntax.Spread -> unsupported("a spread")?
+        })?
+    )
 
     syntax.Make(of) -> Make(
-        .of = constructor!(scope, of.path)?
-        .holds = of.holds {
-            Some(value) -> Some(term!(scope, value)?)
-            None        -> None
+        .of = constructor!(.scope = scope, .path = of.path)?
+
+        .holds = of.holds |> {
+            Some(value) ->
+                Some(term!(.scope = scope, .e = value)?)
+
+            None -> None
         }
     )
 
-    syntax.Effect_name(path) -> external(scope, path)?
+    syntax.Effect_name(path) ->
+        external(.scope = scope, .path = path)?
 
-    syntax.Variable(name) -> scope.locals(name) {
+    syntax.Variable(name) -> scope.locals(name) |> {
         at -> Local(at)
 
-        ? -> scope.file.names(name) {
-            found -> target!(scope, found)?
-            ?     -> unsupported("a built-in")?
+        ? -> scope.file.names(name) |> {
+            found ->
+                target!(.scope = scope, .meaning = found)?
+
+            ? -> unsupported("a built-in")?
         }
     }
 
-    syntax.Access(of) -> qualified(scope, of) {
-        found -> target!(scope, found)?
-        ? -> Apply(Application(
-            .receiver = term!(scope, of.value)?
-            .selector = Label(of.name.name)
-        ))
-    }
+    syntax.Access(of) ->
+        qualified(.scope = scope, .of = of) |> {
+            found ->
+                target!(.scope = scope, .meaning = found)?
 
-    syntax.Function(f) -> {
-        first = f.takes(0) or syntax.Pattern(.takes = syntax.Any, .span = e.span)
-        if f.takes.len == 1
-            then Input_function(
-                .input = head!(scope, first)?
-                .body = term!(bind_input(scope, first)?, f.body)?
-            )
-            else legacy_function!(scope, f)?
-    }
+            ? -> Apply(Application(
+                .receiver =
+                    term!(.scope = scope, .e = of.value)?
 
-    syntax.Block(steps) -> block!(scope, steps, 0)?
+                .selector = Label(of.name.name)
+            ))
+        }
+
+    syntax.Function(f) -> Function(
+        .input = head!(.scope = scope, .pattern = f.takes)?
+
+        .body = term!(
+            .scope = bind_input(
+                .scope   = scope
+                .pattern = f.takes
+            )?
+
+            .e = f.body
+        )?
+    )
+
+    syntax.Block(steps) ->
+        block!(.scope = scope, .steps = steps, .at = 0)?
 
     syntax.Match(of) -> if of.effects.len > 0
         then unsupported("an effect handler")?
-        else match!(scope, of)?
+        else match!(.scope = scope, .of = of)?
 
-    syntax.Fail(one) -> Fail(term!(scope, one)?)
-    syntax.Pass(one) -> Pass(term!(scope, one)?)
+    syntax.Fail(one) ->
+        Fail(term!(.scope = scope, .e = one)?)
+
+    syntax.Pass(one) ->
+        Pass(term!(.scope = scope, .e = one)?)
 
     syntax.Or(of) -> Or(
-        .left  = term!(scope, of.left)?
-        .right = term!(scope, of.right)?
+        .left  = term!(.scope = scope, .e = of.left)?
+        .right = term!(.scope = scope, .e = of.right)?
     )
 
-    syntax.Call(call) -> {
-        f = term!(scope, call.f)?
-        args = call.args.change!((_, one) ->
-            term!(scope, one)?
-        )?
+    syntax.Call(call) -> [
+        f = term!(.scope = scope, .e = call.f)?
+        input = term!(.scope = scope, .e = call.input)?
         Apply(Application(
             .receiver = f
-            .selector = input_selector!(scope, f, args, call)
-        ))
-    }
 
-    syntax.Negate(one) -> Negate(term!(scope, one)?)
+            .selector = Input(
+                .value = input
+
+                .order = evaluation!(
+                    .scope = scope
+                    .piped = call.piped
+                    .f     = f
+                    .input = input
+                )
+
+                .reaches = call.reaches
+            )
+        ))
+    ]
+
+    syntax.Negate(one) ->
+        Negate(term!(.scope = scope, .e = one)?)
 
     syntax.Calculate(of) -> Calculate(
         .sign  = of.sign
-        .left  = term!(scope, of.left)?
-        .right = term!(scope, of.right)?
+        .left  = term!(.scope = scope, .e = of.left)?
+        .right = term!(.scope = scope, .e = of.right)?
     )
 
     syntax.Compare(of) -> Compare(
         .sign  = of.sign
-        .left  = term!(scope, of.left)?
-        .right = term!(scope, of.right)?
+        .left  = term!(.scope = scope, .e = of.left)?
+        .right = term!(.scope = scope, .e = of.right)?
     )
 
-    syntax.If(of) -> of.no {
+    syntax.If(of) -> of.no |> {
         Some(no) -> If(
-            .test = term!(scope, of.test)?
-            .yes  = term!(scope, of.yes)?
-            .no   = term!(scope, no)?
+            .test = term!(.scope = scope, .e = of.test)?
+            .yes  = term!(.scope = scope, .e = of.yes)?
+            .no   = term!(.scope = scope, .e = no)?
         )
 
         None -> unsupported("an if without else")?
@@ -478,83 +679,102 @@ term = (scope, e) -> e.it {
     ... -> unsupported("this expression")?
 }
 
-input_selector = (scope, f, args, call) -> {
-    order = evaluation!(scope, call.piped, f, args)
-    args(0) {
-        one -> if args.len == 1
-            then Input(.value = one, .order = order, .reaches = call.reaches)
-            else Inputs(.args = args, .order = order, .reaches = call.reaches)
+bind_input = (.scope = scope, .pattern = pattern) ->
+    pattern.takes |> {
+        syntax.Named_as ->
+            bind(.scope = scope, .pattern = pattern)?
 
-        ? -> Inputs(.args = args, .order = order, .reaches = call.reaches)
-    }
-}
+        syntax.Map_is(of) -> [
+            fields = of.slots.fold(
+                .start = scope
 
-legacy_function = (scope, f) -> {
-    inside = f.takes.fold(scope, (before, _, one) ->
-        bind(before, one)?
-    )?
-    Function(.arity = f.takes.len, .body = term!(inside, f.body)?)
-}
+                .step = (
+                    .so_far = before
+                    .value  = slot
+                    ...
+                ) ->
+                    bind_input(
+                        .scope   = before
+                        .pattern = slot.takes
+                    )?
+            )?
+            of.others |> {
+                syntax.Kept(name) -> bind(
+                    .scope = fields
 
-bind_input = (scope, pattern) -> pattern.takes {
-    syntax.Named_as -> bind(scope, pattern)?
-    syntax.Map_is(of) -> {
-        fields = of.slots.fold(scope, (before, _, slot) ->
-            bind_input(before, slot.takes)?
-        )?
-        of.others {
-            syntax.Kept(name) -> bind(fields, syntax.Pattern(.takes = syntax.Named_as(name), .span = name.span))?
-            ... -> fields
+                    .pattern = syntax.Pattern(
+                        .takes = syntax.Named_as(name)
+                        .span  = name.span
+                    )
+                )?
+
+                ... -> fields
+            }
+        ]
+
+        syntax.Choice_is(of) -> of.holds |> {
+            Some(held) ->
+                bind_input(.scope = scope, .pattern = held)?
+
+            None -> scope
         }
-    }
-    syntax.Choice_is(of) -> of.holds {
-        Some(held) -> bind_input(scope, held)?
-        None -> scope
-    }
-    ... -> scope
-}
 
-match = (scope, of) -> Match(
-    .subject = term!(scope, of.ask)?
+        ... -> scope
+    }
 
-    .answers = of.answers.change!((_, arm) ->
-        arm_term!(scope, arm)?
+match = (.scope = scope, .of = of) -> Match(
+    .subject = term!(.scope = scope, .e = of.ask)?
+
+    .answers = of.answers.change!((.value = arm, ...) ->
+        arm_term!(.scope = scope, .arm = arm)?
     )?
 
-    .failures = of.failures.change!((_, arm) ->
-        arm_term!(scope, arm)?
+    .failures = of.failures.change!((.value = arm, ...) ->
+        arm_term!(.scope = scope, .arm = arm)?
     )?
 )
 
-arm_term = (scope, arm) -> {
-    heads = arm.choices.change((_, line) ->
+arm_term = (.scope = scope, .arm = arm) -> [
+    heads = arm.choices.change((.value = line, ...) ->
         sole_pattern(line)?
     )?
-    patterns = heads.change!((_, pattern) -> {
-        resolved = head!(scope, pattern)?
+    patterns = heads.change!((.value = pattern, ...) -> [
+        resolved =
+            head!(.scope = scope, .pattern = pattern)?
         if has_fields(resolved)
             then unsupported("a product pattern in an arm")?
         resolved
-    })?
-    inside = heads.fold(scope, (before, _, pattern) ->
-        binder(pattern) {
-            bound -> if heads.len == 1
-                then bind(before, bound)?
-                else unsupported("bindings in alternative patterns")?
+    ])?
+    inside = heads.fold(
+        .start = scope
 
-            ? -> before
-        }
+        .step = (.so_far = before, .value = pattern, ...) ->
+            binder(pattern) |> {
+                bound -> if heads.len == 1
+                    then bind(
+                        .scope   = before
+                        .pattern = bound
+                    )?
+                    else unsupported("bindings in alternative patterns")?
+
+                ? -> before
+            }
     )?
     Arm(
         .rest     = arm.is_rest
         .patterns = patterns
-        .body     = term!(inside, arm.body)?
+        .body     = term!(.scope = inside, .e = arm.body)?
     )
-}
+]
 
-has_fields = pattern -> pattern {
+has_fields = pattern -> pattern |> {
     { Fields, Open_fields } -> ()
-    Is(of) -> of.holds { Some(held) -> has_fields(held)?, None -> ? }
+
+    Is(of) -> of.holds |> {
+        Some(held) -> has_fields(held)?
+        None       -> ?
+    }
+
     ... -> ?
 }
 
@@ -562,67 +782,113 @@ sole_pattern = line -> if line.len == 1
     then line(0) or unsupported("an arm without a pattern")?
     else unsupported("an arm with several inputs")?
 
-export binder = pattern -> pattern.takes {
+export binder = pattern -> pattern.takes |> {
     syntax.Named_as -> pattern
-    syntax.Choice_is(of) -> of.holds {
+
+    syntax.Choice_is(of) -> of.holds |> {
         Some(held) -> binder(held)?
         None       -> ?
     }
+
     ... -> ?
 }
 
-head = (scope, pattern) -> pattern.takes {
-    syntax.Any          -> Any
-    syntax.Named_as     -> Bound
-    syntax.Is_amount(n) -> Is_amount(n)
-    syntax.Is_text(s)   -> Is_text(s)
+head = (.scope = scope, .pattern = pattern) ->
+    pattern.takes |> {
+        syntax.Any          -> Any
+        syntax.Named_as     -> Bound
+        syntax.Is_amount(n) -> Is_amount(n)
+        syntax.Is_text(s)   -> Is_text(s)
 
-    syntax.Map_is(of) -> {
-        fields = of.slots.change!((_, slot) -> slot.key {
-            syntax.At_field(name) -> Field_pattern(
-                .name = name.name
-                .input = head!(scope, slot.takes)?
-            )
-            ... -> unsupported("a map pattern")?
-        })?
-        of.others {
-            syntax.None_left -> if fields.len == 0 then Unit else Fields(fields)
-            syntax.Ignored -> Open_fields(.fields = fields, .binds = No)
-            syntax.Kept -> Open_fields(.fields = fields, .binds = Yes)
-        }
-    }
+        syntax.Map_is(of) -> [
+            fields =
+                of.slots.change!((.value = slot, ...) ->
+                    slot.key |> {
+                        syntax.At_field(name) ->
+                            Field_pattern(
+                                .name = name.name
 
-    syntax.Choice_is(of) -> Is(
-        .of = constructor!(scope, of.path)?
-        .holds = of.holds {
-            Some(held) -> Some(head!(scope, held)?)
-            None       -> None
-        }
-    )
-}
+                                .input = head!(
+                                    .scope   = scope
+                                    .pattern = slot.takes
+                                )?
+                            )
 
-block = (scope, steps, at) -> steps(at) {
-    syntax.Let(one) -> {
-        value = term!(scope, one.value)?
-        inside = bind(scope, one.pattern)?
-        Bind(
-            .value = value
-            .body  = block!(inside, steps, at + 1)?
+                        ... -> unsupported("a map pattern")?
+                    }
+                )?
+            of.others |> {
+                syntax.None_left -> if fields.len == 0
+                    then Unit
+                    else Fields(fields)
+
+                syntax.Ignored ->
+                    Open_fields(
+                        .fields = fields
+                        .binds  = No
+                    )
+
+                syntax.Kept ->
+                    Open_fields(
+                        .fields = fields
+                        .binds  = Yes
+                    )
+            }
+        ]
+
+        syntax.Choice_is(of) -> Is(
+            .of = constructor!(
+                .scope = scope
+                .path  = of.path
+            )?
+
+            .holds = of.holds |> {
+                Some(held) -> Some(
+                    head!(.scope = scope, .pattern = held)?
+                )
+
+                None -> None
+            }
         )
     }
 
-    syntax.Do(one) -> {
-        value = term!(scope, one)?
-        if at == steps.len - 1
-            then value
-            else Do(
+block = (.scope = scope, .steps = steps, .at = at) ->
+    steps(at) |> {
+        syntax.Let(one) -> [
+            value = term!(.scope = scope, .e = one.value)?
+            inside =
+                bind(
+                    .scope   = scope
+                    .pattern = one.pattern
+                )?
+            Bind(
                 .value = value
-                .body  = block!(scope, steps, at + 1)?
-            )
-    }
 
-    ? -> Entries(())
-}
+                .body = block!(
+                    .scope = inside
+                    .steps = steps
+                    .at    = at + 1
+                )?
+            )
+        ]
+
+        syntax.Do(one) -> [
+            value = term!(.scope = scope, .e = one)?
+            if at == steps.len - 1
+                then value
+                else Do(
+                    .value = value
+
+                    .body = block!(
+                        .scope = scope
+                        .steps = steps
+                        .at    = at + 1
+                    )?
+                )
+        ]
+
+        ? -> Entries(())
+    }
 
 unsupported = what ->
     "no definition identity yet for {what}"?
