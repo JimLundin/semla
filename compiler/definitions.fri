@@ -88,6 +88,7 @@ export Head: {
     Bound
     Unit
     Fields(Int -> Field_pattern ?)
+    Open_fields(.fields -> Int -> Field_pattern ?, .binds -> Answer)
     Is_amount(String)
     Is_text(String)
     Is(.of -> Constructor, .holds -> Maybe(Head))
@@ -497,9 +498,15 @@ legacy_function = (scope, f) -> {
 
 bind_input = (scope, pattern) -> pattern.takes {
     syntax.Named_as -> bind(scope, pattern)?
-    syntax.Map_is(of) -> of.slots.fold(scope, (before, _, slot) ->
-        bind_input(before, slot.takes)?
-    )?
+    syntax.Map_is(of) -> {
+        fields = of.slots.fold(scope, (before, _, slot) ->
+            bind_input(before, slot.takes)?
+        )?
+        of.others {
+            syntax.Kept(name) -> bind(fields, syntax.Pattern(.takes = syntax.Named_as(name), .span = name.span))?
+            ... -> fields
+        }
+    }
     syntax.Choice_is(of) -> of.holds {
         Some(held) -> bind_input(scope, held)?
         None -> scope
@@ -546,7 +553,7 @@ arm_term = (scope, arm) -> {
 }
 
 has_fields = pattern -> pattern {
-    Fields -> ()
+    { Fields, Open_fields } -> ()
     Is(of) -> of.holds { Some(held) -> has_fields(held)?, None -> ? }
     ... -> ?
 }
@@ -571,17 +578,18 @@ head = (scope, pattern) -> pattern.takes {
     syntax.Is_text(s)   -> Is_text(s)
 
     syntax.Map_is(of) -> {
-        if of.others != syntax.None_left
-            then unsupported("an open product pattern")?
-        if of.slots.len == 0
-            then Unit
-            else Fields(of.slots.change!((_, slot) -> slot.key {
-                syntax.At_field(name) -> Field_pattern(
-                    .name = name.name
-                    .input = head!(scope, slot.takes)?
-                )
-                ... -> unsupported("a map pattern")?
-            })?)
+        fields = of.slots.change!((_, slot) -> slot.key {
+            syntax.At_field(name) -> Field_pattern(
+                .name = name.name
+                .input = head!(scope, slot.takes)?
+            )
+            ... -> unsupported("a map pattern")?
+        })?
+        of.others {
+            syntax.None_left -> if fields.len == 0 then Unit else Fields(fields)
+            syntax.Ignored -> Open_fields(.fields = fields, .binds = No)
+            syntax.Kept -> Open_fields(.fields = fields, .binds = Yes)
+        }
     }
 
     syntax.Choice_is(of) -> Is(

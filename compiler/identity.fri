@@ -180,6 +180,13 @@ show_head = head -> head {
         )
         "({fields})"
     }
+    definitions.Open_fields(of) -> {
+        fields = of.fields.fold("", (text, _, field) ->
+            "{text} .{field.name} {show_head(field.input)}"
+        )
+        tail = if of.binds == Yes then "...$" else "..."
+        "({fields} {tail})"
+    }
     definitions.Is_amount(n) -> n
     definitions.Is_text(s)   -> quoted(s)
     definitions.Is(one) -> constructor(one.of, one.holds, show_head)
