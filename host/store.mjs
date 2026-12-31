@@ -45,6 +45,22 @@ function connect(name, readonly = false) {
 
 const cells = (columns) => columns.map((_, i) => `value ->> ${i}`).join(", ");
 
+// Both restoring a save and publishing it start from the same resolved versions.
+export function readVersions(db, old, changed, edit) {
+  const read = authoredReader(db);
+  const uses = db.prepare("SELECT name FROM library_import WHERE definition = ? AND save = ?");
+  for (const id of changed) {
+    const row = old.rows.get(id);
+    if (row.kind === "import") {
+      edit.uses.set(id, uses.all(id, row.save).map(item => item.name));
+    } else {
+      const entry = read(row);
+      if (!entry.targets.every(target => old.rows.has(target))) throw Error("missing authored target");
+      edit.bodies.set(id, entry);
+    }
+  }
+}
+
 export class Store {
   #turn = Promise.resolve();
   #alone;
@@ -67,7 +83,7 @@ export class Store {
   }
 
   // Adds a save after `before`, all or nothing. False if somebody else has saved since then.
-  save(before, { who, why }, { module, definition, ended, version, link }, edit) {
+  save(before, { who, why, at = new Date().toISOString() }, { module, definition, ended, version, link }, edit) {
     const { db } = this, save = before + 1;
     let first = true;
     transaction(db, () => {
@@ -76,7 +92,7 @@ export class Store {
       const insert = (table, columns, rows, more = "") => rows.length && db.prepare(
         `INSERT INTO ${table}(${columns.join(", ")}) SELECT ${cells(columns)} FROM json_each(?) WHERE true ${more}`,
       ).run(JSON.stringify(rows));
-      db.prepare("INSERT INTO save(id, at, who, why) VALUES (?, ?, ?, ?)").run(save, new Date().toISOString(), who, why);
+      db.prepare("INSERT INTO save(id, at, who, why) VALUES (?, ?, ?, ?)").run(save, at, who, why);
       insert("module", ["id", "name"], module, "ON CONFLICT DO NOTHING");
       insert("handle", ["id"], definition, "ON CONFLICT DO NOTHING");
       const end = db.prepare("UPDATE version SET until = ? WHERE until IS NULL AND definition = ?");
@@ -101,18 +117,7 @@ export class Store {
     const changed = [...old.rows.keys()].filter(id => old.rows.get(id).save !== now.rows.get(id)?.save);
     const edit = editGraph(old);
     edit.restore = at;
-    const read = authoredReader(db);
-    const uses = db.prepare("SELECT name FROM library_import WHERE definition = ? AND save = ?");
-    for (const id of changed) {
-      const row = old.rows.get(id);
-      if (row.kind === "import") {
-        edit.uses.set(id, uses.all(id, row.save).map(item => item.name));
-      } else {
-        const entry = read(row);
-        if (!entry.targets.every(target => old.rows.has(target))) throw Error("missing authored target");
-        edit.bodies.set(id, entry);
-      }
-    }
+    readVersions(db, old, changed, edit);
     if (!this.save(before, about, tablesOf(old, changed, gone), edit)) refuse("the program changed since you read it");
     return before + 1;
   }

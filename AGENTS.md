@@ -5,8 +5,9 @@ Several agents change this repository at the same time. Read this before you sta
 ## Before you change anything
 
 1. Merge `origin/main`. It moves several times a day.
-2. Look at the [open pull requests](https://github.com/JimLundin/semla/pulls) and the table below. Stay out of files that someone else has.
-3. Open a draft pull request before the work starts. Say in a few lines what you are about to do and which files you expect to change. That is how the others see it.
+2. Keep project changes in the tracked Semla files. If you used the [shared editor](compiler/program.md#connect-to-a-shared-editor), compare the affected saves and carry your edits into those files for review.
+3. Look at the [open pull requests](https://github.com/JimLundin/semla/pulls) and the table below. Stay out of files that someone else has.
+4. Open a draft pull request before the work starts. Say in a few lines what you are about to do and which files you expect to change. That is how the others see it.
 
 ## While you work
 
@@ -44,6 +45,5 @@ As of 31 December 2026. Whoever merges a pull request updates its row. A file th
 
 | Work | Where | Files |
 | --- | --- | --- |
-| A shared editor for the program. The `.semla` text files stay for now, see above | #29 | `host/`, the build scripts |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.

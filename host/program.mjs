@@ -498,7 +498,8 @@ export async function set(store, about, text) {
         }
       }
     }
-    return { after: withoutUnused(before.with(rows, modules), parts.map(({ module }) => module)), told };
+    const touched = new Set([...rows.values()].map(row => modules.get(row.module)));
+    return { after: withoutUnused(before.with(rows, modules), touched), told };
   });
 }
 
@@ -507,10 +508,17 @@ function addImport({ program, id, piece, rows, now, next }) {
   const wanted = importOf(piece.text);
   const imports = now.filter(({ kind }) => kind === "import");
   const read = (row) => importOf(program.text(row));
-  const mine = imports.find((row) => read(row).from === wanted.from && read(row).whole === wanted.whole);
-  if (mine) {
+  // One module can be imported over several declarations. Keep the existing
+  // groups and their comments, and add only names missing from all of them.
+  const same = imports.filter(row => {
+    const previous = read(row);
+    return previous.from === wanted.from && previous.whole === wanted.whole;
+  });
+  if (same.length) {
     if (wanted.whole) return;
-    const names = read(mine).names, missing = wanted.names.filter((name) => !names.includes(name));
+    const mine = same[0], names = read(mine).names;
+    const present = new Set(same.flatMap(row => read(row).names));
+    const missing = wanted.names.filter(name => !present.has(name));
     if (!missing.length) return;
     const comment = /^(?:#.*\n)*/.exec(mine.text)[0];
     rows.set(mine.definition, { ...mine, text: comment + importText(wanted.from, [...names, ...missing]), links: [] });

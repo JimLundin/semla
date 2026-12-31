@@ -1,3 +1,8 @@
 #!/bin/sh
 set -eu
+# Only a local tool or the client running the resulting Wasm needs V8 flags.
+case "${1:-}:${2:-}" in
+  run:*) ;;
+  *:http://*|*:https://*) exec "${NODE:-node}" "$(dirname "$0")/semla.mjs" "$@" ;;
+esac
 exec "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$(dirname "$0")/semla.mjs" "$@"

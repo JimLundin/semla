@@ -1,11 +1,8 @@
 // Works on a program in a .semla file, which is a database of definitions, or through a `semla serve` that has it open.
 import { readFileSync, writeFileSync } from "node:fs";
-import { act } from "./commands.mjs";
 import { ask, download, isAddress } from "./far.mjs";
 import { Refused, refuse } from "./refused.mjs";
 import { run } from "./run.mjs";
-import { serve } from "./serve.mjs";
-import { create, Store } from "./store.mjs";
 
 const usage = `usage: semla new FILE                       make an empty program
        semla serve FILE [--port N] [--copies FOLDER]
@@ -56,14 +53,20 @@ async function main(args) {
   if (!file || !counts || rest.length < counts[0] || rest.length > counts[1]) refuse(usage);
   const far = isAddress(file);
   if (far && (command === "new" || command === "serve")) refuse(`\`semla ${command}\` takes a file`);
-  if (command === "new") return create(file);
-  if (command === "serve") return serve(new Store(file), { port: Number(port ?? 4040), copies });
   if (far && command === "copy") return download(file, rest[0]);
 
   const task = { command, rest, who, why, settled, input: command === "set" ? readFileSync(0, "utf8") : "" };
   let wasm;
   if (far) wasm = await ask(file, task, print);
   else {
+    // A remote client needs neither the native Turso binding nor any local tools.
+    const { create, Store } = await import("./store.mjs");
+    if (command === "new") return create(file);
+    if (command === "serve") {
+      const { serve } = await import("./serve.mjs");
+      return serve(new Store(file), { port: Number(port ?? 4040), copies });
+    }
+    const { act } = await import("./commands.mjs");
     const store = new Store(file);
     try {
       if (command === "copy") return store.copy(rest[0]);

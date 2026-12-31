@@ -47,6 +47,31 @@ refuses kit/host/recover.sh "$sum" broken
 grep -Fq 'seed.wasm: FAILED' message
 test ! -e broken
 
+# Only the selected version belongs in a checkpoint. In particular, the
+# old spelling of a renamed definition must disappear from its callers.
+editor() { task=$1; shift; "$root/host/semla" "$task" shop.semla "$@"; }
+editor comment cafe/menu.price private-discussion
+editor rename cafe/menu.price cost --who private-author --why private-reason
+editor set <<'SOURCE'
+--- cafe/menu @2
+export cost = 43
+--- private
+draft = "private-draft"
+SOURCE
+checkpoint() { "${NODE:-node}" "$root/host/checkpoint.mjs" shop.semla "$1" public.semla; }
+refuses checkpoint 4
+test ! -e public.semla
+checkpoint 2
+refuses checkpoint 2
+"${NODE:-node}" "$root/host/present.mjs" public.semla view
+grep -Fx 'export main = () -> Print!(cost)' view/cafe/shop.semla
+test ! -e view/private.semla
+if grep -aEq 'private-author|private-reason|private-discussion|private-draft' public.semla; then exit 1; fi
+test "$("$root/host/semla" run public.semla cafe/shop)" = 42
+test "$(editor run cafe/shop)" = 43
+"$root/host/semla" rename public.semla cafe/menu.cost amount
+"$root/host/semla" show public.semla cafe/shop | grep -Fx 'export main = () -> Print!(amount)'
+
 # This is the public initial save. Use only its reader and host to
 # open it. A broken checkpoint should fail before a long rebuild.
 cd "$root/host/initial"
@@ -92,4 +117,7 @@ db.close();
 JS
 export SEMLA_CODEBASE="$PWD/seed.wasm"
 test "$("$root/host/semla" run "$work/initial.semla" test/wasm/fib)" = 6765
-echo "Migration, backup checks and the initial graph passed"
+# Sending a module with several import groups back unchanged is a no-op.
+"$root/host/semla" show "$work/initial.semla" compiler/canonical compiler/link >"$work/draft"
+"$root/host/semla" set "$work/initial.semla" <"$work/draft" | grep -Fx "nothing has changed"
+echo "Migration, checkpoint, backup checks and the initial graph passed"
