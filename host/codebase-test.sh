@@ -709,6 +709,37 @@ for output in labelled labelled-warm labelled-clean; do
 12
 OUTPUT
 done
+# User effect requests refer to graph members, including in checked signatures.
+cp "$root/test/wasm/effects.semla" effects.semla
+codebase import effects effects.semla
+rm effects.semla
+codebase build effects effects.wasm
+codebase calls effects | grep -Eq '^@[0-9]+: .* ! @[0-9]+, @[0-9]+$'
+test "$(run effects.wasm)" = "$(printf 'got 10\ngot 20\n30\ngot 20\ngot 1000\n1020\n73')"
+
+# A computed label can refer to its receiver and make a value of that same type.
+# The host receives the path before the bytes even though "bytes" sorts first.
+cat >receipt.semla <<'SOURCE'
+from file import Write_bytes!
+from terminal import Print!
+Box(Item): (
+    .value -> Item
+    .changed = v -> This(...this, .value = v)
+)
+export main = () -> [
+    box = Box(.value = "before").changed("ok")
+    Write_bytes!(.path = "proof.bin", .bytes = box.value.bytes) |> {
+        -> Print!("wrote {box.value}")
+        why? -> Print!(why)
+    }
+]
+SOURCE
+codebase import receipt receipt.semla
+rm receipt.semla
+codebase build receipt receipt.wasm
+test "$(run receipt.wasm)" = "wrote ok"
+test "$(cat proof.bin)" = ok
+
 # An edited row cannot silently change a program under its original ID.
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";

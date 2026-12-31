@@ -135,6 +135,14 @@ export class Program {
 
 const libraryText = (name) => readFileSync(new URL(name.slice("library/".length) + ".semla", libraryFolder), "utf8");
 
+// A save supplies all its own modules, including any library it carries.
+export function readModule(program, path) {
+  const name = path.replace(/\.semla$/, "");
+  if (program.has(name)) return program.source(name);
+  if (name.startsWith("library/")) return libraryText(name);
+  throw Error("no such module");
+}
+
 // Runs one of the compiler's tools on a program. It sees modules where it asks for files.
 export async function invoke(tool, program, input) {
   if (!tools.has(tool)) {
@@ -154,12 +162,7 @@ export async function invoke(tool, program, input) {
       return input[cursor++];
     },
     print: (value) => values.push(value),
-    read: (path) => {
-      const name = path.replace(/\.semla$/, "");
-      if (program.has(name)) return program.source(name);
-      if (name.startsWith("library/")) return libraryText(name);
-      throw Error("no such module");
-    },
+    read: (path) => readModule(program, path),
     write: (name, bytes) => written.set(name, bytes),
   });
   return { values, written };

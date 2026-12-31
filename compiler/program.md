@@ -68,10 +68,26 @@ Change the text and give it to `set` with that first line. A text can hold defin
 
 [The compiler](places.semla) finds the definitions and the links. [The host](../host/program.mjs) keeps them, since a program in Semla can't reach SQLite. The compiler reads a module from the database where it otherwise reads a file, so it takes the whole language.
 
+## Build a saved graph
+
+After `host/checking.sh _build/bootstrap`, the example above can be built from a [resolved graph](graph.md).
+
+```sh
+host/codebase shop.db import-program shop shop.semla shop@1
+host/codebase shop.db import-program price shop.semla prices.price
+host/codebase shop.db show price
+host/codebase shop.db build shop shop.wasm
+host/codebase shop.db calls shop
+```
+
+The two databases have independent histories. `shop@1` means the `main` of module `shop` at editor save 1. A stamp from `show` such as `shop@1-3f9a01` also checks the save key. Omit the suffix for the latest save. `prices.price` selects one definition. Each import publishes a graph revision and prints its number, name and snapshot ID.
+
+The importer opens a local program read-only and reads the definitions and links in a single transaction. It renders the requested modules in memory using the names at that save. It uses library modules in the program first and takes any missing library modules from the installed compiler. The resolved graph includes those libraries. Historical builds work after the editor database and the installed library are removed. Keep the editor database to continue editing.
+
 ## What is missing
 
 - Labels are text and not links, since only the types say whose `.size` it is. So a label can't be renamed, and neither can a choice or a module.
-- The body of a definition is text with links. The [store of graphs](graph.md) keeps the body as a graph, and reuses checks between builds, but only for a part of the language and from text files. It should read its definitions from here.
+- The editor still stores text with links. Publishing a graph is explicit, and changes to the graph do not flow back into the editor.
 - `check` starts from the beginning for each program. The compiler takes about a minute.
 - A definition isn't put in the standard layout when it is saved. The formatter is still in OCaml.
 - The library that comes with the compiler is read from its files, unless the database has modules of its own in `library/`.

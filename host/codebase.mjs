@@ -485,7 +485,7 @@ function compiler(tool, manifest) {
   return { bytes, library, version };
 }
 
-async function invoke({ bytes, library }, input) {
+async function invoke({ bytes, library, readModule }, input) {
   let cursor = 0, wasm;
   const values = [];
   await run(bytes, {
@@ -495,6 +495,7 @@ async function invoke({ bytes, library }, input) {
     },
     print: value => values.push(value),
     read(name) {
+      if (readModule) return readModule(name);
       if (library.has(name)) return library.get(name);
       if (input[0] !== "import") throw Error("unexpected source read");
       return readFileSync(name, "utf8");
@@ -526,7 +527,42 @@ async function invoke({ bytes, library }, input) {
   return { wasm, values };
 }
 
+// The editor's local SQLite formats use the same definitions and links.
+// Take one read snapshot, then release it before the compiler starts.
+function savedProgram(file, save, { Program, latest }) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; BEGIN");
+    const legacy = db.prepare("PRAGMA application_id").get().application_id === 0x53454D4C &&
+      db.prepare("PRAGMA user_version").get().user_version === 100;
+    if (!legacy && !(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='semla'").get() &&
+        db.prepare("SELECT format FROM semla").get()?.format === 1)) {
+      throw Error(`${file} isn't a Semla program`);
+    }
+    const [number, stamp] = save?.split("-") ?? [];
+    const at = number === undefined ? latest(db) : Number(number);
+    const row = Number.isSafeInteger(at) && db.prepare("SELECT key FROM save WHERE id = ?").get(at);
+    if (!row) throw Error(`there is no save ${number ?? at}`);
+    if (stamp && stamp !== row.key.slice(0, 6)) throw Error(`save ${at} has a different key`);
+    return Program.read(db, at);
+  } finally {
+    db.close();
+  }
+}
+
+async function importProgram(tool, file, entry) {
+  const parts = /^([^@.]+)(?:\.([A-Za-z]\w*))?(?:@(\d+(?:-\w+)?))?$/.exec(entry);
+  if (!parts) throw Error(usage);
+  const [, module, name = "main", save] = parts;
+  const editor = await import("./program.mjs");
+  const program = savedProgram(file, save, editor);
+  if (!program.has(module)) throw Error(`there is no module ${module}`);
+  return invoke({ bytes: readFileSync(tool), readModule: path => editor.readModule(program, path) },
+    ["import", module, name]);
+}
+
 const usage = `usage: codebase DB import NAME SOURCE.semla [DEFINITION]
+       codebase DB import-program NAME PROGRAM.semla MODULE[.DEFINITION][@SAVE]
        codebase DB rename NAME NEW_NAME
        codebase DB list [REVISION]
        codebase DB show NAME [REVISION]
@@ -539,16 +575,19 @@ async function main([file, command, ...args]) {
   const clean = command === "build" && args.at(-1) === "--clean";
   if (clean) args.pop();
   const arities = new Map([
-    ["import", [2, 3]], ["rename", [2]], ["list", [0, 1]],
+    ["import", [2, 3]], ["import-program", [3]], ["rename", [2]], ["list", [0, 1]],
     ["build", [2, 3]], ["calls", [1, 2]], ["show", [1, 2]],
     ["contracts", [1, 2]], ["infer", [1, 2]],
   ]);
   if (!file || !arities.get(command)?.includes(args.length) || args.some(x => !x)) throw Error(usage);
   const [name, path, arg] = args;
   const tool = process.env.SEMLA_CODEBASE ?? new URL("../_build/bootstrap/codebase.wasm", import.meta.url);
-  const data = command === "import"
-    ? await invoke(compiler(tool), ["import", resolve(path).replace(/\.semla$/, ""), arg ?? "main"])
-    : null;
+  let data;
+  if (command === "import") {
+    data = await invoke(compiler(tool), ["import", resolve(path).replace(/\.semla$/, ""), arg ?? "main"]);
+  } else if (command === "import-program") {
+    data = await importProgram(tool, path, arg);
+  }
   const readOnly = ["calls", "contracts", "list", "show"].includes(command);
   if (!data && !readOnly) accessSync(file);
   const db = new DatabaseSync(file, { readOnly });
@@ -557,6 +596,7 @@ async function main([file, command, ...args]) {
     if (readOnly || command === "build" || command === "infer") checkSchema(db);
     switch (command) {
       case "import":
+      case "import-program":
       case "rename": {
         const result = data ? publish(db, name, data) : publish(db, path, null, name);
         console.log(result.revision, result.name, result.id);

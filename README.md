@@ -130,7 +130,7 @@ Money: (
 )
 ```
 
-`This(...this, .kr = 5)` makes a value of that type. These examples run in [operators](test/selfhost/operators.semla), [this_type](test/selfhost/this_type.semla) and [plain_patterns](test/selfhost/plain_patterns.semla). The formatter, the interpreter and the definition store don't take these forms yet. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
+`This(...this, .kr = 5)` makes a value of that type. These examples run in [operators](test/selfhost/operators.semla), [this_type](test/selfhost/this_type.semla) and [plain_patterns](test/selfhost/plain_patterns.semla). The definition store supports these forms. The formatter and interpreter still lack them. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
 
 ## Answering an effect
 
@@ -215,9 +215,9 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 ### The compiler in Semla
 
-The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [SQLite prototype](compiler/graph.md#try-a-stored-definition) can import a supported definition and compile it by name or revision without its original documents. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.semla) currently covers a subset of the language.
+The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [SQLite store](compiler/graph.md#try-a-stored-definition) can import a document or a [saved program](compiler/program.md#build-a-saved-graph). It can [rebuild the compiler and graph reader](compiler/bootstrap.md#rebuild-from-the-graph) from resolved definitions and pinned library graphs after the original documents have been removed. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.semla) currently covers a subset of the language.
 
-1. [Load](compiler/program.semla) parses the source, resolves imports and builds name tables. [Check](compiler/checked.semla) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
+1. [Load](compiler/program.semla) parses the source, resolves imports and builds name tables. [Check](compiler/checked.semla) validates names and type declarations, then requires `main` and each `test_` entry point to take the empty product.
 2. [Type checking](compiler/whole.semla) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
 3. [Link](compiler/link.semla) starts from the checked `main`. [Emit](compiler/emit.semla) produces symbolic pieces one definition at a time. The linker assigns numbers and [the writer](compiler/write.semla) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
 

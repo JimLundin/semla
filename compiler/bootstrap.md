@@ -12,6 +12,20 @@ Run `host/itself.sh _build/bootstrap` again to use the compiler in that director
 
 `host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
 
+## Rebuild from the graph
+
+After `host/checking.sh` has produced `codebase.wasm`, run the following from the project root. Use a fresh output directory for the generated database and tools.
+
+```sh
+out=$(mktemp -d "$PWD/_build/graph.XXXXXX")
+host/graph-bootstrap.sh "$out" _build/bootstrap/codebase.wasm
+SEMLA_CODEBASE="$out/graph-codebase.wasm" host/codebase "$out/graph-bootstrap.db" list
+```
+
+The [script](../host/graph-bootstrap.sh) copies the documents to a temporary directory and imports the compiler, the graph reader, Fibonacci and an ill-typed program. It deletes those copies, including the runtime and standard library. The seed reader builds a new reader from SQLite. That reader checks and builds revision 1 of the compiler and builds Fibonacci. The test checks the result and the location of the type error. It then exercises the resulting compiler's document frontend separately.
+
+Keep `graph-bootstrap.db` and `graph-codebase.wasm` together to rebuild without the documents. A compatible Node host is still required. The normal document bootstrap remains available for recovering a seed and importing changes.
+
 ## Recover a seed
 
 A clean checkout can recover a seed from pinned Git revisions. `host/seed.sh` builds the OCaml compiler of the first revision, which compiles the Semla sources of that revision. The compiler this gives then builds the compiler of the next revision in the list `steps`, and so on. The last one reads the sources of today. The script fetches a commit if it is missing in a shallow clone, and needs Node 27 as well as OCaml.
