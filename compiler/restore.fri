@@ -280,23 +280,7 @@ inside = (reader, depth, one) -> one.tag {
         }
     }
 
-    "fn" -> if one.value == "input"
-        then {
-            input = head!(reader, depth)?
-            syntax.Function(
-                .takes = (0 = input)
-                .body = expr!(reader, after_pattern(depth, input))?
-            )
-        }
-        else {
-        count = one.value.to_int?
-        syntax.Function(
-            .takes = indices(count).change((at, _) ->
-                binding(one.span, depth + at)
-            )
-            .body = expr!(reader, depth + count)?
-        )
-    }
+    "fn" -> function!(reader, depth, one)?
 
     { "let", "do" } -> {
         value = expr!(reader, depth)?
@@ -424,6 +408,26 @@ pattern = (reader, depth, one) -> syntax.Pattern(
 )
 
 
+function = (reader, depth, one) -> one.value {
+    "input" -> {
+        input = head!(reader, depth)?
+        syntax.Function(
+            .takes = (0 = input)
+            .body = expr!(reader, after_pattern(depth, input))?
+        )
+    }
+
+    ... -> {
+        count = one.value.to_int?
+        syntax.Function(
+            .takes = indices(count).change((at, _) ->
+                binding(one.span, depth + at)
+            )
+            .body = expr!(reader, depth + count)?
+        )
+    }
+}
+
 after_pattern = (depth, input) -> input.takes {
     syntax.Named_as -> depth + 1
     syntax.Map_is(of) -> of.slots.fold(depth, (next, _, slot) ->
@@ -436,19 +440,22 @@ after_pattern = (depth, input) -> input.takes {
     ... -> depth
 }
 
-fields = (reader, depth, count) -> indices(count).fold(
-    (.next = depth, .slots = ())
-    (before, at, _) -> {
-        field = header!(reader)?
-        if field.tag != "field" or field.count != 1
-            then "invalid product pattern field"?
-        input = head!(reader, before.next)?
-        (
-            .next = after_pattern(before.next, input)
-            .slots = before.slots.put(at, syntax.Slot(
-                .key = syntax.At_field(name(field.span, field.value))
-                .takes = input
-            ))
-        )
-    }
-)?.slots
+fields = (reader, depth, count) -> {
+    found = indices(count).fold!(
+        (.next = depth, .slots = ())
+        (before, at, _) -> {
+            field = header!(reader)?
+            if field.tag != "field" or field.count != 1
+                then "invalid product pattern field"?
+            input = head!(reader, before.next)?
+            (
+                .next = after_pattern(before.next, input)
+                .slots = before.slots.put(at, syntax.Slot(
+                    .key = syntax.At_field(name(field.span, field.value))
+                    .takes = input
+                ))
+            )
+        }
+    )?
+    found.slots
+}

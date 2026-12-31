@@ -604,6 +604,32 @@ JS
 if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
 test ! -e stale.wasm
 grep -Fq 'expression identity mismatch' message
+cat >labelled_inputs.fri <<'SOURCE'
+from terminal import Print!
+sum = (.first = a, .second = b) -> a + b
+make = n -> x -> n + x
+use = (.value = n, .lookup = f) -> n |> f
+export main = () -> {
+    sum(.first = 5, .second = 4) |> Print!
+    use(.value = 3, .lookup = make(4)) |> Print!
+}
+SOURCE
+codebase import labelled labelled_inputs.fri >labelled-result
+sed 's/first = a, .second = b) -> a + b/first = left, .second = right) -> left + right/' \
+  labelled_inputs.fri >renamed_inputs.fri
+codebase import renamed_inputs renamed_inputs.fri >renamed-inputs-result
+test "$(cut -d' ' -f3 labelled-result)" = "$(cut -d' ' -f3 renamed-inputs-result)"
+rm labelled_inputs.fri renamed_inputs.fri
+codebase build labelled labelled.wasm
+codebase build labelled labelled-warm.wasm
+codebase build labelled labelled-clean.wasm --clean
+for output in labelled labelled-warm labelled-clean; do
+  run "$output.wasm" >labelled-output
+  diff -u - labelled-output <<'OUTPUT'
+9
+7
+OUTPUT
+done
 echo "Stored definitions, revisions and checked calls passed"
 "${NODE:-node}" "$root/host/incremental-test.mjs"
 "${NODE:-node}" "$root/host/contracts-test.mjs"
