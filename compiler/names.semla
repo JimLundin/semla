@@ -5,7 +5,7 @@ from program import File, Meaning, Program, has
 import rows
 from source import No, None, Some, Yes
 import syntax
-from syntax import Arm
+from syntax import Arm, Name, Path
 from told import wrong
 
 # Where the names are looked up. `.inputs` are the names that
@@ -21,6 +21,51 @@ Names: (String -> () ?)
 # The names inside a function that can be used.
 Scope: (String -> () ?)
 
+# What a name stands for, at each place where one is used. A
+# label isn't told, since only the types say whose it is.
+export Means!: Meant -> ()
+
+export Meant: (.name -> Name, .meaning -> Meaning)
+
+means = (
+    .name    = name
+    .meaning = meaning
+) -> if name.name == syntax.this_type
+    then ()
+    else Means!(Meant(
+        .name    = name
+        .meaning = meaning
+    ))
+
+# `name` or `file.name`, both of which mean something.
+path_means =
+    (
+        .around  = around
+        .path    = path
+        .meaning = meaning
+    ) -> [
+        path.file |> {
+            Some(other) ->
+                file_means!(
+                    .around = around
+                    .name   = other
+                )
+
+            None -> ()
+        }
+        means!(.name = path.name, .meaning = meaning)
+    ]
+
+file_means = (.around = around, .name = name) ->
+    file_called(.around = around, .name = name.name) |> {
+        file -> means!(
+            .name    = name
+            .meaning = program.A_file(file.name)
+        )
+
+        ? -> ()
+    }
+
 export check = all -> all.order.each!(
     (.value = name, ...) -> if name.contains("library/")
         then ()
@@ -30,7 +75,7 @@ export check = all -> all.order.each!(
         }
 )
 
-check_file = (.all = all, .file = file) -> [
+export check_file = (.all = all, .file = file) -> [
     around = Around(
         .program = all
         .file    = file
@@ -357,10 +402,13 @@ new_import = (
     name = one.name
     all(name.name) |> {
         ? -> other.names(name.name) |> {
-            meaning -> Tops(all.put(
-                .key   = name.name
-                .value = meaning
-            ))
+            meaning -> [
+                means!(.name = name, .meaning = meaning)
+                Tops(all.put(
+                    .key   = name.name
+                    .value = meaning
+                ))
+            ]
 
             ? -> all
         }
@@ -474,8 +522,23 @@ look_up = (
         ]
 
         found -> found |> {
-            program.A_type(one)   -> on_type!(one)
-            program.A_choice(one) -> on_choice!(one)
+            program.A_type(one) -> [
+                path_means!(
+                    .around  = around
+                    .path    = path
+                    .meaning = found
+                )
+                on_type!(one)
+            ]
+
+            program.A_choice(one) -> [
+                path_means!(
+                    .around  = around
+                    .path    = path
+                    .meaning = found
+                )
+                on_choice!(one)
+            ]
 
             program.Several(all) -> [
                 owners = all.change((.value = one, ...) ->
@@ -585,7 +648,14 @@ effect_of = (.around = around, .path = path) -> [
     name = path.name
     find(.around = around, .path = path)
         or program.A_file("") |> {
-            program.An_effect(of) -> of
+            program.An_effect(of) -> [
+                path_means!(
+                    .around  = around
+                    .path    = path
+                    .meaning = program.An_effect(of)
+                )
+                of
+            ]
 
             ... -> [
                 path.file |> {
@@ -1372,8 +1442,10 @@ in_expr = (.around = around, .scope = scope, .e = e) ->
             ) |> {
                 other ->
                     from_other!(
-                        .other = other
-                        .name  = of.name
+                        .around = around
+                        .other  = other
+                        .value  = of.value
+                        .name   = of.name
                     )
 
                 ? -> in_expr!(
@@ -1588,8 +1660,10 @@ pipe_target = (.around = around, .scope = scope, .f = f) ->
             ) |> {
                 other ->
                     from_other!(
-                        .other = other
-                        .name  = of.name
+                        .around = around
+                        .other  = other
+                        .value  = of.value
+                        .name   = of.name
                     )
 
                 ? -> wrong!(
@@ -1695,7 +1769,14 @@ variable = (
                             "name something in it, as in `{name}.first`"
                     )
 
-                    ... -> ()
+                    ... -> means!(
+                        .name = Name(
+                            .name = name
+                            .span = e.span
+                        )
+
+                        .meaning = found
+                    )
                 }
             }
     )
@@ -1726,11 +1807,29 @@ file_before =
             ... -> ?
         }
 
-from_other = (.other = other, .name = name) -> [
+from_other = (
+    .around = around
+    .other  = other
+    .value  = value
+    .name   = name
+) -> [
     called = short(other.name)
     of_other(.other = other, .name = name.name)
         or program.A_file("") |> {
-            program.A_value -> ()
+            program.A_value(of) -> path_means!(
+                .around = around
+
+                .path = Path(
+                    .file = Some(Name(
+                        .name = called
+                        .span = value.span
+                    ))
+
+                    .name = name
+                )
+
+                .meaning = program.A_value(of)
+            )
 
             ... -> with_capital(
                 .file = other
