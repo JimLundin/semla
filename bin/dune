@@ -1,5 +1,5 @@
 (executable
  (name main)
- (public_name rostfri)
- (package rostfri)
- (libraries rostfri strict unix))
+ (public_name semla)
+ (package semla)
+ (libraries semla strict unix))

@@ -12,24 +12,24 @@ run() {
   timeout 60 "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
 }
 work=$(mktemp -d)
-cp test/wasm/*.fri examples/priced.fri examples/*.txt "$work"
+cp test/wasm/*.semla examples/priced.semla examples/*.txt "$work"
 for name in calc lits main narrowing ors points sides solve sticks stock tasks words; do
-  cp "test/programs/$name.fri" "$work"
+  cp "test/programs/$name.semla" "$work"
 done
 for name in any_loud any_nested any_pick cell change close func load loud queue ranked remember same sell shape total \
   tree ways; do
-  cp "test/document/$name.fri" "$work"
+  cp "test/document/$name.semla" "$work"
 done
 # There are no fractions yet.
-sed 's/27\.5/28/' examples/cafe.fri >"$work/cafe.fri"
-cp test/wasm/lexer.fri "$work/source.txt"
+sed 's/27\.5/28/' examples/cafe.semla >"$work/cafe.semla"
+cp test/wasm/lexer.semla "$work/source.txt"
 ln -s "$root/compiler/library" "$work/library"
 cd "$work" || exit 1
 right=0
 wrong=0
-for file in *.fri; do
+for file in *.semla; do
   grep -q "^export main" "$file" || continue
-  name=${file%.fri}
+  name=${file%.semla}
   if printf '%s\n' "$name" | run "$compiler" >"$name.made" 2>&1 &&
     test -s "$name.wasm" &&
     run "$name.wasm" </dev/null >"$name.got" 2>&1; then

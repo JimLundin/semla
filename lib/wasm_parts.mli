@@ -13,7 +13,7 @@ val choice : shape
 val record : 'a list -> shape
 
 (** What a node of a map has. The map itself is a {!choice} with number 1 that holds this, or [()]. The rest is in
-    [in_wasm/map.fri]. *)
+    [in_wasm/map.semla]. *)
 val node : shape
 
 (** From a node to its item. *)

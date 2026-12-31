@@ -1,7 +1,7 @@
 # What the compiler puts into each program that uses it. It is
-# written in Rostfri as far as that goes. The effects here are no
-# effects: `library/runtime.fri` alone can ask what is written in
-# wasm by hand, in `compiler/helpers.fri`.
+# written in Semla as far as that goes. The effects here are no
+# effects: `library/runtime.semla` alone can ask what is written in
+# wasm by hand, in `compiler/helpers.semla`.
 #
 # What is built in has the name of what it is for in front:
 # `texts_split` is `split` of a text.

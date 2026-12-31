@@ -10,8 +10,8 @@ mkdir -p "$out"
 out=$(realpath "$out")
 if [ "$#" -eq 2 ]; then
   seed=$(realpath -e "$2")
-elif [ -s "$out/rostfri.wasm" ]; then
-  seed="$out/rostfri.wasm"
+elif [ -s "$out/semla.wasm" ]; then
+  seed="$out/semla.wasm"
 else
   seed=
 fi
@@ -47,19 +47,19 @@ exercise() {
 # Each stage has to write a fresh file. Publish only after both generations work.
 work=$(mktemp -d "$out/.bootstrap.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-cp compiler/*.fri test/wasm/fib.fri "$work"
+cp compiler/*.semla test/wasm/fib.semla "$work"
 cp -RL compiler/library "$work/library"
 if [ -z "$seed" ]; then
   seed=$work/by-ocaml.wasm
   "$root/host/seed.sh" "$seed"
 fi
 cd "$work"
-echo 'export main = () -> "tea" + 1' >wrong.fri
+echo 'export main = () -> "tea" + 1' >wrong.semla
 compile "$seed" compile
-mv compile.wasm rostfri.wasm
-exercise rostfri.wasm
-compile rostfri.wasm compile
+mv compile.wasm semla.wasm
+exercise semla.wasm
+compile semla.wasm compile
 exercise compile.wasm
 if [ -f by-ocaml.wasm ]; then mv by-ocaml.wasm "$out/"; fi
-mv rostfri.wasm "$out/"
-echo "Both generations ran fib and rejected a type error. Compiler: $out/rostfri.wasm"
+mv semla.wasm "$out/"
+echo "Both generations ran fib and rejected a type error. Compiler: $out/semla.wasm"

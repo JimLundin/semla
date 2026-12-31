@@ -22,47 +22,47 @@ run() {
 
 # Errors are printed by the program. A successful Node exit alone says nothing about the check.
 refuse() {
-  cat >wrong.fri
+  cat >wrong.semla
   run "$compiler" wrong >message
   if [ -e wrong.wasm ] || ! grep -Fq -- "$1" message || ! grep -Fq -- "--> $2" message; then
     echo "$compiler should have refused this program at $2 with $1" >&2
-    cat wrong.fri message >&2
+    cat wrong.semla message >&2
     exit 1
   fi
 }
 
 # The seed only has to build the compiler. Check today's language with that compiler.
-compiler="$out/rostfri.wasm"
+compiler="$out/semla.wasm"
 check_programs() {
-  refuse 'there is nothing called `missing`' wrong.fri:1:21 <<'EOF'
+  refuse 'there is nothing called `missing`' wrong.semla:1:21 <<'EOF'
 export main = () -> missing()
 EOF
-  refuse 'there are two labels called `price`' wrong.fri:1:23 <<'EOF'
+  refuse 'there are two labels called `price`' wrong.semla:1:23 <<'EOF'
 Tea: (.price -> Int, .price -> String)
 export main = () -> ()
 EOF
-  refuse '`Impossible` has no constructors' wrong.fri:2:21 <<'EOF'
+  refuse '`Impossible` has no constructors' wrong.semla:2:21 <<'EOF'
 Impossible: {}
 export main = () -> Impossible()
 EOF
-  refuse 'what `Drink` holds has to be `{}`, but this is `()`' wrong.fri:2:27 <<'EOF'
+  refuse 'what `Drink` holds has to be `{}`, but this is `()`' wrong.semla:2:27 <<'EOF'
 Order: { Drink{}, Receipt }
 export main = () -> Drink(())
 EOF
-  refuse 'a choice that holds nothing has no brackets' wrong.fri:1:15 <<'EOF'
+  refuse 'a choice that holds nothing has no brackets' wrong.semla:1:15 <<'EOF'
 Order: { Drink{ () }, Receipt }
 export main = () -> Receipt
 EOF
-  refuse '`value` has to be `{}`, but this is `()`' wrong.fri:2:34 <<'EOF'
+  refuse '`value` has to be `{}`, but this is `()`' wrong.semla:2:34 <<'EOF'
 Box: (.value -> {})
 export main = () -> Box(.value = ())
 EOF
-  refuse '`value` has to be `{}`, but this is `()`' wrong.fri:3:34 <<'EOF'
+  refuse '`value` has to be `{}`, but this is `()`' wrong.semla:3:34 <<'EOF'
 Impossible: {}
 Box: (.value -> Impossible)
 export main = () -> Box(.value = ())
 EOF
-  cat >empty.fri <<'EOF'
+  cat >empty.semla <<'EOF'
 from terminal import Print!
 Impossible: {}
 Never: { Ready }
@@ -77,7 +77,7 @@ EOF
   run "$compiler" empty
   test -s empty.wasm
   run empty.wasm '' | grep -Fxq 43
-  cat >computed.fri <<'EOF'
+  cat >computed.semla <<'EOF'
 from terminal import Print!
 Box: (.count -> Int, .size = .count * 2)
 size_of = box -> box.size
@@ -86,7 +86,7 @@ EOF
   run "$compiler" computed
   test -s computed.wasm
   run computed.wasm '' | grep -Fxq 42
-  cat >empty_rows.fri <<'EOF'
+  cat >empty_rows.semla <<'EOF'
 from terminal import Print!
 Impossible: {}
 Smaller: { ...Impossible, Yes }
@@ -106,117 +106,117 @@ EOF
 1
 2
 EOF
-  refuse 'a function takes one input' wrong.fri:1:27 <<'EOF'
+  refuse 'a function takes one input' wrong.semla:1:27 <<'EOF'
 export main = () -> assert(1 == 1, 2 == 2)
 EOF
-  cp "$root/test/selfhost/unit_calls.fri" .
+  cp "$root/test/selfhost/unit_calls.semla" .
   run "$compiler" unit_calls
   test -s unit_calls.wasm
   run unit_calls.wasm '' | grep -Fxq 42
-  refuse 'no pattern here is for `Int`' wrong.fri:1:12 <<'EOF'
+  refuse 'no pattern here is for `Int`' wrong.semla:1:12 <<'EOF'
 constant = () -> 42
 export main = () -> constant(1)
 EOF
-  refuse 'no pattern here is for `(.answer -> 1)`' wrong.fri:1:12 <<'EOF'
+  refuse 'no pattern here is for `(.answer -> 1)`' wrong.semla:1:12 <<'EOF'
 constant = () -> 42
 export main = () -> constant((.answer = 1))
 EOF
-  refuse 'has to be a function that takes no input' wrong.fri:1:8 <<'EOF'
+  refuse 'has to be a function that takes no input' wrong.semla:1:8 <<'EOF'
 export main = n -> n + 1
 EOF
-  refuse 'has to be a function that takes no input' wrong.fri:1:8 <<'EOF'
+  refuse 'has to be a function that takes no input' wrong.semla:1:8 <<'EOF'
 export main = 42
 EOF
-  refuse 'has to be a function that takes no input' wrong.fri:2:1 <<'EOF'
+  refuse 'has to be a function that takes no input' wrong.semla:2:1 <<'EOF'
 export main = () -> ()
 test_price = n -> n
 EOF
-  refuse 'each side of `+` has to be `Number`' wrong.fri:2:21 <<'EOF'
+  refuse 'each side of `+` has to be `Number`' wrong.semla:2:21 <<'EOF'
 export main = () -> ()
 test_amount = () -> "tea" + 1
 EOF
-  echo 'export add = n -> n + 1' >prices.fri
-  refuse 'each side of `+` has to be `Number`' prices.fri:1:19 <<'EOF'
+  echo 'export add = n -> n + 1' >prices.semla
+  refuse 'each side of `+` has to be `Number`' prices.semla:1:19 <<'EOF'
 from prices import add
 export main = () -> add("tea")
 EOF
-  refuse 'nothing answers `Ask!`' wrong.fri:2:8 <<'EOF'
+  refuse 'nothing answers `Ask!`' wrong.semla:2:8 <<'EOF'
 Ask!: () -> String
 export main = () -> Ask!()
 EOF
   # Every function takes one input. The forms this replaces are refused with the form to write.
-  refuse 'a function takes one input' wrong.fri:2:24 <<'EOF'
+  refuse 'a function takes one input' wrong.semla:2:24 <<'EOF'
 sum = (.first = a, .second = b) -> a + b
 export main = () -> sum(5, 4)
 EOF
-  refuse 'several values have labels' wrong.fri:1:7 <<'EOF'
+  refuse 'several values have labels' wrong.semla:1:7 <<'EOF'
 sum = (a, b) -> a + b
 export main = () -> ()
 EOF
-  refuse 'several values have labels' wrong.fri:1:8 <<'EOF'
+  refuse 'several values have labels' wrong.semla:1:8 <<'EOF'
 Keep!: (String, String) -> ()
 export main = () -> ()
 EOF
-  refuse 'every part in `( )` needs a label or a key' wrong.fri:2:21 <<'EOF'
+  refuse 'every part in `( )` needs a label or a key' wrong.semla:2:21 <<'EOF'
 sum = (.first = a, .second = b) -> a + b
 export main = () -> (5, 4) |> sum
 EOF
-  refuse 'an effect takes one input' wrong.fri:2:60 <<'EOF'
+  refuse 'an effect takes one input' wrong.semla:2:60 <<'EOF'
 Pick!: (.left -> Int, .right -> Int) -> Int
 export main = () -> Pick!(.left = 1, .right = 2) |> { Pick!(a, b) -> a + b, ...n -> n }
 EOF
-  refuse 'steps stand in `[ ]`' wrong.fri:1:21 <<'EOF'
+  refuse 'steps stand in `[ ]`' wrong.semla:1:21 <<'EOF'
 export main = () -> {
     ()
 }
 EOF
-  refuse 'a `|>` stands before arms' wrong.fri:1:23 <<'EOF'
+  refuse 'a `|>` stands before arms' wrong.semla:1:23 <<'EOF'
 export main = () -> 1 { 1 -> 0, ... -> 2 }
 EOF
-  refuse "can't have \`? String\`" wrong.fri:1:8 <<'EOF'
+  refuse "can't have \`? String\`" wrong.semla:1:8 <<'EOF'
 export main = () -> "no"?
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:28 <<'EOF'
+  refuse 'only a name can follow `...` in a value arm' wrong.semla:1:28 <<'EOF'
 export main = () -> 1 |> { ...Status(n) -> n }
 EOF
-  refuse 'only a name can follow `...` in a value arm' wrong.fri:1:28 <<'EOF'
+  refuse 'only a name can follow `...` in a value arm' wrong.semla:1:28 <<'EOF'
 export main = () -> 1 |> { ...why? -> 0 }
 EOF
-  refuse 'put alternative patterns in braces' wrong.fri:1:30 <<'EOF'
+  refuse 'put alternative patterns in braces' wrong.semla:1:30 <<'EOF'
 export main = () -> 1 |> { 1 | 2 -> 3, ... -> 0 }
 EOF
-  refuse 'a narrowing arrow needs a type or choice' wrong.fri:1:28 <<'EOF'
+  refuse 'a narrowing arrow needs a type or choice' wrong.semla:1:28 <<'EOF'
 f = n -> n |> { (.value -> x) -> x }
 export main = () -> ()
 EOF
-  refuse 'stands alone in its arm' wrong.fri:1:30 <<'EOF'
+  refuse 'stands alone in its arm' wrong.semla:1:30 <<'EOF'
 export main = () -> 1 |> { { ...x, 2 } -> x }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:39 <<'EOF'
+  refuse 'this arm takes a value that another arm takes too' wrong.semla:1:39 <<'EOF'
 export main = () -> 1 |> { ...x -> x, ... -> 0 }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:36 <<'EOF'
+  refuse 'this arm takes a value that another arm takes too' wrong.semla:1:36 <<'EOF'
 export main = () -> 1 |> { 1 -> 0, x -> x }
 EOF
-  refuse 'there is nothing called `x`' wrong.fri:1:33 <<'EOF'
+  refuse 'there is nothing called `x`' wrong.semla:1:33 <<'EOF'
 export main = () -> 1 |> { 1 -> x, ...x -> x }
 EOF
-  refuse 'each side of `+` has to be `Number`' wrong.fri:1:47 <<'EOF'
+  refuse 'each side of `+` has to be `Number`' wrong.semla:1:47 <<'EOF'
 export main = () -> "a" |> { "" -> 0, ...x -> x + 1 }
 EOF
-  refuse 'no pattern here is for `String`' wrong.fri:1:30 <<'EOF'
+  refuse 'no pattern here is for `String`' wrong.semla:1:30 <<'EOF'
 export main = () -> "x" |> { (.name = n, ...) -> n, ...v -> v }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:1:34 <<'EOF'
+  refuse 'this arm takes a value that another arm takes too' wrong.semla:1:34 <<'EOF'
 export main = () -> 1 |> { -> 3, 1 -> 5 }
 EOF
-  refuse 'two alternatives in this arm take the same value' wrong.fri:2:17 <<'EOF'
+  refuse 'two alternatives in this arm take the same value' wrong.semla:2:17 <<'EOF'
 Pair: (.left -> Int, .right -> Int)
 f = p -> p |> { { Pair(.left = x, ...), Pair(.right = x, ...) } -> x }
 export main = () -> f(Pair(.left = 1, .right = 2))
 EOF
   # Both callers pass a valid Item. Report the missing case once, at the opening brace.
-  refuse 'no arm takes `Item` with `Count` in `value`' wrong.fri:5:27 <<'EOF'
+  refuse 'no arm takes `Item` with `Count` in `value`' wrong.semla:5:27 <<'EOF'
 Price: (.amount -> Int)
 Note: (.text -> String)
 Count: (.twice -> Int)
@@ -229,7 +229,7 @@ export main = () -> measure(Item(.value = Price(.amount = 7)))
 test_note = () -> measure(Item(.value = Note(.text = "tea")))
 EOF
   test "$(grep -c '^error:' message)" = 1
-  refuse 'no arm takes `Count`' wrong.fri:5:33 <<'EOF'
+  refuse 'no arm takes `Count`' wrong.semla:5:33 <<'EOF'
 Price: (.amount -> Int)
 Note: (.text -> String)
 Count: (.twice -> Int)
@@ -241,19 +241,19 @@ measure = item -> item.value |> {
 export main = () -> measure(Item(.value = Price(.amount = 7)))
 EOF
   # A specific argument outside the function's domain is still a call error.
-  refuse '`price` has no arm for `Large`' wrong.fri:3:21 <<'EOF'
+  refuse '`price` has no arm for `Large`' wrong.semla:3:21 <<'EOF'
 Size: { Small, Large }
 price = size -> size |> { Small -> 20 }
 export main = () -> price(Large)
 EOF
-  refuse 'has no label `twice`' wrong.fri:4:45 <<'EOF'
+  refuse 'has no label `twice`' wrong.semla:4:45 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Box: (.value -> { Price, Note })
 f = value -> value |> { Price(data) -> data.twice, Note -> 0 }
 export main = () -> f(Box(.value = Price(.amount = 7)).value)
 EOF
-  refuse 'has no label `twice`' wrong.fri:6:40 <<'EOF'
+  refuse 'has no label `twice`' wrong.semla:6:40 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
@@ -263,7 +263,7 @@ f = item -> item |> {
 }
 export main = () -> f(Item(.value = Note(.text = "tea")))
 EOF
-  refuse 'has no label `twice`' wrong.fri:5:51 <<'EOF'
+  refuse 'has no label `twice`' wrong.semla:5:51 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
@@ -272,7 +272,7 @@ f = item -> item |> {
 }
 export main = () -> f(Item(.value = Note(.text = "tea")))
 EOF
-  refuse 'has no label `twice`' wrong.fri:5:25 <<'EOF'
+  refuse 'has no label `twice`' wrong.semla:5:25 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.stored -> { Price, Note }, .value = .stored)
@@ -282,7 +282,7 @@ f = item -> item.value |> {
 }
 export main = () -> f(Item(.stored = Note(.text = "tea")))
 EOF
-  refuse 'two alternatives in this arm take the same value' wrong.fri:5:5 <<'EOF'
+  refuse 'two alternatives in this arm take the same value' wrong.semla:5:5 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
@@ -292,7 +292,7 @@ f = item -> item |> {
 }
 export main = () -> f(Item(.value = Note(.text = "tea")))
 EOF
-  refuse 'has no label `twice`' wrong.fri:9:16 <<'EOF'
+  refuse 'has no label `twice`' wrong.semla:9:16 <<'EOF'
 Price: (.amount -> Int, .twice = .amount * 2)
 Note: (.text -> String)
 Item: (.value -> { Price, Note })
@@ -351,12 +351,12 @@ EOF
 4
 0
 EOF
-  refuse 'a union of patterns needs a member' wrong.fri:3:44 <<'EOF'
+  refuse 'a union of patterns needs a member' wrong.semla:3:44 <<'EOF'
 Size: { Small, Medium, Large }
 Order: { Drink(Size), Receipt }
 export main = () -> Drink(Small) |> { Drink{} -> 1, ... -> 2 }
 EOF
-  refuse 'this arm takes a value that another arm takes too' wrong.fri:5:5 <<'EOF'
+  refuse 'this arm takes a value that another arm takes too' wrong.semla:5:5 <<'EOF'
 Size: { Small, Medium, Large }
 Order: { Drink(Size), Receipt }
 price = {
@@ -366,7 +366,7 @@ price = {
 }
 export main = () -> price(Drink(Large))
 EOF
-  refuse 'no arm takes `Drink` with `Large` in it' wrong.fri:5:74 <<'EOF'
+  refuse 'no arm takes `Drink` with `Large` in it' wrong.semla:5:74 <<'EOF'
 Size: { Small, Medium, Large }
 Order: { Drink(Size), Receipt }
 Box: (.order -> Order)
@@ -377,7 +377,7 @@ export main = () -> Box(.order = Drink(Medium)).order |> remove_small |> {
     Receipt -> "receipt"
 }
 EOF
-  refuse 'no arm takes `Drink` with `Small` in it' wrong.fri:5:75 <<'EOF'
+  refuse 'no arm takes `Drink` with `Small` in it' wrong.semla:5:75 <<'EOF'
 Size: { Small, Medium, Large }
 Order: { Drink(Size), Receipt }
 Box: (.order -> Order)
@@ -389,13 +389,13 @@ export main = () -> Box(.order = Drink(Medium)).order |> restore_small |> {
     Receipt -> "receipt"
 }
 EOF
-  refuse 'no arm takes `Small`' wrong.fri:4:64 <<'EOF'
+  refuse 'no arm takes `Small`' wrong.semla:4:64 <<'EOF'
 Size: { Small(Int), Medium }
 Box: (.size -> Size)
 remove_zero = { Small(0) -> ?, ...other -> other }
 export main = () -> Box(.size = Medium).size |> remove_zero |> { ? -> "removed", Medium -> "medium" }
 EOF
-  refuse 'no arm takes `Small`' wrong.fri:8:66 <<'EOF'
+  refuse 'no arm takes `Small`' wrong.semla:8:66 <<'EOF'
 Size: { Small, Medium, Large }
 Box: (.size -> Size)
 restore_small = size -> size |> {
@@ -442,7 +442,7 @@ number 2
 green_tea
 EOF
 
-  cat >labelled_inputs.fri <<'EOF'
+  cat >labelled_inputs.semla <<'EOF'
 from terminal import Print!
 sum = (.first = a, .second = b) -> a + b
 make = n -> x -> n + x
@@ -465,12 +465,12 @@ EOF
 11
 12
 EOF
-  refuse '`sum` has no arm for `(.first -> 5)`' wrong.fri:2:21 <<'EOF'
+  refuse '`sum` has no arm for `(.first -> 5)`' wrong.semla:2:21 <<'EOF'
 sum = (.first = a, .second = b) -> a + b
 export main = () -> sum(.first = 5)
 EOF
   # A call and a pipe give the same answer with a fallback and another pipe after them.
-  cat >fallbacks.fri <<'EOF'
+  cat >fallbacks.semla <<'EOF'
 from terminal import Print!
 double = n -> n * 2
 risky = n -> if n == 0 then "zero"? else n
@@ -507,7 +507,7 @@ missing
 missing
 404
 EOF
-  refuse '`names` has no `Created`' wrong.fri:5:42 <<'EOF'
+  refuse '`names` has no `Created`' wrong.semla:5:42 <<'EOF'
 Code: { Ok, Created, Missing }
 Response: (.code -> Code)
 names = (Ok = "ok")
@@ -518,14 +518,14 @@ label = response -> response |> {
 export main = () -> Response(.code = Ok) |> label
 EOF
   # The number of rows alone cannot establish coverage of Code.
-  refuse 'but this can be any `Code`' wrong.fri:5:21 <<'EOF'
+  refuse 'but this can be any `Code`' wrong.semla:5:21 <<'EOF'
 Code: { Ok, Created, Missing }
 Other: { Start, Stop, Pause }
 Response: (.code -> Code)
 names = (Ok = "ok", Missing = "missing", Start = "start")
 export main = () -> Response(.code = Created).code |> names
 EOF
-  refuse 'but this can be any `{ Ok, Created(Int) }`' wrong.fri:5:42 <<'EOF'
+  refuse 'but this can be any `{ Ok, Created(Int) }`' wrong.semla:5:42 <<'EOF'
 Code: { Ok, Created(Int), Missing }
 Response: (.code -> Code)
 names = (Ok = "ok")
@@ -536,26 +536,26 @@ label = response -> response |> {
 export main = () -> Response(.code = Ok) |> label
 EOF
 
-  refuse "a pipe can't select a receiver method" wrong.fri:1:30 <<'EOF'
+  refuse "a pipe can't select a receiver method" wrong.semla:1:30 <<'EOF'
 export main = () -> "tea" |> .split(" ")
 EOF
-  refuse 'the input to a pipe goes on its left' wrong.fri:2:30 <<'EOF'
+  refuse 'the input to a pipe goes on its left' wrong.semla:2:30 <<'EOF'
 keep = x -> x
 export main = () -> 1 |> keep()
 EOF
-  refuse 'a `]` is missing before it' wrong.fri:3:1 <<'EOF'
+  refuse 'a `]` is missing before it' wrong.semla:3:1 <<'EOF'
 export main = () -> [
     ()
 }
 EOF
-  refuse 'there is nothing called `x`' wrong.fri:4:5 <<'EOF'
+  refuse 'there is nothing called `x`' wrong.semla:4:5 <<'EOF'
 export main = () -> [
     n = 1 |> { x -> x }
     n |> { _ -> () }
     x
 ]
 EOF
-  refuse 'no arm takes `Count`' wrong.fri:5:33 <<'EOF'
+  refuse 'no arm takes `Count`' wrong.semla:5:33 <<'EOF'
 Price: (.amount -> Int)
 Note: (.text -> String)
 Count: (.twice -> Int)
@@ -572,11 +572,11 @@ if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
 for tool in check graph lint identity codebase; do
-  run "$out/rostfri.wasm" "$root/compiler/$tool" &
+  run "$out/semla.wasm" "$root/compiler/$tool" &
 done
 wait
 for tool in check graph lint identity codebase; do test -s "$tool.wasm"; done
-cat >calls.fri <<'EOF'
+cat >calls.semla <<'EOF'
 from terminal import Print!
 keep = x -> x
 down = n -> if n > 0 then n - 1 |> down else n
@@ -599,7 +599,7 @@ grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq
 grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
 run graph.wasm "$root/test/selfhost/choice_payloads" >payloads.dot
 grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Medium, Large }, Special{ Tea, Coffee }, Receipt } ?' payloads.dot
-cat >arm_calls.fri <<'EOF'
+cat >arm_calls.semla <<'EOF'
 Ticket!: () -> Int
 work = () -> () |> Ticket!
 add = (.fee = fee, .n = n) -> fee + n
@@ -622,7 +622,7 @@ grep -Fxq "  $main -> $work_node;" arm_calls.dot
 grep -Fxq "  $main -> $applied;" arm_calls.dot
 grep -Fxq "  $applied -> $add_node;" arm_calls.dot
 if grep -Fxq "  $main -> $add_node;" arm_calls.dot; then exit 1; fi
-cat >stopped.fri <<'EOF'
+cat >stopped.semla <<'EOF'
 stop = n -> "stopped"?
 unreachable = n -> n + 1
 export main = () -> 1 |> stop |> unreachable |> { why? -> why }
@@ -632,7 +632,7 @@ grep -Fq 'stopped.main: () -> String' stopped.dot
 grep -Fq 'stopped.stop: 1 -> {} ? String' stopped.dot
 if grep -q 'unreachable' stopped.dot; then exit 1; fi
 for compiler in check.wasm graph.wasm lint.wasm; do
-  refuse 'each side of `+` has to be `Number`' wrong.fri:1:21 <<'EOF'
+  refuse 'each side of `+` has to be `Number`' wrong.semla:1:21 <<'EOF'
 export main = () -> "tea" + 1
 EOF
 done
@@ -640,7 +640,7 @@ done
 echo "The checker and the graph agree on the example"
 
 # A single expression can have several findings, once each across all the calls.
-cat >marks.fri <<'EOF_MARKS'
+cat >marks.semla <<'EOF_MARKS'
 keep = x -> x
 twice = n -> keep!(n)?
 export main = () -> twice(1) or 0
@@ -651,19 +651,19 @@ test "$(grep -c '^error:' message)" = 3
 grep -Fq 'needs no `?`' message
 grep -Fq 'needs no `!`' message
 grep -Fq 'the `or` is never used' message
-test "$(grep -c 'marks.fri:2:14' message)" = 2
+test "$(grep -c 'marks.semla:2:14' message)" = 2
 compiler=lint.wasm
-refuse 'the other arms leave nothing for `...`' wrong.fri:1:36 <<'EOF'
+refuse 'the other arms leave nothing for `...`' wrong.semla:1:36 <<'EOF'
 export main = () -> 1 |> { 1 -> 0, ...x -> x }
 EOF
-refuse 'this arm is never used' wrong.fri:3:40 <<'EOF_HANDLER'
+refuse 'this arm is never used' wrong.semla:3:40 <<'EOF_HANDLER'
 Ask!: () -> Int
 get = () -> 3
 export main = () -> get() |> { n -> n, Ask! -> 2 }
 EOF_HANDLER
 
 # A test needs the fallback. A second application of use supplies an effectful function.
-cat >needed.fri <<'EOF_NEEDED'
+cat >needed.semla <<'EOF_NEEDED'
 from terminal import Print!
 try_one = f -> f(1) or 0
 always = n -> n
@@ -698,6 +698,6 @@ for tool in $tools; do lint "$root/compiler/$tool" & done
 wait
 for tool in $tools; do passed "$tool"; done
 "$root/host/identity.sh" "$work/identity.wasm"
-ROSTFRI_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
+SEMLA_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
 mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm "$out/"
 echo "Diagnostics, runtime, call graph, lint and definition identity passed"

@@ -127,5 +127,5 @@ CREATE TABLE query_type (
     FOREIGN KEY (graph, member) REFERENCES member(graph, slot)
 ) STRICT;
 
-PRAGMA application_id = 0x524F5354;
+PRAGMA application_id = 0x53454D4C;
 PRAGMA user_version = 4;

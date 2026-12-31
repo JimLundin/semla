@@ -5,36 +5,36 @@ const $ = (id) => document.getElementById(id);
 // --- the examples. A text of null comes from examples.json, and the first file is the one that runs.
 
 const examples = {
-  kiosk: { title: "Kiosk", about: "What is on the shelf, what it costs, and what was ordered.", files: { "kiosk.fri": null } },
-  words: { title: "Counting words", about: "`group` puts equal words together, and `change` counts them.", files: { "words.fri": null } },
-  channels: { title: "Values, failures and effects", about: "One computation with arms for a value, a failure with `?` and an effect with `!`.", files: { "channels.fri": null } },
+  kiosk: { title: "Kiosk", about: "What is on the shelf, what it costs, and what was ordered.", files: { "kiosk.semla": null } },
+  words: { title: "Counting words", about: "`group` puts equal words together, and `change` counts them.", files: { "words.semla": null } },
+  channels: { title: "Values, failures and effects", about: "One computation with arms for a value, a failure with `?` and an effect with `!`.", files: { "channels.semla": null } },
   cafe: {
     title: "Café",
     about: "Reads orders from the three text files. Change them, and run it again.",
-    files: { "cafe.fri": null, "priced.fri": null, "ann.txt": "2 tea\n1 large coffee", "bo.txt": "3 coffee", "cia.txt": "two tea" },
+    files: { "cafe.semla": null, "priced.semla": null, "ann.txt": "2 tea\n1 large coffee", "bo.txt": "3 coffee", "cia.txt": "two tea" },
   },
-  calc: { title: "Calculator", about: "Turns text into tokens, then works out the value.", files: { "calc.fri": null } },
+  calc: { title: "Calculator", about: "Turns text into tokens, then works out the value.", files: { "calc.semla": null } },
   adventure: {
     title: "Adventure",
     about: "Asks what you do, line by line. Try: look, go north, take key, go south, go east, unlock.",
-    files: { "adventure.fri": null },
+    files: { "adventure.semla": null },
   },
-  crosses: { title: "Noughts and crosses", about: "Finds the best move with a solver that works for any game.", files: { "crosses.fri": null, "solve.fri": null } },
-  mixed: { title: "Labels and open keys", about: "`Cafe` has a name, and next to it a count for each thing it sells.", files: { "mixed.fri": null } },
-  kingdom: { title: "Kingdom", about: "A turn of a game. Players have cities, and cities have stores and work.", files: { "kingdom.fri": null } },
+  crosses: { title: "Noughts and crosses", about: "Finds the best move with a solver that works for any game.", files: { "crosses.semla": null, "solve.semla": null } },
+  mixed: { title: "Labels and open keys", about: "`Cafe` has a name, and next to it a count for each thing it sells.", files: { "mixed.semla": null } },
+  kingdom: { title: "Kingdom", about: "A turn of a game. Players have cities, and cities have stores and work.", files: { "kingdom.semla": null } },
   own: {
     title: "Your own",
     about: "An empty start. It stays in this browser.",
-    files: { "main.fri": 'from terminal import Print!\n\nexport main = () -> [\n    Print!("Hello!")\n]\n' },
+    files: { "main.semla": 'from terminal import Print!\n\nexport main = () -> [\n    Print!("Hello!")\n]\n' },
   },
 };
 
-const isCode = (name) => name.endsWith(".fri");
+const isCode = (name) => name.endsWith(".semla");
 
 // --- what is kept: every program that was changed, in this browser and when the page gets a new version
 
-const place = "rostfri-playground";
-let state = { example: "kiosk", open: "kiosk.fri", files: {} };
+const place = "semla-playground";
+let state = { example: "kiosk", open: "kiosk.semla", files: {} };
 let texts = {};
 
 const fresh = (example) => Object.fromEntries(Object.entries(examples[example].files).map(([name, text]) => [name, text ?? texts[name]]));
@@ -62,7 +62,7 @@ function bring(given) {
   if (!(state.open in files())) state.open = mainFile();
 }
 
-// --- colored text. Rostfri sends it as for a terminal.
+// --- colored text. Semla sends it as for a terminal.
 
 const kinds = { 31: "text", 32: "comment-or-number", 33: "function", 35: "keyword", 36: "type", 2: "shown", "1;31": "wrong" };
 
@@ -98,7 +98,7 @@ function painted(sent) {
   return pre;
 }
 
-// --- the builds of Rostfri, each in a worker
+// --- the builds of Semla, each in a worker
 
 // A type for a stack that can be put aside, which only a browser with native effects knows.
 const hasNative = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 6, 2, 96, 0, 0, 93, 0]));
@@ -115,7 +115,7 @@ const given = () => Object.entries(files()).flat();
 
 function broken(text) {
   if (build === "native") use("cps");
-  else setStatus(`Rostfri can't run in this browser. It needs Chrome 119, Firefox 122 or Safari 18.2, or later. (${text})`, true);
+  else setStatus(`Semla can't run in this browser. It needs Chrome 119, Firefox 122 or Safari 18.2, or later. (${text})`, true);
 }
 
 function use(name) {
@@ -431,7 +431,7 @@ function showFiles() {
 function nameFile(button) {
   const input = document.createElement("input");
   input.id = "line-name";
-  input.placeholder = "name.fri";
+  input.placeholder = "name.semla";
   input.setAttribute("aria-label", "Name of the new file");
   input.autocapitalize = "off";
   let isDone = false;

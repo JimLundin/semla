@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-const directory = mkdtempSync(join(tmpdir(), "rostfri-checks."));
+const directory = mkdtempSync(join(tmpdir(), "semla-checks."));
 const tool = fileURLToPath(new URL("codebase", import.meta.url));
 const store = join(directory, "edits.db");
 
@@ -17,7 +17,7 @@ function run(args, status = 0) {
 }
 
 function edit(source) {
-  const path = join(directory, "example.fri");
+  const path = join(directory, "example.semla");
   writeFileSync(path, "from terminal import Print!\n" + source);
   run(["import", "demo", path]);
   rmSync(path);

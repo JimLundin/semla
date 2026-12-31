@@ -8,7 +8,7 @@ let choice = Struct [ I32; Any ]
 
 let record labels = Struct (List.map (fun _ -> Any) labels)
 
-(** What a node of a map has, in the order of [in_wasm/map.fri]. *)
+(** What a node of a map has, in the order of [in_wasm/map.semla]. *)
 let node = record [ "item"; "key"; "left"; "right"; "size" ]
 
 let item_of = [ As choice; Take (choice, 1); As node; Take (node, 0) ]

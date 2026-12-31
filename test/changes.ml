@@ -4,9 +4,9 @@
 
    This takes a while, and what it finds has to be read by a person, so it only runs when asked:
 
-     cd test && SEED=1 COUNT=2000 dune exec ./changes.exe programs/*.fri *)
+     cd test && SEED=1 COUNT=2000 dune exec ./changes.exe programs/*.semla *)
 
-open Rostfri
+open Semla
 
 let from_env name otherwise = Option.fold (Sys.getenv_opt name) ~none:otherwise ~some:int_of_string
 

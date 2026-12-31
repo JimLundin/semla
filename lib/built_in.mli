@@ -1,4 +1,4 @@
-(** The functions that can't be written in Rostfri itself. *)
+(** The functions that can't be written in Semla itself. *)
 
 (** A call that no program should make, and that the checker doesn't find. *)
 exception Wrong of { message : string; help : string option }

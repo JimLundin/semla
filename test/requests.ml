@@ -1,6 +1,6 @@
 (* What a server makes of what comes in, also when only a part of it is there. *)
 
-open Rostfri
+open Semla
 
 let show : Http.read -> string = function
   | Whole { verb; path; body } -> Printf.sprintf "%s %s %S" verb path body

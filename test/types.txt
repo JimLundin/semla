@@ -1,4 +1,4 @@
---- unknown.fri
+--- unknown.semla
 # What the checker finds out about a type when nobody says
 # what it is.
 import file
@@ -122,7 +122,7 @@ whole = n«: A» -> part!(n)«: Int ! Ask» |> {
 «whole: A -> Int»
 «  where A can stand in a text»
 
---- patterns.fri
+--- patterns.semla
 from terminal import Print!
 
 # Patterns after `or` and `else`, in steps, in keys and inside each other.
@@ -325,7 +325,7 @@ export main = () -> [
 ]
 «main: () -> () ! Print»
 
---- order.fri
+--- order.semla
 # An order from a shop, and changes deep inside it.
 from terminal import Print!
 
@@ -548,7 +548,7 @@ export main = () -> [
 ]
 «main: () -> () ! Print»
 
---- reasons.fri
+--- reasons.semla
 from terminal import Print!
 
 # Every way to take a reason, or to leave it alone.
@@ -684,7 +684,7 @@ export main = () -> [
 ]
 «main: () -> () ! Print»
 
---- loops.fri
+--- loops.semla
 from terminal import Print!
 
 Order: (.items -> Int -> Item ?)
@@ -841,7 +841,7 @@ export main = () -> [
 ]
 «main: () -> () ! Print»
 
---- funcs.fri
+--- funcs.semla
 from terminal import Print!
 
 Problem: (
@@ -921,7 +921,7 @@ export main = () -> [
 ]
 «main: () -> () ! Print»
 
---- kiosk.fri
+--- kiosk.semla
 from terminal import Print!
 
 # A small kiosk: what is on the shelf, what it costs, and what was ordered.

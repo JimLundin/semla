@@ -9,7 +9,7 @@ export calculate_price = order ->
     order.price * order.quantity - order.discount
 ```
 
-Today, `rostfri types` infers that the input must have three numeric fields and that the result is a `Number`. A Rostfri caller can already pass `(.price = 100, .quantity = 3, .discount = 50)` and get `250`. Could a JavaScript caller do the same?
+Today, `semla types` infers that the input must have three numeric fields and that the result is a `Number`. A Semla caller can already pass `(.price = 100, .quantity = 3, .discount = 50)` and get `250`. Could a JavaScript caller do the same?
 
 ```js
 // Possible host API for a version checked with Int fields
@@ -17,9 +17,9 @@ const total = pricing.calculate_price({ price: 100n, quantity: 3n, discount: 50n
 // 250n
 ```
 
-The example uses JavaScript `BigInt` to preserve all 64 bits of a Wasm `Int`. With a Rostfri caller, the interpreter and compiled Wasm both return `9007199254740993` for that price, quantity `1` and discount `0`. A JavaScript `Number` would round that price.
+The example uses JavaScript `BigInt` to preserve all 64 bits of a Wasm `Int`. With a Semla caller, the interpreter and compiled Wasm both return `9007199254740993` for that price, quantity `1` and discount `0`. A JavaScript `Number` would round that price.
 
-Rostfri's inferred `Number` also allows fractions. The current Wasm backend only supports whole numbers. How should a host discover which part of an inferred interface it can actually use?
+Semla's inferred `Number` also allows fractions. The current Wasm backend only supports whole numbers. How should a host discover which part of an inferred interface it can actually use?
 
 ## Who supplies the input types?
 
@@ -32,21 +32,21 @@ These approaches could work together. A host could inspect the inferred interfac
 
 ## Where the call would enter the compiler
 
-Today [the host](../host/run.mjs) starts Wasm without arguments. The [entry wrapper](emit.fri) supplies the empty product to Rostfri's `main`. The [entry-point check](checked.fri) requires the pattern `()`, and [whole.fri](whole.fri) starts the check with that input type.
+Today [the host](../host/run.mjs) starts Wasm without arguments. The [entry wrapper](emit.semla) supplies the empty product to Semla's `main`. The [entry-point check](checked.semla) requires the pattern `()`, and [whole.semla](whole.semla) starts the check with that input type.
 
 For an embedded call, try making the selected export and its input type a root of the [checked call graph](graph.md). Reuse the ordinary call rules and keep type checking mandatory before emission. One definition can have several checked nodes. Whether those nodes need separate Wasm bodies or only separate wrappers is worth measuring.
 
-[The linker](link.fri) and [Wasm writer](write.fri) would need to expose the selected functions. A wrapper could convert host data to Rostfri values and return the result without exposing the compiler's internal layouts. Selecting a function for the host should require an explicit export.
+[The linker](link.semla) and [Wasm writer](write.semla) would need to expose the selected functions. A wrapper could convert host data to Semla values and return the result without exposing the compiler's internal layouts. Selecting a function for the host should require an explicit export.
 
 ## Questions at the boundary
 
 - **Values.** How should products, choices, maps with non-string keys and bytes cross the boundary? Can functions or mutable places cross safely, and who owns them between calls?
-- **Failures.** Should the host receive a tagged result or an exception? Preserve the difference between a Rostfri failure with a reason, a bad host argument and a Wasm trap. Standalone `main` currently has to handle every failure itself.
+- **Failures.** Should the host receive a tagged result or an exception? Preserve the difference between a Semla failure with a reason, a bad host argument and a Wasm trap. Standalone `main` currently has to handle every failure itself.
 - **Effects.** Which effects may the host answer? Can the compiler list the required handlers so a missing handler is caught before execution?
 
 ## First experiment
 
-1. Compile the pricing example for a host-supplied product of three `Int` fields. Compare the result with the same call from Rostfri, including an input above JavaScript's safe integer range whose result still fits in 64 bits.
+1. Compile the pricing example for a host-supplied product of three `Int` fields. Compare the result with the same call from Semla, including an input above JavaScript's safe integer range whose result still fits in 64 bits.
 2. Try a missing field, a string price and an out-of-range integer. Check that an incompatible declared type stops compilation and a bad runtime value is rejected before the function runs. Record whether the diagnostic identifies the field.
 3. Add a second input type with an extra field. Inspect the graph and compare the generated wrappers and module size. Repeat with a function that can fail and one that asks for a host effect.
 4. Run the existing standalone tests and bootstrap behavior checks. Use the results to decide whether a host needs inferred interfaces, concrete types or both.

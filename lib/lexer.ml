@@ -192,7 +192,7 @@ let read_part ~file text start stop =
     | Some (mark, kind) -> push kind at (at + String.length mark)
     | None ->
         let help = match text.[at] with ';' -> Some "start a new line instead" | _ -> None in
-        Diagnostic.error ?help (place at (at + 1)) (Printf.sprintf "`%c` means nothing in Rostfri" text.[at])
+        Diagnostic.error ?help (place at (at + 1)) (Printf.sprintf "`%c` means nothing in Semla" text.[at])
   in
   let paused at size name ~help = Diagnostic.error (place at (at + size)) (name ^ " on pause") ~help in
   let rec go at =

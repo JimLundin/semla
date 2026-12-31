@@ -1,6 +1,6 @@
-(** Rostfri inside a web page. [worker.js] calls the functions at the end, and the page never waits for them. *)
+(** Semla inside a web page. [worker.js] calls the functions at the end, and the page never waits for them. *)
 
-open! Rostfri
+open! Semla
 open Js_of_ocaml
 
 (* What a function here tells the page: [on "print" text] and so on. *)
