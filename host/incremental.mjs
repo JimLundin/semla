@@ -11,7 +11,7 @@ function analyze({ members, occurrences }, version, targetKey, identity) {
   // Their dispatch and user effect handlers need their own dependencies
   // before this direct-call cache can replay them.
   if (occurrences.some(node => node.kind === "method" || node.kind === "method_this" ||
-      node.kind === "handler" || node.kind === "request" ||
+      node.kind === "handler" || node.kind === "request" || node.kind === "scoped" ||
       (node.kind === "external" && node.value.startsWith("memory.")))) {
     return { types, contexts, direct };
   }

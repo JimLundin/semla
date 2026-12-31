@@ -8,6 +8,7 @@ from source import No, None, Some, Span, Yes
 import syntax
 
 Reader: (
+    .scope   -> Int = -1
     .file    -> Int
     .next    -> Place(Int)
     .imports -> Place(Modules)
@@ -28,6 +29,7 @@ header = reader -> [
     Header(
         .span = Span(
             .file  = reader.file
+            .scope = reader.scope
             .start = at
             .stop  = at
         )
@@ -170,7 +172,7 @@ read_module = (
     )
     members = indices(count).change!((.key = at, ...) -> [
         wrapper = header!(reader)?
-        one = if module == "graph"
+        entry = if module == "graph"
             then wrapper
             else [
                 if wrapper.value != (abi(at) or "")
@@ -178,86 +180,159 @@ read_module = (
                     then "invalid library entry"?
                 header!(reader)?
             ]
-        syntax.Item(
-            .span = one.span
-
-            .exported = if module == "graph"
-                then (if at == 0 then Yes else No)
-                else (
-                    if wrapper.tag == "export"
-                        then Yes
-                        else No
+        # A scoped definition has one reference to its nominal witness.
+        scoped = if entry.tag == "scoped"
+            then [
+                target = header!(reader)?
+                if entry.count != 2 or target.tag != "ref"
+                    then "invalid private scope"?
+                Reader(
+                    .scope = target.value.to_int?
+                    ...reader
                 )
+            ]
+            else reader
+        read_member!(
+            .reader = scoped, .at = at, .wrapper = wrapper
 
-            .is = one.tag |> {
-                "effect" -> syntax.New_effect(
-                    .name = name(
-                        .span = one.span
-                        .word = abi(at) or effect_name(at)
-                    )
-
-                    .inputs = parameters(one)?
-
-                    .signature = signature!(
-                        .reader = reader
-                        .one    = header!(reader)?
-                    )?
-                )
-
-                "domain" -> syntax.New_type(
-                    .name = name(
-                        .span = one.span
-                        .word = abi(at) or type_name(at)
-                    )
-
-                    .inputs = parameters(one)?
-
-                    .holds = domain!(
-                        .reader   = reader
-                        .declared = Yes
-                    )?
-
-                    .fills = indices(one.count
-                        - 1).change!(_ -> [
-                            fill = header!(reader)?
-                            if fill.tag != "method"
-                                and fill.tag != "method_this"
-                                then "invalid computed label"?
-                            syntax.Fill(
-                                .name = name(
-                                    .span = fill.span
-                                    .word = fill.value
-                                )
-
-                                .is_private = No
-
-                                .has_this = if fill.tag == "method_this"
-                                    then Yes
-                                    else No
-
-                                .value = expr!(
-                                    .reader = reader
-                                    .depth  = 0
-                                )?
-                            )
-                        ])?
-                )
-
-                ... -> syntax.Value(
-                    .name = name(
-                        .span = one.span
-                        .word = abi(at) or top(at)
-                    )
-
-                    .value = expression!(
-                        .reader = reader
-                        .depth  = 0
-                        .one    = one
-                    )?
-                )
-            }
-        )
+            .one = if entry.tag == "scoped"
+                then header!(scoped)?
+                else entry
+        )?
     ])?
+    access = members.fold(
+        .start = ()
+
+        .step = (
+            .so_far = all
+            .value  = item
+            ...
+        ) -> if item.span.scope < 0
+            then all
+            else item.is |> {
+                {
+                    syntax.New_type(of)
+                    syntax.New_effect(of)
+                    syntax.Value(of)
+                } ->
+                    all.put(
+                        .key   = of.name.name
+                        .value = type_name(item.span.scope)
+                    )
+
+                ... -> all
+            }
+    )
+    finish_module!(
+        .known   = known
+        .reader  = reader
+        .members = members
+        .access  = access
+    )?
+]
+
+read_member = (
+    .reader  = reader
+    .at      = at
+    .wrapper = wrapper
+    .one     = one
+) -> [
+    module = reader.module
+    abi = reader.abi
+    syntax.Item(
+        .span = one.span
+
+        .exported = if module == "graph"
+            then (if at == 0 then Yes else No)
+            else (
+                if wrapper.tag == "export"
+                    then Yes
+                    else No
+            )
+
+        .is = one.tag |> {
+            "effect" -> syntax.New_effect(
+                .name = name(
+                    .span = one.span
+                    .word = abi(at) or effect_name(at)
+                )
+
+                .inputs = parameters(one)?
+
+                .signature = signature!(
+                    .reader = reader
+                    .one    = header!(reader)?
+                )?
+            )
+
+            "domain" -> syntax.New_type(
+                .name = name(
+                    .span = one.span
+                    .word = abi(at) or type_name(at)
+                )
+
+                .inputs = parameters(one)?
+
+                .holds = domain!(
+                    .reader   = reader
+                    .declared = Yes
+                )?
+
+                .fills = indices(one.count
+                    - 1).change!(_ -> [
+                        fill = header!(reader)?
+                        if fill.tag != "method"
+                            and fill.tag != "method_this"
+                            and fill.tag != "private_method"
+                            and fill.tag != "private_method_this"
+                            then "invalid computed label"?
+                        syntax.Fill(
+                            .name = name(
+                                .span = fill.span
+                                .word = fill.value
+                            )
+
+                            .is_private = if fill.tag == "private_method"
+                                or fill.tag == "private_method_this"
+                                then Yes
+                                else No
+
+                            .has_this = if fill.tag == "method_this"
+                                or fill.tag == "private_method_this"
+                                then Yes
+                                else No
+
+                            .value = expr!(
+                                .reader = reader
+                                .depth  = 0
+                            )?
+                        )
+                    ])?
+            )
+
+            ... -> syntax.Value(
+                .name = name(
+                    .span = one.span
+                    .word = abi(at) or top(at)
+                )
+
+                .value = expression!(
+                    .reader = reader
+                    .depth  = 0
+                    .one    = one
+                )?
+            )
+        }
+    )
+]
+
+finish_module = (
+    .known   = known
+    .reader  = reader
+    .members = members
+    .access  = access
+) -> [
+    module = reader.module
     items = Load!(reader.imports).fold(
         .start = members
 
@@ -272,6 +347,7 @@ read_module = (
             .name   = module
             .number = reader.file
             .stored = Yes
+            .access = access
 
             .names =
                 members.fold(
@@ -334,10 +410,17 @@ constructor = (.reader = reader, .one = one) -> [
 
 field = reader -> [
     row = header!(reader)?
-    if row.tag != "field" or row.count < 1 or row.count > 2
+    if (row.tag != "field" and row.tag != "private_field")
+        or row.count < 1
+        or row.count > 2
         then "expected a domain row"?
     (
         .name = name(.span = row.span, .word = row.value)
+
+        .is_private = if row.tag == "private_field"
+            then Yes
+            else No
+
         .type = domain!(.reader = reader, .declared = No)?
 
         .default = if row.count == 2
@@ -508,7 +591,7 @@ domain = (.reader = reader, .declared = declared) -> [
                     .name       = row.name
                     .type       = row.type
                     .default    = row.default
-                    .is_private = No
+                    .is_private = row.is_private
                 )
             ])?)
 

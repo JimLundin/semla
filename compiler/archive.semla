@@ -46,6 +46,12 @@ export library = all -> [
 ]
 
 member = body -> body |> {
+    definitions.Scoped(of) -> [
+        node!(.tag = "scoped", .value = "", .count = 2)
+        node!(.tag = "ref", .value = of.access, .count = 0)
+        member!(of.body)
+    ]
+
     definitions.Value(value) -> term!(value)
 
     definitions.Effect(of) -> [
@@ -66,9 +72,17 @@ member = body -> body |> {
         domain!(of.holds)
         of.fills.each!((.value = fill, ...) -> [
             node!(
-                .tag = if fill.has_this == Yes
-                    then "method_this"
-                    else "method"
+                .tag = if fill.is_private == Yes
+                    then (
+                        if fill.has_this == Yes
+                            then "private_method_this"
+                            else "private_method"
+                    )
+                    else (
+                        if fill.has_this == Yes
+                            then "method_this"
+                            else "method"
+                    )
 
                 .value = fill.name
                 .count = 1
@@ -215,7 +229,10 @@ fields = (.tag = tag, .rows = rows) -> [
     node!(.tag = tag, .value = "", .count = rows.len)
     rows.each!((.value = row, ...) -> [
         node!(
-            .tag   = "field"
+            .tag = if row.is_private == Yes
+                then "private_field"
+                else "field"
+
             .value = row.name
             .count = 1 + count(row.default)
         )

@@ -41,7 +41,9 @@ To select a definition in a [local program database](program.md#build-a-saved-gr
 
 New snapshots use `semla-graph-4` with a library manifest. Each module and the program body use the `semla-graph-3` node encoding. Older standalone format 3 snapshots still use installed library documents. Reimport the original definition to pin those dependencies. The graph keeps resolved operations, including generic declarations, defaults, computed labels, `This`, spreads, interpolations, nested patterns, effect requests and handlers. It does not preserve source layout, comments or local spellings.
 
-The importer rejects private labels because the current projection puts all user definitions in one namespace and could lose an access boundary. It also rejects alternatives that assign different binding positions to the same names. Both cases need more information in the stored graph. Keep the editor history for editing and for any definitions the importer refuses.
+A private field or method makes its scope part of the graph. Each affected module gets a fresh nominal empty sum as its scope marker. A `scoped` node links a member to that marker. The reader restores these links for the checker, so two modules can have identical private labels without granting access to each other. Their names and paths stay out of the graph. The marker carries no runtime value.
+
+The importer rejects alternatives that assign different binding positions to the same names.
 
 A new graph still stores all its member slots and reference targets. The store traverses the reachable references of each member to calculate or verify its definition ID. A long chain of dependencies can take quadratic time in the number of members.
 
@@ -358,6 +360,6 @@ The graph distinguishes the value selected by a label, the domain consumed by an
 
 Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Inputs, results and reads can also use unions of named types. For example, changing `{ Tea, Coffee }` to `{ Coffee, Tea }` reuses the checks of both `main` and `price` in the [edit test](../host/incremental-test.mjs). Adding `Juice` changes the domain and prompts a new coverage check. Failure unions still need a full check because the signature alone does not say how the separate reasons arose.
 
-Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. Graphs with computed labels, user effect requests, handlers or memory operations get a full check until the store can track all their implicit dependencies. Source builds and lint still run the full checker.
+Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. Graphs with private scopes, computed labels, user effect requests, handlers or memory operations get a full check until the store can track all their implicit dependencies. Source builds and lint still run the full checker.
 
 For `size_of = box -> box.size`, an unrelated declaration can leave the concrete answer reusable. Adding a field to `Box` changes the concrete input and requires a new check. The [structural contract](#inspect-a-structural-contract) describes both inputs with the same requirement and result relationship.

@@ -2,7 +2,8 @@
 # can mention several targets with identical bodies, and a target
 # can refer back to the union. Rank the entire rooted graph before
 # ordering its alternatives. Keep one slot for each distinct target.
-from definitions import indexed, Graph, Type, Value, Product,
+from definitions import Scoped, indexed, Graph, Type, Value,
+    Product,
     Sum, Union,
     Named, Row, Rows
 from definitions import Arm, Is, Fields, Open_fields, Field_pattern,
@@ -483,6 +484,11 @@ ordered = (.all = all, .shape = shape) -> if all.len < 2
 # Rewrite references at every depth. Sort only union operands,
 # alternatives and arms. Leave expression evaluation in order.
 rewrite = body -> body |> {
+    Scoped(of) -> Scoped(
+        .access = Slot!(of.access)
+        .body   = rewrite!(of.body)
+    )
+
     Declared(of) -> Declared(
         .holds = domain!(of.holds)
 

@@ -43,10 +43,12 @@ export Declared_effect: (
 )
 
 export File: (
-    .name    -> String
-    .number  -> Int
-    .text    -> String
-    .stored  -> Answer = No
+    .name   -> String
+    .number -> Int
+    .text   -> String
+    .stored -> Answer = No
+    # A member with access to private labels refers to its scope witness.
+    .access  -> String -> String ? = ()
     .names   -> String -> Meaning ?
     .values  -> String -> Expr ?
     .types   -> String -> Declared ?

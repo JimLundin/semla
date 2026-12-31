@@ -740,6 +740,53 @@ codebase build receipt receipt.wasm
 test "$(run receipt.wasm)" = "wrote ok"
 test "$(cat proof.bin)" = ok
 
+# Local code can see both stored and computed private labels. A definition
+# from another scope cannot acquire that access through a stored graph.
+cat >items.semla <<'SOURCE'
+export Item: (
+    private .secret -> Int
+    private .hidden = .secret + 1
+    .open = .hidden
+)
+export item = Item(.secret = 40)
+export read = value -> value.hidden
+SOURCE
+cat >shop.semla <<'SOURCE'
+import items
+from terminal import Print!
+export main = () -> [
+    Print!(items.read(items.item))
+    Print!(items.item.open)
+]
+SOURCE
+codebase import local_access shop.semla >original_scope
+mv items.semla renamed.semla
+sed -i 's/items/renamed/g' shop.semla
+codebase import moved_access shop.semla >renamed_scope
+test "$(cut -d' ' -f3 original_scope)" = "$(cut -d' ' -f3 renamed_scope)"
+cat >forbidden.semla <<'SOURCE'
+import renamed
+from terminal import Print!
+Other: (private .secret -> Int, .open = .secret)
+export main = () -> [
+    Print!(Other(.secret = 9).open)
+    Print!(renamed.item.secret)
+    Print!(renamed.item.hidden)
+]
+SOURCE
+codebase import forbidden forbidden.semla
+rm renamed.semla shop.semla forbidden.semla
+codebase show local_access >local_scope
+grep -Fq 'private .secret' local_scope
+grep -Fq 'private .hidden' local_scope
+codebase build local_access local.wasm
+test "$(run local.wasm)" = "$(printf '41\n41')"
+if codebase build forbidden rejected.wasm >message 2>&1; then exit 1; fi
+test ! -e rejected.wasm
+grep -Fq '`secret` is private' message
+grep -Fq '`hidden` is private' message
+grep -Fq -- '--> graph node' message
+
 # An edited row cannot silently change a program under its original ID.
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";

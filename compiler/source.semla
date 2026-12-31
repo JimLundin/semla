@@ -3,7 +3,13 @@
 
 # From the first sign of something to the one after it, counted
 # in bytes, in the file with this number.
-export Span: (.file -> Int, .start -> Int, .stop -> Int)
+# A restored graph can hold several private scopes in one file.
+export Span: (
+    .file  -> Int
+    .start -> Int
+    .stop  -> Int
+    .scope -> Int = -1
+)
 
 # The language has no yes and no of its own that can be kept.
 export Answer: { Yes, No }

@@ -1,11 +1,23 @@
 #!/bin/sh
 set -eu
-if [ "$#" -ne 1 ]; then
-  echo "usage: $0 COMPILER.wasm" >&2
+if { [ "$#" -ne 1 ] || [ "$1" = --graph ]; } && { [ "$#" -ne 2 ] || [ "$1" != --graph ]; }; then
+  echo "usage: $0 COMPILER.wasm | --graph CODEBASE.wasm" >&2
   exit 2
 fi
 export LC_ALL=C
-compiler=$(realpath -e "$1")
+if [ "$1" = --graph ]; then
+  SEMLA_CODEBASE=$(realpath -e "$2")
+  export SEMLA_CODEBASE
+  compile() {
+    "$root/host/codebase" programs.db import "$1" "$1.semla" &&
+      "$root/host/codebase" programs.db build "$1" "$1.wasm"
+  }
+else
+  compiler=$(realpath -e "$1")
+  compile() {
+    printf '%s\n' "$1" | run "$compiler"
+  }
+fi
 cd "$(dirname "$0")/.."
 root=$PWD
 run() {
@@ -30,7 +42,7 @@ wrong=0
 for file in *.semla; do
   grep -q "^export main" "$file" || continue
   name=${file%.semla}
-  if printf '%s\n' "$name" | run "$compiler" >"$name.made" 2>&1 &&
+  if compile "$name" >"$name.made" 2>&1 &&
     test -s "$name.wasm" &&
     run "$name.wasm" </dev/null >"$name.got" 2>&1; then
     if [ "$right" -gt 0 ]; then printf '\n'; fi

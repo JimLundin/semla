@@ -8,6 +8,7 @@ import syntax
 
 export Graph: (Int -> Definition ?)
 export Definition: {
+    Scoped(.access -> Int, .body -> Definition)
     Value(Term)
     Type(Domain)
     Declared(
@@ -19,9 +20,10 @@ export Definition: {
 }
 
 export Fill: (
-    .name     -> String
-    .value    -> Term
-    .has_this -> Answer
+    .is_private -> Answer
+    .name       -> String
+    .value      -> Term
+    .has_this   -> Answer
 )
 export Signature: (
     .takes   -> Domain
@@ -59,9 +61,10 @@ export Domain: {
 
 export Rows: (Int -> Row ?)
 export Row: (
-    .name    -> String
-    .domain  -> Domain
-    .default -> Maybe(Term) = None
+    .is_private -> Answer = No
+    .name       -> String
+    .domain     -> Domain
+    .default    -> Maybe(Term) = None
 )
 
 export Constructor: (
@@ -188,8 +191,9 @@ Location: (.file -> String, .name -> String)
 Locations: (Int -> Location ?)
 
 Index: (
-    .numbers -> String -> Int ?
-    .order   -> Int -> Location ?
+    .private_files -> String -> () ? = ()
+    .numbers       -> String -> Int ?
+    .order         -> Int -> Location ?
 )
 
 export key = where -> "{where.file} {where.name}"
@@ -264,7 +268,71 @@ resolved = (.all = all, .order = order) -> [
         .index = index
         .found = Graph(())
     )?
-    (.members = members, .numbers = Load!(index).numbers)
+    ready = Load!(index)
+    (
+        .members =
+            with_scopes(.members = members, .index = ready)
+
+        .numbers = ready.numbers
+    )
+]
+
+# Only a reachable private declaration makes its boundary observable.
+# One fresh nominal empty sum witnesses each such scope. Only references
+# to the same member grant access, even if the bodies are shared.
+with_scopes = (
+    .members = members
+    .index   = index
+) -> if index.private_files.len == 0
+    then members
+    else [
+        scopes = index.private_files.fold(
+            .start = ()
+
+            .step = (.so_far = found, .key = file, ...) ->
+                found.put(
+                    .key   = file
+                    .value = members.len + found.len
+                )
+        )
+        wrapped = Graph(members.change(
+            (.key = at, .value = body) ->
+                index.order(at) |> {
+                    where -> scopes(where.file) |> {
+                        access -> Scoped(
+                            .access = access
+                            .body   = body
+                        )
+
+                        ? -> body
+                    }
+
+                    ? -> body
+                }
+        ))
+        scopes.fold(
+            .start = wrapped
+
+            .step = (.so_far = before, .value = at, ...) ->
+                Graph(before.put(
+                    .key   = at
+                    .value = Type(Sum(Rows(())))
+                ))
+        )
+    ]
+
+private_scope = scope -> [
+    before = Load!(scope.index)
+    if scope.file.stored == No
+        and not scope.file.name.contains("library/")
+        then Save!(.place = scope.index, .value = Index(
+            .private_files = before.private_files.put(
+                .key   = scope.file.name
+                .value = ()
+            )
+
+            ...before
+        ))
 ]
 
 read = (.all = all, .index = index, .found = found) -> [
@@ -326,8 +394,11 @@ read = (.all = all, .index = index, .found = found) -> [
                                     declared.fills.change!(
                                         (.value = fill, ...) -> [
                                             if fill.is_private == Yes
-                                                then unsupported("a private label")?
+                                                then private_scope!(scope)
                                             Fill(
+                                                .is_private =
+                                                    fill.is_private
+
                                                 .name =
                                                     fill.name.name
 
@@ -348,13 +419,32 @@ read = (.all = all, .index = index, .found = found) -> [
                     ]
                 }
             }
+            # The reader restores the witness as an ordinary nominal type.
+            scoped = if file.stored == No
+                then body
+                else file.access(where.name) |> {
+                    ? -> body
+
+                    witness -> Scoped(
+                        .access = reference!(
+                            .index = index
+
+                            .of = Location(
+                                .file = file.name
+                                .name = witness
+                            )
+                        )
+
+                        .body = body
+                    )
+                }
             read!(
                 .all   = all
                 .index = index
 
                 .found = Graph(found.put(
                     .key   = at
-                    .value = body
+                    .value = scoped
                 ))
             )?
         ]
@@ -375,6 +465,8 @@ reference = (.index = index, .of = of) -> [
                         .key   = key(where)
                         .value = at
                     )
+
+                .private_files = before.private_files
 
                 .order = before.order.put(
                     .key   = at
@@ -614,9 +706,10 @@ fields = (.scope = scope, .labels = labels) -> [
 
 field = (.scope = scope, .label = label) -> [
     if label.is_private == Yes
-        then unsupported("a private label")?
+        then private_scope!(scope)
     Row(
-        .name = label.name.name
+        .is_private = label.is_private
+        .name       = label.name.name
 
         .domain =
             domain!(.scope = scope, .type = label.type)?

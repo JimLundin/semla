@@ -41,37 +41,48 @@ export resolve_in =
 
 export render = graph -> [
     nodes =
-        graph.change((.key = at, .value = body) -> body |> {
-            definitions.Value(value) ->
-                "@{at} = {show(value)}"
-
-            definitions.Effect(of) ->
-                "@{at}!{parameters(of.parameters)}: {signature(of.signature)}"
-
-            definitions.Declared(of) -> [
-                fills = of.fills.fold(
-                    .start = ""
-
-                    .step = (
-                        .so_far = before
-                        .value  = row
-                        ...
-                    ) -> [
-                        mark = if row.has_this == Yes
-                            then " This"
-                            else ""
-                        "{before} (.{row.name}{mark} {show(row.value)})"
-                    ]
-                )
-                "@{at}{parameters(of.parameters)}: {domain(of.holds)}{fills}"
-            ]
-
-            definitions.Type(type) ->
-                "@{at}: {domain(type)}"
-        })
+        graph.change((.key = at, .value = body) ->
+            render_member(.at = at, .body = body)
+        )
     lines = nodes.join("\n")
     "semla-terms-v3\n{lines}"
 ]
+
+visibility = row -> if row.is_private == Yes
+    then "private "
+    else ""
+
+render_member = (.at = at, .body = body) -> body |> {
+    definitions.Scoped(of) ->
+        "{render_member(.at = at, .body = of.body)} (scope @{of.access})"
+
+    definitions.Value(value) ->
+        "@{at} = {show(value)}"
+
+    definitions.Effect(of) ->
+        "@{at}!{parameters(of.parameters)}: {signature(of.signature)}"
+
+    definitions.Declared(of) -> [
+        fills = of.fills.fold(
+            .start = ""
+
+            .step = (
+                .so_far = before
+                .value  = row
+                ...
+            ) -> [
+                mark = if row.has_this == Yes
+                    then " This"
+                    else ""
+                "{before} ({visibility(row)}.{row.name}{mark} {show(row.value)})"
+            ]
+        )
+        "@{at}{parameters(of.parameters)}: {domain(of.holds)}{fills}"
+    ]
+
+    definitions.Type(type) ->
+        "@{at}: {domain(type)}"
+}
 
 parameters = count -> if count == 0 then "" else "[{count}]"
 
@@ -138,10 +149,10 @@ domain = type -> type |> {
         fields = rows.change((.value = row, ...) ->
             row.default |> {
                 None ->
-                    ".{row.name} -> {domain(row.domain)}"
+                    "{visibility(row)}.{row.name} -> {domain(row.domain)}"
 
                 Some(value) ->
-                    ".{row.name} -> {domain(row.domain)} = {show(value)}"
+                    "{visibility(row)}.{row.name} -> {domain(row.domain)} = {show(value)}"
             }
         )
         text = fields.join(", ")
