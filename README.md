@@ -50,6 +50,10 @@ semla tree FILES              show how a file is read
 semla wasm FILE               make a wasm file of a program, and say what is in it
 ```
 
+## A program in a database
+
+A `.semla` file is going to be a database with the whole program, and no longer a text file. `host/semla` works on such a program: it shows, changes, renames, checks and runs definitions. See [a program is a database](compiler/program.md).
+
 ## Testing a stored field
 
 A type says what can be stored. A pattern can ask for a smaller set of those values. Write `|>` and the arms after the expression they inspect.
