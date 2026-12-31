@@ -4,7 +4,7 @@ Rostfri has a [self-hosted compiler](#the-compiler-in-rostfri) that turns progra
 
 In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
 
-The self-hosted compiler and the OCaml tools read the same language. See [its syntax](compiler/arms.md#agreed-syntax-direction) and [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
+The self-hosted compiler and the OCaml tools read the same language, except that only the self-hosted compiler takes [alternatives inside a choice](compiler/core.md#nested-alternatives), as in `Drink{ Medium, Large }`. See [its syntax](compiler/arms.md#agreed-syntax-direction) and [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
 
 This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
 

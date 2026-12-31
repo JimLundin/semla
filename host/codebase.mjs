@@ -13,7 +13,7 @@ const format = "rostfri-graph-3";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
 const contractFormat = "rostfri-contracts-1";
-const unorderedDerived = new Set(["union", "effects", "requires", "contract_bindings"]);
+const unorderedDerived = new Set(["union", "effects", "requires", "contract_bindings", "product_shapes"]);
 
 function number(value) {
   const n = Number(value);
@@ -260,11 +260,20 @@ function targetKeys(members) {
 }
 
 function readContracts(input, members, format) {
+  let ownerKeys;
   if (format !== contractFormat) throw Error("missing contract stream, rebuild the codebase tool");
   const contracts = new Map(), count = number(input.next());
   for (let i = 0; i < count; ++i) {
     const member = number(input.next());
-    const contract = input.read((_, value) => value);
+    const contract = input.read((kind, value, arity) => {
+      if (kind !== "contract_owner") return value;
+      const slot = number(value);
+      if (!members[slot] || arity !== 0) throw Error("invalid contract owner");
+      ownerKeys ??= targetKeys(members.map((member, at) => ({
+        ...member, definition: member.definition ?? definitionId(members, at),
+      })));
+      return ownerKeys(slot, members[slot].position);
+    });
     if (!members[member] || contracts.has(member) || input.expressions.get(contract).kind !== "contract") {
       throw Error("invalid general contract");
     }
@@ -382,10 +391,13 @@ function generalContracts(db, graph, name) {
     throw Error("no stored contracts, run infer for this definition first");
   }
   const read = expressionReader(db);
+  const members = db.prepare("SELECT definition, position FROM member WHERE graph = ? ORDER BY slot").all(graph);
+  const key = targetKeys(members);
+  const names = new Map(members.map(({ position }, slot) => [key(slot, position), "@" + slot]));
   for (const { member, contract } of db.prepare(`
     SELECT member, contract FROM general_contract WHERE graph = ? ORDER BY member
   `).all(graph)) {
-    console.log(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract)}`);
+    console.log(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract, owner => names.get(owner) ?? "?")}`);
   }
 }
 

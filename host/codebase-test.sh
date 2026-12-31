@@ -544,7 +544,7 @@ codebase build applications applications-clean.wasm --clean
 for output in applications applications-warm applications-clean; do
   test "$(run "$output.wasm")" = 20
 done
-codebase infer size_of | grep -Fx 'size_of: (.size -> T) -> T'
+codebase infer size_of | grep -Fx 'size_of: (.size -> T, ...) -> T'
 "${NODE:-node}" --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";

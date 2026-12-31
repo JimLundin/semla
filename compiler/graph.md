@@ -126,11 +126,7 @@ ORDER BY c.root DESC, row.slot;
 
 For `main`, the `input` and `result` rows share the empty product. The empty sum in `failures` means no failure can escape. For `price`, the `input` row points to a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
 
-A narrowed choice domain is stored as a `subset` with a reference to its
-owner and the selected tags. The same domain can appear inside a checked
-product field. These domains belong to checked signatures and observations.
-Reuse currently checks them afresh under the same rules as other richer
-domains.
+A narrowed choice domain is stored as a `subset` with a reference to its owner and the selected tags. A tag can carry another subset. In [the order example](core.md#nested-alternatives), the `Drink` tag points to the subset of `Size` containing `Medium` and `Large`. The call view prints `Drink{ Medium, Large }`. Both owner references remain in the database. A checked product field can also carry a subset. Incremental builds recheck calls with these refinements.
 
 The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
@@ -145,12 +141,14 @@ host/codebase "$db" contracts size_of
 ```
 
 ```text
-size_of: (.size -> T) -> T
+size_of: (.size -> T, ...) -> T
 ```
 
-An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The input can have additional fields. The [current display](core.md#what-remains-in-a-row) omits that fact. The printed notation describes the generated contract and introduces no source syntax.
+An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The [open tail](core.md#what-remains-in-a-row) `...` allows additional fields. The printed notation describes the generated contract and introduces no source syntax.
 
-The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T)) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
+The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T, ...), ...) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
+
+A closed product pattern lists every row. A projection or a pattern ending in `...` leaves an anonymous tail. Returning the remainder of `(.x = x, ...rest)` instead gives `(.x -> T, ...R) -> (...R)`, where both occurrences of `R` refer to the same rows. A match that fails on named choices and returns its remainder derives a sum contract, such as `{ @1.Small, ...R } -> { ...R } ?`. The member reference identifies the nominal owner of the excluded choice.
 
 `general_contract` links a graph member to a shared `contract` expression. The expression contains required stored-label paths and the result. It contains no nominal owners, definition names, concrete domains or compiler work keys. The member supplies the resolved body, and `contract_dependency` links its summary to the summaries of direct callees used during inference. Equivalent direct and composed projections can share the same contract node. [Contract tables](../host/contracts.sql)
 

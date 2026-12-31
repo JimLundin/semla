@@ -252,21 +252,21 @@ pattern = head -> head |> {
     definitions.Unit ->
         node!(.tag = "unit", .value = "", .count = 0)
 
-    definitions.Fields(all) -> [
-        node!(
-            .tag   = "fields"
-            .value = ""
-            .count = all.len
-        )
-        all.each!((.value = field, ...) -> [
-            node!(
-                .tag   = "field"
-                .value = field.name
-                .count = 1
-            )
-            pattern!(field.input)
-        ])
-    ]
+    definitions.Fields(all) -> pattern_fields!(
+        .tag  = "fields"
+        .tail = ""
+        .all  = all
+    )
+
+    definitions.Open_fields(of) -> pattern_fields!(
+        .tag = "open_fields"
+
+        .tail = if of.binds == Yes
+            then "bound"
+            else "ignored"
+
+        .all = of.fields
+    )
 
     definitions.Is_amount(n) ->
         node!(.tag = "amount", .value = n, .count = 0)
@@ -280,3 +280,15 @@ pattern = head -> head |> {
         .write = pattern
     )
 }
+
+pattern_fields = (.tag = tag, .tail = tail, .all = all) -> [
+    node!(.tag = tag, .value = tail, .count = all.len)
+    all.each!((.value = field, ...) -> [
+        node!(
+            .tag   = "field"
+            .value = field.name
+            .count = 1
+        )
+        pattern!(field.input)
+    ])
+]

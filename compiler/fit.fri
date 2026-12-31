@@ -1387,7 +1387,7 @@ inside = (.here = here, .type = type, .step = step) ->
                 )
             ))
 
-        types.Some_of(of) -> types.some_of(
+        types.Some_of(of) -> types.with_payloads(
             .whose = of.whose
 
             .inputs =
@@ -1396,6 +1396,11 @@ inside = (.here = here, .type = type, .step = step) ->
                 ))
 
             .choices = of.choices
+
+            .payloads =
+                Types(of.payloads.change!((.value = one, ...) ->
+                    step!(one)
+                ))
         )
 
         types.Cell(held_type) ->
@@ -1493,6 +1498,7 @@ export keep = (.here = here, .type = type) -> type.is |> {
 
 export keep_maps = (.here = here, .type = type) ->
     type.is |> {
+        types.Some_of -> type
         types.Written -> keep!(.here = here, .type = type)
 
         types.Product(rows) -> types.of_rows(
@@ -2281,9 +2287,15 @@ export join = (.here = here, .some = some) -> [
     }
 ]
 
+export has_payloads = type -> type.is |> {
+    types.Some_of(of) -> of.payloads.len > 0?
+    ...               -> ?
+}
+
 join_others = (.here = here, .all = all) -> [
     flat = types.each_of(joined(all))
     if all_are(.all = flat, .test = is_literal)
+        or some_is(.all = flat, .test = has_payloads)
         then joined(all)
         else (
             if some_is(.all = flat, .test = is_some_of)
@@ -3251,8 +3263,14 @@ sites_in = (.here = here, .seen = seen, .type = type) ->
 
         types.Some_of(of) -> sites_all!(
             .here = here
-            .seen = seen
-            .all  = of.inputs
+
+            .seen = sites_all!(
+                .here = here
+                .seen = seen
+                .all  = of.inputs
+            )
+
+            .all = of.payloads
         )
 
         types.Several(all) ->

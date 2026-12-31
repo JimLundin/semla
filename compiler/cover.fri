@@ -478,8 +478,12 @@ general_kinds = (
                     .choices = of.choices
                 )
                     then so_far.put(
-                        .key   = so_far.len
-                        .value = one
+                        .key = so_far.len
+
+                        .value = refined_kind(
+                            .one      = one
+                            .payloads = of.payloads
+                        )
                     )
                     else so_far
             ))
@@ -521,6 +525,55 @@ general_kinds = (
             .writes_keys = writes_keys
         )
     }
+
+refined_kind = (.one = one, .payloads = payloads) ->
+    one.test |> {
+        Choice_number(number) -> payloads(number) |> {
+            held -> Kind(.holds = Types((0 = held)), ...one)
+            ?    -> one
+        }
+
+        ... -> one
+    }
+
+export choice_payload = (
+    .here  = here
+    .type  = type
+    .whose = whose
+    .name  = name
+) -> [
+    some_is(
+        .all  = types.each_of(type)
+        .test = fit.has_payloads
+    )?
+    choice = choice_named(
+        .here  = here
+        .whose = whose
+        .name  = name
+    )?
+    all =
+        kinds!(.here = here, .line = Line(()), .type = type)
+    matching = all.pick!((.value = one, ...) -> [
+        is_whole(
+            .part =
+                fit.base!(.here = here, .type = one.part)
+
+            .whose = whose
+        )?
+        one.test |> {
+            Choice_number(number) -> number == choice.key?
+            ...                   -> ?
+        }
+    ])
+    if matching.len == 0 then ?
+    fit.join!(
+        .here = here
+
+        .some = matching.change((.value = one, ...) ->
+            one.holds(0) or types.empty_sum
+        )
+    )
+]
 
 item_types = rows -> rows.fold(
     .start = ()
@@ -1926,15 +1979,37 @@ selected = (.here = here, .pattern = pattern, .one = one) ->
                             .number = number
                             .name   = item.name.name
                         )
-                        types.some_of(
-                            .whose  = of.whose
-                            .inputs = of.inputs
-
-                            .choices = types.with_choice(
-                                .all = types.Chosen(())
-                                .one = choice
-                            )
+                        single = types.with_choice(
+                            .all = types.Chosen(())
+                            .one = choice
                         )
+                        original = item.holds |> {
+                            Some(held) -> fit.held_with(
+                                .here  = here
+                                .whose = of.whose
+                                .all   = of.inputs
+                                .type  = held
+                            )
+
+                            None -> types.empty_product
+                        }
+                        held = one.holds(0) or original
+                        if held.key == original.key
+                            then types.some_of(
+                                .whose   = of.whose
+                                .inputs  = of.inputs
+                                .choices = single
+                            )
+                            else types.with_payloads(
+                                .whose   = of.whose
+                                .inputs  = of.inputs
+                                .choices = single
+
+                                .payloads = Types(().put(
+                                    .key   = number
+                                    .value = held
+                                ))
+                            )
                     ]
 
                     ? -> one.part
@@ -1975,25 +2050,33 @@ export left =
                     all_are(.all = line, .test = is_all)?
             )
                 then types.empty_sum
-                else fit.join!(
-                    .here = here
-
-                    .some = left_of!(
-                        .here  = here
-                        .lines = lines
-                        .type  = type
+                else (
+                    if some_is(
+                        .all  = lines
+                        .test = line -> line.len > 1?
                     )
+                        then type
+                        else fit.join!(
+                            .here = here
+
+                            .some = left_of!(
+                                .here  = here
+                                .lines = lines
+                                .type  = type
+                            )
+                        )
                 )
         }
 
 left_of = (.here = here, .lines = lines, .type = type) ->
     type.is |> {
         types.Some_of(of) -> types.each_of(choices_left!(
-            .here    = here
-            .lines   = lines
-            .whose   = of.whose
-            .inputs  = of.inputs
-            .choices = of.choices
+            .here     = here
+            .lines    = lines
+            .whose    = of.whose
+            .inputs   = of.inputs
+            .choices  = of.choices
+            .payloads = of.payloads
         ))
 
         { types.Only, types.Written } ->
@@ -2047,34 +2130,109 @@ is_left = (.here = here, .lines = lines, .type = type) -> [
 ]
 
 choices_left = (
-    .here    = here
-    .lines   = lines
-    .whose   = whose
-    .inputs  = inputs
-    .choices = choices
+    .here     = here
+    .lines    = lines
+    .whose    = whose
+    .inputs   = inputs
+    .choices  = choices
+    .payloads = payloads
 ) -> [
-    some = choices.pick!((.key = key, .value = one) ->
-        is_left!(
-            .here  = here
-            .lines = lines
-
-            .type = types.some_of(
-                .whose  = whose
-                .inputs = inputs
-
-                .choices = types.Chosen(()).put(
-                    .key   = key
-                    .value = one
-                )
-            )
-        )?
+    owner = types.named(.whose = whose, .inputs = inputs)
+    all = kinds_of!(
+        .here           = here
+        .plain_patterns = Patterns(())
+        .part           = owner
+        .several        = No
+        .writes_keys    = No
     )
-    if some.len == 0
+    kept = choices.fold!(
+        .start = (
+            .choices  = types.Chosen(())
+            .payloads = Types(())
+        )
+
+        .step = (
+            .so_far = so_far
+            .key    = key
+            .value  = choice
+        ) ->
+            all(choice.number) |> {
+                ? -> so_far
+
+                original -> [
+                    test = refined_kind(
+                        .one      = original
+                        .payloads = payloads
+                    )
+                    matching = Lines(lines.fold!(
+                        .start = ()
+
+                        .step = (
+                            .so_far = found
+                            .value  = line
+                            ...
+                        ) ->
+                            inside!(
+                                .here  = here
+                                .asked = first_of(line)
+                                .one   = test
+                            ) |> {
+                                takes -> found.put(
+                                    .key   = found.len
+                                    .value = takes
+                                )
+
+                                ? -> found
+                            }
+                    ))
+                    held = test.holds(0)
+                        or types.empty_product
+                    left = if here.deep >= 100
+                        then whole_left!(
+                            .here  = here
+                            .lines = matching
+                            .one   = held
+                        )
+                        else left!(
+                            .here = Here(
+                                .deep = here.deep + 1
+                                ...here
+                            )
+
+                            .lines = matching
+                            .type  = held
+                        )
+                    types.is_empty_sum(left) |> {
+                        -> so_far
+
+                        ? -> (
+                            .choices =
+                                types.Chosen(so_far.choices.put(
+                                    .key   = key
+                                    .value = choice
+                                ))
+
+                            .payloads = if left.key == (
+                                original.holds(0)
+                                    or types.empty_product
+                            ).key
+                                then so_far.payloads
+                                else Types(so_far.payloads.put(
+                                    .key   = choice.number
+                                    .value = left
+                                ))
+                        )
+                    }
+                ]
+            }
+    )
+    if kept.choices.len == 0
         then types.empty_sum
-        else types.some_of(
-            .whose   = whose
-            .inputs  = inputs
-            .choices = some
+        else types.with_payloads(
+            .whose    = whose
+            .inputs   = inputs
+            .choices  = kept.choices
+            .payloads = kept.payloads
         )
 ]
 
@@ -2132,14 +2290,16 @@ part_left = (.here = here, .lines = lines, .one = one) ->
                             ))
                     )
                     some = choices_left!(
-                        .here    = here
-                        .lines   = lines
-                        .whose   = of.whose
-                        .inputs  = of.inputs
-                        .choices = numbers
+                        .here     = here
+                        .lines    = lines
+                        .whose    = of.whose
+                        .inputs   = of.inputs
+                        .choices  = numbers
+                        .payloads = Types(())
                     )
                     some.is |> {
                         types.Some_of(found) -> if found.choices.len == all.len
+                            and found.payloads.len == 0
                             then one
                             else some
 

@@ -45,6 +45,14 @@ EOF
 Impossible: {}
 export main = () -> Impossible()
 EOF
+  refuse 'what `Drink` holds has to be `{}`, but this is `()`' wrong.fri:2:27 <<'EOF'
+Order: { Drink{}, Receipt }
+export main = () -> Drink(())
+EOF
+  refuse 'a choice that holds nothing has no brackets' wrong.fri:1:15 <<'EOF'
+Order: { Drink{ () }, Receipt }
+export main = () -> Receipt
+EOF
   refuse '`value` has to be `{}`, but this is `()`' wrong.fri:2:34 <<'EOF'
 Box: (.value -> {})
 export main = () -> Box(.value = ())
@@ -324,6 +332,63 @@ EOF
 medium
 removed
 EOF
+  run "$compiler" "$root/test/selfhost/nested_refinements"
+  test -s nested_refinements.wasm
+  run nested_refinements.wasm '' >result
+  diff -u - result <<'EOF'
+medium
+removed
+removed
+EOF
+  run "$compiler" "$root/test/selfhost/choice_payloads"
+  test -s choice_payloads.wasm
+  run choice_payloads.wasm '' >result
+  diff -u - result <<'EOF'
+1
+2
+2
+3
+4
+0
+EOF
+  refuse 'a union of patterns needs a member' wrong.fri:3:44 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+export main = () -> Drink(Small) |> { Drink{} -> 1, ... -> 2 }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:5:5 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+price = {
+    Drink{ Medium, Large } -> 27
+    Drink(Large) -> 25
+    ... -> 20
+}
+export main = () -> price(Drink(Large))
+EOF
+  refuse 'no arm takes `Drink` with `Large` in it' wrong.fri:5:74 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+Box: (.order -> Order)
+remove_small = { Drink(Small) -> ?, ...other -> other }
+export main = () -> Box(.order = Drink(Medium)).order |> remove_small |> {
+    ? -> "removed"
+    Drink(Medium) -> "medium"
+    Receipt -> "receipt"
+}
+EOF
+  refuse 'no arm takes `Drink` with `Small` in it' wrong.fri:5:75 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+Box: (.order -> Order)
+restore_small = { Drink(Small) -> ?, Drink(Medium) -> Drink(Small), ...other -> other }
+export main = () -> Box(.order = Drink(Medium)).order |> restore_small |> {
+    ? -> "removed"
+    Drink(Medium) -> "medium"
+    Drink(Large) -> "large"
+    Receipt -> "receipt"
+}
+EOF
   refuse 'no arm takes `Small`' wrong.fri:4:64 <<'EOF'
 Size: { Small(Int), Medium }
 Box: (.size -> Size)
@@ -532,6 +597,8 @@ if grep -q 'unused' calls.dot; then exit 1; fi
 run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
 grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Ok, Created } -> String'
 grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
+run graph.wasm "$root/test/selfhost/choice_payloads" >payloads.dot
+grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Medium, Large }, Special{ Tea, Coffee }, Receipt } ?' payloads.dot
 cat >arm_calls.fri <<'EOF'
 Ticket!: () -> Int
 work = () -> () |> Ticket!
@@ -586,7 +653,7 @@ grep -Fq 'needs no `!`' message
 grep -Fq 'the `or` is never used' message
 test "$(grep -c 'marks.fri:2:14' message)" = 2
 compiler=lint.wasm
-refuse 'the other arms leave nothing for `...`' wrong.fri:1:33 <<'EOF'
+refuse 'the other arms leave nothing for `...`' wrong.fri:1:36 <<'EOF'
 export main = () -> 1 |> { 1 -> 0, ...x -> x }
 EOF
 refuse 'this arm is never used' wrong.fri:3:37 <<'EOF_HANDLER'
@@ -622,7 +689,7 @@ passed() {
 }
 lint needed
 passed needed
-for name in test/selfhost/subunion test/wasm/remainder; do
+for name in test/selfhost/subunion test/selfhost/choice_payloads test/wasm/remainder; do
   lint "$root/$name"
   passed "${name##*/}"
 done

@@ -629,6 +629,47 @@ pattern = (.reader = reader, .depth = depth, .one = one) ->
                 .others = syntax.None_left
             )
 
+            "open_fields" -> [
+                slots = fields!(
+                    .reader = reader
+                    .depth  = depth
+                    .count  = one.count
+                )?
+                found = syntax.Pattern(
+                    .span = one.span
+
+                    .takes = syntax.Map_is(
+                        .slots  = slots
+                        .others = syntax.Ignored
+                    )
+                )
+                others = one.value |> {
+                    "ignored" -> syntax.Ignored
+
+                    "bound" -> [
+                        binding(
+                            .span = one.span
+
+                            .at = after_pattern(
+                                .depth = depth
+                                .input = found
+                            )
+                        ).takes |> {
+                            syntax.Named_as(name) ->
+                                syntax.Kept(name)
+
+                            ... -> "invalid product remainder binder"?
+                        }
+                    ]
+
+                    ... -> "invalid product remainder"?
+                }
+                syntax.Map_is(
+                    .slots  = slots
+                    .others = others
+                )
+            ]
+
             "unit" -> syntax.Map_is(
                 .slots  = ()
                 .others = syntax.None_left
@@ -678,15 +719,22 @@ after_pattern = (.depth = depth, .input = input) ->
     input.takes |> {
         syntax.Named_as -> depth + 1
 
-        syntax.Map_is(of) -> of.slots.fold(
-            .start = depth
+        syntax.Map_is(of) -> [
+            fields = of.slots.fold(
+                .start = depth
 
-            .step = (.so_far = next, .value = slot, ...) ->
-                after_pattern(
-                    .depth = next
-                    .input = slot.takes
-                )
-        )
+                .step =
+                    (.so_far = next, .value = slot, ...) ->
+                        after_pattern(
+                            .depth = next
+                            .input = slot.takes
+                        )
+            )
+            of.others |> {
+                syntax.Kept -> fields + 1
+                ...         -> fields
+            }
+        ]
 
         syntax.Choice_is(of) -> of.holds |> {
             Some(held) ->

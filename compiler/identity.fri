@@ -70,6 +70,9 @@ domain = type -> type |> {
                         then row.name
                         else "{row.name}{domain(row.domain)}"
 
+                    definitions.Sum ->
+                        "{row.name}{domain(row.domain)}"
+
                     ... ->
                         "{row.name}({domain(row.domain)})"
                 }
@@ -217,6 +220,17 @@ show_head = head -> head |> {
                 "{text} .{field.name} {show_head(field.input)}"
         )
         "({fields})"
+    ]
+
+    definitions.Open_fields(of) -> [
+        fields = of.fields.fold(
+            .start = ""
+
+            .step = (.so_far = text, .value = field, ...) ->
+                "{text} .{field.name} {show_head(field.input)}"
+        )
+        tail = if of.binds == Yes then "...$" else "..."
+        "({fields} {tail})"
     ]
 
     definitions.Is_amount(n) -> n

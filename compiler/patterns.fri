@@ -506,7 +506,12 @@ bind_choice = (
                     .whose = whose
                     .type  = type
                 )
-                held =
+                held = cover.choice_payload!(
+                    .here  = here
+                    .type  = type
+                    .whose = whose
+                    .name  = name
+                ) or
                     fit.held_with(
                         .here  = here
                         .whose = whose

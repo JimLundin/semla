@@ -100,6 +100,10 @@ export Head: {
     Bound
     Unit
     Fields(Int -> Field_pattern ?)
+    Open_fields(
+        .fields -> Int -> Field_pattern ?
+        .binds  -> Answer
+    )
     Is_amount(String)
     Is_text(String)
     Is(.of -> Constructor, .holds -> Maybe(Head))
@@ -680,16 +684,33 @@ bind_input = (.scope = scope, .pattern = pattern) ->
         syntax.Named_as ->
             bind(.scope = scope, .pattern = pattern)?
 
-        syntax.Map_is(of) -> of.slots.fold(
-            .start = scope
+        syntax.Map_is(of) -> [
+            fields = of.slots.fold(
+                .start = scope
 
-            .step =
-                (.so_far = before, .value = slot, ...) ->
+                .step = (
+                    .so_far = before
+                    .value  = slot
+                    ...
+                ) ->
                     bind_input(
                         .scope   = before
                         .pattern = slot.takes
                     )?
-        )?
+            )?
+            of.others |> {
+                syntax.Kept(name) -> bind(
+                    .scope = fields
+
+                    .pattern = syntax.Pattern(
+                        .takes = syntax.Named_as(name)
+                        .span  = name.span
+                    )
+                )?
+
+                ... -> fields
+            }
+        ]
 
         syntax.Choice_is(of) -> of.holds |> {
             Some(held) ->
@@ -747,7 +768,7 @@ arm_term = (.scope = scope, .arm = arm) -> [
 ]
 
 has_fields = pattern -> pattern |> {
-    Fields -> ()
+    { Fields, Open_fields } -> ()
 
     Is(of) -> of.holds |> {
         Some(held) -> has_fields(held)?
@@ -780,29 +801,39 @@ head = (.scope = scope, .pattern = pattern) ->
         syntax.Is_text(s)   -> Is_text(s)
 
         syntax.Map_is(of) -> [
-            if of.others != syntax.None_left
-                then unsupported("an open product pattern")?
-            if of.slots.len == 0
-                then Unit
-                else Fields(
-                    of.slots.change!((.value = slot, ...) ->
-                        slot.key |> {
-                            syntax.At_field(name) ->
-                                Field_pattern(
-                                    .name = name.name
+            fields =
+                of.slots.change!((.value = slot, ...) ->
+                    slot.key |> {
+                        syntax.At_field(name) ->
+                            Field_pattern(
+                                .name = name.name
 
-                                    .input = head!(
-                                        .scope = scope
+                                .input = head!(
+                                    .scope   = scope
+                                    .pattern = slot.takes
+                                )?
+                            )
 
-                                        .pattern =
-                                            slot.takes
-                                    )?
-                                )
+                        ... -> unsupported("a map pattern")?
+                    }
+                )?
+            of.others |> {
+                syntax.None_left -> if fields.len == 0
+                    then Unit
+                    else Fields(fields)
 
-                            ... -> unsupported("a map pattern")?
-                        }
-                    )?
-                )
+                syntax.Ignored ->
+                    Open_fields(
+                        .fields = fields
+                        .binds  = No
+                    )
+
+                syntax.Kept ->
+                    Open_fields(
+                        .fields = fields
+                        .binds  = Yes
+                    )
+            }
         ]
 
         syntax.Choice_is(of) -> Is(

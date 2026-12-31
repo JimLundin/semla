@@ -12,9 +12,10 @@ export Is: {
     Only(Literal)
     # Only these choices of a type. The others were taken before.
     Some_of(
-        .whose   -> Whose
-        .inputs  -> Int -> Type ?
-        .choices -> String -> Choice ?
+        .whose    -> Whose
+        .inputs   -> Int -> Type ?
+        .choices  -> String -> Choice ?
+        .payloads -> Int -> Type ?
     )
     # a map with exactly these keys, as it was written
     Written(String -> Item ?)
@@ -193,16 +194,36 @@ export some_of = (
     .whose   = whose
     .inputs  = inputs
     .choices = choices
+) ->
+    with_payloads(
+        .whose    = whose
+        .inputs   = inputs
+        .choices  = choices
+        .payloads = Types(())
+    )
+
+export with_payloads = (
+    .whose    = whose
+    .inputs   = inputs
+    .choices  = choices
+    .payloads = payloads
 ) -> [
     names = choices.change((.key = key, ...) -> key)
+    keys = payloads.change((.key = at, .value = one) ->
+        "{at}={one.key}"
+    )
+    extra = if payloads.len == 0
+        then ""
+        else "({listed(keys)})"
     Type(
         .is = Some_of(
-            .whose   = whose
-            .inputs  = inputs
-            .choices = choices
+            .whose    = whose
+            .inputs   = inputs
+            .choices  = choices
+            .payloads = payloads
         )
 
-        .key = "d{whose_key(whose)}{keys_of(inputs)}{listed(names)};"
+        .key = "d{whose_key(whose)}{keys_of(inputs)}{listed(names)}{extra};"
     )
 ]
 
@@ -416,9 +437,12 @@ export depth = type -> type.is |> {
         then 0
         else 1 + deepest(of.inputs)
 
-    Some_of(of) -> if of.inputs.len == 0
+    Some_of(of) -> if of.inputs.len + of.payloads.len == 0
         then 0
-        else 1 + deepest(of.inputs)
+        else 1 + larger(
+            .a = deepest(of.inputs)
+            .b = deepest(of.payloads)
+        )
 
     Cell(inside) -> 1 + depth(inside)
     ...          -> 0

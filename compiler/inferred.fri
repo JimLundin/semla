@@ -397,11 +397,25 @@ export domain = (.context = context, .type = type) ->
             )
             named!(.context = context, .of = of)
             of.choices.each!((.value = choice, ...) ->
-                node!(
-                    .tag   = "tag"
-                    .value = choice.name
-                    .count = 0
-                )
+                of.payloads(choice.number) |> {
+                    held -> [
+                        node!(
+                            .tag   = "tag"
+                            .value = choice.name
+                            .count = 1
+                        )
+                        domain!(
+                            .context = context
+                            .type    = held
+                        )
+                    ]
+
+                    ? -> node!(
+                        .tag   = "tag"
+                        .value = choice.name
+                        .count = 0
+                    )
+                }
             )
         ]
 

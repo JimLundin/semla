@@ -860,21 +860,14 @@ own_choice = p -> [
         .wanted = "a choice, which starts with a capital"
     )?
     holds = if is!(.p = p, .kind = lexer.Open_round)
+        or is!(.p = p, .kind = lexer.Open_curly)
         then Some(held_by_choice!(p)?)
         else None
     syntax.Choice(.name = name, .holds = holds)
 ]
 
 held_by_choice = p -> [
-    first = here!(p)
-    all =
-        bracketed!(
-            .p     = p
-            .close = lexer.Close_round
-            .item  = () -> inner!(p)?
-        )?
-    holds =
-        in_brackets!(.p = p, .start = first, .all = all)?
+    holds = simple!(p)?
     if syntax.is_empty_product(holds)
         then wrong(
             .span = holds.span
@@ -1435,11 +1428,14 @@ union = (.p = p, .start = start) -> [
 made_of = p -> [
     start = here!(p)
     path = path!(.p = p, .wanted = "a type or a choice")?
-    all = if is!(.p = p, .kind = lexer.Open_round)
-        then (
+    all = ahead!(.p = p, .steps = 0) |> {
+        Of(lexer.Open_round) -> payloads(
             held_by_pattern!(.p = p, .start = start)?
-        ).change((.value = inside, ...) -> payload(inside))
-        else (0 = None)
+        )
+
+        Of(lexer.Open_curly) -> payloads(alternatives!(p)?)
+        ...                  -> (0 = None)
+    }
     Patterns(all.change!((.value = holds, ...) ->
         made_pattern!(
             .p     = p
@@ -1453,10 +1449,12 @@ made_of = p -> [
     ))
 ]
 
-payload = inside -> inside.takes |> {
-    syntax.Any -> None
-    ...        -> Some(inside)
-}
+payloads = patterns -> patterns.change(
+    (.value = inside, ...) -> inside.takes |> {
+        syntax.Any -> None
+        ...        -> Some(inside)
+    }
+)
 
 held_by_pattern = (.p = p, .start = start) ->
     at_slot!(.p = p, .steps = 1)

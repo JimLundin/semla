@@ -53,6 +53,21 @@ export function renderSignature(read, targets) {
     return tuple(rows.map(show));
   }
 
+  function subset([owner, ...tags], nested = false) {
+    const name = show(owner);
+    const choices = tags.map(show);
+    if (!nested) return name + "." + union(choices);
+    return choices.length === 1 ? tuple(choices) : union(choices);
+  }
+
+  function tag(name, payload) {
+    if (!payload) return name;
+    const { kind, operands } = node(payload);
+    if (kind === "subset") return name + subset(operands, true);
+    if (kind === "union" || kind === "sum") return name + union(operands.map(show));
+    return name + "(" + show(payload) + ")";
+  }
+
   function show(id) {
     const { kind, value, operands } = node(id);
     const [first, second] = operands;
@@ -68,11 +83,12 @@ export function renderSignature(read, targets) {
       case "bytes": return "Bytes";
       case "unknown": return "unknown";
       case "text": return JSON.stringify(value).replace(/[{}]/g, "$&$&");
-      case "amount": case "rigid": case "tag":
+      case "tag": return tag(value, first);
+      case "amount": case "rigid":
       case "library_type": case "library_function": case "library_site": return value;
       case "external": return value.split(".").at(-1);
       case "choice": return show(first) + "." + value;
-      case "subset": return show(first) + "." + union(operands.slice(1).map(show));
+      case "subset": return subset(operands);
       case "instance": return show(first) + tuple(operands.slice(1).map(show));
       case "inner": return show(first) + ".choices";
       case "sum": case "union": return union(operands.map(show));
