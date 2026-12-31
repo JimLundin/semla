@@ -1,6 +1,6 @@
 # Semla
 
-Semla is short for semantic language, and was called Rostfri until December 2026. It has a [self-hosted compiler](#the-compiler-in-semla) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
+Semla is short for semantic language, and was called Rostfri until December 2026. It has a [self-hosted compiler](#the-compiler-in-semla) that turns programs into WebAssembly. The [initial graph checkpoint](compiler/bootstrap.md#start-from-the-initial-save) can build the compiler without OCaml. The OCaml tools still provide document formatting, checking and interpretation and the historical bootstrap.
 
 In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
 
@@ -52,7 +52,14 @@ semla wasm FILE               make a wasm file of a program, and say what is in 
 
 ## A program in a database
 
-The editor stores a program, its semantic graph and its history together in a `.semla` database. The repository still uses the same extension for text documents. `host/semla` works on such a program: it shows, changes, renames, checks and runs definitions, and keeps comments on them. `semla serve` lets many work on it at once, and has a page to read and comment on it. See [a program is a database](compiler/program.md).
+The [project database](compiler/program.md) holds the compiler, libraries, examples and tests as a graph of definitions. The shared editor keeps their names, editable text, comments and history in the same database. To work on a running editor with Node 27 and the [host dependencies](compiler/bootstrap.md#start-from-the-initial-save), use its address.
+
+```sh
+host/semla show http://127.0.0.1:4040 compiler/compile.main
+host/semla run http://127.0.0.1:4040 test/wasm/fib
+```
+
+A [recovery backup](compiler/bootstrap.md#back-up-and-recover-a-shared-program) includes all saves. The checkout contains an immutable first save and retains text views for the document tools. [Generate those views](compiler/program.md#generate-a-document-view) from any save.
 
 ## Testing a stored field
 

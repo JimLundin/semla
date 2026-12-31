@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { compiler, decode, decodeGraph, expressionReader, format, generalContracts,
   identity, libraryInput, load, nameInput, number, recordCheck, save, saveContracts, saveExpressions,
   signatures, targetKeys, transaction } from "./codebase.mjs";
-import { pins } from "./graph-edit.mjs";
+import { authoredReader, pins } from "./graph-edit.mjs";
 import { inference } from "./incremental.mjs";
-import { ensureGraph, graphTool, imports, invoke, latest, Program, readable, wanted } from "./program.mjs";
+import { graphTool, imports, invoke, latest, Program, readable, wanted } from "./program.mjs";
 import { Refused, refuse } from "./refused.mjs";
 
 const savedType = readFileSync(new URL("./saved-type.sql", import.meta.url), "utf8");
@@ -15,8 +15,7 @@ const savedType = readFileSync(new URL("./saved-type.sql", import.meta.url), "ut
 function projection(db, program, root, whole) {
   const module = program.modules.get(root.module), modules = imports(program, module);
   const read = expressionReader(db), nodes = new Map(), scopes = new Map();
-  const member = db.prepare("SELECT body, digest FROM authored WHERE definition = ? AND save = ?");
-  const targets = db.prepare("SELECT ordinal, target FROM authored_target WHERE definition = ? AND save = ? ORDER BY ordinal");
+  const member = authoredReader(db);
   const uses = db.prepare("SELECT name FROM library_import WHERE definition = ? AND save = ?");
   const order = [], slots = new Map(), tests = [], types = [], names = new Set();
   function slot(id) {
@@ -52,12 +51,7 @@ function projection(db, program, root, whole) {
     const row = program.rows.get(id);
     if (!row) throw Error("missing authored target");
     if (row.kind === "type") handles.set(slots.get(id), String(id));
-    const entry = member.get(id, row.save);
-    const references = targets.all(id, row.save).map(({ ordinal, target }, i) => {
-      if (ordinal !== i) throw Error("invalid authored reference");
-      return target;
-    });
-    if (!entry || identity([entry.body, references]) !== entry.digest) throw Error("authored definition identity mismatch");
+    const { body: expression, targets: references } = member(row);
     const body = [];
     let ordinal = 0;
     function visit(key) {
@@ -69,7 +63,7 @@ function projection(db, program, root, whole) {
       body.push(kind, kind === "ref" ? String(slot(references[ordinal++])) : value, String(operands.length));
       operands.forEach(visit);
     }
-    visit(entry.body);
+    visit(expression);
     if (ordinal !== references.length) throw Error("invalid authored reference count");
     members.push({ module: row.module, body });
   }
@@ -100,7 +94,6 @@ async function rooted({ data, manifest, handles }, tool) {
 
 export async function exportRoot(store, entry, tool) {
   const { program, module, name } = selection(store.db, entry);
-  await ensureGraph(store, program);
   const result = await rooted(projection(store.db, program, wanted(program, module + "." + name), false), tool);
   const library = new Map(result.manifest.map(([name, id]) => {
     const { data } = load(store.db, id, true);
@@ -117,6 +110,20 @@ function spellings(program, handles) {
     names.set(slot, row.name);
   }
   return names;
+}
+
+// The first compiler after a restore has no caches or helper tools. Give it
+// the complete authored projection, including tests and type declarations.
+// The same build operation checks it with zero prior answers before linking.
+export async function rebuild(db, program, module, reader) {
+  const root = wanted(program, module + ".main");
+  const { data, handles } = projection(db, program, root, true);
+  const args = ["build", ...data, "0", ...nameInput(spellings(program, handles))];
+  const { values, written } = await invoke("codebase", null, args, reader);
+  if (written.length !== 1 || values[0] !== "semla-check-4") {
+    refuse(module + ": " + (values.join("\n") || "graph build failed"));
+  }
+  return Buffer.from(written[0], "base64");
 }
 
 async function materialize(db, program, root, input, version) {
@@ -153,9 +160,11 @@ async function diagnostic(db, program, module, values) {
   const message = values.join("\n");
   if (message.includes("--> graph node")) {
     const view = Program.read(db, program.at);
+    // The graph checker uses slot numbers where this view has names. Report
+    // errors from the same save in its own terms, even when the words differ.
     const details = await invoke("check", view.sources(), [module]);
-    if (details.values.some(line => line.startsWith("error:") && line.includes("--> ") &&
-        message.includes(line.split("\n")[0]))) refuse(readable(view, details.values.join("\n")));
+    const text = details.values.join("\n");
+    if (text.startsWith("error:") && text.includes("--> ")) refuse(readable(view, text));
   }
   refuse(message || "graph check failed");
 }
@@ -165,7 +174,6 @@ export async function runGraph(store, program, module, action, name = "main", pr
   if (!program.has(module)) refuse("there is no module " + module);
   const root = program.find(module, name);
   if (!root) refuse("there is no " + module + "." + name);
-  await ensureGraph(store, program);
   const input = projection(db, program, root, false);
   if (input.extra && ["check", "build", "run"].includes(action)) {
     const full = projection(db, program, root, true);

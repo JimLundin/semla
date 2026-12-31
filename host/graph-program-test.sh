@@ -63,28 +63,32 @@ editor contracts cafe/prices.size_of | grep -Fxq 'size_of: (.size -> T, ...) -> 
 test "$(editor run cafe/shop)" = 43
 editor graph cafe/shop >current
 editor copy copy.semla
-# Use the original editor names for a small format 1 history. Old saves get a
-# graph on demand in either order. Opening one must never renumber the other.
+# Inspecting an obsolete database must never upgrade it in place.
 inspect <<'JS'
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-const { Database } = createRequire(new URL("./host/store.mjs", import.meta.url))("@tursodatabase/database/compat");
-const db = new Database("old.semla");
-db.exec(readFileSync("host/program.sql", "utf8").replaceAll("handle", "definition").replace("VALUES (2)", "VALUES (1)"));
-db.exec(`INSERT INTO save VALUES (1,'then','a','first'), (2,'later','b','second');
-  INSERT INTO module VALUES (1,'app');
-  INSERT INTO definition VALUES (1),(2);
-  INSERT INTO version VALUES (1,1,NULL,1,1,'import','',0,'','from terminal import Print!\n'),
-    (2,1,2,1,2,'value','main',1,'','export main = () -> Print!(10)\n'),
-    (2,2,NULL,1,2,'value','main',1,'','export main = () -> Print!(12)\n');
-  INSERT INTO link VALUES (2,1,7,11,'definition',2,NULL),(2,2,7,11,'definition',2,NULL);
-  INSERT INTO comment VALUES (1,2,1,NULL,0,'then','jim','still here');`);
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("old.semla");
+db.exec("CREATE TABLE semla(format INTEGER); INSERT INTO semla VALUES (1)");
 db.close();
 JS
-test "$(host/semla run old.semla app)" = 12
-test "$(host/semla run old.semla app@1)" = 10
-host/semla show old.semla app.main | grep -Fq "still here"
-test "$(host/semla history old.semla | wc -l)" = 2
+cp old.semla untouched
+if host/semla list old.semla >message 2>&1; then exit 1; fi
+grep -Fq 'old text format' message
+cmp untouched old.semla
+# A computed label received through a spread still binds its receiver.
+host/semla new people.semla
+host/semla set people.semla <<'SOURCE'
+--- people
+from terminal import Print!
+Person: (.name -> String, .renamed = name -> Person(...this, .name = name))
+Employee: (...Person, .pay -> Int)
+export main = () -> [
+    bo = Employee(.name = "Bo", .pay = 3)
+    new = bo.renamed("Cia")
+    Print!(new.name)
+]
+SOURCE
+test "$(host/semla run people.semla people)" = Cia
+
 # A union reorder needs no new resolved identity, even for a different
 # presentation of the function which consumes it.
 host/semla new orders.semla
@@ -104,6 +108,16 @@ SOURCE
 host/semla graph orders.semla sizes >reordered
 test "$(head -1 sizes | cut -d' ' -f2)" = "$(head -1 reordered | cut -d' ' -f2)"
 test "$(host/semla run orders.semla sizes)" = 27
+# A coverage error can name different things in the graph and its view.
+host/semla set orders.semla <<'SOURCE'
+--- sizes @2
+Size: { Large, Small, Medium }
+export main = () -> Print!(cost(Medium))
+SOURCE
+if host/semla build orders.semla sizes wrong.wasm >message 2>&1; then exit 1; fi
+grep -Fq -- '--> sizes.main, line 1, column 28' message
+grep -Fq 'Medium' message
+test ! -e wrong.wasm
 # The same graph can have two presentations, even in the same namespace.
 # A product's printed name comes from its binding at the selected save.
 host/semla new display.semla
@@ -230,6 +244,31 @@ editor graph cafe/shop@2 >renamed
 test "$(head -1 old | cut -d' ' -f2)" = "$(head -1 renamed | cut -d' ' -f2)"
 test "$(head -1 old | cut -d' ' -f2)" != "$(head -1 current | cut -d' ' -f2)"
 test "$(editor history | wc -l)" = 8
+
+# A restore keeps intervening saves, retired handles, references and
+# pinned libraries. Neither the presentations nor the library can be read.
+editor copy restored.semla
+inspect <<'JS'
+import assert from "node:assert/strict";
+import { Store } from "./host/store.mjs";
+import { pins } from "./host/graph-edit.mjs";
+import { Program } from "./host/program.mjs";
+const copy = new Store("restored.semla");
+const about = { who: "test", why: "restore" };
+assert.throws(() => copy.restore(1, 7, about), /changed/);
+assert.throws(() => copy.restore(0, 8, about), /earlier/);
+assert.equal(copy.restore(1, 8, about), 9);
+assert.deepEqual(pins(copy.db, 9), pins(copy.db, 1));
+assert.ok(Program.index(copy.db).find("cafe/prices", "price"));
+assert.ok(!Program.index(copy.db).has("app"));
+assert.equal(copy.restore(8, 9, about), 10);
+assert.deepEqual(pins(copy.db, 10), pins(copy.db, 8));
+assert.deepEqual(copy.db.prepare("PRAGMA foreign_key_check").all(), []);
+copy.close();
+JS
+test "$(host/semla run restored.semla cafe/shop@9)" = 42
+test "$(host/semla run restored.semla cafe/shop@8)" = 43
+test "$(host/semla run restored.semla app)" = 40
 
 # The optional standalone export uses exactly the same graph and pins.
 graph import-program shop shop.semla cafe/shop@1 >first

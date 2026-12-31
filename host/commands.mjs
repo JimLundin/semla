@@ -123,6 +123,13 @@ export async function act(store, { command, rest, who = "", why = "", settled = 
     case "set": return report(print, await set(store, about, input));
     case "rename": return report(print, await rename(store, about, rest[0], rest[1]));
     case "remove": return report(print, await remove(store, about, rest[0]));
+    case "restore": {
+      if (rest.length !== 2 || !rest.every(n => /^[1-9]\d*$/.test(n))) refuse("expected EARLIER CURRENT");
+      const [at, before] = rest.map(Number);
+      const save = await store.alone(() => store.restore(at, before, { who, why: why || "restore save " + at }));
+      print("save " + save + ": restored save " + at);
+      return;
+    }
     case "comments": return openComments(print, db);
     case "comment": return comment(store, who, rest[0], rest[1]);
     case "answer": return answer(store, who, rest[0], rest[1] ?? "", settled);

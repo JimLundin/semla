@@ -4,7 +4,9 @@ The design is a database of definitions. Its graph is the codebase. A definition
 
 Text is an editable view. An editor can ask for a function, its callers and the types they use, then display those definitions together. The same definition can appear in another view. The formatter chooses a spelling and records how each range maps back to the definition. A reader can also navigate directly from a call to its target without opening a document.
 
-The [SQLite store](../host/codebase.sql) can hold the self-hosted compiler, its graph reader and their libraries as resolved nodes. The [bootstrap test](bootstrap.md#rebuild-from-the-graph) removes the input documents and rebuilds both tools. The [reader](restore.semla) supplies declarations and expressions directly to the same name checker, type checker, linker and Wasm writer as a document build. The [editor](program.md#what-is-stored) stores these same nodes and the editable presentation in a single Turso database. A save is the only revision number inside a program. `host/semla` checks and builds its graph directly.
+The [initial project database](bootstrap.md#start-from-the-initial-save) holds all Semla modules at the first save. Its reader rebuilds the toolchain from authored bodies, handles and the libraries pinned to that save. The [offline recovery test](../host/recovery-test.mjs) edits and rebuilds the compiler in a copy and brings the original body back as a new save.
+
+The [SQLite store](../host/codebase.sql) can also hold individual snapshots of the self-hosted compiler, its graph reader and their libraries as resolved nodes. The [bootstrap test](bootstrap.md#rebuild-from-the-graph) removes the input documents and rebuilds both tools. The [reader](restore.semla) supplies declarations and expressions directly to the same name checker, type checker, linker and Wasm writer as a document build. The [editor](program.md#what-is-stored) stores these same nodes and the editable presentation in a single Turso database. A save is the only revision number inside a program. `host/semla` checks and builds its graph directly.
 
 ## Try a stored definition
 

@@ -265,6 +265,20 @@ for i in 1 2 3 4 5 6; do
   fi
 done
 
+# Undo a whole save through the shared writer. A stale client cannot undo
+# someone else's intervening work, and both old versions are still runnable.
+current=$("$semla" history "$db" | awk 'NR == 1 {print $1}')
+"$semla" restore "$db" 1 "$current" --who ann >said
+says "save $((current + 1)): restored save 1"
+prints cafe/shop 'å 14 kr 7'
+prints "cafe/shop@$current" '24 kr 8'
+refuses "$semla" restore "$db" 1 "$current"
+says "changed since you read it"
+"$semla" restore "$db" "$current" "$((current + 1))"
+prints cafe/shop '24 kr 8'
+"$semla" comments "$db" >said
+says 'cafe/menu.price_of'
+
 # It makes a copy when it stops.
 kill "$server"
 wait "$server" || true

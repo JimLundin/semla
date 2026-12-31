@@ -3,8 +3,8 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { Database } from "@tursodatabase/database/compat";
 import { graphSchema, transaction } from "./codebase.mjs";
-import { saveEdit } from "./graph-edit.mjs";
-import { latest, Program } from "./program.mjs";
+import { authoredReader, editGraph, saveEdit } from "./graph-edit.mjs";
+import { latest, Program, tablesOf } from "./program.mjs";
 import { refuse } from "./refused.mjs";
 
 const schema = readFileSync(new URL("./program.sql", import.meta.url), "utf8");
@@ -27,9 +27,10 @@ function close(db) {
   }
 }
 
-function connect(name) {
+function connect(name, readonly = false) {
   try {
-    const db = new Database(name);
+    const db = new Database(name, { readonly });
+    if (readonly) return db;
     db.exec("PRAGMA foreign_keys = ON");
     db.exec("PRAGMA synchronous = FULL");
     return db;
@@ -50,21 +51,19 @@ export class Store {
 
   constructor(name) {
     if (!existsSync(name)) refuse(`there is no ${name}`);
-    this.db = connect(name);
+    // Even opening a writable Turso connection can change the journal mode.
+    const probe = connect(name, true);
     let found;
     try {
-      found = this.db.prepare("SELECT format FROM semla").get()?.format;
-    } catch {}
-    if (found === 1) {
-      transaction(this.db, () => {
-        this.db.exec("ALTER TABLE definition RENAME TO handle");
-        this.db.exec(authored);
-        this.db.exec("INSERT INTO legacy_save SELECT id FROM save; DELETE FROM checked; UPDATE semla SET format = 2");
-      });
-    } else if (found !== format) {
-      this.db.close();
+      found = probe.prepare("SELECT format FROM semla").get()?.format;
+    } catch {} finally {
+      probe.close();
+    }
+    if (found !== format) {
+      if (found === 1) refuse(`${name} uses the old text format. Import its definitions into a new program.`);
       refuse(`${name} isn't a Semla program`);
     }
+    this.db = connect(name);
   }
 
   // Adds a save after `before`, all or nothing. False if somebody else has saved since then.
@@ -88,6 +87,34 @@ export class Store {
       saveEdit(db, save, edit, version.map(([id]) => id), before);
     });
     return first;
+  }
+
+  // Append the changes needed to bring back a whole save, including removed
+  // handles, their local names, the old links and the libraries in effect then.
+  // Keep the intervening history and comments. No compiler is needed here.
+  restore(at, before, about) {
+    const { db } = this;
+    if (before !== latest(db)) refuse("the program changed since you read it");
+    if (!Number.isSafeInteger(at) || at < 1 || at >= before) refuse("expected an earlier save");
+    const old = Program.read(db, at), now = Program.index(db, before);
+    const gone = [...now.rows.keys()].filter(id => !old.rows.has(id));
+    const changed = [...old.rows.keys()].filter(id => old.rows.get(id).save !== now.rows.get(id)?.save);
+    const edit = editGraph(old);
+    edit.restore = at;
+    const read = authoredReader(db);
+    const uses = db.prepare("SELECT name FROM library_import WHERE definition = ? AND save = ?");
+    for (const id of changed) {
+      const row = old.rows.get(id);
+      if (row.kind === "import") {
+        edit.uses.set(id, uses.all(id, row.save).map(item => item.name));
+      } else {
+        const entry = read(row);
+        if (!entry.targets.every(target => old.rows.has(target))) throw Error("missing authored target");
+        edit.bodies.set(id, entry);
+      }
+    }
+    if (!this.save(before, about, tablesOf(old, changed, gone), edit)) refuse("the program changed since you read it");
+    return before + 1;
   }
 
   // Lets one of those that work here at once go first, while the others wait with saving.

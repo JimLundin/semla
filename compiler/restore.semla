@@ -4,10 +4,13 @@
 from input import Line!
 from memory import Load!, New!, Place, Save!
 import program
-from source import No, None, Some, Span, Yes
+from source import Answer, No, None, Some, Span, Yes
 import syntax
 
 Reader: (
+    # The first binder of a computed label is its receiver.
+    # An inherited label can spread this as its declaring type.
+    .in_fill  -> Answer = No
     .bindings -> Int -> Int ? = ()
     .scope    -> Int = -1
     .file     -> Int
@@ -304,8 +307,12 @@ read_member = (
                                 else No
 
                             .value = expr!(
-                                .reader = reader
-                                .depth  = 0
+                                .reader = Reader(
+                                    .in_fill = Yes
+                                    ...reader
+                                )
+
+                                .depth = 0
                             )?
                         )
                     ])?
@@ -727,7 +734,11 @@ application = (
 
 inside = (.reader = reader, .depth = depth, .one = one) ->
     one.tag |> {
-        "local" -> syntax.Variable(one.value)
+        "local" -> syntax.Variable(
+            if reader.in_fill == Yes and one.value == "0"
+                then "this"
+                else one.value
+        )
 
         "ref" ->
             syntax.Variable(reader.abi(one.value.to_int?)
@@ -1175,8 +1186,13 @@ pattern = (.reader = reader, .depth = depth, .one = one) ->
         .span = one.span
 
         .takes = one.tag |> {
-            "bound" ->
-                binding(
+            "bound" -> if reader.in_fill == Yes
+                and depth == 0
+                then syntax.Named_as(name(
+                    .span = one.span
+                    .word = "this"
+                ))
+                else binding(
                     .span = one.span
                     .at   = reader.bindings(depth) or depth
                 ).takes

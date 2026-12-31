@@ -48,6 +48,21 @@ export function addEdit(edit, values, at) {
   });
 }
 
+// Read and validate a version before following its handles or restoring it.
+export function authoredReader(db) {
+  const body = db.prepare("SELECT body, digest FROM authored WHERE definition = ? AND save = ?");
+  const refs = db.prepare("SELECT ordinal, target FROM authored_target WHERE definition = ? AND save = ? ORDER BY ordinal");
+  return ({ definition, save }) => {
+    const found = body.get(definition, save);
+    const targets = refs.all(definition, save).map(({ ordinal, target }, i) => {
+      if (ordinal !== i) throw Error("invalid authored reference");
+      return target;
+    });
+    if (!found || identity([found.body, targets]) !== found.digest) throw Error("authored definition identity mismatch");
+    return { body: found.body, targets };
+  };
+}
+
 export function pins(db, at) {
   if (!at) return [];
   const rows = db.prepare("SELECT name, graph, implicit FROM saved_library WHERE save = ? ORDER BY name")
@@ -61,7 +76,7 @@ export function pins(db, at) {
 // Called inside the same transaction that appends the versions and text links.
 // The compiler never holds the write lock. A lost race discards the entire edit.
 export function saveEdit(db, at, edit, changed, before) {
-  const manifest = new Map(pins(db, before).map(([name, graph, implicit]) => [name, [graph, implicit]]));
+  const manifest = new Map(pins(db, edit.restore ?? before).map(([name, graph, implicit]) => [name, [graph, implicit]]));
   for (const [name, graph] of edit.library) {
     const old = manifest.get(name);
     const id = old?.[0] === identity(graph.data) ? old[0] : save(db, graph);
@@ -72,7 +87,7 @@ export function saveEdit(db, at, edit, changed, before) {
   for (const row of rows) pin.run(at, ...row);
   db.prepare("INSERT INTO graph_save VALUES (?, ?)").run(at, identity(rows));
 
-  const insert = db.prepare("INSERT INTO authored VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  const insert = db.prepare("INSERT INTO authored VALUES (?, ?, ?, ?)");
   const target = db.prepare("INSERT INTO authored_target VALUES (?, ?, ?, ?)");
   const use = db.prepare("INSERT INTO library_import VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
   const needed = new Map();
@@ -85,19 +100,16 @@ export function saveEdit(db, at, edit, changed, before) {
   for (const id of changed) if (edit.bodies.has(id)) keep(edit.bodies.get(id).body);
   saveExpressions(db, needed);
   for (const id of changed) {
-    const row = edit.program.rows.get(id), version = before === undefined ? row.save : at;
+    const row = edit.program.rows.get(id);
     if (row.kind === "import") {
-      for (const name of edit.uses.get(id) ?? []) use.run(id, version, name);
+      for (const name of edit.uses.get(id) ?? []) use.run(id, at, name);
       continue;
     }
     const found = edit.bodies.get(id);
     if (!found) throw Error("missing resolved body for " + edit.program.title(row));
     const { body, targets } = found;
     const digest = identity([body, targets]);
-    if (insert.run(id, version, body, digest).changes) {
-      targets.forEach((other, ordinal) => target.run(id, version, ordinal, other));
-    } else if (db.prepare("SELECT digest FROM authored WHERE definition = ? AND save = ?").get(id, version)?.digest !== digest) {
-      throw Error("inconsistent resolved body across saves");
-    }
+    insert.run(id, at, body, digest);
+    targets.forEach((other, ordinal) => target.run(id, at, ordinal, other));
   }
 }

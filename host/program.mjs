@@ -6,8 +6,7 @@ import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
-import { transaction } from "./codebase.mjs";
-import { addEdit, editGraph, saveEdit } from "./graph-edit.mjs";
+import { addEdit, editGraph } from "./graph-edit.mjs";
 import { Refused, refuse } from "./refused.mjs";
 
 const path = (name) => new URL(name, import.meta.url).pathname;
@@ -41,7 +40,7 @@ export class Program {
       rows.set(row.definition, { ...row, links: [] });
     }
     for (const { definition, start, stop, kind, target, module } of db.prepare(`
-      SELECT l.* FROM link l JOIN version v ON v.definition = l.definition AND v.save = l.save
+      SELECT l.* FROM version v CROSS JOIN link l ON v.definition = l.definition AND v.save = l.save
       WHERE ${when} ${presentation ? "ORDER BY l.start, l.stop, l.target" : "AND l.kind = 'module'"}`).all(at, at)) {
       rows.get(definition).links.push({ start, stop, kind, target: target ?? module });
     }
@@ -321,22 +320,6 @@ export function readable(program, message) {
 
 // --- saving
 
-// An old save had no graph. Resolve it once, preserving its number and every
-// version interval. A missing graph on a new save is corruption, never a cue
-// to compile the presentation.
-export async function ensureGraph({ db }, program) {
-  const at = program.at;
-  if (!at || !db.prepare("SELECT 1 FROM legacy_save WHERE save = ?").get(at)) return;
-  program = Program.read(db, at);
-  const edit = editGraph(program);
-  await linksIn(program, [...program.inModule.keys()].map(id => program.modules.get(id)), undefined, edit);
-  transaction(db, () => {
-    if (db.prepare("DELETE FROM legacy_save WHERE save = ?").run(at).changes) {
-      saveEdit(db, at, edit, [...program.rows.keys()]);
-    }
-  });
-}
-
 const sameLinks = (a, b) => a.length === b.length &&
   a.every(({ kind, target }, i) => kind === b[i].kind && target === b[i].target);
 
@@ -360,7 +343,6 @@ async function attempt(store, about, plan, me) {
   for (const [id, row] of after.rows) if (!sameRow(before.rows.get(id), row)) changed.push(id);
   const gone = [...before.rows.keys()].filter((id) => !after.rows.has(id));
   if (!changed.length && !gone.length) return { save: before.at, changed, gone, before, after: before, told };
-  await ensureGraph(store, before);
   const edit = editGraph(after);
   const links = await linksIn(after, modulesToCheck(before, after, changed, gone), undefined, edit);
   const fresh = new Set(changed);

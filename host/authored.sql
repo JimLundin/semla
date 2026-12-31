@@ -49,6 +49,3 @@ CREATE TABLE saved_root (
     proof TEXT NOT NULL,
     PRIMARY KEY (save, definition)
 ) STRICT;
-
--- Only saves from before this schema may be resolved from their old presentation.
-CREATE TABLE legacy_save (save INTEGER PRIMARY KEY REFERENCES save(id)) STRICT;
