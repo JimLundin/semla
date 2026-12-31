@@ -61,6 +61,8 @@ domain = type -> type {
                     then row.name
                     else "{row.name}{domain(row.domain)}"
 
+                definitions.Sum -> "{row.name}{domain(row.domain)}"
+
                 ... -> "{row.name}({domain(row.domain)})"
             })
             text = choices.join(", ")
