@@ -2246,7 +2246,11 @@ Written: (
     .others -> Codes
     # what puts each row in a map
     .rows -> Codes
+    # `.a.b = x`, a change further in
+    .deeper -> Int -> Deeper ?
 )
+
+Deeper: (.names -> Int -> syntax.Name ?, .value -> Code)
 
 start_of = env -> Written(
     .env    = env
@@ -2254,6 +2258,7 @@ start_of = env -> Written(
     .fields = Fields(())
     .others = Codes(())
     .rows   = Codes(())
+    .deeper = ()
 )
 
 written = (.env = env, .parts = parts, .miss = miss) ->
@@ -2270,10 +2275,11 @@ written = (.env = env, .parts = parts, .miss = miss) ->
                             .e      = of.value
                             .miss   = miss
                         )
-                        else not_written(
+                        else with_deeper(
                             .so_far = so_far
-                            .e = of.value
-                            .says = "a label inside a label"
+                            .names  = of.names
+                            .e      = of.value
+                            .miss   = miss
                         )
 
                     syntax.Key_is(of) -> [
@@ -2362,15 +2368,154 @@ written = (.env = env, .parts = parts, .miss = miss) ->
                 }
     )
 
-not_written = (.so_far = so_far, .e = e, .says = says) ->
+with_deeper = (
+    .so_far = so_far
+    .names  = names
+    .e      = e
+    .miss   = miss
+) -> [
+    slot = so_far.env.next
     Written(
+        .env = one_further(so_far.env)
+
         .code = pieces.add(
             .all = so_far.code
-            .one = refused(.span = e.span, .says = says)
+
+            .one = pieces.two(
+                .a = value(
+                    .env  = so_far.env
+                    .e    = e
+                    .miss = miss
+                )
+
+                .b = Keep(slot)
+            )
+        )
+
+        .deeper = pieces.add(
+            .all = so_far.deeper
+
+            .one = Deeper(
+                .names = names
+                .value = pieces.get(slot)
+            )
         )
 
         ...so_far
     )
+]
+
+# All that stands after `...` as one value, in a local.
+as_one = all -> if all.others.len < 2
+    then all
+    else [
+        slot = all.env.next
+        first = all.others(0) or pieces.stop
+        one = all.others.skip(1).fold(
+            .start = first
+
+            .step =
+                (.so_far = before, .value = next, ...) ->
+                    pieces.three(
+                        .a = next
+                        .b = before
+                        .c = pieces.call(pieces.Joined)
+                    )
+        )
+        Written(
+            .env    = one_further(all.env)
+            .others = Codes((0 = pieces.get(slot)))
+
+            .code = pieces.add(
+                .all = all.code
+                .one = pieces.two(.a = one, .b = Keep(slot))
+            )
+
+            ...all
+        )
+    ]
+
+# The changes further in, each in the label that it starts with.
+with_changes = all -> all.deeper.fold(
+    .start = all
+
+    .step = (.so_far = so_far, .value = change, ...) -> [
+        name = first_name(change.names)
+        slot = so_far.env.next
+        before = so_far.fields(name) or label_from(
+            .all  = so_far
+            .name = name
+        )
+        Written(
+            .env = Env(
+                .next = slot + change.names.len
+                ...so_far.env
+            )
+
+            .code = pieces.add(
+                .all = so_far.code
+
+                .one = pieces.two(
+                    .a = changed_in(
+                        .slot  = slot
+                        .whole = before
+                        .names = change.names
+                        .at    = 1
+                        .value = change.value
+                    )
+
+                    .b = Keep(slot)
+                )
+            )
+
+            .fields = so_far.fields.put(
+                .key   = name
+                .value = pieces.get(slot)
+            )
+
+            ...so_far
+        )
+    ]
+)
+
+label_from = (.all = all, .name = name) -> pieces.two(
+    .a = all.others(all.others.len - 1) or pieces.stop
+    .b = pieces.call(pieces.Label_of(name))
+)
+
+changed_in = (
+    .slot  = slot
+    .whole = whole
+    .names = names
+    .at    = at
+    .value = value
+) -> names(at) |> {
+    ? -> value
+
+    first -> [
+        name = first.name
+        pieces.All((
+            0 = whole
+            1 = Keep(slot)
+            2 = pieces.get(slot)
+
+            3 = changed_in(
+                .slot = slot + 1
+
+                .whole = pieces.two(
+                    .a = pieces.get(slot)
+                    .b = pieces.call(pieces.Label_of(name))
+                )
+
+                .names = names
+                .at    = at + 1
+                .value = value
+            )
+
+            4 = pieces.call(pieces.Replaced(name))
+        ))
+    ]
+}
 
 first_name = names -> names(0) |> {
     name -> name.name
@@ -2459,10 +2604,14 @@ filled = (
     .parts  = parts
     .miss   = miss
 ) -> [
-    all = written(.env = env, .parts = parts, .miss = miss)
+    first =
+        written(.env = env, .parts = parts, .miss = miss)
+    all = with_changes(as_one(first))
     core = made.has_core |> {
-        Yes ->
-            Codes((0 = core_from(.all = all, .made = made)))
+        Yes -> Codes((0 = made.has_rows |> {
+            Yes -> core_from(.all = first, .made = made)
+            No  -> core_from(.all = all, .made = made)
+        }))
 
         No -> Codes(())
     }
@@ -2559,37 +2708,77 @@ not_there = (
     }
 
 record =
-    (.env = env, .e = e, .parts = parts, .miss = miss) ->
-        parts(0) |> {
-            ? -> pieces.nothing
+    (
+        .env   = env
+        .e     = e
+        .parts = parts
+        .miss  = miss
+    ) -> if parts.len == 0
+        then pieces.nothing
+        else (
+            if is_product(
+                .env   = env
+                .e     = e
+                .parts = parts
+            )
+                then untyped(
+                    .env   = env
+                    .parts = parts
+                    .miss  = miss
+                )
+                else rows(
+                    .env   = env
+                    .parts = parts
+                    .miss  = miss
+                )
+        )
 
-            first -> first |> {
-                syntax.Field_is -> [
-                    all = written(
-                        .env   = env
-                        .parts = parts
-                        .miss  = miss
-                    )
-                    code = if all.others.len == 0
-                        then product(all.fields)
-                        else refused(
-                            .span = e.span
-                            .says = "`...` without a type"
-                        )
-                    pieces.two(
-                        .a = pieces.All(all.code)
-                        .b = code
-                    )
-                ]
+# With only `...` in it, the checker knows it.
+is_product = (.env = env, .e = e, .parts = parts) -> [
+    fields =
+        parts.pick((.value = part, ...) -> part |> {
+            syntax.Field_is -> ()
+            ...             -> ?
+        })
+    keys =
+        parts.pick((.value = part, ...) -> part |> {
+            syntax.Key_is -> ()
+            ...           -> ?
+        })
+    if keys.len > 0
+        then ?
+        else (
+            fields.len > 0 or has(
+                .map = env.program.signs
+                .key = program.product_key(e)
+            )
+        )?
+]
 
-                ... ->
-                    rows(
-                        .env   = env
-                        .parts = parts
-                        .miss  = miss
-                    )
-            }
+# What is written out wins over what stands after `...`.
+untyped = (.env = env, .parts = parts, .miss = miss) -> [
+    first =
+        written(.env = env, .parts = parts, .miss = miss)
+    all = with_changes(as_one(first))
+    pieces.two(
+        .a = pieces.All(all.code)
+
+        .b = all.others(0) |> {
+            ? -> product(all.fields)
+
+            other -> if all.fields.len == 0
+                then other
+                else pieces.three(
+                    .a = other
+                    .b = pieces.All(listed(all.fields))
+
+                    .c = pieces.call(pieces.Placed(names_of(
+                        all.fields
+                    )))
+                )
         }
+    )
+]
 
 listed = fields -> fields.fold(
     .start = Codes(())

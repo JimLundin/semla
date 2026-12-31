@@ -108,8 +108,8 @@ export link = checked -> [
     projections =
         ready_to_run.order.pick((.value = symbol, ...) ->
             symbol |> {
-                pieces.Without -> ()
-                ...            -> ?
+                { pieces.Without, pieces.Placed } -> ()
+                ...                               -> ?
             }
         )
     found = with_remainders(
@@ -687,6 +687,33 @@ make = (.all = all, .symbol = symbol) -> symbol |> {
                 .c = pieces.call(pieces.Apply(1))
             )
         )
+
+    # The same here: the last two are written in the end.
+    pieces.Placed(names) -> pieces.func(
+        .name  = symbol
+        .takes = labels_in(names).len + 1
+        .code  = pieces.wasm("get 0 call layout")
+    )
+
+    pieces.Replaced -> pieces.func(
+        .name  = symbol
+        .takes = 2
+        .code  = pieces.wasm("get 0 call layout")
+    )
+
+    pieces.Joined -> pieces.func(
+        .name  = symbol
+        .takes = 2
+
+        .code = pieces.two(
+            .a = pieces.wasm("get 0 call layout")
+
+            .b = All(joined_with(all).change(
+                (.value = names, ...) ->
+                    pieces.call(pieces.Placed(names))
+            ))
+        )
+    )
 
     pieces.Without -> pieces.func(
         .name  = symbol
@@ -1466,6 +1493,27 @@ with_remainders =
                             )
                         ]
 
+                        pieces.Placed(names) -> [
+                            func = placed(
+                                .state  = before
+                                .symbol = symbol
+                                .names  = names
+                            )
+                            noted(
+                                .state = State(
+                                    .funcs =
+                                        before.funcs.put(
+                                            .key   = symbol
+                                            .value = func
+                                        )
+
+                                    ...before
+                                )
+
+                                .code = func.code
+                            )
+                        ]
+
                         ... -> before
                     }
         )
@@ -1591,6 +1639,273 @@ project_fields =
                 )
             ]
         }
+# --- products put together
+
+Labels: (Int -> String ?)
+
+# The names in the form of `program.names_of`. What a value is
+# besides its labels has the name "".
+labels_in = names -> names.split(" ").skip(1).fold(
+    .start = Labels(())
+
+    .step = (.so_far = all, .value = name, ...) ->
+        Labels(pieces.add(.all = all, .one = name))
+)
+
+names_in = labels -> labels.fold(
+    .start = ""
+
+    .step = (.so_far = so_far, .value = label, ...) ->
+        "{so_far} {label}"
+)
+
+# The products that come second somewhere, by their labels. That
+# one is the first value of `Joined`.
+joined_with = all -> [
+    start = program.joined_key("")
+    all.signs.fold(
+        .start = Labels(())
+
+        .step = (.so_far = so_far, .key = key, ...) ->
+            after(.text = key, .start = start) |> {
+                names -> Labels(pieces.add(
+                    .all = so_far
+                    .one = names
+                ))
+
+                ? -> so_far
+            }
+    )
+]
+
+after = (.text = text, .start = start) -> [
+    parts = text.cut(start)?
+    if parts.before == "" then parts.after else ?
+]
+
+is_joined = (.known = known, .names = names) -> [
+    found = known.pick((.value = one, ...) -> one == names?)
+    found.len > 0?
+]
+
+# A label of the first value, which has these.
+label_of = (.labels = labels, .at = at, .slot = slot) -> [
+    shape = pieces.Fields(labels.len)
+    pieces.three(
+        .a = pieces.get(slot)
+        .b = pieces.cast(shape)
+        .c = pieces.field(.shape = shape, .at = at + 1)
+    )
+]
+
+placed =
+    (.state = state, .symbol = symbol, .names = names) -> [
+        new = labels_in(names)
+        is_met = labels -> has(
+            .map = state.program.signs
+
+            .key = program.placed_key(
+                .names = names
+                .onto  = names_in(labels)
+            )
+        )?
+        all = state.layouts.fold(
+            .start = ()
+
+            .step = (
+                .so_far = all
+                .value  = layout
+                ...
+            ) -> if is_met(layout.labels)
+                then pieces.add(.all = all, .one = Case(
+                    .numbers = (0 = layout.number)
+
+                    .code = both(
+                        .new    = new
+                        .labels = layout.labels
+                    )
+                ))
+                else all
+        )
+        if is_met(0 = "")
+            then with_last(
+                .symbol = symbol
+                .takes  = new.len + 1
+                .others = all
+                .code   = both(.new = new, .labels = ())
+            )
+            else by_layout(
+                .symbol = symbol
+                .takes  = new.len + 1
+                .all    = all
+            )
+    ]
+
+# What is new wins. A value without labels is only something
+# besides them.
+both = (.new = new, .labels = labels) -> [
+    before = if labels.len == 0
+        then ("" = pieces.get(0))
+        else labels.fold(
+            .start = ()
+
+            .step = (
+                .so_far = all
+                .key    = at
+                .value  = label
+            ) ->
+                all.put(
+                    .key = label
+
+                    .value = label_of(
+                        .labels = labels
+                        .at     = at
+                        .slot   = 0
+                    )
+                )
+        )
+    all = new.fold(
+        .start = before
+
+        .step =
+            (.so_far = all, .key = at, .value = label) ->
+                all.put(
+                    .key   = label
+                    .value = pieces.get(at + 1)
+                )
+    )
+    pieces.three(
+        .a = pieces.Layout_at(
+            .is = pieces.With(program.names_of(all))
+
+            .labels = all.fold(
+                .start = Labels(())
+
+                .step =
+                    (.so_far = so_far, .key = label, ...) ->
+                        Labels(pieces.add(
+                            .all = so_far
+                            .one = label
+                        ))
+            )
+        )
+
+        .b = All(all.fold(
+            .start = ()
+
+            .step =
+                (.so_far = so_far, .value = code, ...) ->
+                    pieces.add(.all = so_far, .one = code)
+        ))
+
+        .c = pieces.new(pieces.Fields(all.len))
+    )
+]
+
+joined = (.state = state, .symbol = symbol) -> [
+    known = joined_with(state.program)
+    all = state.layouts.fold(
+        .start = ()
+
+        .step = (.so_far = all, .value = layout, ...) -> [
+            names = names_in(layout.labels)
+            if is_joined(.known = known, .names = names)
+                then pieces.add(.all = all, .one = Case(
+                    .numbers = (0 = layout.number)
+
+                    .code = pieces.three(
+                        .a = pieces.get(1)
+
+                        .b = All(layout.labels.change((.key = at, ...) ->
+                            label_of(
+                                .labels = layout.labels
+                                .at     = at
+                                .slot   = 0
+                            )
+                        ))
+
+                        .c = pieces.call_last(pieces.Placed(names))
+                    )
+                ))
+                else all
+        ]
+    )
+    if is_joined(.known = known, .names = " ")
+        then with_last(
+            .symbol = symbol
+            .takes  = 2
+            .others = all
+
+            .code = pieces.three(
+                .a = pieces.get(1)
+                .b = pieces.get(0)
+                .c = pieces.call_last(pieces.Placed(" "))
+            )
+        )
+        else by_layout(
+            .symbol = symbol
+            .takes  = 2
+            .all    = all
+        )
+]
+
+replaced =
+    (.state = state, .symbol = symbol, .name = name) ->
+        by_layout(
+            .symbol = symbol
+            .takes  = 2
+
+            .all = state.layouts.fold(
+                .start = ()
+
+                .step = (
+                    .so_far = all
+                    .key    = is
+                    .value  = layout
+                ) ->
+                    place_in(
+                        .labels = layout.labels
+                        .label  = name
+                    ) |> {
+                        ? -> all
+
+                        place ->
+                            pieces.add(
+                                .all = all
+
+                                .one = Case(
+                                    .numbers =
+                                        (0 = layout.number)
+
+                                    .code = pieces.three(
+                                        .a = pieces.Layout_at(
+                                            .is = is
+
+                                            .labels =
+                                                layout.labels
+                                        )
+
+                                        .b = All(layout.labels.change((.key = at, ...) -> if at == place
+                                            then pieces.get(1)
+                                            else label_of(
+                                                .labels =
+                                                    layout.labels
+
+                                                .at   = at
+                                                .slot = 0
+                                            )
+                                        ))
+
+                                        .c = pieces.new(pieces.Fields(
+                                            layout.labels.len
+                                        ))
+                                    )
+                                )
+                            )
+                    }
+            )
+        )
+
 # The case with the most numbers comes last, without a test.
 dispatch = (
     .state  = state
@@ -1627,7 +1942,25 @@ by_layout =
                 then at
                 else best
         )
-        others = all.remove(last)
+        with_last(
+            .symbol = symbol
+            .takes  = takes
+            .others = all.remove(last)
+
+            .code = all(last) |> {
+                one -> one.code
+                ?   -> pieces.stop
+            }
+        )
+    ]
+
+with_last =
+    (
+        .symbol = symbol
+        .takes  = takes
+        .others = others
+        .code   = code
+    ) -> [
         slot = pieces.get(takes)
         tests = others.fold(
             .start = pieces.empty
@@ -1648,19 +1981,6 @@ by_layout =
         )
         ends =
             pieces.times(.n = others.len, .one = pieces.end)
-        code = all(last) |> {
-            one -> if others.len == 0
-                then one.code
-                else pieces.All((
-                    0 = pieces.wasm("get 0 call layout")
-                    1 = pieces.wasm("set {takes}")
-                    2 = tests
-                    3 = one.code
-                    4 = All(ends)
-                ))
-
-            ? -> pieces.stop
-        }
         Func(
             .name  = symbol
             .takes = pieces.anythings(takes)
@@ -1670,7 +1990,15 @@ by_layout =
                 then ""
                 else "i"
 
-            .code = code
+            .code = if others.len == 0
+                then code
+                else pieces.All((
+                    0 = pieces.wasm("get 0 call layout")
+                    1 = pieces.wasm("set {takes}")
+                    2 = tests
+                    3 = code
+                    4 = All(ends)
+                ))
         )
     ]
 
@@ -1890,6 +2218,15 @@ finished = (.state = state, .symbol = symbol) -> [
                 .label  = name
                 .sent   = None
             )
+
+        pieces.Joined ->
+            joined(.state = state, .symbol = symbol)
+
+        pieces.Replaced(name) -> replaced(
+            .state  = state
+            .symbol = symbol
+            .name   = name
+        )
 
         pieces.Method(of) ->
             dispatch(

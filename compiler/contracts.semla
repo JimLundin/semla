@@ -1,6 +1,7 @@
 # Interpret the part of a resolved body that only moves values and
 # selects stored fields. Paths start at the function input.
 import definitions
+import maps
 from memory import Load!, New!, Place, Save!
 from source import Answer, Maybe, No, None, Some, Yes
 
@@ -274,7 +275,10 @@ constrain = (.state = state, .shape = shape) -> [
         ? -> shape
 
         old -> [
-            labels = (...old.labels, ...shape.labels)
+            labels = maps.with_all(
+                .all  = old.labels
+                .more = shape.labels
+            )
             (
                 old.open == Yes
                     or old.labels.len == labels.len

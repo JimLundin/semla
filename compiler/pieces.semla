@@ -67,6 +67,13 @@ export Symbol: {
     Label_of(String)
     # The anonymous product left after collecting these fields.
     Without(String)
+    # The product before the dot with these labels put in, from the
+    # values after it. It has the labels of both.
+    Placed(String)
+    # Two products as one, and the second one wins.
+    Joined
+    # The same product with another value for this label.
+    Replaced(String)
     # Sent with these labels, or without any as one value.
     Method(.label -> String, .sent -> Int -> String ?)
     # calls a function value or a map

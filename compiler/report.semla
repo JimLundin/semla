@@ -3,6 +3,7 @@
 import fit
 import known
 from known import All, Called, Fault, Here
+import maps
 import program
 from program import has
 import shown
@@ -105,7 +106,10 @@ only_on = (.entries = entries, .ways = ways) -> [
         .start = Ways(())
 
         .step = (.so_far = so_far, .value = one, ...) ->
-            Ways((...so_far, ...one.found))
+            Ways(maps.with_all(
+                .all  = so_far
+                .more = one.found
+            ))
     )
     Entries(entries.pick((.key = key, ...) ->
         has(.map = found, .key = key)?

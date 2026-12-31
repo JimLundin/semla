@@ -88,6 +88,14 @@ change = words -> words |> {
 
 For `"say tea now".split(" ")`, the first pattern takes key `0`. It collects keys `1` and `2` in `rest`, then spreads them beside the new key `0`. The result joins to `"tell tea now"`. For `"keep this".split(" ")`, the first pattern takes nothing. The remainder arm receives the entire original map as `other`.
 
+What is written out wins over what comes from `...`, wherever it stands:
+
+```semla
+dearer = (...drink, .price = 40)
+```
+
+Two values after `...` can't share a label or a key, also not when it is written out too, since their order means nothing. The checker says so where the types show it. Two maps whose keys aren't known before stop the program if they share one, as `build` does. To let one map win over another, go through it with `fold` and `put`.
+
 A remainder arm covers the complement of all ordinary value patterns, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
 
 The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.semla).

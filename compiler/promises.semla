@@ -4,6 +4,7 @@ import calls
 import fit
 import known
 from known import Here, fault
+import maps
 import program
 from program import has
 import shown
@@ -104,10 +105,10 @@ taken = (
 
                 .step =
                     (.so_far = so_far, .value = one, ...) ->
-                        Promises((
-                            ...so_far
+                        Promises(maps.with_all(
+                            .all = so_far
 
-                            ...promised_by(
+                            .more = promised_by(
                                 .here   = here
                                 .taken  = one
                                 .type   = type
