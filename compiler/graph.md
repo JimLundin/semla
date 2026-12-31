@@ -25,7 +25,7 @@ host/codebase "$db" build demo.fib "$work/old.wasm" 1
 
 Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The rename in revision 2 changes only the namespace binding. `list`, `show`, `calls`, `contracts`, `infer` and `build` accept a final revision number, defaulting to the latest. Each build needs a fresh output path. Set `ROSTFRI_CODEBASE` to use a tool built outside `_build/bootstrap/codebase.wasm`.
 
-`import` selects `main` by default. A final definition name selects a different root, even in a module without a main. The store captures that root and the definitions it references, including recursive references and imported helpers. Unrelated definitions, tests, comments and local names stay outside that snapshot. Import checks names and refuses unsupported terms before publishing a revision. A selected definition can be inspected without being executable. Building requires a zero-input root. It validates earlier answers for reachable calls and checks the rest. Append `--clean` to a build to check every call again. A type error in a stored graph points to the term's position. The [integration test](../host/codebase-test.sh) exercises this after deleting the source.
+`import` selects `main` by default. A final definition name selects a different root, even in a module without a main. The store captures that root and the definitions it references, including recursive references and imported helpers. Unrelated definitions, tests, comments and local names stay outside that snapshot. Import checks names and refuses unsupported terms before publishing a revision. A selected definition can be inspected without being executable. Building requires a root with the input pattern `()`. It validates earlier answers for reachable calls and checks the rest. Append `--clean` to a build to check every call again. A type error in a stored graph points to the term's position. The [integration test](../host/codebase-test.sh) exercises this after deleting the source.
 
 ### What is persisted
 
@@ -62,7 +62,7 @@ host/codebase "$db" calls demo.price 1
 host/codebase "$db" build demo.price "$work/changed.wasm" 2
 ```
 
-The last command should fail. Revision 1 prints `20`. In revision 2, `Box.size` can also hold `Medium`. The checker reports the gap at graph node 13, the arm group inside `price`. It saves checked calls only for successful builds. Later imports add three type roots and leave the revised program in place.
+The last command should fail. Revision 1 prints `20`. In revision 2, `Box.size` can also hold `Medium`. The checker reports the gap at the arm group inside `price`. The [coverage query](#reusing-a-checked-call) locates that group in the stored graph. The database saves checked calls only for successful builds. Later imports add three type roots and leave the revised program in place.
 
 The first query walks the two versions of the program. Slot 0 is `main`, slot 1 is `price`, slot 2 is `Box` and slot 3 is `Size`. Only the body in slot 3 changes. The new definition of `Size` changes the resolved identity of every member that reaches it.
 
@@ -98,7 +98,7 @@ For `Nat`, the payload of `Succ` points to a `ref` expression. The only referenc
 
 ## Inspect an inferred call
 
-The [compiler adapter](inferred.fri) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. The `inputs` row preserves argument order and arity, including the difference between zero inputs and one input of type `()`. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
+The [compiler adapter](inferred.fri) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. Older positional signatures use an `inputs` row with an ordered list of domains. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
 
 The `result` and `failures` rows both point to domains. A function that can only fail with text has `{}` as its result and `String` as its failure domain. A successful function that cannot fail has `{}` in the failure row. A plain `?` carries `()`. The store sorts inferred union members and effects by expression ID because their order has no meaning. The order of choices in a declared sum remains part of its definition.
 
@@ -124,7 +124,13 @@ WHERE b.revision = 1 AND b.name = 'demo.price'
 ORDER BY c.root DESC, row.slot;
 ```
 
-Follow the nonempty `inputs` node through its first operand. The child is a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
+For `main`, the `input` and `result` rows share the empty product. The empty sum in `failures` means no failure can escape. For `price`, the `input` row points to a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
+
+A narrowed choice domain is stored as a `subset` with a reference to its
+owner and the selected tags. The same domain can appear inside a checked
+product field. These domains belong to checked signatures and observations.
+Reuse currently checks them afresh under the same rules as other richer
+domains.
 
 The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
@@ -142,7 +148,7 @@ host/codebase "$db" contracts size_of
 size_of: (.size -> T) -> T
 ```
 
-An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The input can have additional fields. The printed notation describes the generated contract and introduces no source syntax.
+An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The input can have additional fields. The [current display](core.md#what-remains-in-a-row) omits that fact. The printed notation describes the generated contract and introduces no source syntax.
 
 The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Legacy positional functions root paths at a parameter index. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T)) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
 
@@ -295,7 +301,7 @@ Consider `price: Size -> Int` in the [example above](#follow-a-type-edit-in-sqli
 
 Four relations explain that decision.
 
-- `checked_query` identifies a candidate by context and input domains. The context covers the body, the role of each reference, the codebase tool and the installed library. A direct function reference contributes its arity. A type reference contributes its resolved target. The checker's temporary work keys stay inside one build.
+- `checked_query` identifies a candidate by context and input domains. The context covers the body, the role of each reference, the codebase tool and the installed library. A direct function reference contributes its input form. A positional reference still includes the parameter count. A type reference contributes its resolved target. The checker's temporary work keys stay inside one build.
 - `call_edge` records each request in evaluation order. Following the edge to the child's signature gives the argument domains and the outcome the caller saw. The [store](../host/incremental.mjs) locates the site relative to the caller's body and resolves the reference in the current graph. That allows slots to move between revisions.
 - `checked_read` records the subject and answer at a graph occurrence. A label read connects the receiver to the selected domain. A coverage check connects the domain examined by a value arm group to `()` on success. The group itself holds the patterns. A failed check reports a diagnostic and publishes no new answers.
 - `query_type` links each reusable call to the declarations reachable through its references, inputs, outcomes, reads and direct call signatures. The store checks these links, including distinct occurrences of otherwise identical nominal declarations. Unrelated declarations can change independently.
@@ -315,7 +321,7 @@ WHERE b.revision = 1 AND b.name = 'demo.price'
 ORDER BY r.site;
 ```
 
-The answer at node 5 and the subject at node 13 share the same ID. Both refer to `Size`. Adding `Medium` changes that declaration. The previous coverage check no longer applies. The diagnostic points to node 13.
+The `answer` of the label read and the `subject` of the coverage check share the same ID. Both refer to `Size`. Adding `Medium` changes that declaration. The diagnostic points to the `site` of the coverage check. With the single-input graph above the label read is at node 6 and the arm group is at node 15.
 
 The [comparison tests](../host/incremental-test.mjs) build each edit with reuse and with `--clean`. They compare signatures, graph positions, edges, observations, queries, declaration dependencies, structural contracts, applications and diagnostic locations. The [contract tests](../host/contracts-test.mjs) also compare runtime results and follow application identity across concrete edits.
 

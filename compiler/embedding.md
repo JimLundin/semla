@@ -1,6 +1,6 @@
 # Researching typed calls from a host
 
-Could a host choose an exported function, supply typed arguments and get a checked result back? The function could be `main` or another export. One option is to keep `main()` as the default for standalone programs and let an embedded program run without a `main` at all. This is an open design question. No new syntax or host API has been agreed on.
+Could a host choose an exported function, supply a typed value and get a checked result back? The function could be `main` or another export. One option is to keep `main()` as the default for standalone programs and let an embedded program run without a `main` at all. This is an open design question. No new syntax or host API has been agreed on.
 
 ## A call to try
 
@@ -26,15 +26,15 @@ Rostfri's inferred `Number` also allows fractions. The current Wasm backend only
 | Approach | What the compiler would check | Question to investigate |
 | --- | --- | --- |
 | Infer an interface from the export | Work out what the function requires before any caller is known. Publish the requirements, result, failures and effects. | Can the host validate an open requirement such as “has these three fields” and pass a value with extra fields? |
-| Let the host supply types at compile time | Check the export for a particular set of argument types, then generate a wrapper for those types. | Can two callers share the definition while using different input layouts? |
+| Let the host supply types at compile time | Check the export for a particular input type, then generate a wrapper for that type. | Can two callers share the definition while using different input layouts? |
 
-These approaches could work together. A host could inspect the inferred interface, then request a concrete version. The OCaml checker already infers requirements for uncalled functions. The self-hosted checker currently starts from concrete calls, so the second approach is a smaller first experiment.
+These approaches could work together. A host could inspect the inferred interface, then request a concrete version. The self-hosted checker can infer [structural contracts](graph.md#inspect-a-structural-contract) for a subset of uncalled functions. It still needs a concrete call to check the arithmetic in `calculate_price`.
 
 ## Where the call would enter the compiler
 
-Today [the host](../host/run.mjs) calls `main()` and ignores its return value. [The entry-point check](checked.fri) requires zero inputs, and [whole.fri](whole.fri) starts each check with an empty list of argument types. Removing the arity check alone would still leave the arguments missing.
+Today [the host](../host/run.mjs) starts Wasm without arguments. The [entry wrapper](emit.fri) supplies the empty product to Rostfri's `main`. The [entry-point check](checked.fri) requires the pattern `()`, and [whole.fri](whole.fri) starts the check with that input type.
 
-For an embedded call, try making the selected export and its argument types a root of the [checked call graph](graph.md). Reuse the ordinary call rules and keep type checking mandatory before emission. One definition can have several checked nodes. Whether those nodes need separate Wasm bodies or only separate wrappers is worth measuring.
+For an embedded call, try making the selected export and its input type a root of the [checked call graph](graph.md). Reuse the ordinary call rules and keep type checking mandatory before emission. One definition can have several checked nodes. Whether those nodes need separate Wasm bodies or only separate wrappers is worth measuring.
 
 [The linker](link.fri) and [Wasm writer](write.fri) would need to expose the selected functions. A wrapper could convert host data to Rostfri values and return the result without exposing the compiler's internal layouts. Selecting a function for the host should require an explicit export.
 
