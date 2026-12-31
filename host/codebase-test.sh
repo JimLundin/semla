@@ -489,17 +489,6 @@ assert.deepEqual(fields.map(f => [f.value, f.copies]), [["Large", 1], ["Medium",
 db.close();
 JS
 
-# An edited row cannot silently change a program under its original ID.
-"${NODE:-node}" --input-type=module <<'JS'
-import { DatabaseSync } from "node:sqlite";
-const db = new DatabaseSync("store.db");
-db.exec("UPDATE expression SET value = '123' WHERE kind = 'amount'");
-db.close();
-JS
-if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
-test ! -e stale.wasm
-grep -Fq 'expression identity mismatch' message
-echo "Stored definitions, revisions and checked calls passed"
 cat >applications.fri <<'SOURCE'
 from terminal import Print!
 Size: { Small, Large }
@@ -605,5 +594,16 @@ receiver
 tea
 EXPECTED
 
+# An edited row cannot silently change a program under its original ID.
+"${NODE:-node}" --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+db.exec("UPDATE expression SET value = '123' WHERE kind = 'amount'");
+db.close();
+JS
+if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
+test ! -e stale.wasm
+grep -Fq 'expression identity mismatch' message
+echo "Stored definitions, revisions and checked calls passed"
 "${NODE:-node}" "$root/host/incremental-test.mjs"
 "${NODE:-node}" "$root/host/contracts-test.mjs"
