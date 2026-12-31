@@ -52,11 +52,11 @@ semla wasm FILE               make a wasm file of a program, and say what is in 
 
 ## A program in a database
 
-The [project database](compiler/program.md) holds the compiler, libraries, examples and tests as a graph of definitions. The shared editor keeps their names, editable text, comments and history in the same database. To work on a running editor with Node 27 and the [host dependencies](compiler/bootstrap.md#start-from-the-initial-save), use its address.
+The [project database](compiler/program.md) holds the compiler, libraries, examples and tests as a graph of definitions. The shared editor keeps their names, editable text, comments and history in the same database. The tracked Semla files remain authoritative until all agents can reach one program. To [connect to a running editor](compiler/program.md#connect-to-a-shared-editor), use the following commands on the editor host or set `SEMLA_EDITOR` to its address. Running Wasm locally needs Node 27.
 
 ```sh
-host/semla show http://127.0.0.1:4040 compiler/compile.main
-host/semla run http://127.0.0.1:4040 test/wasm/fib
+host/project show compiler/compile.main
+host/project run test/wasm/fib
 ```
 
 A [recovery backup](compiler/bootstrap.md#back-up-and-recover-a-shared-program) includes all saves. The checkout contains an immutable first save and retains text views for the document tools. [Generate those views](compiler/program.md#generate-a-document-view) from any save.

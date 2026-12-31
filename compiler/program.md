@@ -4,6 +4,23 @@ A `.semla` file is a [Turso](https://github.com/tursodatabase/turso) database wi
 
 The [initial save](bootstrap.md#start-from-the-initial-save) contains all the Semla modules of this project. It is a fixed copy, and later changes to the files aren't in it. Until everybody works on one shared program, change the text files in this repository. After that, work on the shared program through its address. A change to a file in a checkout never updates a running program.
 
+## Connect to a shared editor
+
+The tracked Semla files are authoritative until every agent can reach the same program. The editor is available for collaborative work now. Its saves and the files in a checkout do not update one another. Bring any project changes made in the editor back to the tracked files for review and run the usual checks there.
+
+`host/project` always talks to a running editor. On the editor host the default address is `http://127.0.0.1:4040`. For an authorized connection elsewhere, set `SEMLA_EDITOR` to the editor address, for example a local SSH port forward. If you cannot connect, continue working on the tracked files and coordinate any outstanding editor changes.
+
+```sh
+host/project history
+host/project show compiler/compile.main
+host/project users compiler/compile.main
+host/project run test/wasm/fib
+```
+
+Remote reads, saves and server-side checks need Node alone. Running Wasm locally needs [Node 27](bootstrap.md). A lost connection never creates a local program. After an interrupted save, check history before retrying.
+
+To edit, keep the original `--- MODULE @SAVE` header from `show`. Send related definitions together through `host/project set --who NAME --why "reason"` on standard input. If another writer changed the same definition, reconcile the draft with a fresh `show`. A Git branch does not isolate editor saves.
+
 ## Work on a program
 
 [Build the compiler](bootstrap.md), then its tools with `host/tools.sh`. Set `NODE` to Node 27. `npm ci --prefix host --ignore-scripts` gets Turso.
@@ -154,12 +171,26 @@ This uses the saved spelling, spacing, comments and links. It recreates the shar
 To run the document tests, `host/view.sh` combines all the Semla modules from one save with the other tracked files from the current working tree. It accepts an address or closed database and an optional save number. Run it in a Git checkout. Choose a new directory outside the checkout.
 
 ```sh
-host/view.sh http://127.0.0.1:4040 ../semla-view 1
+host/project view ../semla-view 1
 cd ../semla-view
 dune build @fmt @runtest web/examples.json
 ```
 
-The view is disposable. It carries no save history and has no connection back to the editor.
+The view is disposable. It carries no save history and has no connection back to the editor. To transfer a change, compare views of the saves immediately before and after your edit. For example, from the checkout root, run
+
+```sh
+host/project view ../before 1
+host/project view ../after 2
+diff -ru ../before/compiler ../after/compiler
+```
+
+Review the changed definitions and apply them to the current tracked files. Preserve changes others made in the checkout. An editor save can also move helpers or remove unused imports.
+
+## Export a single save
+
+`host/project checkpoint SAVE NEW_DIRECTORY` exports an explicitly selected save for inspection or a separate [graph build](bootstrap.md#start-from-the-initial-save). Install the host dependencies with `npm ci --prefix host --ignore-scripts` first. This reads a closed copy and builds a fresh database with one save, using the original definition handles, references and pinned library. The output directory contains the compressed database, a copy of the bundled reader seed and checksums. It leaves the checkout and the editor unchanged.
+
+The export excludes prior versions, author names, save messages, editor discussions and cached checks. It includes **every active module**, source comments and any saved runtime fixtures. Keep it private until reviewed. For a complete history use a [backup](bootstrap.md#back-up-and-recover-a-shared-program).
 
 ## How the initial save was made
 
