@@ -432,7 +432,7 @@ and with_defaults run labels fields =
   in
   List.fold_left add fields labels
 
-(** What is written out wins over [...], and a later [...] wins over an earlier one. *)
+(** What is written out wins over [...]. Two of those can't have the same label or key. *)
 and record run env ?of_type all =
   let value = eval run env in
   (* In a row that was taken in, [this] may have more than its own type. *)
@@ -450,11 +450,17 @@ and record run env ?of_type all =
         let key = value key in
         (spread, add_row run place written key (value e), changes)
     | Spread e -> (
-        let later _ _ value = Some value in
         let whole = match (e.it, of_type) with Name "this", Some id -> own (value e) id | _ -> value e in
         match (spread, Value.plain whole) with
         | (fields, rows), Map more ->
-            ((Names.union later fields more.fields, Rows.union later rows more.rows), written, changes)
+            let same_label name _ _ =
+              Diagnostic.error e.place (Printf.sprintf "two values after `...` have `.%s`" name)
+            in
+            let same_key key _ _ =
+              Diagnostic.error e.place
+                (Printf.sprintf "two values after `...` have the key %s" (Value.write run.program key))
+            in
+            ((Names.union same_label fields more.fields, Rows.union same_key rows more.rows), written, changes)
         | (fields, rows), _ -> ((Names.add core whole fields, rows), written, changes))
   in
   let (fields, rows), written, changes = List.fold_left part ((Names.empty, Rows.empty), Rows.empty, []) all in

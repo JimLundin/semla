@@ -12,7 +12,7 @@ from input import Line!
 import known
 import previous
 import program
-from source import Yes
+from source import No, Yes
 import restore
 from terminal import Print!
 import types

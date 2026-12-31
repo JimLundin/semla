@@ -35,12 +35,24 @@ drain = (.all = all, .text = text) -> all.take |> {
     ? -> text
 }
 
+# the rows of `more` win
+laid_over = (.all = all, .more = more) -> more.fold(
+    .start = all
+
+    .step =
+        (.so_far = so_far, .key = key, .value = value) ->
+            so_far.put(.key = key, .value = value)
+)
+
 export main = () -> [
     a = mix(.n = 300, .seed = 1, .all = Table())
     b = mix(.n = 120, .seed = 77, .all = Table())
     Print!(show(a))
     Print!(show(b))
-    Print!(show(...a, ...b))
-    Print!(drain(.all = (...b, ...a), .text = ""))
-    Print!("{a.len} {(...a, ...b).len}")
+    Print!(show(laid_over(.all = a, .more = b)))
+    Print!(drain(
+        .all  = laid_over(.all = b, .more = a)
+        .text = ""
+    ))
+    Print!("{a.len} {laid_over(.all = a, .more = b).len}")
 ]

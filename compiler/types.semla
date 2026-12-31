@@ -1,5 +1,6 @@
 # What the checker knows about a value: its type, how it can fail
 # and what it does outside.
+import maps
 from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Expr, Signature
 
@@ -320,7 +321,10 @@ export joined = types -> [
 
         .step = (.so_far = so_far, .value = one, ...) ->
             one.is |> {
-                Several(more) -> Union((...so_far, ...more))
+                Several(more) -> Union(maps.with_all(
+                    .all  = so_far
+                    .more = more
+                ))
 
                 ... ->
                     so_far.put(.key = one.key, .value = one)
@@ -487,7 +491,7 @@ export one_reason = reason ->
     with_reason(.all = no_reasons, .reason = reason)
 
 export both = (.some = some, .more = more) ->
-    Reasons((...some, ...more))
+    Reasons(maps.with_all(.all = some, .more = more))
 
 export with_reach = (.all = all, .reach = reach) -> [
     on = reach.on |> {

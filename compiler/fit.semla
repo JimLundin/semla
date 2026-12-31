@@ -1,6 +1,7 @@
 # Which types fit where, and what several types give together.
 import known
 from known import Applied!, Here
+import maps
 from memory import Load!, Save!
 from program import Declared, has, meaning_of
 import program
@@ -869,14 +870,19 @@ with_core = (.rows = rows, .type = type) -> Rows(
 together =
     (.rows = rows, .more = more, .is_kept = is_kept) ->
         Rows(
-            .labels = Union((
-                ...more.labels.pick((.key = name, ...) ->
-                    name == "" or is_kept(name)?
-                )
-                ...rows.labels
+            .labels = Union(maps.with_all(
+                .all =
+                    more.labels.pick((.key = name, ...) ->
+                        name == "" or is_kept(name)?
+                    )
+
+                .more = rows.labels
             ))
 
-            .keys = Items((...more.keys, ...rows.keys))
+            .keys = Items(maps.with_all(
+                .all  = more.keys
+                .more = rows.keys
+            ))
 
             .others = more.others |> {
                 Some(pair) -> Some(pair)
@@ -1071,7 +1077,10 @@ parts_of_all = (.here = here, .seen = seen, .all = all) ->
                 .seen = seen
                 .type = one
             )
-            Union((...so_far, ...more))
+            Union(maps.with_all(
+                .all  = so_far
+                .more = more
+            ))
         ]
     )
 
@@ -1406,7 +1415,10 @@ export key_literals = (.here = here, .type = type) ->
                             .type = one
                         )
                     if keys.len == 0 then ?
-                    Items((...items, ...keys))
+                    Items(maps.with_all(
+                        .all  = items
+                        .more = keys
+                    ))
                 ]
         ) or Items(())
 
@@ -2530,9 +2542,9 @@ of_one_type =
             .step = (.so_far = so_far, .value = one, ...) ->
                 one.is |> {
                     types.Some_of(of) ->
-                        types.Chosen((
-                            ...so_far
-                            ...of.choices
+                        types.Chosen(maps.with_all(
+                            .all  = so_far
+                            .more = of.choices
                         ))
 
                     types.Only(literal) -> literal |> {
@@ -2682,7 +2694,10 @@ two = (.here = here, .a = a, .b = b) ->
 both_functions = (.a = a, .b = b) -> a.is |> {
     types.Functions(x) -> b.is |> {
         types.Functions(y) ->
-            types.functions(types.Codes((...x, ...y)))
+            types.functions(types.Codes(maps.with_all(
+                .all  = x
+                .more = y
+            )))
 
         ... -> ?
     }
@@ -2841,7 +2856,10 @@ rows_together = (.here = here, .a = a, .b = b) -> [
         loose_rows(b.keys.pick((.key = key, ...) ->
             not both(key)?
         ))
-    start = Loose_rows((...loose_a, ...loose_b))
+    start = Loose_rows(maps.with_all(
+        .all  = loose_a
+        .more = loose_b
+    ))
     with_a = with_others(
         .all    = start
         .name   = "a"

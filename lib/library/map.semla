@@ -36,9 +36,6 @@ Map: (
         .step =
             (.so_far = all, .key = key, .value = item) -> [
                 new = step!(.key = key, .value = item)?
-                new.each((.key = name, ...) ->
-                    assert(not all(name))
-                )
                 (...all, ...new)
             ]
     )?

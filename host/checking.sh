@@ -452,6 +452,22 @@ none two and a half other other
 12.5 -0.05 "1." is not a number 7 ".5" is not a number
 (0.25 = "quarter", 0.5 = "half", 1 = "one")
 EOF
+  run "$compiler" "$root/test/selfhost/spreads"
+  test -s spreads.wasm
+  run spreads.wasm '' >result
+  diff -u - result <<'EOF'
+(.count = 5, .name = "bolt")
+(.count = 2, .name = "bolt", .price = 3) 3 bolt
+(.count = 2, .name = "nut", .price = 3)
+(.count = 2, .mark = "x", .name = "bolt") (.mark = "x", .price = 3) (.mark = "x", .price = 3)
+(.mark = "x", .name = "b", .size = 3, .style = Style(.fill = "red", .width = 1))
+Box(.name = "b", .size = 3, .style = Style(.fill = "blue", .width = 1))
+Box(.name = "b", .size = 4, .style = Style(.fill = "blue", .width = 9))
+(.name = "b", .size = 3, .style = Style(.fill = "green", .width = 1))
+Box(.name = "c", .size = 3, .style = Style(.fill = "red", .width = 1))
+2
+(1 = "a", 2 = "b") (.count = 2, .name = "bolt")
+EOF
   run "$compiler" "$root/test/selfhost/this_type"
   test -s this_type.wasm
   run this_type.wasm '' >result
@@ -681,6 +697,24 @@ EOF
 7
 11
 12
+EOF
+  refuse 'both `bolt` and `nut` have `.name`' wrong.semla:4:31 <<'EOF'
+export main = () -> [
+    bolt = (.name = "bolt", .count = 2)
+    nut = (.name = "nut", .size = 4)
+    (...bolt, ...nut, .name = "both").name
+]
+EOF
+  refuse 'two values after `...` have the key `"a"`' wrong.semla:2:30 <<'EOF'
+export main = () -> [
+    (...("a" = 1), ...("a" = 2)).len
+]
+EOF
+  refuse 'both `one` and `more` have `.name`' wrong.semla:1:49 <<'EOF'
+together = (.one = one, .more = more) -> (...one, ...more)
+export main = () -> [
+    together(.one = (.name = "bolt"), .more = (.name = "nut")).name
+]
 EOF
   refuse '`.price` has to be `Int`, but this is `String`' wrong.semla:2:21 <<'EOF'
 Priced: (.price -> Int, .name -> String)

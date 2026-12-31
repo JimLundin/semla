@@ -1195,7 +1195,42 @@ and literal_of c (e : expr) =
       | _ -> None)
   | _ -> None
 
-(** [( )] without a type in front. What is written later wins, and what is written out wins over all. *)
+(** The order of two [...] means nothing, so they can't both have the same label or key. *)
+and no_overlap c (spreads : (expr * Types.t) list) =
+  let names t =
+    match (settled c t, rows_of c t) with
+    | (Unknown _ | Any | Never), _ -> []
+    | _, None -> [ (core, "a value besides their labels") ]
+    | _, Some { labels; keys; _ } ->
+        let label (name, _) = (name, if name = core then "a value besides their labels" else "`." ^ name ^ "`") in
+        let key (one, _) =
+          let text = Show.literal c one in
+          ("the key " ^ text, "the key `" ^ text ^ "`")
+        in
+        List.map label labels @ List.map key keys
+  in
+  let both (a : expr) (b : expr) =
+    match (a.it, b.it) with
+    | Name a, Name b -> Printf.sprintf "both `%s` and `%s`" a b
+    | _ -> "two values after `...`"
+  in
+  let rec look before = function
+    | [] -> ()
+    | ((value : expr), t) :: rest ->
+        let own = names t in
+        let shared (other, theirs) =
+          Option.map (fun (_, text) -> (other, text)) (List.find_opt (fun (name, _) -> List.mem_assoc name own) theirs)
+        in
+        (match List.find_map shared before with
+        | Some (other, text) ->
+            fault_ c value.place "%s have %s" (both other value) text
+              ~help:"only one of them can have it, and what is written out wins over that one"
+        | None -> ());
+        look (before @ [ (value, names t) ]) rest
+  in
+  match spreads with [] | [ _ ] -> () | all -> look [] all
+
+(** [( )] without a type in front. What is written out wins over what stands after [...]. *)
 and record c env all =
   let fields = ref [] and rows = ref [] and deeper = ref [] and spreads = ref [] in
   let part = function
@@ -1207,6 +1242,7 @@ and record c env all =
     | Spread value -> spreads := (value, sure c env value) :: !spreads
   in
   List.iter part all;
+  no_overlap c (List.rev !spreads);
   let has_names = !fields <> [] || !deeper <> [] in
   let rec spread = function
     | [] -> None
@@ -1330,7 +1366,9 @@ and given c env (inside : expr) =
             Key_given (key, own, value, data c env value)
         | Spread value -> Spread_given (value, sure c env value)
       in
-      Parts (List.map part all)
+      let parts = List.map part all in
+      no_overlap c (List.filter_map (function Spread_given (value, t) -> Some (value, t) | _ -> None) parts);
+      Parts parts
   | _ -> Whole_given (data c env inside)
 
 (** In a row that was taken in, [this] may have more than its own type, so [Person(...this, .name = name)] drops the rest.
