@@ -1631,6 +1631,7 @@ more_calls = (p, start, value) -> has_ended!(p) {
             reaches = answer_if_eaten!(p, lexer.Bang)
             if not is!(p, lexer.Open_round)
                 then unexpected!(p, "`(` after `!`")?
+            input_start = here!(p)
             args = if at_part!(p, 1)
                 then (0 = parts!(p, here!(p))?)
                 else bracketed!(p, lexer.Close_round, () ->
@@ -1640,7 +1641,7 @@ more_calls = (p, start, value) -> has_ended!(p) {
                 .f       = value
                 .reaches = reaches
                 .piped   = No
-                .args    = args
+                .args    = call_inputs!(p, input_start, value, args)
             )
             more_calls!(p, start, make!(p, start, call))?
         }
@@ -2018,6 +2019,11 @@ pipe_fallback = (p, start, left) -> {
     make!(p, start, syntax.Or(.left = left, .right = right))
 }
 
+call_inputs = (p, start, f, args) ->
+    if args.len == 0 and not is_effect_value(f)
+        then (0 = make!(p, start, syntax.Record(())))
+        else args
+
 send = (p, start, args) -> {
     f = pipe_target!(p)?
     reaches = answer_if_eaten!(p, lexer.Bang)
@@ -2037,7 +2043,7 @@ send = (p, start, args) -> {
         .f       = f
         .reaches = reaches
         .piped   = Yes
-        .args    = args
+        .args    = call_inputs!(p, start, f, args)
     ))
     asked!(p, call)?
 }
@@ -2365,7 +2371,12 @@ function = p -> {
     make!(
         p
         start
-        syntax.Function(.takes = takes, .body = body)
+        syntax.Function(
+            .takes = if takes.len == 0
+                then (0 = syntax.unit_pattern(start))
+                else takes
+            .body = body
+        )
     )
 }
 

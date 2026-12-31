@@ -1,11 +1,11 @@
 # The step that every program goes through before it becomes wasm:
 # first its names, and then its types.
-import calls
 import known
 from memory import Load!, New!, Save!
 import names
 from program import no_file
 import report
+import syntax
 from source import Problem, Yes
 from told import Wrong!, show
 import whole
@@ -54,10 +54,16 @@ export check_with = (all, folder, name, plans) -> {
     )
 }
 
+takes_unit = value -> value.it {
+    syntax.Function(f) -> if f.takes.len == 1
+        then syntax.is_unit_pattern(f.takes(0)?)?
+        else ?
+    ... -> ?
+}
+
 # Both the host and the checker start these functions with ().
 entry_point =
-    (file, all, start) -> if calls.is_function_value(start.value)
-        and calls.count_of(start.value) == 0
+    (file, all, start) -> if takes_unit(start.value)
         then all
         else Problems(all.put(all.len, Problem(
             .span =

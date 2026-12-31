@@ -191,6 +191,27 @@ if codebase build maths.triple triple.wasm >message 2>&1; then exit 1; fi
 test ! -e triple.wasm
 grep -Fq 'has to be a function that takes no input' message
 
+cat >unit_calls.fri <<'SOURCE'
+from terminal import Print!
+identity = x -> x
+constant = () -> 42
+invoke = f -> f()
+export direct = () -> [
+    _ = identity()
+    Print!(invoke((.get = constant).get))
+]
+export explicit = () -> [
+    _ = identity(())
+    Print!(invoke((.get = constant).get))
+]
+SOURCE
+codebase import unit.direct unit_calls.fri direct >unit.direct
+codebase import unit.explicit unit_calls.fri explicit >unit.explicit
+test "$(cut -d' ' -f3 unit.direct)" = "$(cut -d' ' -f3 unit.explicit)"
+rm unit_calls.fri
+codebase build unit.direct unit.wasm
+test "$(run unit.wasm)" = 42
+
 cat >cycles.fri <<'SOURCE'
 from terminal import Print!
 even = n -> if n == 0 then 1 else odd(n - 1)

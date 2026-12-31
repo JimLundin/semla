@@ -184,6 +184,16 @@ export Step: {
 
 # --- patterns
 
+export unit_pattern = span -> Pattern(
+    .span = span
+    .takes = Map_is(.slots = (), .others = None_left)
+)
+
+export is_unit_pattern = pattern -> pattern.takes {
+    Map_is(of) -> (of.slots.len == 0 and of.others == None_left)?
+    ...        -> ?
+}
+
 export Pattern: (.span -> Span, .takes -> Pattern_is)
 
 export Pattern_is: {

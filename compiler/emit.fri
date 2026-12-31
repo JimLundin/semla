@@ -743,16 +743,25 @@ export runs = (all, symbol, main, asked_for) ->
     all.files(main) {
         file -> pieces.func(symbol, 0, on_stack(
             inner(outer(all, file, 0))
-            top_value((
-                .file  = main
-                .name  = "main"
-                .takes = 0
-            ))
+            main_task(main)
             asked_for
         ))
 
         ? -> pieces.func(symbol, 0, pieces.stop)
     }
+
+# The host starts a zero-argument continuation. The authored entry
+# point receives the empty product just like any other function.
+main_task = file -> {
+    name = Lambda(.file = file, .id = 0 - 1)
+    pieces.two(
+        Inner(pieces.func(name, 1, pieces.two(
+            pieces.nothing
+            pieces.call_last(pieces.Top(.file = file, .name = "main"))
+        )))
+        pieces.two(Value_at(name), pieces.new(Closure(0)))
+    )
+}
 
 # Takes and gives what the world outside would.
 export performs = (symbol, of, signature) -> pieces.Func(

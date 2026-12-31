@@ -595,8 +595,9 @@ not_called = (here, plain, count) -> {
 
 label_called = (e, count) -> e.it {
     syntax.Call(of) -> of.f.it {
-        syntax.Access(label) -> if count == 0
+        syntax.Access(label) -> if count == 1
             and of.piped == No
+            and unit_argument(of.args)
             then label.name.name
             else ?
 
@@ -604,6 +605,11 @@ label_called = (e, count) -> e.it {
     }
 
     ... -> ?
+}
+
+unit_argument = args -> (args(0)?).it {
+    syntax.Record(parts) -> parts.len == 0?
+    ...                  -> ?
 }
 
 apply_code = (here, code, args) -> code {

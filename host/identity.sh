@@ -51,6 +51,18 @@ sed -i 's/value+1/value-1/' prices.fri
 edited=$(identity moved price)
 test "$original" != "$edited"
 
+cat >units.fri <<'EOF_UNITS'
+identity = x -> x
+bare = () -> identity()
+explicit = () -> identity(())
+pipe = () -> () |> identity
+wrapped = () -> (()) |> identity
+EOF_UNITS
+unit=$(identity units bare)
+for spelling in explicit pipe wrapped; do
+  test "$unit" = "$(identity units "$spelling")"
+done
+
 # The position a name refers to matters, including inside a closure.
 echo 'a = x -> y -> x
 b = x -> y -> y' >captures.fri

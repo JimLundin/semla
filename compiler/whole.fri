@@ -86,7 +86,7 @@ in_rounds = (whole, starts, round) -> {
     Save!(whole.ready, Keys(()))
     Save!(whole.open, Some_keys(()))
     starts.each!((_, one) -> {
-        work = Work(.of = one, .takes = Types(()))
+        work = Work(.of = one, .takes = entry_input)
         done = asked!(whole, work, 0) or not_yet
         done.fails.each((_, _) -> ())
     })
@@ -316,8 +316,10 @@ outcome_key = outcome -> {
 
 listed = texts -> texts.join(";")
 
+entry_input = Types((0 = types.empty_product))
+
 export key_of = main ->
-    work_key(Work(.of = main, .takes = Types(())))
+    work_key(Work(.of = main, .takes = entry_input))
 
 # `main` and all tests in the file that the program starts in.
 export starts_of = (all, name) -> {

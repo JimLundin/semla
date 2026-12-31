@@ -98,6 +98,18 @@ EOF
 1
 2
 EOF
+  cp "$root/test/selfhost/unit_calls.fri" .
+  run "$compiler" unit_calls
+  test -s unit_calls.wasm
+  run unit_calls.wasm '' | grep -Fxq 42
+  refuse 'no pattern here is for `Int`' wrong.fri:1:12 <<'EOF'
+constant = () -> 42
+export main = () -> constant(1)
+EOF
+  refuse 'no pattern here is for `(.answer -> 1)`' wrong.fri:1:12 <<'EOF'
+constant = () -> 42
+export main = () -> constant((.answer = 1))
+EOF
   refuse 'has to be a function that takes no input' wrong.fri:1:8 <<'EOF'
 export main = n -> n + 1
 EOF

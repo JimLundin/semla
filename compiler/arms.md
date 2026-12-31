@@ -42,7 +42,7 @@ sum(.first = 5, .second = 4)
 
 The [subunion example](../test/selfhost/subunion.fri) passes either a map or a function in the same labelled field. A labelled field can also hold a closure with captured bindings.
 
-Positional function heads and calls still work. The compiler still distinguishes a call with empty parentheses from a call that supplies the empty product. These are remaining steps toward [one input per function](core.md#one-input-per-function).
+Positional function heads and calls still work. Empty parentheses supply the empty product in calls, and the pattern `()` requires that product. Removing positional heads and calls is a remaining step toward [one input per function](core.md#one-input-per-function).
 
 ## Construction, binding and narrowing
 

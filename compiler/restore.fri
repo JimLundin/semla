@@ -232,7 +232,15 @@ application = (reader, depth, one, piped, reaches) -> {
     if one.count < 1 then "invalid value application"?
     f = expr!(reader, depth)?
     args = indices(one.count - 1).change!((_, _) -> expr!(reader, depth)?)?
-    syntax.Call(.f = f, .args = args, .reaches = reaches, .piped = piped)
+    input = if args.len == 0 and not is_external(f)
+        then (0 = syntax.Expr(.id = 0 - one.span.start - 1, .span = one.span, .it = syntax.Record(())))
+        else args
+    syntax.Call(.f = f, .args = input, .reaches = reaches, .piped = piped)
+}
+
+is_external = f -> f.it {
+    syntax.Effect_name -> ()
+    ...                -> ?
 }
 
 inside = (reader, depth, one) -> one.tag {
@@ -420,9 +428,11 @@ function = (reader, depth, one) -> one.value {
     ... -> {
         count = one.value.to_int?
         syntax.Function(
-            .takes = indices(count).change((at, _) ->
-                binding(one.span, depth + at)
-            )
+            .takes = if count == 0
+                then (0 = syntax.unit_pattern(one.span))
+                else indices(count).change((at, _) ->
+                    binding(one.span, depth + at)
+                )
             .body = expr!(reader, depth + count)?
         )
     }
