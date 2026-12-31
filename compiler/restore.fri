@@ -70,7 +70,10 @@ export indices = count -> if count <= 0
 
 export read = () -> {
     version = Line!()?
-    if version != "rostfri-graph-1" then "unknown graph version"?
+    version {
+        { "rostfri-graph-1", "rostfri-graph-2" } -> ()
+        ... -> "unknown graph version"?
+    }
     count = (Line!()?).to_int?
     known = program.library!()?
     reader = Reader(
@@ -217,6 +220,21 @@ binding = (span, at) -> syntax.Pattern(
     .takes = syntax.Named_as(name(span, "{at}"))
 )
 
+selection = (reader, depth, one, label) -> {
+    one.count == 1?
+    syntax.Access(
+        .value = expr!(reader, depth)?
+        .name  = name(one.span, label)
+    )
+}
+
+application = (reader, depth, one, piped, reaches) -> {
+    one.count >= 1?
+    f = expr!(reader, depth)?
+    args = indices(one.count - 1).change!((_, _) -> expr!(reader, depth)?)?
+    syntax.Call(.f = f, .args = args, .reaches = reaches, .piped = piped)
+}
+
 inside = (reader, depth, one) -> one.tag {
     "local" -> syntax.Variable(one.value)
     "ref" -> syntax.Variable(top(one.value.to_int?))
@@ -249,10 +267,18 @@ inside = (reader, depth, one) -> one.tag {
             else None
     )
 
-    "select" -> syntax.Access(
-        .value = expr!(reader, depth)?
-        .name  = name(one.span, one.value)
-    )
+    "select" -> selection!(reader, depth, one, one.value)?
+    "apply" -> one.value {
+        "receiver" -> application!(reader, depth, one, No, No)?
+        "receiver!" -> application!(reader, depth, one, No, Yes)?
+        "inputs" -> application!(reader, depth, one, Yes, No)?
+        "inputs!" -> application!(reader, depth, one, Yes, Yes)?
+        ... -> {
+            parts = one.value.cut(":")?
+            parts.before == "label"?
+            selection!(reader, depth, one, parts.after)?
+        }
+    }
 
     "fn" -> {
         count = one.value.to_int?
@@ -277,18 +303,13 @@ inside = (reader, depth, one) -> one.tag {
         syntax.Block((0 = first, 1 = syntax.Do(body)))
     }
 
-    { "call", "pipe" } -> {
-        f = expr!(reader, depth)?
-        args = indices(one.count - 1).change!((_, _) ->
-            expr!(reader, depth)?
-        )?
-        syntax.Call(
-            .f = f
-            .args = args
-            .reaches = if one.value == "!" then Yes else No
-            .piped = if one.tag == "pipe" then Yes else No
-        )
-    }
+    { "call", "pipe" } -> application!(
+        reader
+        depth
+        one
+        if one.tag == "pipe" then Yes else No
+        if one.value == "!" then Yes else No
+    )?
 
     "negate" -> syntax.Negate(expr!(reader, depth)?)
     "fail" -> syntax.Fail(expr!(reader, depth)?)

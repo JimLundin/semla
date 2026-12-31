@@ -9,7 +9,7 @@ import { inference } from "./incremental.mjs";
 import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
-const format = "rostfri-graph-1";
+const format = "rostfri-graph-2";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
 const contractFormat = "rostfri-contracts-1";
@@ -144,7 +144,9 @@ function save(db, { data, expressions, members }) {
 
 function load(db, id) {
   const graph = db.prepare("SELECT format FROM graph WHERE id = ?").get(id);
-  if (graph?.format !== format) throw Error("unsupported graph format");
+  if (graph?.format !== format && graph?.format !== "rostfri-graph-1") {
+    throw Error("unsupported graph format");
+  }
   const members = db.prepare(`
     SELECT m.slot, m.definition, m.position, d.body
     FROM member m LEFT JOIN definition d ON d.id = m.definition
@@ -164,7 +166,7 @@ function load(db, id) {
     targets.push(target);
   }
 
-  const data = [format, String(members.length)];
+  const data = [graph.format, String(members.length)];
   const readExpression = expressionReader(db);
   const expressions = new Map(), occurrences = [];
   members.forEach(({ body, position, targets, definition }, member) => {
@@ -444,7 +446,7 @@ async function invoke({ bytes, library }, input) {
     return decode(values);
   }
   if (input[0] === "show") {
-    if (values.length !== 1 || !values[0].startsWith("rostfri-terms-v2\n") || cursor !== input.length) {
+    if (values.length !== 1 || !values[0].startsWith("rostfri-terms-v3\n") || cursor !== input.length) {
       throw Error(values.join("\n") || "could not read definition");
     }
     return values[0];

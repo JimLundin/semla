@@ -117,7 +117,7 @@ piped = n -> n |> (n |> choose)
 EOF_ORDER
 test "$(identity order first)" != "$(identity order reversed)"
 test "$(identity order legacy)" != "$(identity order piped)"
-grep -Fq '(pipe ' result
+grep -Fq '(apply inputs ' result
 
 cat >wrap.fri <<'EOF_WRAP'
 f = n -> if n == 0 then "empty"? else n

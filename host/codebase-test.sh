@@ -500,5 +500,110 @@ if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
 test ! -e stale.wasm
 grep -Fq 'expression identity mismatch' message
 echo "Stored definitions, revisions and checked calls passed"
+cat >applications.fri <<'SOURCE'
+from terminal import Print!
+Size: { Small, Large }
+Box: (.size -> Size)
+size_of = box -> box.size
+price = { Small -> 20, Large -> 27 }
+direct = box -> price(size_of(box))
+piped = box -> size_of(box) |> price
+equivalent = value -> price(value)
+equivalent_pipe = value -> value |> price
+literal = () -> price(Small)
+literal_pipe = () -> Small |> price
+keyed = box -> box("size")
+zero = f -> f()
+unit = f -> f(())
+marked = f -> f!()
+computed = (f, n) -> f(n)(n)
+inputs_first = (f, n) -> n |> (f(n))
+export main = () -> {
+    order = Box(.size = Small)
+    size = size_of(order)
+    price(size) |> Print!
+}
+SOURCE
+for definition in size_of keyed equivalent equivalent_pipe literal literal_pipe direct piped zero unit marked computed inputs_first; do
+  codebase import "$definition" applications.fri "$definition"
+done
+codebase import applications applications.fri
+rm applications.fri
+codebase build applications applications.wasm
+codebase build applications applications-warm.wasm
+codebase build applications applications-clean.wasm --clean
+for output in applications applications-warm applications-clean; do
+  test "$(run "$output.wasm")" = 20
+done
+codebase infer size_of | grep -Fx 'size_of: (.size -> T) -> T'
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db", { readOnly: true });
+const latest = db.prepare("SELECT max(id) AS id FROM revision").get().id;
+const binding = db.prepare(`
+  SELECT b.graph, m.definition FROM binding b
+  JOIN member m ON m.graph = b.graph AND m.slot = 0
+  WHERE b.revision = ? AND b.name = ?
+`);
+const identity = name => binding.get(latest, name);
+assert.deepEqual(identity("equivalent"), identity("equivalent_pipe"));
+assert.deepEqual(identity("literal"), identity("literal_pipe"));
+for (const [left, right] of [
+  ["size_of", "keyed"], ["direct", "piped"], ["zero", "unit"],
+  ["zero", "marked"], ["computed", "inputs_first"],
+]) {
+  assert.notEqual(identity(left).definition, identity(right).definition);
+}
+const application = db.prepare(`
+  SELECT e.kind, e.value, count(child.slot) AS operands
+  FROM definition d JOIN operand body ON body.expression = d.body AND body.slot = 0
+  JOIN expression e ON e.id = body.child
+  LEFT JOIN operand child ON child.expression = e.id
+  WHERE d.id = ? GROUP BY e.id
+`);
+for (const [name, value, operands] of [
+  ["size_of", "label:size", 1], ["keyed", "receiver", 2],
+  ["zero", "receiver", 1], ["unit", "receiver", 2],
+  ["marked", "receiver!", 1], ["inputs_first", "inputs", 2],
+]) {
+  assert.deepEqual({ ...application.get(identity(name).definition) }, { kind: "apply", value, operands });
+}
+db.close();
+JS
+
+cat >evaluation.fri <<'SOURCE'
+from terminal import Print!
+receiver = () -> {
+    Print!("receiver")
+    n -> n
+}
+input = () -> {
+    Print!("input")
+    7
+}
+export main = () -> {
+    receiver!()(input!()) |> Print!
+    input!() |> (receiver!()) |> Print!
+    "tea:coffee".cut(":") {
+        parts -> Print!(parts.before)
+        ? -> Print!("missing")
+    }
+}
+SOURCE
+codebase import evaluation evaluation.fri
+rm evaluation.fri
+codebase build evaluation evaluation.wasm
+run evaluation.wasm >actual
+diff -u - actual <<'EXPECTED'
+receiver
+input
+7
+input
+receiver
+7
+tea
+EXPECTED
+
 "${NODE:-node}" "$root/host/incremental-test.mjs"
 "${NODE:-node}" "$root/host/contracts-test.mjs"

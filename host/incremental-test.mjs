@@ -60,9 +60,9 @@ function reject(expected) {
   assert.ok(!existsSync(join(directory, "rejected.wasm")));
 }
 
-function chain(body, pattern = "x") {
+function chain(body, pattern = "x", application = "x |> helper") {
   edit(`helper = ${pattern} -> ${body}
-mid = x -> x |> helper
+mid = x -> ${application}
 other = x -> x + 1
 export main = () -> [
     3 |> other |> Print!
@@ -80,7 +80,9 @@ export main = () -> Box(.size = Small).size |> price |> Print!`);
 try {
   chain("x + 1");
   compare(0);
-  compare(4);
+  const before = compare(4);
+  chain("x + 1", "x", "helper(x)");
+  assert.deepEqual(compare(4), before);
   const db = new DatabaseSync(store);
   db.exec("DELETE FROM call_edge WHERE caller IN (SELECT number FROM checked_call WHERE root)");
   db.close();

@@ -7,7 +7,7 @@ from source import None, Some, Yes
 from terminal import Print!
 
 export send = graph -> {
-    Print!("rostfri-graph-1")
+    Print!("rostfri-graph-2")
     Print!(graph.len)
     graph.each!((_, body) -> body {
         definitions.Value(value) -> term!(value)
@@ -97,22 +97,24 @@ term = body -> body {
     definitions.Make(one) ->
         constructor!(one.of, one.holds, term)
 
-    definitions.Select(of) -> {
-        node!("select", of.name, 1)
-        term!(of.value)
+    definitions.Apply(of) -> {
+        of.selector {
+            definitions.Label(label) -> node!("apply", "label:{label}", 1)
+            definitions.Inputs(inputs) -> {
+                mode = definitions.application_mode(inputs.order, inputs.reaches)
+                node!("apply", mode, inputs.args.len + 1)
+            }
+        }
+        term!(of.receiver)
+        of.selector {
+            definitions.Label -> ()
+            definitions.Inputs(inputs) -> inputs.args.each!((_, arg) -> term!(arg))
+        }
     }
 
     definitions.Function(f) -> {
         node!("fn", f.arity, 1)
         term!(f.body)
-    }
-
-    definitions.Call(call) -> {
-        tag = if call.inputs_first == Yes then "pipe" else "call"
-        mark = if call.reaches == Yes then "!" else ""
-        node!(tag, mark, call.args.len + 1)
-        term!(call.f)
-        call.args.each!((_, arg) -> term!(arg))
     }
 
     definitions.Negate(e) -> unary!("negate", e)

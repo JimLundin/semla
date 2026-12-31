@@ -35,7 +35,7 @@ export render = graph -> {
         definitions.Type(type)   -> "@{at}: {domain(type)}"
     })
     lines = nodes.join("\n")
-    "rostfri-terms-v2\n{lines}"
+    "rostfri-terms-v3\n{lines}"
 }
 
 domain = type -> type {
@@ -103,8 +103,17 @@ show = term -> term {
     definitions.Make(one) ->
         constructor(one.of, one.holds, show)
 
-    definitions.Select(of) ->
-        "(select .{of.name} {show(of.value)})"
+    definitions.Apply(of) -> {
+        receiver = show(of.receiver)
+        of.selector {
+            definitions.Label(label) -> "(apply .{label} {receiver})"
+            definitions.Inputs(inputs) -> {
+                args = inputs.args.fold("", (s, _, arg) -> "{s} {show(arg)}")
+                mode = definitions.application_mode(inputs.order, inputs.reaches)
+                "(apply {mode} {receiver}{args})"
+            }
+        }
+    }
 
     definitions.Function(f) ->
         "(fn {f.arity} {show(f.body)})"
@@ -114,17 +123,6 @@ show = term -> term {
 
     definitions.Do(one) ->
         "(do {show(one.value)} {show(one.body)})"
-
-    definitions.Call(one) -> {
-        args = one.args.fold("", (s, _, arg) ->
-            "{s} {show(arg)}"
-        )
-        word = if one.inputs_first == Yes
-            then "pipe"
-            else "call"
-        mark = if one.reaches == Yes then "!" else ""
-        "({word}{mark} {show(one.f)}{args})"
-    }
 
     definitions.Negate(one) -> "(negate {show(one)})"
 

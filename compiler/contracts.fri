@@ -129,8 +129,12 @@ evaluate = (state, locals, term) -> {
     term {
         definitions.Local(at) -> locals(at)?
 
-        definitions.Select(of) ->
-            select!(state, evaluate!(state, locals, of.value)?, of.name)?
+        definitions.Apply(of) -> of.selector {
+            definitions.Label(label) ->
+                select!(state, evaluate!(state, locals, of.receiver)?, label)?
+            definitions.Inputs(inputs) ->
+                apply!(state, locals, of.receiver, inputs)?
+        }
 
         definitions.Bind(of) -> {
             value = evaluate!(state, locals, of.value)?
@@ -150,26 +154,26 @@ evaluate = (state, locals, term) -> {
             Record(fields)
         }
 
-        definitions.Call(of) -> of.f {
-            definitions.Reference(at) -> {
-                of.reaches == No?
-                args = Values(of.args.change!((_, arg) -> evaluate!(state, locals, arg)?)?)
-                callee = (infer_at!(state.scope, at)?).contract
-                callee.arity == args.len?
-                Save!(state.calls, Members(Load!(state.calls).put(at, ())))
-                callee.requires.each!((_, path) -> {
-                    _ = substitute_path!(state, args, path)?
-                    ()
-                })?
-                result = substitute!(state, args, callee.result)?
-                storable_record(result)?
-                result
-            }
-            ... -> ?
-        }
-
         ... -> ?
     }
+}
+
+apply = (state, locals, receiver, inputs) -> receiver {
+    definitions.Reference(at) -> {
+        inputs.reaches == No?
+        args = Values(inputs.args.change!((_, arg) -> evaluate!(state, locals, arg)?)?)
+        callee = (infer_at!(state.scope, at)?).contract
+        callee.arity == args.len?
+        Save!(state.calls, Members(Load!(state.calls).put(at, ())))
+        callee.requires.each!((_, path) -> {
+            _ = substitute_path!(state, args, path)?
+            ()
+        })?
+        result = substitute!(state, args, callee.result)?
+        storable_record(result)?
+        result
+    }
+    ... -> ?
 }
 
 # An unconstrained parameter can itself be a function. A value

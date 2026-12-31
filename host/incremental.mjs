@@ -1,5 +1,7 @@
 import { signatureParts } from "./signatures.mjs";
 
+const inputModes = new Set(["receiver", "receiver!", "inputs", "inputs!"]);
+
 const scalar = new Set(["int", "number", "string", "bytes", "text", "amount", "product", "sum"]);
 
 function analyze({ members, occurrences }, version, targetKey, identity) {
@@ -37,8 +39,9 @@ function analyze({ members, occurrences }, version, targetKey, identity) {
       if (roots[target].kind === "domain") {
         roles.push(["type", owners[target]]);
       } else {
-        const op = occurrences[parent].kind;
-        if (operand !== 0 || (op !== "call" && op !== "pipe") || !eligible(target)) return false;
+        const { kind: op, value: mode } = occurrences[parent];
+        const appliesInputs = op === "apply" && inputModes.has(mode);
+        if (operand !== 0 || !(appliesInputs || op === "call" || op === "pipe") || !eligible(target)) return false;
         direct.set(parent, target);
         roles.push(["call", roots[target].value]);
       }

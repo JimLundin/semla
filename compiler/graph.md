@@ -36,7 +36,7 @@ Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The renam
 - `checked_call` points to a callee and a signature in the same expression store. A `call_edge` links one checked call to another. Its site is a `checked_occurrence`, which locates an expression within one member of a graph. Two uses can share an expression and still have different sites.
 - `checked_target` resolves a local target in a callee or domain to a checked occurrence. Its key depends on the resolved definition, the position within that definition and the ordinal among members with that same definition ID. This keeps two nominal declarations with identical bodies distinct in one graph. Moving unrelated members leaves the target unchanged. The ordinal has meaning only among those copies.
 
-This first format is experimental. It can store recursive functions, captured bindings, sequences, literal-key entries, operators, simple value and failure arms, remainders and external library effects. It also stores [closed products and sums](core.md), their constructors, label selection and simple constructor patterns. Spreads, interpolated text, user effects and effect handlers still need representations. Keep the original source when importing a project that needs these features or its presentation metadata.
+The graph format is experimental. It can store recursive functions, captured bindings, sequences, literal-key entries, operators, simple value and failure arms, remainders and external library effects. It also stores [closed products and sums](core.md), their constructors, label selection and simple constructor patterns. Spreads, interpolated text, user effects and effect handlers still need representations. Keep the original source when importing a project that needs these features or its presentation metadata.
 
 A new graph still stores all its member slots and reference targets. The store traverses the reachable references of each member to calculate or verify its definition ID. A long chain of dependencies can take quadratic time in the number of members.
 
@@ -195,8 +195,8 @@ printf '../test/wasm/fib\nfib\n' | "${NODE:-node}" --stack-size=30000 --wasm-was
 The first line selects a source to import. The second selects a definition, defaulting to `main`. Here is the result for `fib = n -> if n < 2 then n else fib(n - 1) + fib(n - 2)`.
 
 ```text
-rostfri-terms-v2
-@0 = (fn 1 (if (< $0 2) $0 (+ (call @0 (- $0 1)) (call @0 (- $0 2)))))
+rostfri-terms-v3
+@0 = (fn 1 (if (< $0 2) $0 (+ (apply receiver @0 (- $0 1)) (apply receiver @0 (- $0 2)))))
 ```
 
 - `$0` is the first binding in scope. Renaming `n` leaves it alone. Changing which variable a closure captures can change the binding number.
@@ -205,7 +205,15 @@ rostfri-terms-v2
 
 [The tests](../host/identity.sh) compare edits within the current model. Layout, comments, unrelated declarations, import spelling, moves and consistent renames preserve the graph. Changing an operator in a dependency changes it. Formatting and linting govern how we write and review code. Neither formatted text, diagnostic wording nor Wasm bytes supply identity.
 
-The definition reader handles literals, simple parameters and local bindings, closures, calls, arithmetic, comparisons and `if` with `else`. A simple input piped to a known function and a direct call can share an identity. The graph keeps a pipe when its target is computed or its input might forward a failure. A sequence records each step and its bindings in order. [Definition reader](definitions.fri)
+### Applications
+
+Graph format 2 uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. A value application has an ordered list of input operands after the receiver. The list length is the arity, so `f()` and `f(())` remain distinct. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
+
+The scalar `receiver` evaluates the receiver before the inputs and requires successful operands. The scalar `inputs` evaluates the inputs before the receiver and forwards operand failures, short-circuiting when there is no value to apply. A pipe can use `receiver` when its receiver is a known function, an external effect or an already bound value, and its inputs are provably simple and total. The proof is conservative. It excludes label reads, computed calls and potentially failing arithmetic. The wire order always puts the receiver in slot zero for traversal and occurrence numbering. The scalar determines evaluation order.
+
+An appended `!` preserves the application's effect permission and a resolved external effect keeps its module and operation. Result and failure arms keep their subject and handlers in a separate `match` node. A receiver-first application of a label selection retains the direct method context. An inputs-first application evaluates the target as a value and uses the checker rules for that context. Computed label declarations, user effects and effect handlers remain outside the stored subset. [Definition reader](definitions.fri) [Graph reader](restore.fri)
+
+The same authored graph drives concrete checking and structural contract inference. Checked signatures, reads, call edges and contract applications remain derived records. Format 1 graphs remain readable with their original IDs and can coexist with format 2 in the same database. Reimporting an application from format 1 creates its format 2 identity.
 
 The identity experiment records simple result and failure arms, including literal tests, bindings and remainders. A standalone value arm group has the same term as a function that takes one input and immediately dispatches on it. External effects retain their library and operation names. The graph distinguishes calls that carry `!`. Inspection happens before type checking.
 

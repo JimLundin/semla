@@ -24,6 +24,18 @@ export Row: (.name -> String, .domain -> Domain)
 
 export Constructor: (.owner -> Int, .choice -> Maybe(String))
 
+export Application: (.receiver -> Term, .selector -> Selector)
+export Selector: {
+    Label(String)
+    Inputs(.args -> Int -> Term ?, .order -> Evaluation, .reaches -> Answer)
+}
+export Evaluation: { Receiver_first, Inputs_first }
+
+export application_mode = (order, reaches) -> {
+    first = order { Receiver_first -> "receiver", Inputs_first -> "inputs" }
+    if reaches == Yes then "{first}!" else first
+}
+
 export Term: {
     Local(Int)
     Reference(Int)
@@ -31,17 +43,11 @@ export Term: {
     Amount(String)
     Text(String)
     Entries(Int -> Entry ?)
-    Select(.value -> Term, .name -> String)
+    Apply(Application)
     Make(.of -> Constructor, .holds -> Maybe(Term))
     Function(.arity -> Int, .body -> Term)
     Bind(.value -> Term, .body -> Term)
     Do(.value -> Term, .body -> Term)
-    Call(
-        .f            -> Term
-        .args         -> Int -> Term ?
-        .inputs_first -> Answer
-        .reaches      -> Answer
-    )
     Match(
         .subject  -> Term
         .answers  -> Int -> Arm ?
@@ -314,6 +320,7 @@ fixed_target = (scope, f) -> f {
 simple = term -> term {
     { Local, Amount, Text, Function } -> ()
     Entries(all) -> all.len == 0?
+    Make(of) -> of.holds { None -> (), Some(value) -> simple(value)? }
     Calculate(op) -> op.sign {
         { syntax.Add, syntax.Subtract, syntax.Multiply } ->
             (simple(op.left) and simple(op.right))?
@@ -324,13 +331,13 @@ simple = term -> term {
     ... -> ?
 }
 
-pipe_order = (scope, piped, f, args) -> piped {
-    No -> No
+evaluation = (scope, piped, f, args) -> piped {
+    No -> Receiver_first
     Yes -> {
         other = args.pick((_, arg) -> not simple(arg)?)
         if other.len == 0 and fixed_target!(scope, f)
-            then No
-            else Yes
+            then Receiver_first
+            else Inputs_first
     }
 }
 
@@ -397,10 +404,10 @@ term = (scope, e) -> e.it {
 
     syntax.Access(of) -> qualified(scope, of) {
         found -> target!(scope, found)?
-        ? -> Select(
-            .value = term!(scope, of.value)?
-            .name  = of.name.name
-        )
+        ? -> Apply(Application(
+            .receiver = term!(scope, of.value)?
+            .selector = Label(of.name.name)
+        ))
     }
 
     syntax.Function(f) -> {
@@ -432,12 +439,14 @@ term = (scope, e) -> e.it {
         args = call.args.change!((_, one) ->
             term!(scope, one)?
         )?
-        Call(
-            .f            = f
-            .args         = args
-            .reaches      = call.reaches
-            .inputs_first = pipe_order!(scope, call.piped, f, args)
-        )
+        Apply(Application(
+            .receiver = f
+            .selector = Inputs(
+                .args    = args
+                .order   = evaluation!(scope, call.piped, f, args)
+                .reaches = call.reaches
+            )
+        ))
     }
 
     syntax.Negate(one) -> Negate(term!(scope, one)?)
