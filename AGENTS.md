@@ -34,7 +34,7 @@ dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
 - The order in which choices, members of a union, labels and arms are written means nothing. Patterns don't overlap. Steps, `|>`, `or`, `and` and expressions with effects still run in the order they are written.
 - Two `...` in one value or type can't share a label. Two maps that are spread into one can't share a key.
 - Replaced forms are removed. Nothing is kept for old code, and longer example code is no argument against a rule.
-- A `.semla` file is to be the database that holds the program. Text is a way to read and write a definition. The `.semla` text files in this repository are still what we change. `host/initial` is a copy of them as a database from 31 December 2026, to recover from, and it doesn't follow later changes.
+- A `.semla` file is to be the database that holds the program. Text is a way to read and write a definition. The `.semla` text files in this repository are still what we change. `host/initial` is a copy of them as a database from 31 December 2026, to recover from, and it doesn't follow later changes. The text files are removed when one program runs where every agent can reach it, and not before.
 - Agents write the code, and Jim reads it and comments on it. The goal is one database, SQLite or Turso, that every agent works against.
 - Type checking is part of the compiler. No Wasm comes from code that hasn't passed it.
 
@@ -44,6 +44,7 @@ As of 31 December 2026. Whoever merges a pull request updates its row. A file th
 
 | Work | Where | Files |
 | --- | --- | --- |
-| Moving the program to a shared editor and removing the `.semla` text files | #25 | all `.semla` files, `host/`, the build scripts |
+| A shared editor for the program. The `.semla` text files stay for now, see above | #29 | `host/`, the build scripts |
+| Faster saves | #28 | `link` |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.
