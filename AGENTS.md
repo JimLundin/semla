@@ -44,6 +44,6 @@ As of 31 December 2026. Whoever merges a pull request updates its row. A file th
 
 | Work | Where | Files |
 | --- | --- | --- |
-| Nothing at the moment | | |
+| Removing the `.semla` text files. Waits for Jim's answer, so nothing is reserved yet | #25 | none until then |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.
