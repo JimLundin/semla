@@ -26,10 +26,10 @@ identity() {
 # The root, its dependency and their bindings all move and change names.
 cat >first.fri <<'EOF_FIRST'
 add = x -> x + 1
-total = n -> {
+total = n -> [
     cost = add(n)
     cost * 2
-}
+]
 EOF_FIRST
 original=$(identity first total)
 echo 'export bump = (value) -> value+1' >prices.fri
@@ -88,7 +88,7 @@ changed=$(identity other a)
 test "$cycle" != "$changed"
 
 cat >arms.fri <<'EOF_ARMS'
-base = fee -> n -> n {
+base = fee -> n -> n |> {
     { 0, 1 } -> fee
     ...x -> x + fee
 }
@@ -112,16 +112,16 @@ test "$base" != "$(identity arms capture)"
 test "$base" != "$(identity arms ordinary)"
 
 cat >order.fri <<'EOF_ORDER'
-subtract = (a, b) -> a - b
+subtract = (.a = a, .b = b) -> a - b
 first = n -> [
     a = n + 1
     b = a * 2
-    (a, b) |> subtract
+    (.a = a, .b = b) |> subtract
 ]
 reversed = n -> [
     a = n + 1
     b = a * 2
-    (b, a) |> subtract
+    (.a = b, .b = a) |> subtract
 ]
 choose = n -> if n > 0 then first else reversed
 legacy = n -> choose(n)(n)
@@ -134,7 +134,7 @@ grep -Fq '(apply inputs ' result
 cat >wrap.fri <<'EOF_WRAP'
 f = n -> if n == 0 then "empty"? else n
 handle = n -> n |> f |> { x -> x, ? -> 4 }
-plain = n -> f(n) { x -> x, ? -> 4 }
+plain = n -> f(n) |> { x -> x, ? -> 4 }
 EOF_WRAP
 test "$(identity wrap handle)" = "$(identity wrap plain)"
 

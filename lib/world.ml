@@ -26,11 +26,20 @@ let or_fail = function Ok value -> value | Error reason -> raise (Failed (Text r
 let place_of value = match plain value with Place place -> place | _ -> impossible "something that is no place"
 
 let reach world ~file ~name arguments =
+  let arguments =
+    let parts names = List.concat_map (labelled names) arguments in
+    match (file, name) with
+    | "file", "Write" -> parts [ "path"; "text" ]
+    | "file", "Write_bytes" -> parts [ "path"; "bytes" ]
+    | "memory", "Save" -> parts [ "place"; "value" ]
+    | "server", "Answer" -> parts [ "request"; "status"; "body" ]
+    | _ -> arguments
+  in
   match (file, name, arguments) with
   | "terminal", "Print", [ value ] ->
       world.print (show value);
       nothing
-  | "input", "Line", [] -> Text (or_fail (world.read_line ()))
+  | "input", "Line", [ _ ] -> Text (or_fail (world.read_line ()))
   | "file", "Read", [ name ] -> Text (or_fail (world.read_file (text name)))
   | "file", "Write", [ name; content ] ->
       or_fail (world.write_file (text name) (text content));

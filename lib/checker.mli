@@ -13,6 +13,10 @@
 val last_of : Syntax.expr -> Syntax.expr
 
 val arms_of : Syntax.expr -> Syntax.arm list option
+
+(** Whether the function is written as [() -> ..]. *)
+val takes_unit : Syntax.arm list -> bool
+
 val code : State.checker -> int -> State.code
 val file_of : State.checker -> int -> int
 

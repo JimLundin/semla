@@ -21,6 +21,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "27.0.0-alpha.0.5.0"
       - id: seed
         uses: actions/cache@v5
         with:
@@ -35,9 +38,6 @@ jobs:
         run: |
           opam install "dune.$SEED_DUNE" "zarith.$SEED_ZARITH"
           opam exec -- host/seed.sh _build/seed/rostfri.wasm
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "27.0.0-alpha.0.5.0"
       - run: host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
       - run: host/checking.sh _build/bootstrap
       - run: host/programs.sh _build/bootstrap/rostfri.wasm
@@ -75,14 +75,4 @@ jobs:
       # What it can do has to work with a released compiler too.
       - run: opam exec -- dune build
       - run: opam exec -- dune test
-      - uses: actions/checkout@v7
-        with:
-          ref: 5a16dc22f313fe11c417ac62b9b3ee6a88d25ff2
-          path: _build/legacy-format
-          sparse-checkout: |
-            compiler
-            lib/library
-          persist-credentials: false
-      - run: >
-          opam exec -- dune exec rostfri -- format --check
-          _build/legacy-format/compiler/*.fri _build/legacy-format/compiler/library/*.fri
+      - run: opam exec -- dune exec rostfri -- format --check compiler/*.fri compiler/library/*.fri

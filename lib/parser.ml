@@ -40,7 +40,6 @@ type t = {
 }
 
 let deepest = 200
-let legacy = ref false
 
 (** Bound expansion before allocating rows for independent unions in a single product or effect. *)
 let check_combinations at choices rows =
@@ -106,8 +105,8 @@ let comes p kind steps =
 
 (** What to write instead of a word from the older forms of the language, or from another one. *)
 let instead = function
-  | "match" -> Some "put the arms right after the value, as in `x { Small -> 20, Large -> 27 }`"
-  | "when" -> Some "a test is written `if a > b then .. else ..`, and a value is taken apart with `x { .. }`"
+  | "match" -> Some "put the arms right after the value, as in `x |> { Small -> 20, Large -> 27 }`"
+  | "when" -> Some "a test is written `if a > b then .. else ..`, and a value is taken apart with `x |> { .. }`"
   | "for" | "while" | "loop" -> Some "a map has `each`, `change`, `pick` and `fold` to go through it"
   | "in" -> Some "`names.contains(name)` asks if a value is there"
   | "impl" | "trait" -> Some "a type fills in its labels itself, as in `Drink: (.name -> String, .price = 20)`"
@@ -153,7 +152,7 @@ let unexpected p wanted =
         | Token (Then | Else) -> Some "a test starts with `if`, as in `if count > 0 then .. else ..`"
         | Token (Capital _) when after_type ->
             Some "the choices of a type stand in `{ }`, as in `Size: { Small, Large }`"
-        | Token Gives -> Some "arms stand in `{ }`, as in `n { 0 -> \"none\", ... -> \"some\" }`"
+        | Token Gives -> Some "arms stand in `{ }`, as in `n |> { 0 -> \"none\", ... -> \"some\" }`"
         | Token Bang when after_name -> Some "an effect starts with a capital, as in `Print!`"
         | Token Colon when after_name -> Some "an input has no type, and a value gets its name with `=`"
         | Token Bar -> Some "one of several types is written `{ Number, String }`"
@@ -324,19 +323,11 @@ and inputs_of_type p =
   let start = here p in
   let all = bracketed p Close_round (fun () -> inner p) in
   if List.length all > 1 && List.exists (function Type_of _ -> true | _ -> false) all then
-    let type_of = function
-      | Type_of t -> t
-      | Label { name = { at; _ }; _ }
-      | Written_row ({ place = at; _ }, _)
-      | Open_row { place = at; _ }
-      | Put_in { place = at; _ }
-      | Filled { name = { at; _ }; _ } ->
-          Diagnostic.error at "a function takes either types or one product"
-            ~help:"put the product in `( )` of its own, `((.x -> Int), String) -> Int`"
-    in
-    List.map type_of all
-  else if all = [] then []
+    one_input (since p start) ~help:"several values have labels, as in `(.x -> Int, .y -> Int) -> Int`"
   else [ in_brackets p start all ]
+
+and one_input : 'a. place -> help:string -> 'a =
+ fun place ~help -> Diagnostic.error place "a function takes one input" ~help
 
 (** A product, or one type with brackets around it. *)
 and in_brackets p start all : ty =
@@ -727,7 +718,7 @@ and slots p =
         | Token Dot -> At_field (label_name p)
         | Token (Name "_") ->
             Diagnostic.error (here p) "patterns for the first row of a map are on pause"
-              ~help:"write `map.take { row -> .. }`, with `row.key`, `row.value` and `row.rest`"
+              ~help:"write `map.take |> { row -> .. }`, with `row.key`, `row.value` and `row.rest`"
         | Token (Name word) when ahead p 1 = Token Is ->
             Diagnostic.error (here p) "a pattern can't give a key a name"
               ~help:
@@ -761,17 +752,11 @@ and slots p =
   in
   List.map (fun slots -> Map_is { slots; others = !others }) (List.fold_right add slots [ [] ])
 
-(** What a function takes in its brackets. *)
-and inputs p =
-  let input () =
-    if at_slot p 0 then
-      Diagnostic.error (here p) "a function takes values without keys"
-        ~help:"to take a product or a map apart, write `((.x = x, .y = y)) -> ..`";
-    if is_name p 0 && ahead p 1 = Token Colon then
-      Diagnostic.error (here p) "an input has no type" ~help:"write only its name; the type is worked out";
-    pattern p
-  in
-  bracketed p Close_round input
+(** What stands in the brackets of a function. *)
+and untyped p =
+  if is_name p 0 && ahead p 1 = Token Colon then
+    Diagnostic.error (here p) "an input has no type" ~help:"write only its name; the type is worked out";
+  pattern p
 
 (* --- making expressions *)
 
@@ -1006,22 +991,22 @@ and call p =
         let reaches = eat p (Token Bang) in
         if not (is p Open_round) then unexpected p "`(` after `!`";
         tight_before p (piece p);
-        let args =
-          if at_part p 1 || ((not !legacy) && ahead p 1 = Token Close_round) then [ parts p ]
+        let input =
+          if at_part p 1 || ahead p 1 = Token Close_round then parts p
           else
-            let opener = next_token p in
-            let args = bracketed p Close_round (fun () -> argument p) in
-            (match args with
-            | [ ({ it = Record (_ :: _); _ } as one) ] when is_grouped_until p one (p.last - 1) -> spare_brackets p opener
-            | _ -> ());
-            args
+            let opener = here p and token = next_token p in
+            match bracketed p Close_round (fun () -> expression p) with
+            | [ one ] ->
+                (match one.it with
+                | Record (_ :: _) when is_grouped_until p one (p.last - 1) -> spare_brackets p token
+                | _ -> ());
+                one
+            | _ -> one_input (since p opener) ~help:"several values have labels, as in `f(.x = 1, .y = 2)`"
         in
-        go (make p start (Call { f = value; reaches; args }))
+        go (make p start (Call { f = value; reaches; args = [ input ] }))
     | _ -> value
   in
   go (plain p)
-
-and argument p = expression p
 
 and next_token p = (piece p).token
 
@@ -1191,7 +1176,7 @@ and applied_arms p =
 
 and more_pipes p start left =
   match ahead p 0 with
-  | _ when has_ended p -> if !legacy && is p Open_curly then with_arms p start left else left
+  | _ when has_ended p -> left
   | Token Pipe ->
       skip p;
       more_pipes p start (if is p Open_curly then with_arms p start left else send p start left)
@@ -1199,7 +1184,8 @@ and more_pipes p start left =
       skip p;
       let right = steps p in
       more_pipes p start (make p start (Or (left, right)))
-  | Token Open_curly when !legacy -> with_arms p start left
+  | Token Open_curly ->
+      Diagnostic.error (here p) "a `|>` stands before arms" ~help:"write `size |> { Small -> 20, Large -> 27 }`"
   | _ -> left
 
 (** What stands after [|>] is asked with what stands before it. *)
@@ -1265,29 +1251,29 @@ and rest_arm p first =
     Diagnostic.error first "only a name can follow `...` in a value arm"
       ~help:"write `...rest -> ..` to bind the remaining value, or `... -> ..` to ignore it"
 
-(** An effect arm only needs brackets when it takes inputs. Accept the old empty pair and format it away. *)
+(** An effect arm only needs brackets when it looks at the input. *)
 and asked_arm p =
   let path = path p "an effect" in
   bang p "the effect";
-  let takes =
-    if not (is p Open_round) then []
-    else if at_slot p 1 then (
-      tight_before p (piece p);
-      [ alternatives p ])
-    else
-      let opener = piece p in
-      tight_before p opener;
-      let takes = bracketed p Close_round (fun () -> alternatives p) in
-      (match takes with
-      | [] | [ { takes = Map_is { slots = _ :: _; _ }; _ } :: _ ] -> spare_brackets p opener.token
-      | _ -> ());
-      takes
-  in
-  let add patterns rest =
-    check_combinations path.name.at patterns rest;
-    List.concat_map (fun p -> List.map (List.cons p) rest) patterns
-  in
-  `Asked (path, List.fold_right add takes [ [] ])
+  if not (is p Open_round) then `Asked (path, [ [ { from = path.name.at; takes = Any } ] ])
+  else
+    let opener = here p and token = next_token p in
+    tight_before p (piece p);
+    let patterns =
+      if at_slot p 1 || ahead p 1 = Token Close_round then alternatives p
+      else
+        match bracketed p Close_round (fun () -> alternatives p) with
+        | [ ({ takes = Map_is { slots = _ :: _; _ }; _ } :: _ as all) ] ->
+            spare_brackets p token;
+            all
+        | [ all ] -> all
+        | _ ->
+            Diagnostic.error (since p opener) "an effect takes one input"
+              ~help:"several values have labels, as in `Move!(.x = x, .y = y) -> ..`"
+    in
+    let takes_nothing (one : pattern) = one.takes = Map_is { slots = []; others = None_left } in
+    if List.for_all takes_nothing patterns then spare_brackets p token;
+    `Asked (path, List.map (fun one -> [ one ]) patterns)
 
 and match_arm p =
   let start = here p in
@@ -1335,7 +1321,7 @@ and match_arm p =
 
 and only_passes_on p start =
   Diagnostic.error (since p start) "this arm only passes the failure on"
-    ~help:"leave it out, and write `?` after the arms, as in `f(n) { No? -> 0 }?`"
+    ~help:"leave it out, and write `?` after the arms, as in `f(n) |> { No? -> 0 }?`"
 
 and all_failures p start = Diagnostic.error (since p start) "a `?` alone takes every failure" ~help:"write `? -> ..`"
 
@@ -1343,19 +1329,18 @@ and all_failures p start = Diagnostic.error (since p start) "a `?` alone takes e
 
 and function_ p =
   let start = here p in
-  let takes =
-    if is p Open_round && (at_slot p 1 || ((not !legacy) && ahead p 1 = Token Close_round)) then [ pattern p ]
-    else if is p Open_round then (
-      let opener = (piece p).token in
-      let takes = inputs p in
-      (match takes with
-      | [ { takes = Any | Named_as _ | Map_is { slots = _ :: _; _ }; _ } ] -> spare_brackets p opener
-      | _ -> ());
-      takes)
-    else [ pattern p ]
+  let input =
+    if (not (is p Open_round)) || at_slot p 1 || ahead p 1 = Token Close_round then pattern p
+    else
+      let token = next_token p in
+      match bracketed p Close_round (fun () -> untyped p) with
+      | [ one ] ->
+          (match one.takes with Any | Named_as _ | Map_is { slots = _ :: _; _ } -> spare_brackets p token | _ -> ());
+          one
+      | _ -> one_input (since p start) ~help:"several values have labels, as in `(.x = x, .y = y) -> ..`"
   in
   let body = body p in
-  make p start (Function { takes; body })
+  make p start (Function { takes = [ input ]; body })
 
 (** What stands after [->]: one expression, or lines in braces. *)
 and body p =
@@ -1366,16 +1351,22 @@ and body p =
   body_after p (fun () -> braces_or_expression p)
 
 and braces_or_expression p =
-  if !legacy && is p Open_curly && not (begins_arm p 1) then lines p Lexer.Close_curly else expression p
+  if is p Open_curly && holds_steps p then
+    Diagnostic.error (here p) "steps stand in `[ ]`"
+      ~help:"`{ }` holds arms, as in `size -> { Small -> 20, Large -> 27 }`";
+  expression p
 
-(** Whether what stands from here to the end of the part is an arm, and no step. *)
-and begins_arm p at =
-  match ahead p at with
-  | Token Is | Next | End -> false
-  | Token Gives -> true
-  | Token kind when Lexer.opens kind -> begins_arm p (partner p at + 1)
-  | Token kind when Lexer.closes kind -> false
-  | Token _ -> begins_arm p (at + 1)
+(** Whether the first line in these braces is a step, and no arm. *)
+and holds_steps p =
+  let rec go at =
+    match ahead p at with
+    | Token Gives -> false
+    | Token Is | Next | End -> true
+    | Token kind when Lexer.opens kind -> go (partner p at + 1)
+    | Token kind when Lexer.closes kind -> at > 1
+    | Token _ -> go (at + 1)
+  in
+  go 1
 
 (** Steps one after another. The last one is the answer. *)
 and lines p close =

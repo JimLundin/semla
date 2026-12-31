@@ -1,12 +1,11 @@
 // The compiler supplies input paths. Group them as open product
 // requirements for display and name equal paths with the same variable.
 export function renderContract(read, id) {
-  const { value: arity, operands: [requires, result] } = read(id);
+  const { operands: [requires, result] } = read(id);
   const variables = new Map();
   const pathOf = id => {
     const { kind, value, operands } = read(id);
-    if (kind === "input") return [0];
-    if (kind === "parameter") return [Number(value)];
+    if (kind === "input") return [];
     if (kind === "stored_label") return [...pathOf(operands[0]), value];
     throw Error("invalid contract path");
   };
@@ -19,11 +18,10 @@ export function renderContract(read, id) {
     return variables.get(key);
   };
   const product = fields => "(" + fields.join(", ") + ")";
-  const inputs = Array.from({ length: arity === "" ? 1 : Number(arity) }, () => new Map());
+  const labels = new Map();
   for (const id of read(requires).operands) {
-    const [input, ...labels] = pathOf(id);
-    let rows = inputs[input];
-    for (const label of labels) {
+    let rows = labels;
+    for (const label of pathOf(id)) {
       if (!rows.has(label)) rows.set(label, new Map());
       rows = rows.get(label);
     }
@@ -52,6 +50,5 @@ export function renderContract(read, id) {
       return "." + label + " -> " + output(part);
     }));
   }
-  const args = inputs.map((rows, i) => input(rows, [i]));
-  return (args.length === 1 ? args[0] : product(args)) + " -> " + output(result);
+  return input(labels, []) + " -> " + output(result);
 }

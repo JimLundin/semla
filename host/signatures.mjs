@@ -10,17 +10,15 @@ export function signatureParts(node, id) {
     return [value, operands[0]];
   }));
   if (parts.size !== 4 || !parts.has("result")) throw Error("invalid signature fields");
-  const single = parts.has("input");
-  const inputId = parts.get(single ? "input" : "inputs");
-  const input = node(inputId);
+  // A value at the top of a file takes nothing.
+  const input = parts.get("input");
   const failures = node(parts.get("failures"));
   const effects = node(parts.get("effects"));
-  if ((!single && input.kind !== "inputs") || effects.kind !== "effects") {
+  if ((input === undefined && !parts.has("no_input")) || effects.kind !== "effects") {
     throw Error("invalid signature domains");
   }
   return {
-    arguments: single ? [inputId] : input.operands,
-    failures, effects, inputId,
+    input, failures, effects,
     result: parts.get("result"),
     failureId: parts.get("failures"),
   };
@@ -34,10 +32,8 @@ export function renderSignature(read, targets) {
   }
 
   function signature(id) {
-    const { arguments: domains, failures, effects, result: output, failureId } = signatureParts(node, id);
-    const args = domains.map(show);
-    const input = args.length === 1 ? args[0] : tuple(args);
-    let result = input + " -> " + show(output);
+    const { input, failures, effects, result: output, failureId } = signatureParts(node, id);
+    let result = (input === undefined ? "" : show(input) + " -> ") + show(output);
     if (failures.kind !== "sum" || failures.operands.length) {
       result += failures.kind === "product" && !failures.operands.length
         ? " ?" : " ? " + show(failureId);

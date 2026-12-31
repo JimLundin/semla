@@ -516,7 +516,10 @@ and body run around arms args =
   let env, e = choose run around arms args in
   eval run ~last:true env e
 
-and built_in place f args =
+and built_in place (f : Program.built_in) args =
+  let args =
+    match (f, args) with Put, [ whole; sent ] -> whole :: Value.labelled [ "key"; "value" ] sent | _ -> args
+  in
   try Built_in.call f args with Built_in.Wrong { message; help } -> Diagnostic.error place message ?help
 
 (* --- match *)
@@ -588,7 +591,7 @@ let work_out_values run world =
 
 let call_top run world (name : name) =
   within run world ~what:(Printf.sprintf "`%s`" name.name) name.at (fun () ->
-      call run ~last:false name.at (top_value run name.at) [])
+      call run ~last:false name.at (top_value run name.at) [ Value.nothing ])
 
 let run ?wait (program : Program.t) world : outcome =
   let main = Program.main_file program in
@@ -598,7 +601,7 @@ let run ?wait (program : Program.t) world : outcome =
       Result.bind (work_out_values run world) (fun () -> call_top run world { name = called; at })
   | _ ->
       let place : place = { file = Must.last program.order ~why:"a program has a file"; start = 0; stop = 0 } in
-      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () -> { .. }`")
+      Error (Diagnostic.make place "this file has no `main`" ~help:"a program starts with `export main = () -> [ .. ]`")
 
 let test program world : ((string * outcome) list, Diagnostic.t) result =
   let run = start program in

@@ -158,17 +158,18 @@ let starts c roots =
     place.file = last_file && Program.is_start (word place) && not (Hashtbl.mem c.owners key.code.id)
   in
   (* The host calls the entry points with no arguments. A top-level value can also name a function. *)
+  let is_unit (s : Syntax.signature) = match s.takes with [ { is = Product []; _ } ] -> true | _ -> false in
   let takes_nothing key outcome =
     let callable = function
-      | Written f -> ( match (Checker.code c f.id).value.it with Function { takes; _ } -> takes = [] | _ -> false)
-      | Signature (at, _) -> (Fit.signature_of c at).takes = []
-      | Outside at -> (Must.find c.effects at ~why:"every effect is kept").is.signature.takes = []
+      | Written f -> Option.fold (Checker.arms_of (Checker.code c f.id).value) ~none:false ~some:Checker.takes_unit
+      | Signature (at, _) -> is_unit (Fit.signature_of c at)
+      | Outside at -> is_unit (Must.find c.effects at ~why:"every effect is kept").is.signature
       (* A built-in without further inputs already gave its value on access. *)
       | Built_in _ -> false
     in
     if is_top_value key then
       match outcome.gives with Function all -> List.for_all callable all | Never | Any -> true | _ -> false
-    else key.takes = []
+    else key.takes = [ nothing ]
   in
   let of_root key =
     match (Hashtbl.find_opt c.table key, Hashtbl.find_opt c.names key.code.id) with

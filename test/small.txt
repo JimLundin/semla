@@ -1,14 +1,14 @@
 What small programs print, in the made-up world.
 
 --- numbers are exact
-export main = () -> {
+export main = () -> [
     Print!("{1 / 4} {1 / 3} {0.1 + 0.2} {4 / 2} {1 / 3 * 3} {2 - 3 - 4}")
     Print!("{(-7) % 3} {7 % 3}")
     Print!("{9223372036854775807 + 1}")
     Print!("{9223372036854775807 * 9223372036854775807}")
     Print!("{(5 / 2).round} {(-5 / 2).round} {(7 / 5).round} {(-7 / 5).round} {(-1 / 8).abs}")
     Print!("{-0.5} {12.5.decimals(2)} {(-0.004).decimals(2)} {(2 / 3).decimals(3)} {7.decimals(0)} {0.05.decimals(1)}")
-}
+]
 >>>
 0.25 1/3 0.3 2 1 -5
 2 1
@@ -18,16 +18,16 @@ export main = () -> {
 -0.5 12.50 0.00 0.667 7 0.1
 
 --- text as numbers, and what isn't one
-read = word -> {
-    whole = word.to_int { n -> "{n}", why? -> why }
-    any = word.to_number { n -> "{n}", why? -> why }
+read = word -> [
+    whole = word.to_int |> { n -> "{n}", why? -> why }
+    any = word.to_number |> { n -> "{n}", why? -> why }
     "{whole}, {any}"
-}
-export main = () -> {
-    "12,-3,2.5,,1.,+1,1 ,007".split(",").each!((_, word) -> Print!(read(word)))
-    Print!(1 / (3 - 3) { n -> "{n}", ? -> "divided by zero" })
+]
+export main = () -> [
+    "12,-3,2.5,,1.,+1,1 ,007".split(",").each!((.value = word, ...) -> Print!(read(word)))
+    Print!(1 / (3 - 3) |> { n -> "{n}", ? -> "divided by zero" })
     Print!("{7 / 2} {(-7) % 2}")
-}
+]
 >>>
 12, 12
 -3, -3
@@ -48,16 +48,16 @@ Cell: {
     At(.row -> Int, .name -> String = "x")
 }
 Pair: (.a -> Int, .b -> Int)
-export main = () -> {
+export main = () -> [
     record = (.b = 1, .a = "x")
     Print!("{():?} {record:?} {(1 = 5):?} {(-1 = 5):?}")
-    keys = ("a" = 7).put("b", 5)
-    Print!("{keys:?} {().put(1 / 3, 6):?} {().put(Pair(.b = 1, .a = 2), 6):?}")
+    keys = ("a" = 7).put(.key = "b", .value = 5)
+    Print!("{keys:?} {().put(.key = 1 / 3, .value = 6):?} {().put(.key = Pair(.b = 1, .a = 2), .value = 6):?}")
     said = "say \"hi\" {{x}} \\ \n"
     Print!("{said:?}")
-    cells = (Free = "a").put(Held("b"), "c")
+    cells = (Free = "a").put(.key = Held("b"), .value = "c")
     Print!("{Money(5):?} {cells:?} {At(.row = 1):?}")
-}
+]
 >>>
 () (.a = "x", .b = 1) (1 = 5) (-1 = 5)
 ("a" = 7, "b" = 5) (1/3 = 6) (Pair(.a = 2, .b = 1) = 6)
@@ -65,15 +65,15 @@ export main = () -> {
 Money(5) (Free = "a", Held("b") = "c") At(.name = "x", .row = 1)
 
 --- data is equal by content
-same = (a, b) -> if a == b then "same" else "other"
+same = (.a = a, .b = b) -> if a == b then "same" else "other"
 Money: Number
-export main = () -> {
-    Print!(same((.a = 1, .b = 2), (.b = 2, .a = 1)))
-    Print!(same(("x" = 1, "y" = 2), ("y" = 1, "x" = 2)))
-    Print!(same(Money(1 / 2), Money(0.5)))
-    Print!(same(1 / 3 * 3, 1))
-    Print!(same((), (0 = 1).pick((_, n) -> n > 5?)))
-}
+export main = () -> [
+    Print!(same(.a = (.a = 1, .b = 2), .b = (.b = 2, .a = 1)))
+    Print!(same(.a = ("x" = 1, "y" = 2), .b = ("y" = 1, "x" = 2)))
+    Print!(same(.a = Money(1 / 2), .b = Money(0.5)))
+    Print!(same(.a = 1 / 3 * 3, .b = 1))
+    Print!(same(.a = (), .b = (0 = 1).pick((.value = n, ...) -> n > 5?)))
+]
 >>>
 same
 other
@@ -82,15 +82,15 @@ same
 same
 
 --- a map is kept in the order of its keys
-export main = () -> {
+export main = () -> [
     words = ("b" = 1, "a" = 2, "ab" = 3)
-    numbers = (10 = 1, 9 = 2, -1 = 3).put(1 / 2, 4)
+    numbers = (10 = 1, 9 = 2, -1 = 3).put(.key = 1 / 2, .value = 4)
     Print!("{words:?} {numbers:?}")
     first = ("a" = 1, "b" = 2)
     second = ("b" = 3, "c" = 4)
     written = ("b" = 0, ...first, ...second)
     Print!("{(...first, ...second):?} {(...second, ...first):?} {written:?}")
-}
+]
 >>>
 ("a" = 2, "ab" = 3, "b" = 1) (-1 = 3, 0.5 = 4, 9 = 2, 10 = 1)
 ("a" = 1, "b" = 3, "c" = 4) ("a" = 1, "b" = 2, "c" = 4) ("a" = 1, "b" = 0, "c" = 4)
@@ -101,26 +101,26 @@ Person: (
     .name -> String
     .home -> Place
 )
-export main = () -> {
+export main = () -> [
     ann = Person(.name = "Ann", .home = Place(.town = "Lund", .zip = 1))
     moved = Person(.home.town = "Malmö", ...ann)
     Print!("{moved:?}")
-}
+]
 >>>
 Person(.home = Place(.town = "Malmö", .zip = 1), .name = "Ann")
 
 --- going through maps
-export main = () -> {
+export main = () -> [
     numbers = (0 = 0, 1 = 1, 2 = 2, 3 = 3, 4 = 4)
-    squares = numbers.pick((_, n) -> n % 2 == 0?).change((_, n) -> n * n)
+    squares = numbers.pick((.value = n, ...) -> n % 2 == 0?).change((.value = n, ...) -> n * n)
     Print!("{squares:?}")
-    pairs = (0 = 1, 1 = 2).build((i, a) -> numbers.pick((_, b) -> b < a?).build((j, b) -> ().put((.i = i, .j = j), a + b)))
+    pairs = (0 = 1, 1 = 2).build((.key = i, .value = a) -> numbers.pick((.value = b, ...) -> b < a?).build((.key = j, .value = b) -> ().put(.key = (.i = i, .j = j), .value = a + b)))
     Print!("{pairs:?}")
-    grouped = ("a" = "x", "b" = "y", "c" = "x").group((_, word) -> word)
+    grouped = ("a" = "x", "b" = "y", "c" = "x").group((.value = word, ...) -> word)
     Print!("{grouped:?}")
-    numbers.each!((i, n) ->
+    numbers.each!((.key = i, .value = n) ->
         if n > 1 then Print!("{i} is large") else Print!("{i} is small"))
-}
+]
 >>>
 (0 = 0, 2 = 4, 4 = 16)
 ((.i = 0, .j = 0) = 1, (.i = 1, .j = 0) = 2, (.i = 1, .j = 1) = 3)
@@ -132,11 +132,11 @@ export main = () -> {
 4 is large
 
 --- a key that comes twice
-export main = () -> {
+export main = () -> [
     Print!("before")
-    twice = (0 = 0, 1 = 1, 2 = 2).build((i, n) -> ().put(n % 2, i))
+    twice = (0 = 0, 1 = 1, 2 = 2).build((.key = i, .value = n) -> ().put(.key = n % 2, .value = i))
     Print!("{twice:?}")
-}
+]
 >>>
 before
 It stops:
@@ -146,13 +146,13 @@ It stops:
 half = n ->
     if n % 2 == 0 then n / 2 else "{n} is odd"?
 quarter = n -> half(half(n)?)?
-export main = () -> {
-    (0 = 8, 1 = 6).each!((_, n) -> quarter(n) {
+export main = () -> [
+    (0 = 8, 1 = 6).each!((.value = n, ...) -> quarter(n) |> {
         part -> Print!("{part}")
         why? -> Print!(why)
     })
     Print!("{quarter(5) or 0}")
-}
+]
 >>>
 2
 3 is odd
@@ -163,40 +163,40 @@ Problem: {
     Down
     Status(Int)
 }
-load = n -> {
+load = n -> [
     n != 0 or Down?
     n != 2 or Status(500)?
     n
-}
-name = n -> load(n) {
+]
+name = n -> load(n) |> {
     page         -> "page {page}"
     Down?        -> "down"
     Status(code)? -> "status {code}"
 }
-short = n -> load(n) {
+short = n -> load(n) |> {
     page -> "fine"
     ? -> "not there"
 }
-wrapped = n -> load(n) {
+wrapped = n -> load(n) |> {
     page -> page
     why? -> (.n = n, .why = why)?
 }
-export main = () -> {
+export main = () -> [
     numbers = (0 = 0, 1 = 1, 2 = 2)
-    Print!("{numbers.change((_, n) -> name(n)):?}")
-    Print!("{numbers.change((_, n) -> short(n)):?}")
-    Print!("{numbers.pick((_, n) -> not load(n)?):?}")
-    last = load(0) or load(2) { n -> "{n}", why? -> "{why:?}" }
-    outer = wrapped(0) { n -> "{n}", why? -> "{why:?}" }
-    both = load(1) and load(2) { n -> "{n}", why? -> "{why:?}" }
+    Print!("{numbers.change((.value = n, ...) -> name(n)):?}")
+    Print!("{numbers.change((.value = n, ...) -> short(n)):?}")
+    Print!("{numbers.pick((.value = n, ...) -> not load(n)?):?}")
+    last = load(0) or load(2) |> { n -> "{n}", why? -> "{why:?}" }
+    outer = wrapped(0) |> { n -> "{n}", why? -> "{why:?}" }
+    both = load(1) and load(2) |> { n -> "{n}", why? -> "{why:?}" }
     Print!("{last} {outer} {both}")
-    half = load(0) {
+    half = load(0) |> {
         n -> n
         Down? -> 4
         ? -> 5
     }
     Print!("{half * 2}")
-}
+]
 >>>
 (0 = "down", 1 = "page 1", 2 = "status 500")
 (0 = "not there", 1 = "fine", 2 = "not there")
@@ -205,8 +205,8 @@ Status(500) (.n = 0, .why = Down) Status(500)
 8
 
 --- `or` binds tighter than `and`, and `?` comes last
-shelf = name -> name { "tea" -> 3, ... -> "no {name}"? }
-export main = () -> {
+shelf = name -> name |> { "tea" -> 3, ... -> "no {name}"? }
+export main = () -> [
     a = 10 - shelf("milk") or 7
     b = 10 - shelf("tea") or 7
     c = if 1 > 2 and 2 > 1 or 2 > 1 then "yes" else "no"
@@ -215,7 +215,7 @@ export main = () -> {
     Print!("{a} {b} {c} {d} {e}")
     test = n -> n == 3?
     Print!(if test(3) then "three" else "other")
-}
+]
 >>>
 3 7 no no yes
 three
@@ -225,55 +225,55 @@ How_many!: String -> Int
 Problem: {
     TooMany(Int)
 }
-order = name -> {
+order = name -> [
     count = How_many!(name)
     count <= 5 or TooMany(count)?
     count * 10
-}
-export main = () -> {
-    a = order!("tea") {
+]
+export main = () -> [
+    a = order!("tea") |> {
         n -> "{n}"
         why? -> "{why:?}"
         How_many!(_) -> 2
     }
-    b = order!("tea") {
+    b = order!("tea") |> {
         How_many!(_) -> 9
         why? -> "{why:?}"
         n -> "{n}"
     }
-    c = order!("tea") {
+    c = order!("tea") |> {
         n -> "{n}"
         How_many!(name) -> if name == "tea" then 1 else name.len
         TooMany(count)? -> "{count}"
     }
     Print!("{a} {b} {c}")
-}
+]
 >>>
 20 TooMany(9) 10
 
 --- an answer that fails, and one inside another
 from file import Read!
-load = name -> {
+load = name -> [
     text = Read!(name)?
     "{name}: {text}"
-}
-inner = () -> load!("a") {
+]
+inner = () -> load!("a") |> {
     text -> text
     why? -> "inner {why}"
     Read!(name) ->
         if name == "a" then Read!("b")? else "other {name}"
 }
-export main = () -> {
-    Print!(load!("x") {
+export main = () -> [
+    Print!(load!("x") |> {
         text -> text
         why? -> "no: {why}"
         Read!(name) -> "not {name}"?
     })
-    Print!(load!("bo.txt") { text -> text, why? -> why })
-    Print!(load!("dan.txt") { text -> text, why? -> why })
-    Print!(inner!() { text -> text, Read!(name) -> "outer {name}" })
-    Print!(inner!() { text -> text, Read!(_) -> "gone"? })
-}
+    Print!(load!("bo.txt") |> { text -> text, why? -> why })
+    Print!(load!("dan.txt") |> { text -> text, why? -> why })
+    Print!(inner!() |> { text -> text, Read!(name) -> "outer {name}" })
+    Print!(inner!() |> { text -> text, Read!(_) -> "gone"? })
+]
 >>>
 no: not x
 bo.txt: 3 coffee
@@ -283,32 +283,32 @@ inner gone
 
 --- an effect in a step, answered around it
 Ask!: Int -> Int
-export main = () -> {
-    each = () -> (0 = 0, 1 = 1, 2 = 2, 3 = 3).change!((_, n) -> Ask!(n))
-    doubled = each!() { all -> all, Ask!(n) -> n * 2 }
-    squares = each!() { all -> all, Ask!(n) -> n * n }
+export main = () -> [
+    each = () -> (0 = 0, 1 = 1, 2 = 2, 3 = 3).change!((.value = n, ...) -> Ask!(n))
+    doubled = each!() |> { all -> all, Ask!(n) -> n * 2 }
+    squares = each!() |> { all -> all, Ask!(n) -> n * n }
     Print!("{doubled:?} {squares:?}")
-}
+]
 >>>
 (0 = 0, 1 = 2, 2 = 4, 3 = 6) (0 = 0, 1 = 1, 2 = 4, 3 = 9)
 
 --- what was done outside stays done
-load = n -> {
+load = n -> [
     Print!("loading {n}")
     if n > 1 then n else "{n} is too small"?
-}
-export main = () -> {
-    both = () -> {
+]
+export main = () -> [
+    both = () -> [
         a = load!(2)?
         b = load!(1)?
         a + b
-    }
-    both!() {
+    ]
+    both!() |> {
         sum -> Print!("{sum}")
         why? -> Print!(why)
     }
     if load!(3) and load!(0) then Print!("both") else Print!("not both")
-}
+]
 >>>
 loading 2
 loading 1
@@ -319,43 +319,43 @@ not both
 
 --- arms with several values
 Light: { Red, Green }
-next = (light, count) -> (.light = light, .n = count) {
+next = (.light = light, .count = count) -> (.light = light, .n = count) |> {
     (.light -> Red, .n = n) -> "red {n}"
     (.light -> Green, .n = 0) -> "green, and none"
     ... -> "green {count}"
 }
-few = n -> n {
+few = n -> n |> {
     { 0, 1 } -> "few"
     ... -> "many"
 }
 export main = () ->
-    Print!("{next(Red, 1)}, {next(Green, 0)}, {next(Green, 2)}, {few(1)}, {few(7)}")
+    Print!("{next(.light = Red, .count = 1)}, {next(.light = Green, .count = 0)}, {next(.light = Green, .count = 2)}, {few(1)}, {few(7)}")
 >>>
 red 1, green, and none, green 2, few, many
 
 --- patterns for maps
 Prices: String -> Int ?
-read = prices -> prices {
+read = prices -> prices |> {
     ("tea" = n) -> "only tea, {n}"
     ("tea" = n, "pie" = _) -> "tea, {n}, and pie"
-    ... -> prices("tea") { n -> "tea, {n}, and {prices.len - 1} more", ? -> "no tea" }
+    ... -> prices("tea") |> { n -> "tea, {n}, and {prices.len - 1} more", ? -> "no tea" }
 }
-one = prices -> prices.take {
+one = prices -> prices.take |> {
     (.value = n, .rest = (), ...) -> "one, {n}"
     ... -> "not one"
     ? -> "none"
 }
-pair = map -> map {
+pair = map -> map |> {
     (.before = a, .after = b) -> "{a} and {b}"
 }
-export main = () -> {
+export main = () -> [
     Print!(read(Prices("tea" = 1)))
     Print!(read(Prices("tea" = 1, "coffee" = 2)))
     Print!(read(Prices("nut" = 2)))
     Print!(one(Prices("nut" = 2)))
     Print!(one(Prices()))
     Print!(pair((.after = 1, .before = 2)))
-}
+]
 >>>
 only tea, 1
 tea, 1, and 1 more
@@ -365,12 +365,12 @@ none
 2 and 1
 
 --- the library
-export main = () -> {
+export main = () -> [
     words = "tea,coffee,,milk".split(",")
     dashes = words.join("-")
     Print!("{words:?} {words.len} {dashes}")
     more = words.push("x")
-    sorted = words.sort((a, b) -> a < b?)
+    sorted = words.sort((.first = a, .second = b) -> a < b?)
     Print!("{sorted:?} {more:?}")
     Print!("{words.skip(2):?} {words.keep(1):?} {words.remove(2):?}")
     Print!(words.first or "none")
@@ -381,9 +381,9 @@ export main = () -> {
     parts = "a=b=c".cut("=") or (.before = "", .after = "")
     prices = ("x" = 1.5, "y" = 2)
     Print!("{parts:?} {prices.sum}")
-    Print!("abc".cut("=") { _ -> "cut", why? -> why })
-    Print!("{prices.fold(1, (all, _, price) -> all * price)}")
-}
+    Print!("abc".cut("=") |> { _ -> "cut", why? -> why })
+    Print!("{prices.fold(.start = 1, .step = (.so_far = all, .value = price, ...) -> all * price)}")
+]
 >>>
 (0 = "tea", 1 = "coffee", 2 = "", 3 = "milk") 4 tea-coffee--milk
 (0 = "", 1 = "coffee", 2 = "milk", 3 = "tea") (0 = "tea", 1 = "coffee", 2 = "", 3 = "milk", 4 = "x")
@@ -397,33 +397,33 @@ there is no =
 3
 
 --- calls on the last line can go on
-count = (n, sum) -> if n == 0 then sum else count(n - 1, sum + n)
+count = (.n = n, .sum = sum) -> if n == 0 then sum else count(.n = n - 1, .sum = sum + n)
 even = n -> if n == 0 then "even" else odd(n - 1)
 odd = n -> if n == 0 then "odd" else even(n - 1)
-export main = () -> {
-    Print!("{count(1000000, 0)}")
+export main = () -> [
+    Print!("{count(.n = 1000000, .sum = 0)}")
     Print!(even(300001))
-}
+]
 >>>
 500000500000
 odd
 
 --- calls that wait for each other
 deep = n -> if n == 0 then 0 else 1 + deep(n - 1)
-export main = () -> {
+export main = () -> [
     Print!("{deep(50000)}")
     Print!("{deep(-1)}")
-}
+]
 >>>
 50000
 It stops:
 1: too many calls are waiting for each other
 
 --- a mistake in the library is shown where it was called
-export main = () -> {
+export main = () -> [
     parts = "a b".split("")
     Print!("{parts.len}")
-}
+]
 >>>
 It stops:
 2: a text can't be split at nothing
@@ -458,19 +458,19 @@ Cell: (
         Cross
     }
 
-    .text = this {
+    .text = this |> {
         Free -> "."
         Cross -> "x"
     }
 )
-export main = () -> {
+export main = () -> [
     nut = show.Thing(.name = "nut", .count = 3)
     Print!(show.write(Free))
     Print!(show.write(show.Word("a")))
     Print!(show.write(show.Amount(2.5)))
     Print!(show.write(nut))
     Print!(nut.text)
-}
+]
 === show.fri
 import stock
 export Word: (...String, .text = "'{this}'")
@@ -492,7 +492,7 @@ Drink: (
     .name -> String
     .size -> Size = Small
 
-    .price = this {
+    .price = this |> {
         Drink(.size -> Small, ...) -> 20
         Drink(.size -> Large, ...) -> 27.5
     }
@@ -504,14 +504,14 @@ Shelf: (
     .has = name -> if this(name) then "yes" else "no"
     .all = .sum
 )
-export main = () -> {
+export main = () -> [
     tea = Drink(.name = "tea")
     large = Drink(.size = Large, ...tea)
     shelf = Shelf("tea" = 3, "nut" = 4)
     Print!("{tea.twice} {large.price} {shelf.all}")
     Print!(shelf.has("tea"))
     Print!(shelf.has("pie"))
-}
+]
 >>>
 40 27.5 7
 yes
@@ -522,15 +522,15 @@ from file import Read!, Write!
 from input import Line!
 from net import Get!
 from server import Next!, Answer!
-export main = () -> {
+export main = () -> [
     Print!(Line!() or "none")
-    Write!("a.txt", "hello") or ()
+    Write!(.path = "a.txt", .text = "hello") or ()
     Print!(Read!("a.txt") or "gone")
-    Print!(Get!("a.com") { page -> page, why? -> why })
-    Print!(Get!("b.com") { page -> page, why? -> why })
+    Print!(Get!("a.com") |> { page -> page, why? -> why })
+    Print!(Get!("b.com") |> { page -> page, why? -> why })
     ask = Next!(80)
-    Answer!(ask, 404, "no {ask.path}")
-}
+    Answer!(.request = ask, .status = 404, .body = "no {ask.path}")
+]
 >>>
 look
 <a.txt: hello>
@@ -541,29 +541,29 @@ GET /notes 404 no /notes
 
 --- a port that is no port
 from server import Next!, Answer!
-export main = () -> {
+export main = () -> [
     ask = Next!(70000)
-    Answer!(ask, 200, "")
-}
+    Answer!(.request = ask, .status = 200, .body = "")
+]
 >>>
 It stops:
 3: 70000 can't be a port
 
 --- a failure without a reason
 Size: { Small, Large }
-small = size -> size { Small -> 1, Large -> ? }
+small = size -> size |> { Small -> 1, Large -> ? }
 large = size -> if size == Large then 2 else ?
-other = size -> small(size) { n -> n + 1 }?
-last = size -> {
+other = size -> small(size) |> { n -> n + 1 }?
+last = size -> [
     n = small(size) or large(size) or ?
     n > 1 or ?
     if n == 2 then "two" else ?
-}
-export main = () -> {
+]
+export main = () -> [
     Print!("{small(Large) or 0} {large(Small) or 0} {other(Large) or 0}")
     Print!(last(Large) or "none")
     Print!(last(Small) or "none")
-}
+]
 >>>
 0 0 0
 two
@@ -572,46 +572,46 @@ none
 --- only the failures that are left
 from terminal import Print!
 OrderError: { SoldOut(String), Closed, Late(Int) }
-order = n -> {
+order = n -> [
     if n > 9 then Late(n)?
     if n > 5 then SoldOut("tea")?
     if n > 2 then Closed? else n
-}
-one = n -> order(n) { SoldOut? -> 0 }?
-tea = n -> order(n) { SoldOut("tea")? -> 0 }?
-two = n -> one(n) { Closed? -> 2 }?
-none = n -> two(n) { Late(k)? -> k }
-rest = n -> order(n) {
+]
+one = n -> order(n) |> { SoldOut? -> 0 }?
+tea = n -> order(n) |> { SoldOut("tea")? -> 0 }?
+two = n -> one(n) |> { Closed? -> 2 }?
+none = n -> two(n) |> { Late(k)? -> k }
+rest = n -> order(n) |> {
     Closed?  -> "closed"
     m        -> "{m}"
     SoldOut(what)? -> what
     Late? -> "late"
 }
-say = why -> why {
+say = why -> why |> {
     SoldOut(what) -> what
     Closed        -> "closed"
     Late(k)       -> "late {k}"
 }
-arms = n -> one(n) {
+arms = n -> one(n) |> {
     m       -> if m == 1 then order(7)? else m
     Closed? -> 5
 }?
-own = n -> one(n) { m -> order(m + 7), Closed? -> 5 }?
-count = n -> one(1) {
+own = n -> one(n) |> { m -> order(m + 7), Closed? -> 5 }?
+count = n -> one(1) |> {
     _       -> if n == 0 then Late(7)? else count(n - 1)
     Closed? -> 5
 }?
-export main = () -> {
+export main = () -> [
     Print!("{rest(1)} {rest(3)} {rest(7)}")
     Print!("{none(1)} {none(3)} {none(7)} {none(12)}")
-    Print!(one(11) { m -> "{m}", why? -> say(why) })
-    Print!(tea(3) { m -> "{m}", why? -> say(why) })
-    Print!(arms(1) { m -> "{m}", why? -> say(why) })
-    Print!(own(1) { m -> "{m}", why? -> say(why) })
-    Print!(count(200000) { m -> "{m}", why? -> say(why) })
-    or_eight = (one(11) { Closed? -> 1 }) or 8
+    Print!(one(11) |> { m -> "{m}", why? -> say(why) })
+    Print!(tea(3) |> { m -> "{m}", why? -> say(why) })
+    Print!(arms(1) |> { m -> "{m}", why? -> say(why) })
+    Print!(own(1) |> { m -> "{m}", why? -> say(why) })
+    Print!(count(200000) |> { m -> "{m}", why? -> say(why) })
+    or_eight = (one(11) |> { Closed? -> 1 }) or 8
     Print!("{or_eight}")
-}
+]
 >>>
 1 closed tea
 1 2 0 12
@@ -625,13 +625,13 @@ late 7
 --- an `or` belongs to the call before it
 from terminal import Print!
 f = x -> if x > 0 then x else ?
-export main = () -> {
+export main = () -> [
     a = f(5) or 0 + 1
     b = f(0) or 7 + 1
     c = 1 + f(0) or 2 * 3
     d = f(0) or f(0) or 4 + 1
     Print!("{a} {b} {c} {d}")
-}
+]
 >>>
 6 8 7 5
 
@@ -648,30 +648,30 @@ Shop: { Closed, Open(.name -> String, ...String -> Int ?), Full(String -> Int ?)
 Only: (.name -> String, 1 -> String)
 cafe = Cafe(.name = "Rost", "tea" = 5)
 stock = Stock("tea" = 5, "pie" = 1)
-kind = c -> c {
+kind = c -> c |> {
     Cafe(.name = name) -> "{name} is empty"
     Cafe(.name = _, "tea" = n) -> "only {n} tea"
-    ... -> {
+    ... -> [
         (.name = name, ...rest) = c
         "{name} has {rest.len}"
-    }
+    ]
 }
-more = (c, k) -> c.put(k, 1)
-named = c -> {
+more = (.c = c, .k = k) -> c.put(.key = k, .value = 1)
+named = c -> [
     n = c("tea") or 0
     "{c.name} {n}"
-}
-both = c -> c.put("nut", 9).name
+]
+both = c -> c.put(.key = "nut", .value = 9).name
 free = (.name = "x", "a" = 1)
-sum = c -> {
+sum = c -> [
     (.name = n, "a" = a, ...rest) = c or "no"?
     "{n} {a} {rest:?}"
-}
-export main = () -> {
+]
+export main = () -> [
     Print!(kind(cafe))
     Print!(kind(Cafe(.name = "Leer")))
-    Print!(kind(cafe.put("nut", 2)))
-    m = more(cafe, "nut")
+    Print!(kind(cafe.put(.key = "nut", .value = 2)))
+    m = more(.c = cafe, .k = "nut")
     Print!("{m:?} {stock:?}")
     t = stock("tea") + 1
     gone = stock.remove("tea")
@@ -684,7 +684,7 @@ export main = () -> {
     r = paint(Red)
     Print!("{r} {paint:?}")
     z = sum(free) or "none"
-    w = free.put("b", 3)
+    w = free.put(.key = "b", .value = 3)
     Print!(z)
     big = (...free, .name = "y", "c" = 4)
     Print!("{big:?}")
@@ -692,8 +692,8 @@ export main = () -> {
     q = o(1)
     Print!("{q}")
     s = Open(.name = "s", "k" = 2)
-    Print!(s { Closed -> "c", Open(.name = n, ...items) -> "{n} {items:?}", Full -> "f" })
-}
+    Print!(s |> { Closed -> "c", Open(.name = n, ...items) -> "{n} {items:?}", Full -> "f" })
+]
 >>>
 only 5 tea
 Leer is empty
@@ -728,18 +728,18 @@ Payment: (
 
     .fee   = 1
     .total = .fee + .taken
-    .taken = this { Cash -> 0, Card(n) -> n }
+    .taken = this |> { Cash -> 0, Card(n) -> n }
 )
 Order: (...Payment, .number -> Int, .fee = 3)
 show = drink -> drink.shown
-main = () -> {
+main = () -> [
     tea = Tea(.name = "Black", .leaves = 5)
     Print!("{tea.shown}, {tea.both(2)}")
     Print!(show(Green(.name = "Green", .leaves = 5)))
     Print!(show(Drink(.name = "Cola")))
     order = Order(...Card(5), .number = 1)
     Print!("{order.total}")
-}
+]
 >>>
 Black: 15 kr, 30
 Green: 1 kr
@@ -747,18 +747,18 @@ Cola: 20 kr
 8
 
 --- the named remainder gets the original value once, even when written first
-read = text -> {
+read = text -> [
     Print!("reading {text}")
     text
-}
-escape = text -> read!(text) {
+]
+escape = text -> read!(text) |> {
     ...other -> () -> other
     "<" -> () -> "&lt;"
 }
-export main = () -> {
+export main = () -> [
     Print!(escape!("<")())
     Print!(escape!("x")())
-}
+]
 >>>
 reading <
 &lt;
@@ -769,43 +769,43 @@ x
 Size: { Small, Large }
 Drink: (.size -> Size)
 large_price = (Large) -> 27
-price = drink -> drink.size {
+price = drink -> drink.size |> {
     ...size -> large_price(size)
     Small -> 20
 }
-export main = () -> {
+export main = () -> [
     Print!(price(Drink(.size = Small)))
     Print!(price(Drink(.size = Large)))
-}
+]
 >>>
 20
 27
 
 --- collect the other entries, or collect the whole input
-change = words -> words {
+change = words -> words |> {
     (0 = "say", ...rest) -> (0 = "tell", ...rest)
     ...other -> other
 }
-export main = () -> {
+export main = () -> [
     Print!(change("say tea now".split(" ")).join(" "))
     Print!(change("keep this".split(" ")).join(" "))
-}
+]
 >>>
 tell tea now
 keep this
 
 --- the named remainder collects only successful answers
 read = word -> if word == "" then ? else word
-send = word -> read(word) {
+send = word -> read(word) |> {
     ...value -> value
     "x" -> "x!"
     ? -> "no"
 }
-export main = () -> {
+export main = () -> [
     Print!(send("x"))
     Print!(send("tea"))
     Print!(send(""))
-}
+]
 >>>
 x!
 tea
@@ -813,14 +813,14 @@ no
 
 --- the named remainder can keep a known literal
 one = (1) -> "one"
-name = n -> (if n == 0 then 0 else 1) {
+name = n -> (if n == 0 then 0 else 1) |> {
     ...x -> one(x)
     0 -> "zero"
 }
-export main = () -> {
+export main = () -> [
     Print!(name(0))
     Print!(name(1))
-}
+]
 >>>
 zero
 one
@@ -828,19 +828,19 @@ one
 --- answer a zero-input request and resume with its answer
 Ask!: () -> Int
 Tell!: Int -> ()
-work = () -> {
+work = () -> [
     n = Ask!()
     Tell!(n)
     n + 1
-}
-export main = () -> {
-    answer = work!() {
+]
+export main = () -> [
+    answer = work!() |> {
         result -> result * 2
         Ask! -> 10
         Tell!(n) -> Print!(n)
     }
     Print!(answer)
-}
+]
 >>>
 10
 22

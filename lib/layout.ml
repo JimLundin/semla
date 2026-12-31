@@ -15,10 +15,7 @@ type frame = {
   base : int;  (** where the line that opened it starts *)
 }
 
-let closer = function
-  | Open_round -> (Close_round, ")")
-  | Open_square -> (Close_square, "]")
-  | _ -> (Close_curly, "}")
+let closer = function Open_round -> (Close_round, ")") | Open_square -> (Close_square, "]") | _ -> (Close_curly, "}")
 
 let arrange text ~stop (tokens : token array) =
   let count = Array.length tokens in

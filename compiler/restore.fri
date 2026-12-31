@@ -98,10 +98,8 @@ export indices = count -> if count <= 0
 
 export read = () -> [
     version = Line!()?
-    version |> {
-        { "rostfri-graph-1", "rostfri-graph-2" } -> ()
-        ... -> "unknown graph version"?
-    }
+    if version != "rostfri-graph-3"
+        then "unknown graph version"?
     count = (Line!()?).to_int?
     known = program.library!()?
     reader = Reader(

@@ -77,6 +77,12 @@ let rec plain = function Of (_, value) -> plain value | value -> value
 (** The checker finds everything that would end up here. *)
 let impossible what = Must.broken ("the checker lets through " ^ what)
 
+(** What stands under these labels. *)
+let labelled names value =
+  match plain value with
+  | Map { fields; _ } -> List.map (fun name -> Must.some (Names.find_opt name fields) ~why:"the types fit") names
+  | _ -> impossible "a value without labels"
+
 let bytes value = match plain value with Bytes b -> b | _ -> impossible "something that is no bytes"
 let number value = match plain value with Number n -> n | _ -> impossible "something that is no number"
 let text value = match plain value with Text t -> t | _ -> impossible "something that is no text"

@@ -513,7 +513,10 @@ let shorten f line =
       let is_it token = f.body_end.(token) <> None && (kind f token = Gives || is_row_sign token) in
       (* What a function takes is broken instead of moved, unless it fits on the next line. *)
       let takes_labels token =
-        is_last_resort && kind f token = Is && token < last && kind f (token + 1) = Open_round
+        is_last_resort
+        && kind f token = Is
+        && token < last
+        && kind f (token + 1) = Open_round
         && partner f (token + 1) < last
         && kind f (partner f (token + 1) + 1) = Gives
       in
@@ -593,8 +596,7 @@ let shorten f line =
       || brackets ~of_pattern:true ~of_call:false ()
       || List.exists (break_after is_shorter) values
       || List.exists joined [ [ And ]; [ Or ]; [ Plus; Minus ]; [ Star; Slash; Double_slash; Percent ]; [ Ampersand ] ]
-      || brackets ~least:0 ~of_call:true ()
-      || names ()
+      || brackets ~least:0 ~of_call:true () || names ()
     in
     if is_last_resort then last_resort ()
     else
