@@ -817,11 +817,11 @@ check_programs
 if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
-for tool in check graph lint identity codebase; do
+for tool in check graph lint identity codebase places; do
   run "$out/semla.wasm" "$root/compiler/$tool" &
 done
 wait
-for tool in check graph lint identity codebase; do test -s "$tool.wasm"; done
+for tool in check graph lint identity codebase places; do test -s "$tool.wasm"; done
 (
   export SEMLA_CODEBASE="$work/codebase.wasm"
   "$root/host/codebase" keys.db import keys keys.semla >original
@@ -951,11 +951,13 @@ for name in test/selfhost/subunion test/selfhost/choice_payloads test/wasm/remai
   lint "$root/$name"
   passed "${name##*/}"
 done
-tools="compile check graph identity lint tokens tree codebase"
+tools="compile check graph identity lint tokens tree codebase places"
 for tool in $tools; do lint "$root/compiler/$tool" & done
 wait
 for tool in $tools; do passed "$tool"; done
 "$root/host/identity.sh" "$work/identity.wasm"
 SEMLA_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
-mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm "$out/"
+mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm places.wasm "$out/"
+"$root/host/program-test.sh" "$out"
+"$root/host/sync-test.sh" "$out"
 echo "Diagnostics, runtime, call graph, lint and definition identity passed"
