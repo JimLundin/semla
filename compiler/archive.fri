@@ -27,6 +27,10 @@ export node = (tag, value, count) -> {
 domain = type -> type {
     definitions.Product(rows) -> fields!("product", rows)
     definitions.Sum(rows)     -> fields!("sum", rows)
+    definitions.Union(all) -> {
+        node!("union", "", all.len)
+        all.each!((_, one) -> domain!(one))
+    }
     definitions.Named(at)     -> node!("ref", at, 0)
     definitions.Whole         -> node!("int", "", 0)
     definitions.Exact         -> node!("number", "", 0)

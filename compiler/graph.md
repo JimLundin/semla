@@ -96,6 +96,22 @@ ORDER BY b.revision, entry.slot;
 
 For `Nat`, the payload of `Succ` points to a `ref` expression. The only reference in that graph has `member = 0`, `ordinal = 0` and `target = 0`. The edge points back to the declaration itself. No expression contains a copy of the declaration.
 
+### Anonymous unions
+
+In the [menu example](../test/selfhost/choice_payloads.fri), `Special{ Tea, Coffee }` adds one choice to `Order`. Its payload can be a value of either existing type. The `field` named `Special` points to a `union` with two operands. Each operand points directly to a domain. A product field such as `.drink -> { Tea, Coffee }` uses the same representation.
+
+Both operands here use the same `ref` expression. Their positions in the definition give them separate entries in `reference`, so the checker can distinguish `Tea` from `Coffee` even when their product bodies are identical. Authored unions keep member order. The store can sort inferred unions because their operands already identify their targets.
+
+```sh
+work=$(mktemp -d _build/menu.XXXXXX)
+db="$work/menu.db"
+host/codebase "$db" import menu test/selfhost/choice_payloads.fri
+host/codebase "$db" show menu
+host/codebase "$db" build menu "$work/menu.wasm"
+```
+
+The view shows `Special{ @5, @6 }` for this root. Writing `Special({ Tea, Coffee })` gives the same graph ID. The empty union `{}` still uses the zero-operand `sum` node. Braces around a single type resolve to that type.
+
 ## Inspect an inferred call
 
 The [compiler adapter](inferred.fri) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. Older positional signatures use an `inputs` row with an ordered list of domains. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
