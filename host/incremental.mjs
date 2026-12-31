@@ -123,9 +123,17 @@ export function inference(db, graph, version, read, targetKey, identity) {
   function save(graph, calls) {
     const insert = db.prepare("INSERT INTO checked_query VALUES (?, ?, ?, ?, ?)");
     const record = db.prepare("INSERT INTO query_type VALUES (?, ?, ?)");
+    // The facts for wasm aren't stored, so neither are the calls that lead to them.
+    const noted = new Set([...calls].filter(([, entry]) => entry.noted).map(([index]) => index));
+    for (let before = -1; before !== noted.size;) {
+      before = noted.size;
+      for (const [index, { dependencies }] of calls) {
+        if (dependencies.some(([, child]) => noted.has(child))) noted.add(index);
+      }
+    }
     for (const [index, entry] of calls) {
       const { position, signature } = entry;
-      if (position === undefined) continue;
+      if (position === undefined || noted.has(index)) continue;
       const slot = occurrences[position].member;
       if (position !== members[slot].position || !contexts.has(slot)) continue;
       const reads = entry.reads.map(([site, ...fact]) => [site - position, ...fact]);

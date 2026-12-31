@@ -201,8 +201,10 @@ A page has no network, no server and only the files that it shows. A call that o
 | a place from `New!` | a struct with one field that can change |
 | `Bytes` | an array of bytes. A program that gives them to an effect also exports `bytes.len` and `bytes.at`, to read them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
+| a number that isn't whole | two whole numbers, above and below the line, only in programs that have `/`, `to_number` or such a number |
+| `{x:?}` | one text function for everything the program shows that way |
 
-Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the [narrowing program](test/programs/narrowing.semla).
+Not yet, and said with its place in the program: larger numbers, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. The OCaml Wasm backend also lacks numbers that aren't whole, `/`, `to_number` and `{x:?}`, which the self-hosted compiler has. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the [narrowing program](test/programs/narrowing.semla).
 
 What a program needs is said when it is made. Two parts are still experiments:
 

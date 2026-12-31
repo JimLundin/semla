@@ -15,6 +15,7 @@ import patterns
 from memory import Load!, Save!
 import program
 from program import has
+import promises
 import shown
 from source import Answer, Maybe, No, None, Some, Span, Yes
 from syntax import Arm, Expr, Name, Path, Pattern
@@ -52,6 +53,28 @@ applied = (.here = here, .f = f, .args = args) ->
     }
 
 define_here = (
+    .here       = here
+    .takes      = takes
+    .is_endless = is_endless
+) -> [
+    here.of.is_type |> {
+        Yes -> [
+            promises.keep!(here)
+            Defined(
+                .outcome = types.gives(types.empty_product)
+                .is_endless = No
+            )
+        ]
+
+        No -> define_value!(
+            .here       = here
+            .takes      = takes
+            .is_endless = is_endless
+        )
+    }
+]
+
+define_value = (
     .here       = here
     .takes      = takes
     .is_endless = is_endless
@@ -346,13 +369,16 @@ only_text = piece -> piece |> {
 of_expr = (.here = here, .env = env, .e = e) -> [
     calling!(.here = here, .at = e, .sent = ())
     e.it |> {
-        syntax.Amount(text) -> good(fit.number(text) |> {
-            types.Of_number(n) -> if n.is_whole == Yes
-                then types.whole
-                else types.exact
-
-            ... -> types.exact
-        })
+        syntax.Amount(text) -> [
+            type = fit.general(fit.number(text))
+            if type.key == types.exact.key
+                then known.signed!(
+                    .here = here
+                    .key  = program.fractions
+                )
+                else ()
+            good(type)
+        ]
 
         syntax.Text(all) -> [
             all.each!((.value = one, ...) -> piece!(
@@ -425,6 +451,11 @@ of_expr = (.here = here, .env = env, .e = e) -> [
                 .here = here
                 .e    = value
                 .type = found.type
+            )
+            mark_exact!(
+                .here = here
+                .e    = e
+                .all  = (0 = found.type)
             )
             Found(
                 .type =
@@ -697,6 +728,17 @@ negated = (.here = here, .e = e, .type = type) -> [
         )
 ]
 
+# In wasm, whole numbers alone have a way of their own.
+mark_exact = (.here = here, .e = e, .all = all) -> [
+    number = calls.number_of!(.here = here, .all = all)
+    if number.key == types.whole.key
+        then ()
+        else known.signed!(
+            .here = here
+            .key  = program.exact_key(e)
+        )
+]
+
 # --- operators of a type's own
 
 By_sign: (.own -> Types, .others -> Types)
@@ -893,11 +935,21 @@ on_numbers = (
         .what   = what
     )
     if of.sign == syntax.Divide
-        then known.signed!(
+        then [
+            known.signed!(
+                .here = here
+                .key  = program.fractions
+            )
+            known.signed!(
+                .here = here
+                .key  = program.exact_key(e)
+            )
+        ]
+        else mark_exact!(
             .here = here
-            .key  = program.divided_key(e)
+            .e    = e
+            .all  = (0 = a, 1 = b)
         )
-        else ()
     Found(
         .type = of.sign |> {
             syntax.Divide  -> types.exact

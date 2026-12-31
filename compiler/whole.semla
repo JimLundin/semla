@@ -478,9 +478,84 @@ export starts_of = (.all = all, .name = name) -> [
 
 is_test = name -> name.chars.keep(5).join("") == "test_"?
 
-Starts: (Int -> types.Callee ?)
+export Starts: (Int -> types.Callee ?)
 
 # Nothing is being worked out yet.
+# The types that take others in and fill something in, each to
+# be checked against what it takes in.
+export types_of = all ->
+    all.program.files.fold(
+        .start = Starts(())
+
+        .step = (
+            .so_far = so_far
+            .key    = name
+            .value  = file
+        ) ->
+            file.types.fold(
+                .start = so_far
+
+                .step = (
+                    .so_far = found
+                    .key    = type
+                    .value  = one
+                ) -> if takes_in(one.holds)
+                    and fills_in(
+                        .all = all
+                        .key = "{name} {type}"
+                    )
+                    then Starts(found.put(
+                        .key = found.len
+
+                        .value = to_keep(
+                            .file = name
+                            .type = type
+                            .span = one.holds.span
+                            .id   = -1 - found.len
+                        )
+                    ))
+                    else found
+            )
+    )
+
+export and_also = (.first = first, .more = more) ->
+    more.fold(
+        .start = Starts(first)
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            Starts(so_far.put(
+                .key   = so_far.len
+                .value = one
+            ))
+    )
+
+takes_in = type -> type.is |> {
+    syntax.Rows(rows) -> rows.puts_in.len > 0?
+    ...               -> ?
+}
+
+fills_in = (.all = all, .key = key) -> [
+    made = all.made(key)?
+    made.fills.len > 0?
+]
+
+to_keep =
+    (.file = file, .type = type, .span = span, .id = id) ->
+        types.Callee(
+            .file   = file
+            .home   = type
+            .title  = "`{type}`"
+            .around = ()
+
+            .value = syntax.Expr(
+                .id   = id
+                .span = span
+                .it   = syntax.Amount("1")
+            )
+
+            .is_type = Yes
+        )
+
 export no_function = types.Callee(
     .file   = ""
     .home   = ""

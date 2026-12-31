@@ -497,11 +497,19 @@ built_in = (.here = here, .name = name, .args = args) -> [
                 )
             ]
 
-            "text.to_int"    -> or_text(types.whole)
-            "text.to_number" -> or_text(types.exact)
-            "text.code"      -> or_text(types.whole)
-            "text.bytes"     -> sure(types.octets)
-            "number.round"   -> sure(types.whole)
+            "text.to_int" -> or_text(types.whole)
+
+            "text.to_number" -> [
+                known.signed!(
+                    .here = here
+                    .key  = program.fractions
+                )
+                or_text(types.exact)
+            ]
+
+            "text.code"    -> or_text(types.whole)
+            "text.bytes"   -> sure(types.octets)
+            "number.round" -> sure(types.whole)
 
             "number.abs" ->
                 sure(number_of!(.here = here, .all = args))

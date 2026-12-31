@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -48,6 +48,8 @@ function compare(reused) {
   const saved = snapshot(reused);
   run(["build", "demo", "clean.wasm", "--clean"]);
   assert.deepEqual(snapshot(0), saved);
+  const [again, whole] = ["incremental.wasm", "clean.wasm"].map(name => readFileSync(join(directory, name)));
+  assert.ok(again.equals(whole));
   for (const name of ["incremental.wasm", "clean.wasm"]) rmSync(join(directory, name));
   return saved;
 }
@@ -141,6 +143,14 @@ join = (.left = a, .right = b) -> a * b
 both = pair -> join(pair)
 export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   reject(/each side of `\*`/);
+
+  // How a fraction is worked out in wasm isn't stored, so such a check isn't either.
+  for (const amount of [5, 7]) {
+    edit(`half = n -> n / 2
+twice = n -> half(n)
+export main = () -> twice(${amount}) |> Print!`);
+    compare(0);
+  }
 
   price("Small, Large", 20);
   const smallAndLarge = compare(0);

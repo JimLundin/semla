@@ -74,8 +74,13 @@ export Program: (
 # An expression with an operator, in the whole program.
 export sign_key = e -> "{e.span.file} {e.id}"
 
-# The same, if a `/` between numbers comes there too.
-export divided_key = e -> "{sign_key(e)} numbers"
+# A calculation where a side doesn't have to be whole, and
+# whether the program can make such a number at all.
+export exact_key = e -> "{sign_key(e)} exact"
+export fractions = "fractions"
+
+export has_fractions = all ->
+    has(.map = all.signs, .key = fractions)?
 
 # The library writes its effects down, and the world outside does
 # them.

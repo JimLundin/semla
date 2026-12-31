@@ -1,3 +1,11 @@
+--- andor.semla
+odd 3, odd 3, 12
+
+--- any_fields.semla
+2.5
+Wood(.oak = Leaf)
+Wood(.oak = Node(.item = 3, .left = Leaf, .right = Leaf))
+
 --- any_loud.semla
 tea! THEN chai!
 tea! THEN chai! THEN tea! THEN chai!
@@ -10,12 +18,35 @@ tea! THEN chai! THEN tea! THEN chai!
 soup for 95
 ? nobody could choose
 
+--- any_shelf.semla
+30
+green
+? "no milk"
+
 --- big.semla
 93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864000000000000000000000000
 -93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916863999999999999999999999999
 1
 653283508107609068771894671993866903435011777850671350280150747266523199952609409262590247833095628003775885445790566307758296476418047999999999999999999999993
 0
+
+--- bills.semla
+Ann: 2201/60 or 36.68 kr
+Bo: -41/12 or -3.42 kr
+Cia: -499/15 or -33.27 kr
+sum 0
+Cia pays Ann 33.27 kr
+Bo pays Ann 3.42 kr
+ten is not an amount
+nobody shares Ann;10;
+a line needs payer;amount;sharers: Ann;10
+
+--- boxes.semla
+3 boxes and 2 left
+no boxes
+22.5 0
+dear, not dear
+22.5 -3 2
 
 --- bytes.semla
 11 116 172 0
@@ -36,11 +67,33 @@ no: no sign has the number -1
 123
 same
 
+--- c_change.semla
+Change(.after = 30, .before = 35)
+Change(.after = "tea", .before = "chai")
+
+--- c_effect.semla
+120
+108
+
+--- c_map.semla
+20 15
+("cola" = 30, "tea" = 40)
+3 things cost 80 kr
+
+--- c_order.semla
+1: card 42
+2: cash
+Card(42)
+
+--- c_type.semla
+20 27.5 24.75
+Drink(.name = "tea", .size = Large)
+
 --- cafe.semla
 tea: 20.00 kr
-coffee: 28.00 kr
+coffee: 27.50 kr
 tea: 20.00 kr
-to pay: 63.00 kr
+to pay: 62.50 kr
 left: coffee, tea
 only 0 cola left
 only 5 tea left
@@ -63,6 +116,9 @@ no: 30 is not above 35
 no: chai is not above tea
 35 kr
 
+--- channels.semla
+40 kr, TooMany(9)
+
 --- choice_order.semla
 L12S
 2
@@ -81,6 +137,17 @@ open shop
   ask bad
 close shop
 ? the query failed
+
+--- codes.semla
+1010
+khb crh!
+hey zoe!
+-3 2, -3 -2
+3 1.5
+no: an empty text has no first sign
+229
+å
+no: no sign has the number 55296
 
 --- compared.semla
 1,2 green
@@ -103,6 +170,22 @@ same
 27 takes 111 steps
 -5 2 -9223372036854775808
 
+--- crosses.semla
+(0 = Cross, 1 = Cross, 2 = Cross, 3 = Nought, 4 = Nought, 5 = Free, 6 = Free, 7 = Free, 8 = Free)
+
+--- data.semla
+Item(.count = 3, .name = "nut") Item(.count = 2, .name = "nut") Status(200)
+Prices("coffee" = 25, "tea" = 20) World(.players = ("ann" = Player(.name = "Ann")), .turn = 1) Object("a" = Whole(5), "b" = Text("x"), "c" = Null)
+Invoice(.days = 30, .number = 7) nut 20 0
+
+--- div.semla
+15 -1
+1.5 0
+2.5 0
+7 dear cheap
+not dear 3 -1
+3.5 3
+
 --- effects.semla
 got 10
 got 20
@@ -111,6 +194,10 @@ got 20
 got 1000
 1020
 73
+
+--- fail.semla
+got 2
+nothing sorry: Status(1) Bad(.name = "bb", .why = Status(2)) the server said 2 a costs b Shape("a") ("ann" = "Lund") not sent yet
 
 --- failures.semla
 a coffee
@@ -137,6 +224,18 @@ can't read nothing.txt
 not found, status 5, due in 30 days, &lt;, 3 tea left
 longer, 2 of tea, 2
 
+--- funcs.semla
+11 15
+hello Jim
+read 7
+line 3: "x" is not a whole number
+8
+nobody to share with
+not enough for 11
+trying
+trying
+error 404
+
 --- functions.semla
 15
 1024
@@ -145,6 +244,27 @@ hey!!
 
 --- hello.semla
 hello
+
+--- kingdom.semla
+World(.turn = 2, "Ann" = Player(.gold = 10, "Lund" = City(.people = 40, .work = Building(.crew = 3, .left = 2, .what = "wall"), "grain" = 12), "Ystad" = City(.people = 12, .work = Idle)), "Bo" = Player(.gold = 3))
+Ann has no city Malmo
+there is no player Cia
+2 players, turn 1
+
+--- kiosk.semla
+orders: ("Ann" = ("cake" = 1, "tea" = 2), "Bo" = ("coffee" = 1, "tea" = 1))
+Ann pays 70 kr
+Bo pays 45 kr
+cake: Item(.count = 3, .price = 30)
+coffee: Item(.count = 1, .price = 25)
+tea: Item(.count = 2, .price = 20)
+only 1 coffee left
+only 2 tea left
+
+--- lay.semla
+("a" = 3, "b" = 4) nut, bolt
+a: nut
+b: bolt
 
 --- lexer.semla
 no meaning: 0
@@ -167,6 +287,13 @@ tea, 30
 the file is locked
 there is no tea.txt
 no answer in 30 seconds
+
+--- loops.semla
+hello from up
+x: down
+(0 = 1, 1 = 2)
+"two" is not a whole number
+12 ((.a = 2, .b = 3) = (.a = 2, .b = 3), (.a = 3, .b = 3) = (.a = 3, .b = 3)) (0 = 0, 1 = 1, 2 = 4, 3 = 9, 4 = 16, 5 = 25, 6 = 36, 7 = 49) 6 (0 = 1, 1 = 0, 2 = 3, 3 = 0) (1 = "\"two\" is not a whole number", 3 = "\"four\" is not a whole number")
 
 --- loud.semla
 hi! hi!
@@ -220,6 +347,12 @@ s.å. .😀.!
 in
 out
 
+--- meth.semla
+Point(.x = 3, .y = 6) 15 x
+
+--- mix.semla
+("a" = 2, "b" = 8)
+
 --- mixed.semla
 hi 20
 8 3 kr
@@ -268,8 +401,20 @@ weekend
 weekday
 true false
 
+--- passed.semla
+0 kr, "no cake", 0 kr, ()
+
+--- patterns.semla
+(0 = 0, 1 = 1, 2 = 9, 3 = 9) (0 = 1, 1 = 1, 2 = 500, 3 = "Text(\"bad\")") (0 = 5, 1 = 1, 2 = 7, 3 = 7)
+(0 = -1, 1 = 1, 2 = 1, 3 = -1) (0 = Status(1), 1 = 1) (0 = 2, 1 = 2, 2 = 4, 3 = 4)
+a2 [abc has no two parts] y nothing (0 = 3, 1 = 0, 2 = 0) 5
+(0 = "starts red", 1 = "ends green", 2 = "not found", 3 = "down", 4 = "else") (Red = 3) (1 = 6) 0 10
+
 --- points.semla
 3 6 15
+
+--- product.semla
+20 55
 
 --- queue.semla
 Ann has number 7, Bo has number 7
@@ -279,6 +424,12 @@ Ann has number 1, Bo has number 2
 --- ranked.semla
 more
 older
+
+--- reasons.semla
+("1" = 1, "x" = 0) ("1" = "1", "x" = "\"x\" is not a whole number") (0 = -1, 1 = 1, 2 = 500)
+Wrapped(Down)
+((.n = 0, .row = 0) = 2, (.n = 0, .row = 1) = 3, (.n = 1, .row = 0) = 2) 7 1 Status(500)
+1000 2 yes no Down none b Status(500)
 
 --- remainder.semla
 20
@@ -294,6 +445,10 @@ keep this
 
 --- remember.semla
 1 0 3
+
+--- replaced.semla
+30 kr, today 27 kr
+90 kr, today 90 kr
 
 --- same.semla
 failed: second 1 | failed: second 1
@@ -343,6 +498,15 @@ the code means Unknown
 yes
 yes
 no
+
+--- small.semla
+20 0 1/3
+
+--- sold.semla
+27.5 kr, today 24.75 kr
+90 kr, today 90 kr
+117.5
+Drink(.size = Large) Book(.price = 90, .title = "Emma")
 
 --- sticks.semla
 7 sticks: leave 4, score 1
