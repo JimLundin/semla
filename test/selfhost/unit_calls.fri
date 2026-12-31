@@ -1,10 +1,12 @@
 from terminal import Print!
-Box: (.run -> () -> Int)
-Wrapped: (.run -> (()) -> Int)
+Boxed: { Box(.run -> () -> Int) }
+Wrapped_value: { Wrapped(.run -> (()) -> Int) }
 identity = x -> x
 constant = () -> 42
 invoke = f -> f()
 select = box -> box.run
+open_box = box -> box |> { Box(fields) -> fields.run() }
+open_wrapped = box -> box |> { Wrapped(fields) -> fields.run(()) }
 export main = () -> [
     assert(identity() == ())
     assert(identity(()) == ())
@@ -14,8 +16,8 @@ export main = () -> [
     assert((.run = constant).run() == 42)
     assert(select((.run = constant))() == 42)
     assert(invoke(constant) == 42)
-    assert(Box(.run = constant).run() == 42)
-    assert(Wrapped(.run = constant).run(()) == 42)
+    assert(open_box(Box(.run = constant)) == 42)
+    assert(open_wrapped(Wrapped(.run = constant)) == 42)
     sum = (.left = a, .right = b) -> a + b
     assert(((.left = 40, .right = 2) |> sum) == 42)
     values = (1 = 42)
