@@ -23,6 +23,8 @@ export Kind: {
     Close_round
     Open_curly
     Close_curly
+    Open_square
+    Close_square
     Comma
     Colon
     # =
@@ -33,6 +35,7 @@ export Kind: {
     Old_arrow
     Ampersand
     Bar
+    Pipe
     Question
     Bang
     Dot
@@ -101,10 +104,12 @@ export read_from = (source, start) -> {
 }
 
 export opens = kind ->
-    (kind == Open_round or kind == Open_curly)?
+    (kind == Open_round or kind == Open_curly
+        or kind == Open_square)?
 
 export closes = kind ->
-    (kind == Close_round or kind == Close_curly)?
+    (kind == Close_round or kind == Close_curly
+        or kind == Close_square)?
 
 is_digit = byte -> (byte >= 48 and byte <= 57)?
 
@@ -335,6 +340,7 @@ mark = (source, so_far, at) -> {
 long_mark = two -> two {
     # three of them
     ".." -> Rest
+    "|>" -> Pipe
     "->" -> Gives
     "=>" -> Old_arrow
     "==" -> Equal
@@ -350,6 +356,8 @@ short_mark = one -> one {
     ")"  -> Close_round
     "{{" -> Open_curly
     "}}" -> Close_curly
+    "["  -> Open_square
+    "]"  -> Close_square
     ","  -> Comma
     ":"  -> Colon
     "="  -> Is
@@ -374,9 +382,6 @@ meaningless = (source, sign, at) -> Problem(
 
     .help = sign {
         ";" -> "start a new line instead"
-
-        { "[", "]" } ->
-            "a map is written with `( )`, and asked with `prices(\"tea\")`"
 
         ... -> ""
     }

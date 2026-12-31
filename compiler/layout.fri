@@ -1,7 +1,8 @@
 # Finds the new lines that say the same as a comma, and brackets
 # that aren't closed.
-from lexer import Close_curly, Close_round, closes, Comma,
-    Else, Kind, Lexed, Open_round, opens, Then
+from lexer import Close_curly, Close_round, Close_square,
+    closes, Comma, Else, Kind, Lexed, Open_round, Open_square,
+    opens, Pipe, Then
 from source import Maybe, No, None, Problem, Some, Source,
     Span, Yes
 
@@ -145,8 +146,10 @@ line = (source, lexed, so_far, at) -> {
     }
 }
 
-goes_on = kind ->
-    (closes(kind) or (kind == Then or kind == Else))?
+goes_on = kind -> kind {
+    { Then, Else, Pipe } -> ()
+    ...                  -> closes(kind)?
+}
 
 later_line = (source, lexed, so_far, at) -> {
     now = lexed.token(at)
@@ -275,9 +278,11 @@ close = (source, lexed, so_far, at) -> {
 
 fits = (source, lexed, opener, at) -> {
     now = lexed.token(at)
-    wanted = if lexed.token(opener).kind == Open_round
-        then (.kind = Close_round, .sign = ")")
-        else (.kind = Close_curly, .sign = "}}")
+    wanted = lexed.token(opener).kind {
+        Open_round  -> (.kind = Close_round, .sign = ")")
+        Open_square -> (.kind = Close_square, .sign = "]")
+        ...         -> (.kind = Close_curly, .sign = "}}")
+    }
     if now.kind != wanted.kind
         then Problem(
             .span = now.span

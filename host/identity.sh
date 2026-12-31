@@ -16,7 +16,7 @@ inspect() {
 
 identity() {
   inspect "$1" "$2" >result
-  if ! grep -q '^@0 = ' result; then
+  if ! grep -Eq '^@0( = |: )' result; then
     cat result >&2
     exit 1
   fi
@@ -37,10 +37,10 @@ cat >moved.fri <<'EOF_MOVED'
 import prices
 # Outside the selected graph
 unused = 10
-export price = amount -> {
-    more = prices.bump(amount)
+export price = amount -> [
+    more = amount |> prices.bump
     more * 2
-}
+]
 EOF_MOVED
 moved=$(identity moved price)
 test "$original" = "$moved"
@@ -50,6 +50,18 @@ test "$original" = "$direct"
 sed -i 's/value+1/value-1/' prices.fri
 edited=$(identity moved price)
 test "$original" != "$edited"
+
+cat >units.fri <<'EOF_UNITS'
+identity = x -> x
+bare = () -> identity()
+explicit = () -> identity(())
+pipe = () -> () |> identity
+wrapped = () -> (()) |> identity
+EOF_UNITS
+unit=$(identity units bare)
+for spelling in explicit pipe wrapped; do
+  test "$unit" = "$(identity units "$spelling")"
+done
 
 # The position a name refers to matters, including inside a closure.
 echo 'a = x -> y -> x
@@ -67,7 +79,7 @@ cycle=$(identity cycle even)
 test "$(grep -c '^@' result)" = 2
 cat >other.fri <<'EOF_OTHER'
 b = n -> if n == 0 then 0 else a(n - 1)
-a = n -> if n == 0 then 1 else b(n - 1)
+a = n -> if n == 0 then 1 else n - 1 |> b
 EOF_OTHER
 renamed=$(identity other a)
 test "$cycle" = "$renamed"
@@ -75,11 +87,95 @@ sed -i '1s/then 0/then 2/' other.fri
 changed=$(identity other a)
 test "$cycle" != "$changed"
 
-# Never give a partial answer when a dependency cannot be represented.
+cat >arms.fri <<'EOF_ARMS'
+base = fee -> n -> n {
+    { 0, 1 } -> fee
+    ...x -> x + fee
+}
+pipe = cost -> {
+    { 0, 1 } -> cost
+    ...value -> value + cost
+}
+capture = fee -> {
+    { 0, 1 } -> fee
+    ...x -> fee + fee
+}
+ordinary = fee -> {
+    { 0, 1 } -> fee
+    x -> x + fee
+}
+EOF_ARMS
+base=$(identity arms base)
+pipe=$(identity arms pipe)
+test "$base" = "$pipe"
+test "$base" != "$(identity arms capture)"
+test "$base" != "$(identity arms ordinary)"
+
+cat >order.fri <<'EOF_ORDER'
+subtract = (a, b) -> a - b
+first = n -> [
+    a = n + 1
+    b = a * 2
+    (a, b) |> subtract
+]
+reversed = n -> [
+    a = n + 1
+    b = a * 2
+    (b, a) |> subtract
+]
+choose = n -> if n > 0 then first else reversed
+legacy = n -> choose(n)(n)
+piped = n -> n |> (n |> choose)
+EOF_ORDER
+test "$(identity order first)" != "$(identity order reversed)"
+test "$(identity order legacy)" != "$(identity order piped)"
+grep -Fq '(apply inputs ' result
+
+cat >wrap.fri <<'EOF_WRAP'
+f = n -> if n == 0 then "empty"? else n
+handle = n -> n |> f |> { x -> x, ? -> 4 }
+plain = n -> f(n) { x -> x, ? -> 4 }
+EOF_WRAP
+test "$(identity wrap handle)" = "$(identity wrap plain)"
+
+# Library effects have a resolved external identity. User-defined
+# effects still require their declaration in the graph.
 echo 'from terminal import Print!
-log = n -> Print!(n)
-show = n -> log(n)' >outside.fri
+log = n -> Print!(n)' >log.fri
+identity log log | grep -Fq '(external terminal Print)'
+echo 'Tell!: Int -> ()
+log = n -> Tell!(n)
+show = n -> log!(n)' >outside.fri
 inspect outside show >message
 grep -Fq 'no definition identity yet' message
 if grep -q '^@' message; then exit 1; fi
-echo "Definition identity follows references, bindings and recursion"
+echo 'Tag: { Small, Large }
+choose = { Small -> 1, Large -> 2 }' >nominal.fri
+identity nominal choose | grep -Fq '(make @1.Small)'
+cat >domains.fri <<'EOF_DOMAINS'
+Void: {}
+Unit: ()
+Nat: { Zero, Succ(Nat) }
+Pair: (.right -> Unit, .left -> Nat)
+Changed: (.left -> Nat, .right -> Void)
+Blocked: (.value -> {})
+Default: (.value -> Int = 1)
+EOF_DOMAINS
+identity domains Void | grep -Fxq '@0: {}'
+identity domains Unit | grep -Fxq '@0: ()'
+identity domains Blocked | grep -Fxq '@0: (.value -> {})'
+identity domains Nat | grep -Fxq '@0: { Zero, Succ(@0) }'
+pair=$(identity domains Pair)
+test "$pair" != "$(identity domains Changed)"
+cat >renamed.fri <<'EOF_DOMAINS'
+One: ()
+Natural: { Zero, Succ(Natural) }
+Both: (.left -> Natural, .right -> One)
+EOF_DOMAINS
+test "$pair" = "$(identity renamed Both)"
+sed -i 's/Zero, Succ(Natural)/Succ(Natural), Zero/' renamed.fri
+test "$pair" != "$(identity renamed Both)"
+inspect domains Default >message
+grep -Fq 'no definition identity yet for a default value' message
+if grep -q '^@' message; then exit 1; fi
+echo "Definition identity follows references, bindings, rows and recursion"

@@ -5,6 +5,7 @@ import definitions
 from input import Line!
 from program import at_path, load
 from show_tree import comparison, operator, quoted
+from source import None, Some, Yes
 from terminal import Print!
 
 export main = () -> go!() {
@@ -15,25 +16,111 @@ export main = () -> go!() {
 go = () -> {
     path = at_path(Line!()?)
     name = Line!() or "main"
+    graph = resolve!(path, name)?
+    render(graph)
+}
+
+export resolve = (path, name) -> {
     all = load!(path.folder, path.name)?
     check_names(all, path.folder)?
-    graph = definitions.graph!(all, path.name, name) {
+    definitions.graph!(all, path.name, name) {
         nodes -> nodes
         why?  -> "error: {why}"?
     }
-    nodes = graph.change((at, body) ->
-        "@{at} = {show(body)}"
-    )
-    lines = nodes.join("\n")
-    "rostfri-terms-v1\n{lines}"
 }
+
+export render = graph -> {
+    nodes = graph.change((at, body) -> body {
+        definitions.Value(value) -> "@{at} = {show(value)}"
+        definitions.Type(type)   -> "@{at}: {domain(type)}"
+    })
+    lines = nodes.join("\n")
+    "rostfri-terms-v3\n{lines}"
+}
+
+domain = type -> type {
+    definitions.Whole     -> "Int"
+    definitions.Exact     -> "Number"
+    definitions.Words     -> "String"
+    definitions.Octets    -> "Bytes"
+    definitions.Named(at) -> "@{at}"
+
+    definitions.Product(rows) -> {
+        fields = rows.change((_, row) ->
+            ".{row.name} -> {domain(row.domain)}"
+        )
+        text = fields.join(", ")
+        "({text})"
+    }
+
+    definitions.Sum(rows) -> if rows.len == 0
+        then "{{}}"
+        else [
+            choices = rows.change((_, row) -> row.domain {
+                definitions.Product(fields) -> if fields.len == 0
+                    then row.name
+                    else "{row.name}{domain(row.domain)}"
+
+                ... -> "{row.name}({domain(row.domain)})"
+            })
+            text = choices.join(", ")
+            "{{ {text} }}"
+        ]
+}
+
+constructor = (of, holds, render_one) -> [
+    name = of.choice {
+        None      -> "@{of.owner}"
+        Some(tag) -> "@{of.owner}.{tag}"
+    }
+    holds {
+        Some(value) -> "(make {name} {render_one(value)})"
+        None        -> "(make {name})"
+    }
+]
 
 show = term -> term {
     definitions.Local(at)     -> "${at}"
     definitions.Reference(at) -> "@{at}"
     definitions.Amount(n)     -> n
     definitions.Text(value)   -> quoted(value)
-    definitions.Nothing       -> "()"
+
+    definitions.External(one) -> "(external {one.module} {one.name})"
+
+    definitions.Entries(rows) -> if rows.len == 0
+        then "()"
+        else [
+            pairs = rows.fold("", (s, _, row) -> row {
+                definitions.Key(of) ->
+                    "{s} ({show(of.key)} {show(of.value)})"
+
+                definitions.Field(of) ->
+                    "{s} (.{of.name} {show(of.value)})"
+            })
+            "(rows{pairs})"
+        ]
+
+    definitions.Make(one) ->
+        constructor(one.of, one.holds, show)
+
+    definitions.Apply(of) -> {
+        receiver = show(of.receiver)
+        of.selector {
+            definitions.Label(label) -> "(apply .{label} {receiver})"
+            definitions.Input(input) -> {
+                mode = definitions.application_mode(input.order, input.reaches)
+                "(apply {mode} {receiver} {show(input.value)})"
+            }
+            definitions.Inputs(inputs) -> {
+                args = inputs.args.fold("", (s, _, arg) -> "{s} {show(arg)}")
+                mode = definitions.application_mode(inputs.order, inputs.reaches)
+                "(apply {mode} {receiver}{args})"
+            }
+        }
+    }
+
+    definitions.Input_function(f) ->
+        "(fn {show_head(f.input)} {show(f.body)})"
 
     definitions.Function(f) ->
         "(fn {f.arity} {show(f.body)})"
@@ -41,14 +128,22 @@ show = term -> term {
     definitions.Bind(one) ->
         "(let {show(one.value)} {show(one.body)})"
 
-    definitions.Call(one) -> {
-        args = one.args.fold("", (s, _, arg) ->
-            "{s} {show(arg)}"
-        )
-        "(call {show(one.f)}{args})"
-    }
+    definitions.Do(one) ->
+        "(do {show(one.value)} {show(one.body)})"
 
     definitions.Negate(one) -> "(negate {show(one)})"
+
+    definitions.Match(one) -> {
+        answers = show_arms("answers", one.answers)
+        failures = show_arms("failures", one.failures)
+        "(match {show(one.subject)}{answers}{failures})"
+    }
+
+    definitions.Fail(one) -> "(fail {show(one)})"
+    definitions.Pass(one) -> "(pass {show(one)})"
+
+    definitions.Or(one) ->
+        "(or {show(one.left)} {show(one.right)})"
 
     definitions.Calculate(one) ->
         "({operator(one.sign)} {show(one.left)} {show(one.right)})"
@@ -58,4 +153,34 @@ show = term -> term {
 
     definitions.If(one) ->
         "(if {show(one.test)} {show(one.yes)} {show(one.no)})"
+}
+
+show_arms = (channel, arms) -> {
+    written = arms.fold("", (all, _, one) ->
+        "{all} {show_arm(one)}"
+    )
+    if arms.len == 0 then "" else " ({channel}{written})"
+}
+
+show_arm = arm -> {
+    mark = if arm.rest == Yes then "rest" else "case"
+    choices = arm.patterns.fold("", (all, _, head) ->
+        "{all} {show_head(head)}"
+    )
+    "({mark} ({choices}) {show(arm.body)})"
+}
+
+show_head = head -> head {
+    definitions.Any          -> "_"
+    definitions.Bound        -> "$"
+    definitions.Unit         -> "()"
+    definitions.Fields(all) -> {
+        fields = all.fold("", (text, _, field) ->
+            "{text} .{field.name} {show_head(field.input)}"
+        )
+        "({fields})"
+    }
+    definitions.Is_amount(n) -> n
+    definitions.Is_text(s)   -> quoted(s)
+    definitions.Is(one) -> constructor(one.of, one.holds, show_head)
 }

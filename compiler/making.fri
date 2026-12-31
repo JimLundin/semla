@@ -3,7 +3,7 @@
 import calls
 from calls import want
 import fit
-from fit import has_any, is_any, is_never, some_is
+from fit import has_any, is_any, some_is
 import known
 from known import Here, fault
 import patterns
@@ -14,6 +14,7 @@ from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Expr, Name
 import syntax
 import types
+from types import is_empty_sum
 from types import Items, Literal, Pair, Rows, Type, Types,
     Union
 
@@ -180,7 +181,7 @@ label_in = (here, part, name) -> {
                 "{text} has no label `{name.name}`"
                 ""
             )
-            types.never
+            types.empty_sum
         }
     }
 }
@@ -239,7 +240,7 @@ Pairs: (Int -> Pair ?)
 
 can_spread = (here, one) -> {
     all = fit.parts!(here, one.type)
-    all.each!((_, part) -> if is_any(part) or is_never(part)
+    all.each!((_, part) -> if is_any(part) or is_empty_sum(part)
         then ()
         else fit.rows_of!(here, part) {
             -> ()
@@ -290,7 +291,7 @@ literal_key = one -> one.literal {
 written_rows = type -> type.is {
     types.Written(rows) -> rows
 
-    ... -> if type.key == types.nothing.key
+    ... -> if type.key == types.empty_product.key
         then Items(())
         else ?
 }
@@ -320,8 +321,8 @@ open_map = (here, keys, spreads) -> {
     totals = spreads.pick!((_, one) ->
         is_total!(here, one.type)?
     )
-    if is_never(key)
-        then types.nothing
+    if is_empty_sum(key)
+        then types.empty_product
         else (
             if totals.len > 0
                 then types.total(key, item)
@@ -340,7 +341,7 @@ is_total = (here, type) -> {
 # The key and the value of a map.
 goes_through = (here, e, type) -> {
     all = fit.parts!(here, type)
-    all.each!((_, part) -> if is_any(part) or is_never(part)
+    all.each!((_, part) -> if is_any(part) or is_empty_sum(part)
         then ()
         else fit.map_of!(here, part) {
             -> ()
@@ -364,7 +365,7 @@ goes_through = (here, e, type) -> {
 # `Drink(.name = "tea")`, or `Title("tea")`.
 export of_type = (here, e, whose, given_first) ->
     fit.declared_at(here, whose) {
-        ? -> types.never
+        ? -> types.empty_sum
 
         declared -> {
             given = only_own!(here, whose, given_first)
@@ -384,7 +385,7 @@ export of_type = (here, e, whose, given_first) ->
                         "`{whose.name}` can't be made, since nothing fills in `.{name}`"
                         "a type of your own can, `(...{whose.name}, .{name} = ..)`"
                     )
-                    types.never
+                    types.empty_sum
                 }
 
                 ? -> {
@@ -516,7 +517,7 @@ inputs_for = (here, whose, holds, given) ->
                 (0 = (.type = holds, .of = type))
             )
             Types(declared.inputs.change((_, name) ->
-                found(name.name) or types.never
+                found(name.name) or types.empty_sum
             ))
         }
     }
@@ -576,7 +577,7 @@ made_from = (here, of, given) -> given {
             every_key!(here, of, pair, all)
         }
 
-        ... -> whole_made!(here, of, types.nothing)
+        ... -> whole_made!(here, of, types.empty_product)
     }
 }
 
@@ -675,7 +676,7 @@ only_keys = rows ->
 
 keys_fit = (here, given, wanted) -> {
     all = only_keys(wanted)
-    if all.key == types.nothing.key
+    if all.key == types.empty_product.key
         then ()
         else fit.fits!(here, only_keys(given), all)?
 }
@@ -1025,7 +1026,7 @@ whole_done = done -> Done(.is_whole = Yes, ...done)
 is_same = (a, b) -> a.key == b.key?
 
 is_same_type = (of, plain) -> if is_any(plain)
-    or is_never(plain)
+    or is_empty_sum(plain)
     or is_same(plain, of.whole)
     or is_same(plain, of.made)
     then ()
@@ -1238,7 +1239,7 @@ spread_rows = (here, of, rows, done, value, found) -> {
                 )
             }
 
-            None -> if is_never(fit.settled!(here, own.key))
+            None -> if is_empty_sum(fit.settled!(here, own.key))
                 then ()
                 else fault!(
                     here

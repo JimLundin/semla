@@ -1,0 +1,32 @@
+from terminal import Print!
+
+Code: { Ok, Created, Missing }
+Response: (.code -> Code)
+
+names = (Ok = "ok", Created = "created")
+describe = { Ok -> "ok", Created -> "created" }
+
+label = (.response = response, .lookup = f) -> response |> {
+    Response(.code = { Ok, Created }) -> response.code |> f
+    Response(.code = Missing) -> "missing"
+}
+
+# Only the two selected rows return strings.
+details = (Ok = "ok", Created = "created", Missing = 404)
+length = response -> response |> {
+    Response(.code = { Ok, Created }) -> (response.code |> details).len
+    Response(.code = Missing) -> response.code |> details
+}
+
+show = code -> [
+    response = Response(.code = code)
+    label(.response = response, .lookup = names) |> Print!
+    label(.response = response, .lookup = describe) |> Print!
+    response |> length |> Print!
+]
+
+export main = () -> [
+    Ok |> show!
+    Created |> show!
+    Missing |> show!
+]

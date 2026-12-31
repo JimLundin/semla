@@ -1,6 +1,49 @@
 # Functions with several arms
 
-Write `expression { arms }` to handle the expression's values, failures and effects. The expression runs once with the handlers in scope. The word `match` is available as an ordinary name. Standalone arm functions and pipes remain experiments.
+In the self-hosted compiler, write `expression |> { arms }` to handle the expression's values, failures and effects. The expression runs once with the handlers in scope. The word `match` is available as an ordinary name.
+
+## Agreed syntax direction
+
+The language design gives [each function one input](core.md#one-input-per-function). The self-hosted compiler supports the example below. It also accepts positional arguments, inline arms without a pipe and braced sequences while the compiler sources still need to build from the [recovery seed](bootstrap.md).
+
+```text
+Ticket!: () -> Int
+Label: (.text -> String, .id -> Int)
+
+normalize = text -> text.split(" ").join("-")
+register = text -> [
+    name = text |> normalize
+    id = () |> Ticket!
+    Label(.text = name, .id = id)
+]
+
+example = () -> "green tea" |> register! |> {
+    Label(.text = text, .id = id) -> "{id} {text}"
+    Ticket! -> 7
+}
+```
+
+- A receiver selects its method with a dot. Keep `text.split(" ").join("-")`. The form `text |> .split(" ")` would duplicate that operation.
+- A pipe applies a function or a group of arms. The [stored graph](graph.md#applications) can give `text |> normalize` and `normalize(text)` the same identity when the order of evaluation and failure behavior agree.
+- An `or` after a pipe gives a fallback for everything on its left, and a later pipe receives the answer. Both `n |> risky or 5 |> double` and `risky(n) or 5 |> double` send the answer or the `5` to `double`. Write `n |> risky or (5 |> double)` to double only the fallback.
+- Parentheses enclose a value or describe a product. Construction and patterns retain the same outer shape, as in the two uses of `Label` above. A constructor identifies the value being built.
+- Braces group alternatives. An arrow binds an input to a body. If that body is itself a group of arms, the outer function returns a function. A pipe supplies its input explicitly.
+- Square brackets enclose a sequence in a function or arm. The last step supplies the result. A single expression may wrap across lines without becoming a sequence.
+
+In `example`, the request for a ticket reaches the handler while `register` runs. Its answer resumes the request site. The completed label then selects the value arm, giving `"7 green-tea"`. The [checked graph](graph.md) must preserve the scope of those arms, the order of steps and each binding. The sections below distinguish current behavior from earlier experiments.
+
+## One input in the current compiler
+
+A labelled product can be written directly in a function head or call.
+
+```text
+sum = (.first = a, .second = b) -> a + b
+sum(.first = 5, .second = 4)
+```
+
+The [subunion example](../test/selfhost/subunion.fri) passes either a map or a function in the same labelled field. A labelled field can also hold a closure with captured bindings.
+
+Positional function heads and calls still work. Empty parentheses supply the empty product in calls, and the pattern `()` requires that product. Removing positional heads and calls is a remaining step toward [one input per function](core.md#one-input-per-function).
 
 ## Construction, binding and narrowing
 
@@ -19,6 +62,100 @@ measure = item -> item {
 ```
 
 `make` supplies a field. `take` binds it. `measure` uses the type declaration as a pattern, reducing the set of possible values of one field. The inner arrow describes the field. The outer arrow starts the body. The test creates no new object or named type. In either arm the receiver is still an `Item`, so `item.fee` works. The checker records the narrower type of the stored path within the arm, including in closures that capture `item`. Passing `item.value` sends the narrower value. Passing the whole `item` to another function still sends an ordinary `Item` with its declared field type.
+
+### Nested fields
+
+The current formatter chooses the sign at each label by looking at its immediate subpattern. A named type or choice, including a union of these, gets `->`. A binding, literal or anonymous product gets `=`.
+
+```text
+Item(.value -> Note(.text = s))     # test for Note and bind its text
+Item(.value -> Note(.text = "tea")) # test for Note and a specific text
+(.value = (.text = s))              # unpack two anonymous products
+```
+
+The distinction is a spelling convention. The [parser](parser.fri) also accepts `Item(.value = Note(.text = s))` and records the same field pattern. The named pattern narrows the field with either spelling. The literal `"tea"` restricts the input even though its label uses `=`.
+
+### Proposal for field types and patterns
+
+The following convention is under discussion. It would change field declarations and the formatter. Today the parser rejects an explicit literal type such as `.code -> 200`.
+
+Use `:` to introduce a type, `=` to pair a field with an expression or a pattern, and `->` to relate inputs to outputs in signatures, functions and arms. The enclosing expression determines the direction of the pairing.
+
+```text
+Response: (.code: { 200, 404 })
+Success:  (.code: 200)
+
+as_success = response -> response |> {
+    Response(.code = 200) -> Success(.code = response.code)
+    Response(.code = 404) -> "missing"?
+}
+```
+
+The literal type `200` contains one value. It requires a caller to supply a code that the checker can prove is `200`. The first arm establishes that fact about the stored path `response.code`. An unrestricted `Int` would need narrowing first. The same rule would allow `code: 200 = response.code` inside the first arm. A type requirement alone never supplies a value.
+
+| Proposed field declaration | What the caller can supply | What happens if omitted |
+| --- | --- | --- |
+| `.code: 200` | Only `200` | Missing field |
+| `.code: { 200, 404 }` | Either listed value | Missing field |
+| `.code: Int = 200` | Any `Int` | Use the default `200` |
+| `.code = 200` | The type supplies the label itself | Read the computed label as `200` |
+
+This gives construction and destruction the same shape down to the leaves.
+
+```text
+Item(.value = Note(.text = s), ...rest) ->
+    Item(.value = Note(.text = s), ...rest)
+```
+
+On the left, `Note` tests the tag, `s` binds the text and `...rest` collects the other fields. On the right, `Note` constructs the tagged value, `s` supplies the text and `...rest` spreads the collected fields. Replacing `s` on the left with `"tea"` tests a literal. Narrowing follows from the subpattern. No field needs a second spelling for a type test.
+
+The same distinction matters for map keys. Today `(200 -> String)` requires a row at key `200`. Under this proposal `(200: String)` would require that row, leaving `200 -> String` available for a signature accepting only `200`.
+
+The checker already [infers individual literals](checker.fri) as [`Only`](types.fri). The current [type comparison](fit.fri) can widen both sides to `Int` or `String`. A declared literal constraint must survive comparison, including through calls and spreads. In the graph, a field's required type, optional default, computed body and an arm's local refinement have different meanings. Adding `500` to the declared set above should invalidate coverage at the arm group.
+
+### Narrowing to part of a union
+
+The [self-hosted example](../test/selfhost/subunion.fri) uses the current field declaration and the proposed uniform spelling for field patterns. It runs with either a map or a function as `f`.
+
+```text
+Code: { Ok, Created, Missing }
+Response: (.code -> Code)
+
+names = (Ok = "ok", Created = "created")
+describe = { Ok -> "ok", Created -> "created" }
+
+label = (.response = response, .lookup = f) -> response |> {
+    Response(.code = { Ok, Created }) -> response.code |> f
+    Response(.code = Missing) -> "missing"
+}
+```
+
+In a pattern, `=` pairs the field with a pattern for its contents. The braces let either choice reach the same body. Within that body, `response.code` has type `{ Ok, Created }` and `response` keeps its own methods. The two alternatives must be disjoint. Adding another arm for `Created` would be an overlap, whichever arm appeared first.
+
+The rule also works with literals such as `.code = { 200, 201 }` or with records such as `.value = { Price, Count }`. A shared body can read `.amount` if both records provide it. If only `Price` provides `.currency`, reading it needs a narrower arm.
+
+Construction supplies one actual code, as in `Response(.code = Created)`. Destruction can accept several possibilities. To construct a response again in the first arm, write `Response(.code = response.code)`. The choice between the two alternatives has already been made by the input.
+
+For `response = Response(.code = Created)`, both calls give `"created"`.
+
+```text
+label(.response = response, .lookup = names)
+label(.response = response, .lookup = describe)
+```
+
+The single application `response.code |> f` needs an answer for every possible code in that arm. Removing `Created` from either implementation breaks that guarantee. Neither needs an entry for `Missing`.
+
+For application, the two signatures are `names: { Ok, Created } -> String` and `describe: { Ok, Created } -> String`.
+
+### Finite functions
+
+The design treats a map as a finite function. When the checker knows the exact input domain, the same operations should be available for both spellings. For example, both `names.len` and `describe.len` should give `2`. The current compiler accepts only the first. Both implementations already support application.
+
+The checker needs evidence that a domain is complete. A list of observed calls can miss inputs that nobody has supplied yet. A remainder over all integers can cover unboundedly many inputs. A finite list of tags can also have an unbounded payload, as in `{ None, Some(Int) }`. Conversely, the two keys of `{ "tea" -> 20, "coffee" -> 30 }` are known even though `String` is unbounded.
+
+Counting inputs can be independent of running the bodies. Enumerating entries also asks for answers. For a fallible function, the number of possible inputs may differ from the number of successful answers. An effectful body may need a handler for each application. Those rules have to be settled before generalizing spreading and iteration. A later [optimization pass](graph.md#where-optimization-belongs) may materialize a table when doing so preserves behavior.
+
+### Choosing the subject
 
 When a single field determines the answer, the field itself can be the subject.
 
@@ -190,7 +327,7 @@ bill = ((.size = size, .fee = fee)) -> size |> {
 
 In the isolated build, `escape("x")` returned `"x"`. Piping a split line into the [map transformation](../test/wasm/remainder.fri) kept the other words and returned the whole map when the first word differed. The standard spelling applies the arms directly to the expression.
 
-Two results matter for the design. `n + 2 |> inc |> double` produced the same tree and definition graph as `double(inc(n + 2))`. But ordinary calls evaluate the callee first. In `source!() |> choose!()`, the program printed `choose` before `source`. A left-to-right guarantee needs an explicit evaluation rule. A pipe also inherits the failure boundary of a call.
+Two results matter for the design. `n + 2 |> inc |> double` produced the same tree and definition graph as `double(inc(n + 2))`. But ordinary calls evaluate the callee first. In `source!() |> choose!()`, the program printed `choose` before `source`. The [current implementation](../test/selfhost/syntax.fri) evaluates the inputs from left to right before the target. Inline arms can handle failures from earlier steps in the pipe.
 
 ## A call changes where failures go
 
@@ -241,7 +378,7 @@ The [two-path example](../test/selfhost/outcomes.fri) asks twice before returnin
 
 An ordinary application connects the successful value to a parameter. For example, `twice(work!())` needs an answer to `Ask!` before it can call `twice`. A surrounding handler can supply it. A handler can also live in a separate definition, as in [the ticket example](../test/document/queue.fri).
 
-Another possible meaning for a pipe is to route every outcome of the expression on the left to the arms on the right.
+The self-hosted compiler routes these outcomes to inline arms. Extending this to a named handler is still a proposal.
 
 ```text
 # Proposed
@@ -250,10 +387,10 @@ handler = {
     Ask!   -> 10
 }
 
-run = () -> work!() |> handler
+run = () -> () |> work! |> handler
 ```
 
-Here `work!()` would run once. Each `Ask!` goes to the request arm and receives its answer. The final result selects the result arm. A fallible expression could also supply a failure to a `why?` arm. Under this proposal, a named handler and inline arms have the same scope. The earlier reverse application experiment passed only the successful value.
+Here `() |> work!` would run once. Each `Ask!` goes to the request arm and receives its answer. The final result selects the result arm. A fallible expression could also supply a failure to a `why?` arm. Under this proposal, a named handler and inline arms have the same scope. The earlier reverse application experiment passed only the successful value.
 
 The graph needs the expression, the destination of each outcome and the type of the answer that resumes a request. The continuation belongs to a running invocation. There is no additional function in the source model. The current [Wasm emitter](emit.fri) creates a zero-argument function internally to start a separate stack and keeps the suspended stack until an arm answers.
 
@@ -274,11 +411,11 @@ export main = () -> compiled!() {
 
 This saves the old keyword and keeps the computation beside its handler. The cost is that a reader only discovers the arms at the opening brace. The repeated name in `sum -> sum { 0 -> "nothing", ... -> "sum {sum}" }` is still necessary when a body needs the original value.
 
-## What happens to several steps?
+## Indentation considered for sequences
 
 The experiments kept braced blocks. The parser looked for a top-level arrow before a binding or separator in the first item to recognize an arm collection after `->`. This worked on the examples. It needs a rule for malformed input and for nested functions before it could be standardized.
 
-Reserving braces for arms would change **992 blocks with two or more steps** in the compiler, 585 in functions and 407 in arms. Indentation is one possible replacement. The following change to [the graph tool](graph.fri) is illustrative and was **not** implemented.
+At the time of the experiment the compiler had 992 blocks with two or more steps, 585 in functions and 407 in arms. The following change to [the graph tool](graph.fri) illustrates the indentation option we considered before choosing square brackets.
 
 ```text
 # Today
@@ -306,4 +443,4 @@ This saves a closing line and makes indentation carry the scope. The layout read
 - The first two experiments each reproduced the original interpreter's output on all 45 programs. Focused tests also checked closures, an inline callback, a missing arm, overlapping arms and a type error. Neither of those builds updated the standard formatter, interpreter, editor support or all diagnostic suggestions. Passing this sample does not establish compatibility for every program.
 - The [checked call graph](graph.md) for a small `price` example had one edge from `main` to `price(Drink)`. Replacing the local dispatch with `{ Small -> 20, Large -> 27 }(drink.size)` added a call from `price(Drink)` to an anonymous function taking `Size`. That is an observable difference in checking. We did not measure execution speed.
 
-**What remains open.** Specify how a reusable handler receives the computation, how to type it and how effects raised inside an arm propagate. In the definition graph a remainder must stay distinct from an ordinary binding. Renaming the binding can preserve identity. A function returning a function must keep both bindings. The [identity prototype](definitions.fri) does not yet represent patterns, so these are proposed rules to test.
+**What remains open.** Specify how a reusable handler receives the computation, how to type it and how effects raised inside an arm propagate. In the definition graph a remainder must stay distinct from an ordinary binding. Renaming the binding can preserve identity. A function returning a function must keep both bindings. The [identity prototype](definitions.fri) covers simple bindings, literals and remainders. Nominal and structural patterns and effect arms still need an encoding.

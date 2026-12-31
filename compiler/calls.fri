@@ -2,7 +2,7 @@
 # language does itself, and of the world outside.
 import cover
 import fit
-from fit import Fill, any_of, is_any, is_made, is_never, some_is
+from fit import Fill, any_of, is_any, is_made, some_is
 import known
 from known import Here, fault, needless, work_out
 import patterns
@@ -12,6 +12,7 @@ from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Expr, Name, Signature
 import syntax
 import types
+from types import is_empty_sum
 from types import Callee, Effect, Items, Outcome, Pair, Reasons
 from types import Rows, Type, Types, Union, gives
 
@@ -59,7 +60,7 @@ export reason_type = (here, reasons) -> fit.join!(
     reasons.change((_, one) -> one {
         types.Because(type) -> type
         types.Open          -> types.any
-        ...                 -> types.nothing
+        ...                 -> types.empty_product
     })
 )
 
@@ -91,16 +92,23 @@ export is_seen = (here, e, type, what) ->
             )
         }
 
-        ? -> (
-            if has_place!(here, type)
-                then fault!(
-                    here
-                    e.span
-                    "a place can't be {what}"
-                    "read what is in it first, with `Load!(place)`"
-                )
-                else ()
-        )
+        ? -> if has_place!(here, type)
+            then fault!(
+                here
+                e.span
+                "a place can't be {what}"
+                "read what is in it first, with `Load!(place)`"
+            )
+            else (
+                if fit.exists!(here, type, is_function)
+                    then fault!(
+                        here
+                        e.span
+                        "a function can't be {what}"
+                        ""
+                    )
+                    else ()
+            )
     }
 
 export has_function = (here, type) -> {
@@ -132,7 +140,6 @@ export printed = (here, e, type) -> {
             types.Whole -> ()
             types.Exact -> ()
             types.Any   -> ()
-            types.Never -> ()
 
             types.Rigid ->
                 is_seen!(here, e, part, "shown")
@@ -164,7 +171,7 @@ export number_of = (here, all) -> {
     exact =
         bases.pick((_, one) -> one.key == types.exact.key?)
     others = bases.pick((_, one) ->
-        (one.key != types.whole.key and not is_never(one))?
+        (one.key != types.whole.key and not is_empty_sum(one))?
     )
     if exact.len > 0
         then types.exact
@@ -209,7 +216,7 @@ or_text = type ->
     types.may_fail(type, types.Because(types.words))
 
 # What a written type of a function says about a call.
-promised = (here, inputs, signature) -> Outcome(
+export promised = (here, inputs, signature) -> Outcome(
     .gives = fit.held(here, inputs, signature.gives)
 
     .fails = signature.fails {
@@ -218,7 +225,7 @@ promised = (here, inputs, signature) -> Outcome(
         Some(why) -> {
             type = fit.written(here, inputs, why)
             types.one_reason(
-                if type.key == types.nothing.key
+                if type.key == types.empty_product.key
                     then types.Plain
                     else types.Because(type)
             )
@@ -233,7 +240,7 @@ one_effect = (effect, on) -> types.with_reach(
     types.Reach(.effect = effect, .on = on)
 )
 
-effects_of = (here, signature) ->
+export effects_of = (here, signature) ->
     signature.reaches.fold(
         types.no_reaches
         (all, _, path) ->
@@ -290,7 +297,7 @@ built_in = (here, name, args) -> {
 
             "text.contains" -> {
                 takes_type!(here, args, types.words)
-                types.may_fail(types.nothing, types.Plain)
+                types.may_fail(types.empty_product, types.Plain)
             }
 
             "text.to_int"    -> or_text(types.whole)
@@ -501,8 +508,11 @@ export is_function_value = value -> value.it {
 }
 
 # What stands at the top of a file with this name.
-export top_value = (here, file, name) -> {
-    found = here.all.program.files(file)?
+export top_value = (here, file, name) ->
+    value_in(here.all.program, file, name)?
+
+export value_in = (all, file, name) -> {
+    found = all.files(file)?
     Callee(
         .file   = file
         .home   = name
@@ -528,10 +538,10 @@ export apply = (here, f, args) -> {
         }
 
         types.Any   -> types.may_fail(types.any, types.Open)
-        types.Never -> types.broken
 
-        ... ->
-            args.len == 1 and is_asked!(here, plain) {
+        ... -> if is_empty_sum(plain)
+            then types.broken
+            else args.len == 1 and is_asked!(here, plain) {
                 -> {
                     call = known.call_now!(here)
                     asked!(
@@ -585,7 +595,9 @@ not_called = (here, plain, count) -> {
 
 label_called = (e, count) -> e.it {
     syntax.Call(of) -> of.f.it {
-        syntax.Access(label) -> if count == 0
+        syntax.Access(label) -> if count == 1
+            and of.piped == No
+            and unit_argument(of.args)
             then label.name.name
             else ?
 
@@ -593,6 +605,11 @@ label_called = (e, count) -> e.it {
     }
 
     ... -> ?
+}
+
+unit_argument = args -> (args(0)?).it {
+    syntax.Record(parts) -> parts.len == 0?
+    ...                  -> ?
 }
 
 apply_code = (here, code, args) -> code {
@@ -740,17 +757,17 @@ is_total = (here, part, key_type) -> {
     base = fit.base!(here, part)
     base.is {
         types.Total         -> ()
-        types.Product(rows) -> is_sure(rows, key_type)?
+        types.Product(rows) -> is_sure(here, rows, key_type)?
         ...                 -> ?
     }
 }
 
 # Whether every key that this can be is always there.
-is_sure = (rows, key_type) -> rows.others {
+is_sure = (here, rows, key_type) -> rows.others {
     None -> ()
 
     Some -> {
-        all = fit.literals(key_type)
+        all = fit.key_literals(here, key_type)
         missing = all.pick((key, _) ->
             not program.has(rows.keys, key)?
         )
@@ -775,8 +792,6 @@ asked_part = (here, map, part, key, key_type) -> {
 
         types.Any -> part
 
-        types.Never -> part
-
         types.Product(rows) -> if types.only_labels(rows)
             then no_map!(here, map, part)
             else asked_rows!(here, map, rows, key, key_type)
@@ -787,13 +802,15 @@ asked_part = (here, map, part, key, key_type) -> {
         types.Total(pair) ->
             asked_pair!(here, pair, key, key_type)
 
-        ... -> no_map!(here, map, part)
+        ... -> if is_empty_sum(base)
+            then part
+            else no_map!(here, map, part)
     }
 }
 
 asked_pair = (here, pair, key, key_type) -> {
     own = fit.settled!(here, pair.key)
-    if is_any(own) or is_never(own)
+    if is_any(own) or is_empty_sum(own)
         then ()
         else want!(
             here
@@ -813,7 +830,7 @@ no_map = (here, map, part) -> {
         "a map is needed here, but this is {text}"
         ""
     )
-    types.never
+    types.empty_sum
 }
 
 # Asks what has labels too, or keys that are always there.
@@ -829,7 +846,7 @@ asked_rows = (here, map, rows, key, key_type) ->
             )
 
         Some(pair) -> {
-            one = fit.literals(key_type)
+            one = fit.key_literals(here, key_type)
             all = if one.len == 0
                 then types.each_of(key_type)
                 else one.change((_, item) -> item.type)
@@ -840,7 +857,7 @@ asked_rows = (here, map, rows, key, key_type) ->
                 }
             )
             own = fit.settled!(here, pair.key)
-            if open.len == 0 or is_any(own) or is_never(own)
+            if open.len == 0 or is_any(own) or is_empty_sum(own)
                 then ()
                 else want!(
                     here
@@ -877,7 +894,7 @@ asked_written = (here, map, rows, key, key_type) -> {
     ))
     whole =
         fit.join!(here, rows.change((_, one) -> one.type))
-    if is_any(key_type) or is_never(key_type)
+    if is_any(key_type) or is_empty_sum(key_type)
         then whole
         else fit.fits!(here, key_type, wanted) {
             ? -> {
@@ -891,67 +908,55 @@ asked_written = (here, map, rows, key, key_type) -> {
                 whole
             }
 
-            -> if fit.has_every_key(here, rows)
-                then item_of!(here, rows, key_type, whole)
-                else asked_literals!(
-                    here
-                    map
-                    rows
-                    key
-                    key_type
-                    whole
-                )
-        }
-}
-
-item_of = (here, rows, key_type, whole) -> {
-    all = fit.literals(key_type)
-    if all.len == 0
-        then whole
-        else fit.join!(
-            here
-            all.fold(Union(()), (so_far, at, _) ->
-                rows(at) {
-                    one -> types.with_type(so_far, one.type)
-                    ?   -> so_far
-                }
+            -> asked_literals!(
+                here
+                map
+                rows
+                key
+                key_type
+                whole
             )
-        )
+        }
 }
 
 asked_literals =
     (here, map, rows, key, key_type, whole) -> {
-        all = fit.literals(key_type)
+        all = fit.key_literals(here, key_type)
         called = map.it {
             syntax.Variable(name) -> "`{name}`"
             ...                   -> "this map"
         }
-        missing =
-            all.pick((at, _) -> not program.has(rows, at)?)
         all.len == 0 {
-            -> {
-                text = shown.quoted!(here, key_type)
-                fault!(
-                    here
-                    key.span
-                    "{called} only has {some_keys(rows)}, but this can be any {text}"
-                    "give the map a type that says that asking may fail, as in `Prices: String -> Int ?`"
-                )
-                whole
-            }
+            -> fit.has_every_key(here, rows) {
+                -> whole
 
-            ? -> missing.first {
-                one -> {
+                ? -> {
+                    text = shown.show!(here, key_type)
                     fault!(
                         here
                         key.span
-                        "{called} has no `{shown.literal(one.key)}`"
+                        "{called} only has {some_keys(rows)}, but this can be any `{text}`"
+                        "give the map a type that says that asking may fail, as in `Prices: String -> Int ?`"
+                    )
+                    whole
+                }
+            }
+
+            ? -> all.change((at, one) -> rows(at) {
+                item -> item.type
+                ?    -> one?
+            }) {
+                items -> fit.join!(here, items)
+
+                missing? -> {
+                    fault!(
+                        here
+                        key.span
+                        "{called} has no `{shown.literal(missing.key)}`"
                         "it has {some_keys(rows)}"
                     )
-                    types.never
+                    types.empty_sum
                 }
-
-                ? -> item_of!(here, rows, key_type, whole)
             }
         }
     }
@@ -1069,7 +1074,7 @@ remove_in = (here, whole, first, args) ->
             gone = args(0) or types.any
             pair = patterns.items!(here, first)
             own = fit.settled!(here, pair.key)
-            if is_any(own) or is_never(own)
+            if is_any(own) or is_empty_sum(own)
                 then ()
                 else want!(
                     here
@@ -1188,7 +1193,8 @@ on_place = (here, effect, args) -> {
             is_data!(here, e, first)
             at = call_at!(here)
             site = types.Site(
-                .at = "{here.of.file} {at.id}"
+                .file = here.of.file
+                .at   = at.id
 
                 .start =
                     fit.join_general!(here, (0 = first))
@@ -1232,7 +1238,7 @@ on_place = (here, effect, args) -> {
                 "what is written to this place"
             )
             Outcome(
-                .gives   = types.nothing
+                .gives   = types.empty_product
                 .fails   = types.no_reasons
                 .reaches = effects_on(effect, held)
             )
@@ -1503,7 +1509,7 @@ look_in_taken = (here, all, taken, type) -> taken.is {
                         here
                         found
                         one
-                        own(at) or types.never
+                        own(at) or types.empty_sum
                     )
                 )
             }
@@ -1529,7 +1535,7 @@ export inputs_from = (here, whose, type) -> {
         (0 = (.type = declared.holds, .of = type))
     )
     Types(declared.inputs.change((_, name) ->
-        found(name.name) or types.never
+        found(name.name) or types.empty_sum
     ))
 }
 
@@ -1556,7 +1562,7 @@ look_in_named = (here, all, of, type) ->
                                     here
                                     found
                                     one
-                                    own(at) or types.never
+                                    own(at) or types.empty_sum
                                 )
                         )
                     }
@@ -1611,6 +1617,7 @@ export label = (here, e, value, type, name) -> {
     })
     known.calling!(here, call.at, call.sent)
     made = together!(here, found)
+    known.observe!(here, "label", e.span, type, made.gives)
     no_arms!(here, e.span, "`{name.name}`", made.fails, "")
     Outcome(.fails = without_arms(made.fails), ...made)
 }

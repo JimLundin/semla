@@ -263,7 +263,7 @@ export type_of_pattern = (here, pattern) ->
 
         syntax.Choice_is(choice) ->
             meaning_at(here, choice.path) {
-                ? -> types.never
+                ? -> types.empty_sum
 
                 meaning -> meaning {
                     program.A_choice(of) -> fit.any_of(
@@ -274,7 +274,7 @@ export type_of_pattern = (here, pattern) ->
                     program.A_type(of) ->
                         fit.any_of(here, fit.outer(of))
 
-                    ... -> types.never
+                    ... -> types.empty_sum
                 }
             }
 
@@ -432,6 +432,20 @@ kinds_of =
                 on_core!(here, part, one)
             ))
         base = fit.base!(here, part)
+        if impossible_product(base)
+            then Kinds(())
+            else by_pattern(here, part, base, patterns, several, writes_keys)
+    }
+
+impossible_product = base -> base.is {
+    types.Product(rows) ->
+        some_is(rows.labels, types.is_empty_sum)
+            or some_is(rows.keys, item -> types.is_empty_sum(item.type)?)?
+    ... -> ?
+}
+
+by_pattern =
+    (here, part, base, patterns, several, writes_keys) ->
         longest(patterns) {
             ? -> other_kinds(here, patterns, part, base)
 
@@ -468,7 +482,6 @@ kinds_of =
                     other_kinds(here, patterns, part, base)
             }
         }
-    }
 
 listed = all -> all.fold((), (so_far, _, one) ->
     so_far.put(so_far.len, one)
@@ -567,8 +580,6 @@ Texts: (String -> String ?)
 
 other_kinds = (here, patterns, part, base) ->
     base.is {
-        types.Never -> Kinds(())
-
         types.Words -> {
             texts =
                 patterns.fold(Texts(()), (all, _, one) ->
@@ -627,7 +638,9 @@ other_kinds = (here, patterns, part, base) ->
                 ))
         }
 
-        ... -> Kinds((0 = kind(part, Other(No))))
+        ... -> if types.is_empty_sum(base)
+            then Kinds(())
+            else Kinds((0 = kind(part, Other(No))))
     }
 
 amounts = patterns ->
@@ -1283,7 +1296,7 @@ export left = (here, lines, type) -> lines.len == 0 {
     -> type
 
     ? -> if some_is(lines, line -> all_are(line, is_all)?)
-        then types.never
+        then types.empty_sum
         else fit.join!(here, left_of!(here, lines, type))
 }
 
@@ -1326,7 +1339,7 @@ choices_left = (here, lines, whose, inputs, choices) -> {
         )
     )?)
     if some.len == 0
-        then types.never
+        then types.empty_sum
         else types.some_of(whose, inputs, some)
 }
 
@@ -1382,7 +1395,7 @@ part_left = (here, lines, one) -> one.is {
 whole_left =
     (here, lines, one) -> if is_left!(here, lines, one)
         then one
-        else types.never
+        else types.empty_sum
 
 export always_fits = (here, pattern, type) -> not is_left!(
     here

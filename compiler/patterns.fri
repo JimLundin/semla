@@ -2,7 +2,7 @@
 import cover
 from cover import Line, Lines, label_of
 import fit
-from fit import all_are, is_any, is_never, some_is
+from fit import all_are, is_any, some_is
 import known
 from known import Here
 import program
@@ -11,6 +11,7 @@ from source import Answer, Maybe, No, None, Some, Yes
 from syntax import Name, Pattern
 import syntax
 import types
+from types import is_empty_sum
 from types import Pair, Rows, Slot, Slots, Type, Types, Union
 
 # What the arms are for: everything, all but a rest, failures, or
@@ -71,8 +72,8 @@ inputs_in = (here, whose, type) -> {
 
         ? -> {
             plain = fit.settled!(here, type)
-            input = if is_never(plain)
-                then types.never
+            input = if is_empty_sum(plain)
+                then types.empty_sum
                 else types.any
             whole = fit.with_all(here, whose, input)
             whole.is {
@@ -378,7 +379,7 @@ bind_map = (here, env, pattern, type, of, about) -> {
         else is_for!(here, part, pattern)?
     )
     plain = fit.settled!(here, type)
-    fits = if mine.len > 0 or is_never(plain)
+    fits = if mine.len > 0 or is_empty_sum(plain)
         then Yes
         else No
     mixed = all.pick!((_, part) ->
@@ -410,7 +411,7 @@ bind_keys = (here, env, pattern, mine, of, fits) -> {
             ...              -> types.words
         }
         if fits == No
-            or is_never(pair.key)
+            or is_empty_sum(pair.key)
             or fit.meets!(here, pair.key, wanted)
             then ()
             else known.fault!(

@@ -1,12 +1,12 @@
 # The step that every program goes through before it becomes wasm:
 # first its names, and then its types.
-import calls
 import known
 from memory import Load!, New!, Save!
 import names
 from program import no_file
 import report
-from source import Problem
+import syntax
+from source import Problem, Yes
 from told import Wrong!, show
 import whole
 
@@ -22,7 +22,10 @@ export Checked: (
 )
 
 # Fails with all that is wrong, ready to be shown.
-export check = (all, folder, name) -> {
+export check = (all, folder, name) ->
+    check_with!(all, folder, name, whole.Plans(()))?
+
+export check_with = (all, folder, name, plans) -> {
     check_names(all, folder)?
     checked = known.start!(all)
     starts = whole.starts_of!(checked, name)
@@ -33,7 +36,7 @@ export check = (all, folder, name) -> {
     )
     if wrong.len > 0
         then fail(shown(all, folder, wrong))?
-    entries = whole.check!(checked, starts)
+    entries = whole.check!(checked, starts, plans)
     found = report.report!(checked, starts, entries)
     if found.problems.len > 0
         then fail(shown(all, folder, found.problems))?
@@ -51,10 +54,16 @@ export check = (all, folder, name) -> {
     )
 }
 
+takes_unit = value -> value.it {
+    syntax.Function(f) -> if f.takes.len == 1
+        then syntax.is_unit_pattern(f.takes(0)?)?
+        else ?
+    ... -> ?
+}
+
 # Both the host and the checker start these functions with ().
 entry_point =
-    (file, all, start) -> if calls.is_function_value(start.value)
-        and calls.count_of(start.value) == 0
+    (file, all, start) -> if takes_unit(start.value)
         then all
         else Problems(all.put(all.len, Problem(
             .span =
@@ -94,7 +103,9 @@ export shown = (all, folder, found) -> {
     lines = found.change((_, one) -> {
         name = all.numbers(one.span.file) or "?"
         file = all.files(name) or no_file
-        show("{folder}{name}.fri", file.text, one)
+        if file.stored == Yes
+            then "error: {one.says}\n  --> graph node {one.span.start}"
+            else show("{folder}{name}.fri", file.text, one)
     })
     lines.join("\n\n")
 }

@@ -1,0 +1,669 @@
+#!/bin/sh
+# Import, close the database, discard the source, and build by name.
+set -eu
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+codebase() {
+  "$root/host/codebase" store.db "$@"
+}
+
+run() {
+  "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1" </dev/null
+}
+
+echo 'export add = x -> x + 1' >maths.fri
+"${NODE:-node}" --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("unrelated.db");
+db.exec("PRAGMA user_version = 3");
+db.close();
+const old = new DatabaseSync("version-3.db");
+old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 3");
+old.close();
+JS
+if "$root/host/codebase" unrelated.db import maths maths.fri add >message 2>&1; then exit 1; fi
+grep -Fq 'not a Rostfri codebase' message
+if "$root/host/codebase" version-3.db import maths maths.fri add >message 2>&1; then exit 1; fi
+grep -Fq 'unsupported codebase version' message
+
+cat >first.fri <<'SOURCE'
+from terminal import Print!
+from maths import add
+export main = () -> 41 |> add |> Print!
+SOURCE
+codebase import demo first.fri >initial
+codebase rename demo answer >renamed
+codebase list 1 | diff -u initial -
+codebase list | diff -u renamed -
+test "$(cut -d' ' -f3 initial)" = "$(cut -d' ' -f3 renamed)"
+
+# Module names, unused definitions, comments and local names can change.
+cat >second.fri <<'SOURCE'
+import terminal
+unused = 100
+# A new view
+increment = number -> number + 1
+export main = () -> increment(41) |> terminal.Print!
+SOURCE
+codebase import alias second.fri >alias
+test "$(cut -d' ' -f3 initial)" = "$(cut -d' ' -f3 alias)"
+sed -i 's/+ 1/+ 2/' maths.fri
+codebase import answer first.fri >changed
+test "$(cut -d' ' -f3 initial)" != "$(cut -d' ' -f3 changed)"
+rm first.fri second.fri maths.fri
+codebase show demo 1 >view
+codebase show alias | diff -u view -
+grep -Fq '@1 = (fn $ (+ $0 1))' view
+codebase show answer | grep -Fq '@1 = (fn $ (+ $0 2))'
+codebase build demo original.wasm 1
+codebase build alias alias.wasm
+codebase build answer changed.wasm
+test "$(run original.wasm)" = 42
+test "$(run alias.wasm)" = 42
+test "$(run changed.wasm)" = 43
+codebase calls demo 1 >calls
+grep -Fx 'demo: () -> () ! Print' calls
+grep -Fx '@1: 41 -> Int' calls
+
+# A failed update cannot replace a binding or create a revision.
+codebase list >before
+if codebase rename answer alias >message 2>&1; then exit 1; fi
+echo 'export main = () -> (...(.value = 1))' >unsupported.fri
+if codebase import answer unsupported.fri >message 2>&1; then exit 1; fi
+grep -Fq 'no definition identity yet' message
+codebase list | diff -u before -
+
+# A graph can be named before it type checks. It must still go
+# through the normal checker before any output is written.
+echo 'export main = () -> "tea" + 1' >wrong.fri
+codebase import broken wrong.fri
+rm wrong.fri
+if codebase build broken wrong.wasm >message 2>&1; then exit 1; fi
+test ! -e wrong.wasm
+grep -Fq 'each side of `+` has to be `Number`' message
+grep -Fq -- '--> graph node ' message
+
+# A function, its closure, a finite map and two outcome channels.
+cat >values.fri <<'SOURCE'
+from terminal import Print!
+names = (200 = "ok", 201 = "créé\n世界")
+describe = { 200 -> "ok", 201 -> "créé\n世界" }
+apply = (code, f) -> code |> f
+label = f -> 200 |> f
+make = n -> x -> x + n
+stop = n -> if n == 0 then "stopped"? else n
+raise = x -> x + 1
+divide = n -> 10 // n |> raise |> { v -> v, ? -> 0 }
+show = n -> [
+    add = 3 |> make
+    n |> stop |> add |> {
+        4 -> "four" |> Print!
+        ...value -> value |> Print!
+        why? -> why |> Print!
+    }
+]
+export main = () -> [
+    (201, names) |> apply |> Print!
+    (201, describe) |> apply |> Print!
+    names |> label |> Print!
+    0 |> show!
+    1 |> show!
+    2 |> show!
+    0 |> divide |> Print!
+    2 |> divide |> Print!
+]
+SOURCE
+codebase import values values.fri
+rm values.fri
+codebase build values values.wasm
+run values.wasm >actual
+diff -u - actual <<'EXPECTED'
+créé
+世界
+créé
+世界
+ok
+stopped
+four
+5
+0
+6
+EXPECTED
+codebase calls values >calls
+grep -Fq '? String' calls
+grep -Fq ': ({ 200, 201 } -> String) -> String' calls
+
+# Cycles are member references. No unrolling is needed.
+cp "$root/test/wasm/fib.fri" fib.fri
+codebase import fib fib.fri
+rm fib.fri
+codebase build fib fib.wasm
+test "$(run fib.wasm)" = 6765
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+const count = table => db.prepare("SELECT count(*) AS n FROM " + table).get().n;
+assert.equal(count("revision"), 7);
+assert.equal(count("graph"), 5);
+assert.ok(count("call_edge WHERE caller = callee"));
+assert.ok(count("reference WHERE member = target"));
+assert.ok(count(`checked_call c
+  JOIN operand row ON row.expression = c.signature
+  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value = 'effects'
+  JOIN operand list ON list.expression = field.id
+  JOIN operand reach ON reach.expression = list.child
+  JOIN expression effect ON effect.id = reach.child
+  WHERE c.root AND effect.kind = 'external' AND effect.value = 'terminal.Print'`));
+assert.equal(count("expression WHERE kind = 'external' AND value = 'terminal.Print'"), 1);
+const members = db.prepare(`
+  SELECT m.definition, d.body
+  FROM binding b JOIN member m ON b.graph = m.graph JOIN definition d ON d.id = m.definition
+  WHERE b.revision = ? AND b.name = ? ORDER BY m.slot
+`);
+const original = members.all(1, "demo");
+const revised = members.all(4, "answer");
+assert.deepEqual(members.all(4, "alias"), original);
+assert.equal(original[0].body, revised[0].body);
+assert.notEqual(original[0].definition, revised[0].definition);
+assert.notEqual(original[1].body, revised[1].body);
+assert.notEqual(original[1].definition, revised[1].definition);
+assert.equal(count("expression WHERE kind = 'ref'"), 1);
+db.exec("DELETE FROM checked_call; DELETE FROM checked_occurrence");
+assert.equal(count("call_edge"), 0);
+assert.equal(count("checked_target"), 0);
+db.close();
+JS
+codebase build fib rebuilt.wasm
+test "$(run rebuilt.wasm)" = 6765
+# Graph inspection works even for a definition with inputs and no main.
+echo 'triple = n -> n * 3' >library_value.fri
+codebase import maths.triple library_value.fri triple
+rm library_value.fri
+codebase show maths.triple | grep -Fq '@0 = (fn $ (* $0 3))'
+if codebase build maths.triple triple.wasm >message 2>&1; then exit 1; fi
+test ! -e triple.wasm
+grep -Fq 'has to be a function that takes no input' message
+
+cat >unit_calls.fri <<'SOURCE'
+from terminal import Print!
+identity = x -> x
+constant = () -> 42
+invoke = f -> f()
+export direct = () -> [
+    _ = identity()
+    Print!(invoke((.get = constant).get))
+]
+export explicit = () -> [
+    _ = identity(())
+    Print!(invoke((.get = constant).get))
+]
+SOURCE
+codebase import unit.direct unit_calls.fri direct >unit.direct
+codebase import unit.explicit unit_calls.fri explicit >unit.explicit
+test "$(cut -d' ' -f3 unit.direct)" = "$(cut -d' ' -f3 unit.explicit)"
+rm unit_calls.fri
+codebase build unit.direct unit.wasm
+test "$(run unit.wasm)" = 42
+
+cat >cycles.fri <<'SOURCE'
+from terminal import Print!
+even = n -> if n == 0 then 1 else odd(n - 1)
+odd = n -> if n == 0 then 0 else even(n - 1)
+same = n -> n + 1
+copy = n -> n + 1
+export first = () -> [
+    Print!(even(4))
+    Print!(odd(4))
+]
+export second = () -> [
+    Print!(odd(4))
+    Print!(even(4))
+]
+export repeat = () -> [
+    Print!(same(4))
+    Print!(same(4))
+]
+export split = () -> [
+    Print!(same(4))
+    Print!(copy(4))
+]
+SOURCE
+codebase import first cycles.fri first
+codebase import second cycles.fri second
+codebase import parity.even cycles.fri even
+codebase import repeat cycles.fri repeat
+codebase import split cycles.fri split
+rm cycles.fri
+codebase build first first.wasm
+codebase build second second.wasm
+codebase build repeat repeat.wasm
+codebase build split split.wasm
+test "$(run first.wasm)" = "$(printf '1\n0')"
+test "$(run second.wasm)" = "$(printf '0\n1')"
+test "$(run repeat.wasm)" = "$(printf '5\n5')"
+test "$(run split.wasm)" = "$(printf '5\n5')"
+
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { copyFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+const latest = db.prepare("SELECT max(id) AS id FROM revision").get().id;
+const binding = db.prepare("SELECT graph FROM binding WHERE revision = ? AND name = ?");
+const graph = name => binding.get(latest, name).graph;
+const members = db.prepare(`
+  SELECT m.definition, d.body
+  FROM member m JOIN definition d ON d.id = m.definition WHERE m.graph = ? ORDER BY m.slot
+`);
+const [first, even, odd] = members.all(graph("first"));
+const [second, oddAgain, evenAgain] = members.all(graph("second"));
+assert.deepEqual(even, evenAgain);
+assert.deepEqual(odd, oddAgain);
+assert.deepEqual(members.all(graph("parity.even")), [even, odd]);
+assert.equal(first.body, second.body);
+assert.notEqual(first.definition, second.definition);
+
+const [repeat, same] = members.all(graph("repeat"));
+const [split, left, right] = members.all(graph("split"));
+assert.equal(repeat.body, split.body);
+assert.notEqual(repeat.definition, split.definition);
+assert.deepEqual(same, left);
+assert.deepEqual(left, right);
+
+const sites = db.prepare(`
+  SELECT e.site, o.expression, m.slot AS target
+  FROM call_edge e
+  JOIN checked_occurrence o ON o.graph = e.graph AND o.position = e.site
+  JOIN checked_call c ON c.graph = e.graph AND c.number = e.callee
+  JOIN operand owner ON owner.expression = c.callee AND owner.slot = 0
+  JOIN checked_target t ON t.graph = c.graph AND t.target = owner.child
+  JOIN member m ON m.graph = c.graph AND m.position = t.position
+  WHERE e.graph = ? AND o.member = 0 ORDER BY e.site
+`);
+for (const [name, targets] of Object.entries({ first: [1, 2], second: [1, 2], repeat: [1, 1], split: [1, 2] })) {
+  const [one, two, ...rest] = sites.all(graph(name));
+  assert.deepEqual(rest, []);
+  assert.deepEqual([one.target, two.target], targets);
+  assert.equal(one.expression, two.expression);
+  assert.notEqual(one.site, two.site);
+}
+assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+const firstGraph = graph("first");
+db.close();
+
+copyFileSync("store.db", "wrong-reference.db");
+const wrongReference = new DatabaseSync("wrong-reference.db");
+wrongReference.prepare("UPDATE reference SET target = 2 WHERE graph = ? AND member = 0 AND ordinal = 0")
+  .run(firstGraph);
+assert.deepEqual(wrongReference.prepare("PRAGMA foreign_key_check").all(), []);
+wrongReference.close();
+
+copyFileSync("store.db", "wrong-definition.db");
+const wrongDefinition = new DatabaseSync("wrong-definition.db");
+wrongDefinition.prepare("UPDATE member SET definition = ? WHERE graph = ? AND slot = 0")
+  .run(second.definition, firstGraph);
+wrongDefinition.close();
+JS
+for bad in wrong-reference.db wrong-definition.db; do
+  if "$root/host/codebase" "$bad" build first invalid.wasm >message 2>&1; then exit 1; fi
+  test ! -e invalid.wasm
+  grep -Fq 'definition identity mismatch' message
+done
+
+cat >functions.fri <<'SOURCE'
+from terminal import Print!
+make = fee -> n -> fee + n
+inc = x -> x + 1
+double = x -> x * 2
+apply = f -> 10 |> f
+export first = () -> [
+    inc |> apply |> Print!
+    double |> apply |> Print!
+    f = if 2 == 3 then inc else double
+    f |> apply |> Print!
+    add = 5 |> make
+    add |> apply |> Print!
+    add6 = 6 |> make
+    add6 |> apply |> Print!
+]
+export second = () -> [
+    double |> apply |> Print!
+    inc |> apply |> Print!
+    f = if 2 == 3 then inc else double
+    f |> apply |> Print!
+    add = 5 |> make
+    add |> apply |> Print!
+]
+SOURCE
+codebase import functions functions.fri first
+codebase import reordered functions.fri second
+rm functions.fri
+codebase build functions functions.wasm
+codebase build reordered reordered.wasm
+ROSTFRI_CODEBASE=/absent codebase calls functions >calls
+grep -Fxq '@1: @2 -> Int' calls
+grep -Fxq '@1: @3 -> Int' calls
+grep -Eq '^@1: term[0-9]+\(\$0 = 5\) -> Int$' calls
+grep -Eq '^@1: term[0-9]+\(\$0 = 6\) -> Int$' calls
+
+cat >domains.fri <<'SOURCE'
+Unit: ()
+Impossible: {}
+Blocked: (.value -> {})
+export main = () -> Blocked(.value = ())
+SOURCE
+codebase import empty.product domains.fri Unit
+codebase import empty.sum domains.fri Impossible
+codebase import blocked domains.fri
+rm domains.fri
+codebase show empty.product | grep -Fxq '@0: ()'
+codebase show empty.sum | grep -Fxq '@0: {}'
+if codebase build empty.sum empty.wasm >message 2>&1; then exit 1; fi
+test ! -e empty.wasm
+grep -Fq 'has no `main`' message
+if codebase build blocked blocked.wasm >message 2>&1; then exit 1; fi
+test ! -e blocked.wasm
+grep -Fq '`value` has to be `{}`, but this is `()`' message
+grep -Fq -- '--> graph node ' message
+
+cat >nat.fri <<'SOURCE'
+from terminal import Print!
+Nat: { Zero, Succ(Nat) }
+Point: (.x -> Nat, .y -> Int)
+count = n -> n |> { Zero -> 0, Succ(prev) -> 1 + count(prev) }
+export main = () -> [
+    value = Point(.x = Succ(Succ(Zero)), .y = 40)
+    count(value.x) + value.y |> Print!
+]
+SOURCE
+codebase import natural nat.fri Nat
+codebase import count nat.fri
+rm nat.fri
+codebase show natural | grep -Fxq '@0: { Zero, Succ(@0) }'
+codebase show count | grep -Fxq '@2: { Zero, Succ(@2) }'
+codebase build count count.wasm
+test "$(run count.wasm)" = 42
+
+cat >product.fri <<'SOURCE'
+from terminal import Print!
+Point: (.z -> Int, .a -> Int)
+number = n -> [
+    n |> Print!
+    n
+]
+export main = () -> [
+    value = Point(.z = 40 |> number!, .a = 2 |> number!)
+    value.z + value.a |> Print!
+]
+SOURCE
+codebase import point product.fri
+rm product.fri
+codebase show point | grep -Fxq '@1: (.a -> Int, .z -> Int)'
+codebase build point point.wasm
+test "$(run point.wasm)" = "$(printf '40\n2\n42')"
+
+echo 'export Color: { Same }' >color.fri
+echo 'export Size: { Same }' >size.fri
+cat >tags.fri <<'SOURCE'
+from terminal import Print!
+import color
+import size
+pick = n -> n |> { color.Same -> 1, size.Same -> 2 }
+export main = () -> [
+    color.Same |> pick |> Print!
+    size.Same |> pick |> Print!
+]
+SOURCE
+codebase import tags tags.fri
+rm color.fri size.fri tags.fri
+codebase build tags tags.wasm
+test "$(run tags.wasm)" = "$(printf '1\n2')"
+
+cp "$root/test/selfhost/rows.fri" price.fri
+codebase import price price.fri >original
+previous=$(cut -d' ' -f1 original)
+sed -i 's/Small, Large/Small, Medium, Large/' price.fri
+codebase import price price.fri
+rm price.fri
+codebase build price old.wasm "$previous"
+test "$(run old.wasm)" = 20
+if codebase build price new.wasm >message 2>&1; then exit 1; fi
+test ! -e new.wasm
+grep -Fq 'no arm takes `Medium`' message
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+const bindings = db.prepare("SELECT graph FROM binding WHERE name = ? ORDER BY revision DESC LIMIT 1");
+const graph = name => bindings.get(name).graph;
+db.exec(`
+  CREATE TEMP VIEW arguments AS
+  SELECT c.graph, c.callee, c.signature, value.kind, value.id
+  FROM checked_call c
+  JOIN operand row ON row.expression = c.signature
+  JOIN expression field ON field.id = row.child AND field.kind = 'field' AND field.value IN ('input', 'inputs')
+  JOIN operand inputs ON inputs.expression = field.id
+  LEFT JOIN operand argument ON field.value = 'inputs' AND argument.expression = inputs.child
+  JOIN expression value ON value.id = CASE field.value WHEN 'input' THEN inputs.child ELSE argument.child END
+`);
+const applied = db.prepare(`
+  SELECT a.signature, a.id AS closure, owner.position
+  FROM arguments a
+  JOIN operand body ON body.expression = a.id AND body.slot = 0
+  JOIN checked_target owner ON owner.graph = a.graph AND owner.target = body.child
+  WHERE a.graph = ? AND a.kind = 'closure'
+`);
+const calls = applied.all(graph("functions"));
+const reordered = applied.all(graph("reordered"));
+assert.equal(calls.length, 4);
+assert.equal(reordered.length, 3);
+const signatures = new Set(calls.map(c => c.signature));
+assert.equal(signatures.size, 4);
+assert.equal(new Set(calls.map(c => c.closure)).size, 4);
+assert.equal(new Set(calls.map(c => c.position)).size, 3);
+for (const call of reordered) {
+  const same = calls.find(c => c.closure === call.closure);
+  assert.equal(call.signature, same.signature);
+  assert.notEqual(call.position, same.position);
+}
+const alternatives = db.prepare("SELECT signature FROM arguments WHERE graph = ? AND kind = 'union'");
+const full = alternatives.all(graph("functions"));
+assert.equal(full.length, 1);
+assert.deepEqual(alternatives.all(graph("reordered")), full);
+const tags = db.prepare(`
+  SELECT DISTINCT c.signature, t.position
+  FROM arguments c JOIN operand owner ON owner.expression = c.id
+  JOIN checked_target t ON t.graph = c.graph AND t.target = owner.child
+  WHERE c.graph = ? AND c.kind = 'choice'
+`).all(graph("tags"));
+assert.equal(new Set(tags.map(t => t.signature)).size, 2);
+assert.equal(new Set(tags.map(t => t.position)).size, 2);
+const empty = db.prepare(`
+  SELECT e.kind, count(*) AS copies FROM expression e
+  WHERE e.kind IN ('sum', 'product') AND NOT EXISTS (SELECT 1 FROM operand WHERE expression = e.id)
+  GROUP BY e.kind ORDER BY e.kind
+`).all();
+assert.deepEqual(empty.map(e => [e.kind, e.copies]), [["product", 1], ["sum", 1]]);
+const prices = db.prepare(`
+  SELECT m.position, m.definition, d.body, e.kind
+  FROM binding b JOIN member m ON b.graph = m.graph JOIN definition d ON d.id = m.definition
+  JOIN operand o ON d.body = o.expression JOIN expression e ON o.child = e.id
+  WHERE b.name = 'price' AND e.kind = 'match' ORDER BY b.revision
+`).all();
+assert.equal(prices.length, 2);
+assert.equal(prices[0].body, prices[1].body);
+assert.notEqual(prices[0].definition, prices[1].definition);
+assert.match(readFileSync("message", "utf8"), new RegExp(`--> graph node ${prices[1].position + 2}$`, "m"));
+const fields = db.prepare(`
+  SELECT e.value, count(*) AS copies FROM expression e
+  WHERE e.kind = 'field' AND e.value IN ('Small', 'Medium', 'Large') GROUP BY e.value ORDER BY e.value
+`).all();
+assert.deepEqual(fields.map(f => [f.value, f.copies]), [["Large", 1], ["Medium", 1], ["Small", 1]]);
+db.close();
+JS
+
+cat >applications.fri <<'SOURCE'
+from terminal import Print!
+Size: { Small, Large }
+Box: (.size -> Size)
+size_of = box -> box.size
+price = { Small -> 20, Large -> 27 }
+direct = box -> price(size_of(box))
+piped = box -> size_of(box) |> price
+equivalent = value -> price(value)
+equivalent_pipe = value -> value |> price
+literal = () -> price(Small)
+literal_pipe = () -> Small |> price
+keyed = box -> box("size")
+zero = f -> f()
+unit = f -> f(())
+marked = f -> f!()
+computed = (f, n) -> f(n)(n)
+inputs_first = (f, n) -> n |> (f(n))
+export main = () -> {
+    order = Box(.size = Small)
+    size = size_of(order)
+    price(size) |> Print!
+}
+SOURCE
+for definition in size_of keyed equivalent equivalent_pipe literal literal_pipe direct piped zero unit marked computed inputs_first; do
+  codebase import "$definition" applications.fri "$definition"
+done
+codebase import applications applications.fri
+rm applications.fri
+codebase build applications applications.wasm
+codebase build applications applications-warm.wasm
+codebase build applications applications-clean.wasm --clean
+for output in applications applications-warm applications-clean; do
+  test "$(run "$output.wasm")" = 20
+done
+codebase infer size_of | grep -Fx 'size_of: (.size -> T) -> T'
+"${NODE:-node}" --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db", { readOnly: true });
+const latest = db.prepare("SELECT max(id) AS id FROM revision").get().id;
+const binding = db.prepare(`
+  SELECT b.graph, m.definition FROM binding b
+  JOIN member m ON m.graph = b.graph AND m.slot = 0
+  WHERE b.revision = ? AND b.name = ?
+`);
+const identity = name => binding.get(latest, name);
+assert.deepEqual(identity("equivalent"), identity("equivalent_pipe"));
+assert.deepEqual(identity("literal"), identity("literal_pipe"));
+assert.deepEqual(identity("zero"), identity("unit"));
+for (const [left, right] of [
+  ["size_of", "keyed"], ["direct", "piped"],
+  ["zero", "marked"], ["computed", "inputs_first"],
+]) {
+  assert.notEqual(identity(left).definition, identity(right).definition);
+}
+const application = db.prepare(`
+  SELECT e.kind, e.value, count(child.slot) AS operands
+  FROM definition d JOIN expression fn ON fn.id = d.body
+  JOIN operand body ON body.expression = fn.id AND body.slot = CASE fn.value WHEN 'input' THEN 1 ELSE 0 END
+  JOIN expression e ON e.id = body.child
+  LEFT JOIN operand child ON child.expression = e.id
+  WHERE d.id = ? GROUP BY e.id
+`);
+for (const [name, value, operands] of [
+  ["size_of", "label:size", 1], ["keyed", "receiver", 2],
+  ["zero", "receiver", 2], ["unit", "receiver", 2],
+  ["marked", "receiver!", 2], ["inputs_first", "inputs", 2],
+]) {
+  assert.deepEqual({ ...application.get(identity(name).definition) }, { kind: "apply", value, operands });
+}
+db.close();
+JS
+
+cat >evaluation.fri <<'SOURCE'
+from terminal import Print!
+receiver = () -> {
+    Print!("receiver")
+    n -> n
+}
+input = () -> {
+    Print!("input")
+    7
+}
+export main = () -> {
+    receiver!()(input!()) |> Print!
+    input!() |> (receiver!()) |> Print!
+    "tea:coffee".cut(":") {
+        parts -> Print!(parts.before)
+        ? -> Print!("missing")
+    }
+}
+SOURCE
+codebase import evaluation evaluation.fri
+rm evaluation.fri
+codebase build evaluation evaluation.wasm
+run evaluation.wasm >actual
+diff -u - actual <<'EXPECTED'
+receiver
+input
+7
+input
+receiver
+7
+tea
+EXPECTED
+
+cat >labelled_inputs.fri <<'SOURCE'
+from terminal import Print!
+sum = (.first = a, .second = b) -> a + b
+first = (.value = value) -> value
+make = n -> x -> n + x
+use = (.value = n, .lookup = f) -> n |> f
+export main = () -> {
+    sum(.first = 5, .second = 4) |> Print!
+    use(.value = 3, .lookup = make(4)) |> Print!
+    product = (.lookup = make(6))
+    saved = product.lookup
+    saved(5) |> Print!
+    product.lookup(6) |> Print!
+}
+SOURCE
+codebase import labelled labelled_inputs.fri >labelled-result
+codebase import first_input labelled_inputs.fri first
+sed 's/first = a, .second = b) -> a + b/first = left, .second = right) -> left + right/' \
+  labelled_inputs.fri >renamed_inputs.fri
+codebase import renamed_inputs renamed_inputs.fri >renamed-inputs-result
+test "$(cut -d' ' -f3 labelled-result)" = "$(cut -d' ' -f3 renamed-inputs-result)"
+rm labelled_inputs.fri renamed_inputs.fri
+codebase infer first_input | grep -Fx 'first_input: (.value -> T) -> T'
+codebase build labelled labelled.wasm
+codebase build labelled labelled-warm.wasm
+codebase calls labelled >labelled-warm.calls
+codebase build labelled labelled-clean.wasm --clean
+codebase calls labelled | diff -u labelled-warm.calls -
+for output in labelled labelled-warm labelled-clean; do
+  run "$output.wasm" >labelled-output
+  diff -u - labelled-output <<'OUTPUT'
+9
+7
+11
+12
+OUTPUT
+done
+# An edited row cannot silently change a program under its original ID.
+"${NODE:-node}" --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db");
+db.exec("UPDATE expression SET value = '123' WHERE kind = 'amount'");
+db.close();
+JS
+if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
+test ! -e stale.wasm
+grep -Fq 'expression identity mismatch' message
+echo "Stored definitions, revisions and checked calls passed"
+"${NODE:-node}" "$root/host/incremental-test.mjs"
+"${NODE:-node}" "$root/host/contracts-test.mjs"

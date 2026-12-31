@@ -3,8 +3,6 @@
 #
 #     NODE=node host/itself.sh [DIRECTORY [SEED.wasm]]
 #
-# Reuse the last working compiler unless given another seed. Only a cold build needs OCaml.
-
 set -eu
 if [ "$#" -gt 2 ]; then echo "usage: $0 [DIRECTORY [SEED.wasm]]" >&2; exit 2; fi
 out=${1:-$(mktemp -d)}
@@ -47,15 +45,13 @@ exercise() {
 }
 
 # Each stage has to write a fresh file. Publish only after both generations work.
-work=$(mktemp -d)
+work=$(mktemp -d "$out/.bootstrap.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp compiler/*.fri test/wasm/fib.fri "$work"
-ln -s "$root/compiler/library" "$work/library"
+cp -RL compiler/library "$work/library"
 if [ -z "$seed" ]; then
-  dune build bin
-  (cd "$work" && "$root/_build/default/bin/main.exe" wasm compile.fri >/dev/null)
   seed=$work/by-ocaml.wasm
-  mv "$work/compile.wasm" "$seed"
+  "$root/host/seed.sh" "$seed"
 fi
 cd "$work"
 echo 'export main = () -> "tea" + 1' >wrong.fri

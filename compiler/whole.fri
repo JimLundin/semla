@@ -17,6 +17,8 @@ export Entry: (
     .faults  -> Int -> Fault ?
     .notes   -> Int -> Note ?
     .calls   -> Int -> Called ?
+    .reads   -> known.Reads
+    .reused  -> Answer
     # whether its type never ends
     .is_endless -> Answer
     # How far down it asked for something that wasn't ready.
@@ -24,6 +26,14 @@ export Entry: (
 )
 
 export Entries: (String -> Entry ?)
+
+export Dependency: (.work -> Work, .span -> Span, .expected -> Outcome)
+export Plan: (
+    .outcome -> Outcome
+    .reads -> known.Reads
+    .dependencies -> Int -> Dependency ?
+)
+export Plans: (String -> Plan ?)
 
 # What is being worked out, and at which place in the row.
 Waiting: (.at -> Int, .file -> String, .id -> Int)
@@ -34,6 +44,7 @@ Lows: (Int -> Int ?)
 
 export Whole: (
     .all -> known.All
+    .plans -> Plans
     # with those from the round before
     .entries -> Place(Entries)
     # those that are right for this round
@@ -52,12 +63,13 @@ most_calls = 10
 # lower than no place in the row
 nobody = 1000000
 
-not_yet = types.gives(types.never)
+not_yet = types.gives(types.empty_sum)
 
 # Works out these values and all that they lead to.
-export check = (all, starts) -> {
+export check = (all, starts, plans) -> {
     whole = Whole(
         .all     = all
+        .plans   = plans
         .entries = New!(Entries(()))
         .ready   = New!(Keys(()))
         .row     = New!(Row(()))
@@ -74,7 +86,7 @@ in_rounds = (whole, starts, round) -> {
     Save!(whole.ready, Keys(()))
     Save!(whole.open, Some_keys(()))
     starts.each!((_, one) -> {
-        work = Work(.of = one, .takes = Types(()))
+        work = Work(.of = one, .takes = entry_input)
         done = asked!(whole, work, 0) or not_yet
         done.fails.each((_, _) -> ())
     })
@@ -151,7 +163,8 @@ begin = (whole, work, key, under, row) -> {
         .id   = value.id
     ))))
     open = Load!(whole.open)
-    entry = until_same!(whole, work, key, at, open.len, 1)
+    entry = reuse!(whole, work, key, at)
+        or until_same!(whole, work, key, at, open.len, 1)
     Save!(whole.row, row)
     ready = Load!(whole.ready)
     Save!(whole.ready, Keys(ready.put(key, ())))
@@ -173,6 +186,33 @@ begin = (whole, work, key, under, row) -> {
         }
     }
     entry.outcome
+}
+
+reuse = (whole, work, key, at) -> {
+    plan = whole.plans(key)?
+    calls = plan.dependencies.change!((_, dep) -> {
+        result = asked!(whole, dep.work, at)?
+        outcome_key(result) == outcome_key(dep.expected)?
+        target = work_key(dep.work)
+        child = Load!(whole.entries)(target)?
+        child.faults.len == 0?
+        child.lowest == nobody?
+        Called(.key = target, .span = dep.span)
+    })?
+    entry = Entry(
+        .work       = work
+        .outcome    = plan.outcome
+        .faults     = ()
+        .notes      = ()
+        .calls      = calls
+        .reads      = plan.reads
+        .reused     = Yes
+        .is_endless = No
+        .lowest     = nobody
+    )
+    now = Load!(whole.entries)
+    Save!(whole.entries, Entries(now.put(key, entry)))
+    entry
 }
 
 # It waits for nobody any more.
@@ -209,6 +249,8 @@ until_same = (whole, work, key, at, open, round) -> {
         .faults     = ()
         .notes      = ()
         .calls      = ()
+        .reads      = known.Reads(())
+        .reused     = No
         .is_endless = No
         .lowest     = nobody
     )
@@ -231,6 +273,8 @@ until_same = (whole, work, key, at, open, round) -> {
         .faults     = Load!(here.faults)
         .notes      = Load!(here.notes)
         .calls      = Load!(here.calls)
+        .reads      = Load!(here.reads)
+        .reused     = No
         .is_endless = defined.is_endless
         .lowest     = lows(at) or nobody
     )
@@ -272,8 +316,10 @@ outcome_key = outcome -> {
 
 listed = texts -> texts.join(";")
 
+entry_input = Types((0 = types.empty_product))
+
 export key_of = main ->
-    work_key(Work(.of = main, .takes = Types(())))
+    work_key(Work(.of = main, .takes = entry_input))
 
 # `main` and all tests in the file that the program starts in.
 export starts_of = (all, name) -> {

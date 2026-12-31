@@ -1,0 +1,223 @@
+# Interpret the part of a resolved body that only moves values and
+# selects stored fields. Paths start at the function input.
+import definitions
+from memory import Load!, New!, Place, Save!
+from source import Maybe, No, None, Some
+
+export Path: (.parameter -> Maybe(Int), .labels -> Int -> String ?)
+export Value: { From(Path), Record(Fields) }
+Fields: (String -> Value ?)
+Values: (Int -> Value ?)
+Paths: (String -> Path ?)
+Members: (Int -> () ?)
+
+export Contract: (
+    .positional -> Maybe(Int)
+    .requires -> Paths
+    .result -> Value
+)
+
+export Summary: (.contract -> Contract, .calls -> Members)
+export Summaries: (Int -> Summary ?)
+Memo: (Int -> Maybe(Summary) ?)
+
+Scope: (.graph -> definitions.Graph, .memo -> Place(Memo))
+State: (
+    .scope -> Scope
+    .reads -> Place(Paths)
+    .calls -> Place(Members)
+    .steps -> Place(Int)
+)
+
+export infer = graph -> {
+    scope = Scope(.graph = graph, .memo = New!(Memo(())))
+    graph.fold!(Summaries(()), (all, at, _) -> infer_at!(scope, at) {
+        found -> Summaries(all.put(at, found))
+        ?     -> all
+    })
+}
+
+# A pending entry fails a recursive lookup, including a mutual cycle.
+infer_at = (scope, at) -> Load!(scope.memo)(at) {
+    Some(found) -> found
+    None -> ?
+    ? -> {
+        remember!(scope, at, None)
+        found = function!(scope, at)?
+        remember!(scope, at, Some(found))
+        found
+    }
+}
+
+remember = (scope, at, entry) ->
+    Save!(scope.memo, Memo(Load!(scope.memo).put(at, entry)))
+
+function = (scope, at) -> scope.graph(at)? {
+    definitions.Value(definitions.Function(f)) ->
+        summarize!(scope, Some(f.arity), f.body, _ -> inputs(f.arity))?
+
+    definitions.Value(definitions.Input_function(f)) ->
+        summarize!(scope, None, f.body, state ->
+            bind_input!(state, Values(()), From(Path(.parameter = None, .labels = ())), f.input)?
+        )?
+
+    ... -> ?
+}
+
+summarize = (scope, positional, body, bindings) -> {
+    state = State(
+        .scope = scope
+        .reads = New!(Paths(()))
+        .calls = New!(Members(()))
+        .steps = New!(0)
+    )
+    result = evaluate!(state, bindings!(state)?, body)?
+    paths = Load!(state.reads)
+    parents = paths.fold((), (all, _, path) -> all.put(path_key(
+        Path(.labels = path.labels.keep(path.labels.len - 1), ...path)
+    ), ()))
+    Summary(
+        .contract = Contract(
+            .positional = positional
+            .requires = Paths(paths.pick((key, _) -> parents(key) { -> ?, ? -> () }))
+            .result = result
+        )
+        .calls = Load!(state.calls)
+    )
+}
+
+bind_input = (state, locals, value, head) -> head {
+    definitions.Any -> locals
+    definitions.Bound -> Values(locals.put(locals.len, value))
+    definitions.Fields(all) -> all.fold!(locals, (before, _, field) ->
+        bind_input!(state, before, select!(state, value, field.name)?, field.input)?
+    )?
+    ... -> ?
+}
+
+inputs = arity -> if arity == 0
+    then Values(())
+    else Values(inputs(arity - 1).put(arity - 1, From(Path(
+        .parameter = Some(arity - 1)
+        .labels = ()
+    ))))
+
+export path_key = path -> {
+    labels = path.labels.join(".")
+    root = path.parameter { None -> "", Some(at) -> "{at}" }
+    "{root}.{labels}"
+}
+
+export arity = contract -> contract.positional {
+    None -> 1
+    Some(count) -> count
+}
+
+export argument = (args, path) -> args(path.parameter {
+    None -> 0
+    Some(at) -> at
+})?
+
+# Substitution through calls can expand the result of a small body.
+step = state -> {
+    count = Load!(state.steps)
+    if count >= 512 then ?
+    Save!(state.steps, count + 1)
+}
+
+select = (state, value, label) -> {
+    step!(state)?
+    value {
+        Record(fields) -> fields(label)?
+        From(path) -> {
+            labels = path.labels
+            field = Path(.labels = labels.put(labels.len, label), ...path)
+            Save!(state.reads, Paths(Load!(state.reads).put(path_key(field), field)))
+            From(field)
+        }
+    }
+}
+
+substitute_path = (state, args, path) -> path.labels.fold!(
+    argument(args, path)?
+    (value, _, label) -> select!(state, value, label)?
+)?
+
+substitute = (state, args, value) -> {
+    step!(state)?
+    value {
+        From(path) -> substitute_path!(state, args, path)?
+        Record(fields) -> Record(Fields(fields.change!((_, part) ->
+            substitute!(state, args, part)?
+        )?))
+    }
+}
+
+evaluate = (state, locals, term) -> {
+    step!(state)?
+    term {
+        definitions.Local(at) -> locals(at)?
+
+        definitions.Apply(of) -> of.selector {
+            definitions.Label(label) ->
+                select!(state, evaluate!(state, locals, of.receiver)?, label)?
+            definitions.Input(input) ->
+                apply!(state, locals, of.receiver, (0 = input.value), input.reaches)?
+            definitions.Inputs(inputs) ->
+                apply!(state, locals, of.receiver, inputs.args, inputs.reaches)?
+        }
+
+        definitions.Bind(of) -> {
+            value = evaluate!(state, locals, of.value)?
+            evaluate!(state, Values(locals.put(locals.len, value)), of.body)?
+        }
+
+        definitions.Entries(rows) -> {
+            fields = rows.fold!(Fields(()), (all, _, row) -> row {
+                definitions.Field(of) -> {
+                    value = evaluate!(state, locals, of.value)?
+                    storable(value)?
+                    Fields(all.put(of.name, value))
+                }
+                definitions.Key -> ?
+            })?
+            fields.len == rows.len?
+            Record(fields)
+        }
+
+        ... -> ?
+    }
+}
+
+apply = (state, locals, receiver, inputs, reaches) -> receiver {
+    definitions.Reference(at) -> {
+        reaches == No?
+        args = Values(inputs.change!((_, arg) -> evaluate!(state, locals, arg)?)?)
+        callee = (infer_at!(state.scope, at)?).contract
+        arity(callee) == args.len?
+        Save!(state.calls, Members(Load!(state.calls).put(at, ())))
+        callee.requires.each!((_, path) -> {
+            _ = substitute_path!(state, args, path)?
+            ()
+        })?
+        result = substitute!(state, args, callee.result)?
+        storable_record(result)?
+        result
+    }
+    ... -> ?
+}
+
+# An unconstrained parameter can itself be a function. A value
+# obtained from a stored field already meets the storage restriction.
+storable = value -> value {
+    From(path) -> path.labels.len > 0?
+    Record -> ()
+}
+
+storable_record = value -> value {
+    From -> ()
+    Record(fields) -> fields.each((_, part) -> {
+        storable(part)?
+        storable_record(part)?
+    })?
+}

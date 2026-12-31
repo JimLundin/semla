@@ -1,6 +1,6 @@
 # The tree of a program. It holds what a program means, not how
 # it is laid out.
-from source import Answer, Maybe, Span
+from source import Answer, Maybe, No, Span
 
 export Name: (.name -> String, .span -> Span)
 
@@ -36,6 +36,17 @@ export Type_is: {
     Either(Int -> Type ?)
     # also a map, where a value holds it
     Mapping(Signature)
+}
+
+export is_empty_product = type -> type.is {
+    Product(labels) -> labels.len == 0?
+    ...             -> ?
+}
+
+export is_empty_sum = type -> type.is {
+    Choices(of) -> of.own.len + of.puts_in.len == 0?
+    Either(all) -> all.len == 0?
+    ...         -> ?
 }
 
 # `.count -> Int = 1`
@@ -83,7 +94,9 @@ export Expr_is: {
     Call(
         .f       -> Expr
         .reaches -> Answer
+        .piped   -> Answer
         .args    -> Int -> Expr ?
+        .empty   -> Answer = No
     )
     Negate(Expr)
     Calculate(
@@ -171,6 +184,16 @@ export Step: {
 }
 
 # --- patterns
+
+export unit_pattern = span -> Pattern(
+    .span = span
+    .takes = Map_is(.slots = (), .others = None_left)
+)
+
+export is_unit_pattern = pattern -> pattern.takes {
+    Map_is(of) -> (of.slots.len == 0 and of.others == None_left)?
+    ...        -> ?
+}
 
 export Pattern: (.span -> Span, .takes -> Pattern_is)
 

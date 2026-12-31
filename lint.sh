@@ -12,7 +12,9 @@ cd "$(dirname "$0")"
 # The page in web/ is left out, since it needs more tools than the rest.
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
-git ls-files -z --cached --others --exclude-standard -- . ':!web' | xargs -0 cp --parents -t "$copy"
+git ls-files -z --cached --others --exclude-standard -- . ':!web' |
+  xargs -0 sh -c 'for path do [ ! -e "$path" ] || printf "%s\0" "$path"; done' sh |
+  xargs -0 cp --parents -t "$copy"
 cd "$copy"
 dune build --root . @check
 

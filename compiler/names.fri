@@ -879,7 +879,9 @@ in_expr = (around, scope, e) -> e.it {
         }
 
     syntax.Call(of) -> {
-        in_expr!(around, scope, of.f)
+        if of.piped == Yes
+            then pipe_target!(around, scope, of.f)
+            else in_expr!(around, scope, of.f)
         in_all!(around, scope, of.args)
     }
 
@@ -953,6 +955,21 @@ in_expr = (around, scope, e) -> e.it {
     ))
 
     syntax.Block(all) -> steps!(around, scope, all)
+}
+
+pipe_target = (around, scope, f) -> f.it {
+    syntax.Access(of) ->
+        file_before(around, scope, of.value) {
+            other -> from_other!(other, of.name)
+
+            ? -> wrong!(
+                f.span
+                "a pipe can't select a receiver method"
+                "write `value.method(...)`"
+            )
+        }
+
+    ... -> in_expr!(around, scope, f)
 }
 
 only_effect = (around, path) ->
@@ -1090,13 +1107,21 @@ make = (around, e, of) -> {
                     )
             }
 
-            program.A_type -> if is_given == No
+            program.A_type(one) -> if is_given == No
                 then wrong!(
                     e.span
                     "`{name.name}` is a type, not a value"
                     ""
                 )
-                else ()
+                else (
+                    if syntax.is_empty_sum(declared_as(around, one).holds)
+                        then wrong!(
+                            e.span
+                            "`{name.name}` has no constructors"
+                            ""
+                        )
+                        else ()
+                )
 
             ... -> ()
         }

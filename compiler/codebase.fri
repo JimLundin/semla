@@ -1,0 +1,89 @@
+# Boundary between the definition store and the compiler.
+import archive
+from checked import check_with
+from compile import build
+import contract_wire
+import contracts
+import definitions
+import inferred
+from graph import visit
+from identity import render, resolve
+from input import Line!
+import known
+import previous
+import program
+from source import Yes
+import restore
+from terminal import Print!
+import types
+
+export main = () -> go!() {
+    -> ()
+    why? -> Print!(why)
+}
+
+go = () -> Line!()? {
+    "import" -> {
+        path = program.at_path(Line!()?)
+        graph = resolve!(path, Line!()?)?
+        archive.send!(graph)
+        contract_wire.send!(contracts.infer!(graph))
+    }
+
+    "show" -> {
+        all = restore.read!()?
+        graph = definitions.graph!(all, "graph", restore.root(all))?
+        Print!(render(graph))
+    }
+
+    "infer" -> {
+        all = restore.read!()?
+        contract_wire.send!(summaries!(all)?)
+    }
+
+    "build" -> {
+        all = restore.read!()?
+        plans = previous.read!(all)?
+        checked = check_with!(all, "", "graph", plans)?
+        _ = build!(checked, "", "graph")?
+        Print!("rostfri-check-4")
+        found = summaries!(all)?
+        contract_wire.send!(found)
+        owners = inferred.owners(all)
+        file = all.files("graph") or program.no_file
+        members = file.items.fold((), (positions, at, item) -> positions.put(item.span.start, at))
+        record = (id, root, here, entry) ->
+            call!(id, root, here, owners, entry, members, found)
+        visit!(checked, record, edge) {
+            known.Applied!(_, _, _) -> types.broken
+        }?
+    }
+    ... -> "unknown codebase operation"?
+}
+
+summaries = all -> contracts.infer!(definitions.stored_graph!(all)?)
+
+call = (id, root, here, owners, entry, members, summaries) -> [
+    Print!("call")
+    Print!(id)
+    Print!(root)
+    Print!(if entry.reused == Yes then 1 else 0)
+    inferred.send!(here, owners, entry)
+    of = entry.work.of
+    summary_of(of, members, summaries) {
+        ? -> Print!(0)
+        one -> contract_wire.application!(here, owners, entry, one)
+    }
+]
+
+summary_of = (of, members, summaries) -> {
+    (of.file == "graph" and of.around.len == 0)?
+    summaries(members(of.value.span.start)?)?
+}
+
+edge = (caller, callee, span) -> {
+    Print!("edge")
+    Print!(caller)
+    Print!(callee)
+    Print!(span.start)
+}

@@ -19,11 +19,15 @@ compiled = () -> {
     name = from_here.name
     all = load!(from_here.folder, name)?
     checked = check!(all, from_here.folder, name)?
+    build!(checked, from_here.folder, name)?
+}
+
+export build = (checked, folder, name) -> {
     state = link(checked)
     if state.problems.len > 0
         then fail(shown(
-            all
-            from_here.folder
+            checked.known.program
+            folder
             state.problems
         ))?
     bytes = file(state)
