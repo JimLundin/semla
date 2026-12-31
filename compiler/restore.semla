@@ -238,6 +238,14 @@ domain = (.reader = reader, .declared = declared) -> [
                 )
             ])?)
 
+        "union" -> [
+            if one.count < 2 or one.value != ""
+                then "invalid anonymous union"?
+            syntax.Either(indices(one.count).change!(_ ->
+                domain!(.reader = reader, .declared = No)?
+            )?)
+        ]
+
         "sum" -> if declared == No
             then [
                 if one.count != 0
