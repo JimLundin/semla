@@ -44,7 +44,11 @@ export main = () -> [
     slip = Receipt(.paid = Payment(bo))
     Print!("{slip:?}")
     paid_new = Swish("070")
-    moved = Order(...bo, ...paid_new)
+    moved = Order(
+        ...paid_new
+        .number = bo.number
+        .total  = bo.total
+    )
     Print!(moved.label)
     Print!("{free(bo)}, {free(ann)}")
 ]

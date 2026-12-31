@@ -1,6 +1,7 @@
 # The step that every program goes through before it becomes wasm:
 # first its names, and then its types.
 import known
+import maps
 from memory import Load!, New!, Save!
 import names
 from program import no_file
@@ -108,7 +109,10 @@ export check_with = (
                 ...
             ) -> if one.signs.len == 0
                 then so_far
-                else known.Signs((...so_far, ...one.signs))
+                else known.Signs(maps.with_all(
+                    .all  = so_far
+                    .more = one.signs
+                ))
         )
     )
 ]

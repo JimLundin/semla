@@ -32,6 +32,10 @@ export main = () -> [
     Print!("{team:?}")
     new = bo.renamed("Cia")
     Print!("{new:?}")
-    cia = Employee(...bo, ...new)
+    cia = Employee(
+        ...new
+        .title = bo.title
+        .pay   = bo.pay
+    )
     Print!(cia.badge(2026))
 ]
