@@ -1,0 +1,54 @@
+from terminal import Print!
+
+first = x -> if x > 1 then x else "first {x}"?
+
+second = x -> if x > 2 then x * 10 else "second {x}"?
+
+or_a = (.x = x, .y = y) -> (first(x) or second(y))?
+
+or_b = (.x = x, .y = y) -> first(x) |> {
+    v -> v
+    ? -> second(y)
+}?
+
+and_a = (.x = x, .y = y) -> (first(x) and second(y))?
+
+and_b = (.x = x, .y = y) -> first(x) |> {
+    -> second(y)
+}?
+
+not_a = x -> (not first(x))?
+
+not_b = x -> first(x) |> {
+    -> ?
+    ? -> ()
+}
+
+if_a = x -> if first(x) then "yes" else "no"
+
+if_b = x -> first(x) |> {
+    -> "yes"
+    ? -> "no"
+}
+
+say = (.f = f, .x = x, .y = y) -> f(.x = x, .y = y) |> {
+    v    -> "{v}"
+    why? -> "failed: {why}"
+}
+
+done = (.f = f, .x = x) -> f(x) |> {
+    -> "went well"
+    ? -> "failed"
+}
+
+export main = () -> [
+    Print!("{say(.f = or_a, .x = 1, .y = 1)} | {say(.f = or_b, .x = 1, .y = 1)}")
+    Print!("{say(.f = or_a, .x = 1, .y = 3)} | {say(.f = or_b, .x = 1, .y = 3)}")
+    Print!("{say(.f = or_a, .x = 2, .y = 3)} | {say(.f = or_b, .x = 2, .y = 3)}")
+    Print!("{say(.f = and_a, .x = 1, .y = 1)} | {say(.f = and_b, .x = 1, .y = 1)}")
+    Print!("{say(.f = and_a, .x = 2, .y = 1)} | {say(.f = and_b, .x = 2, .y = 1)}")
+    Print!("{say(.f = and_a, .x = 2, .y = 3)} | {say(.f = and_b, .x = 2, .y = 3)}")
+    Print!("{done(.f = not_a, .x = 1)} | {done(.f = not_b, .x = 1)}")
+    Print!("{done(.f = not_a, .x = 2)} | {done(.f = not_b, .x = 2)}")
+    Print!("{if_a(1)} {if_a(2)} | {if_b(1)} {if_b(2)}")
+]

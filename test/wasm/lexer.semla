@@ -1,0 +1,454 @@
+# The lexer of Semla, in Semla. It prints how many tokens
+# and comments a file has, and a sum to compare them by.
+from file import Read!
+from terminal import Print!
+
+Kind: { Name, Capital, Keyword, Whole, Text, Raw, Mark }
+
+# The tokens, the last one first.
+Tokens: {
+    None
+    Token(
+        .kind   -> Kind
+        .text   -> String
+        .at     -> Int
+        .column -> Int
+        .first  -> Int
+        .before -> Tokens
+    )
+}
+
+LexError: {
+    Unclosed(Int)
+    RunsIntoWord(Int)
+    Meaningless(Int)
+}
+
+Signs: Int -> String ?
+
+State: (
+    .tokens   -> Tokens
+    .comments -> Int
+    .line     -> Int
+    .first    -> Int
+)
+
+is_digit = c -> (c >= "0" and c <= "9")?
+
+is_letter = c -> (
+    (c >= "a" and c <= "z")
+        or (c >= "A" and c <= "Z")
+        or (c > "~")
+)?
+
+in_word = c -> (is_letter(c) or is_digit(c) or (c == "_"))?
+
+is_keyword = word -> word |> {
+    { "import", "export", "private", "from" } -> word
+    { "with", "if", "then" }                  -> word
+    { "else", "and", "or", "not" }            -> word
+    ...                                       -> ""?
+}
+
+is_long_mark = mark -> mark |> {
+    { "..", "=>", "==", "!=", "<=", ">=" } -> mark
+    ...                                    -> ""?
+}
+
+is_mark = mark -> mark |> {
+    { "(", ")", "{{", "}}", ",", ":", "=" } -> mark
+    { "&", "|", "?", "!", ".", "+", "-" }   -> mark
+    { "*", "/", "%", "<", ">" }             -> mark
+    ...                                     -> ""?
+}
+
+# the next sign, or "" at the end
+next = signs -> signs.first or ""
+
+# goes on for as long as the signs fit
+while_fits =
+    (.signs = signs, .text = text, .fits = fits) -> [
+        signs.take |> {
+            row -> fits(row.value) |> {
+                -> while_fits(
+                    .signs = row.rest
+                    .text  = "{text}{row.value}"
+                    .fits  = fits
+                )
+
+                ? -> (.text = text, .rest = signs)
+            }
+
+            ? -> (.text = text, .rest = signs)
+        }
+    ]
+
+# from after the first quote to the last one
+quoted = (.signs = signs, .text = text, .start = start) -> [
+    row = signs.take or Unclosed(start)?
+    row.value |> {
+        "\"" -> (.text = text, .rest = row.rest)
+        "\n" -> Unclosed(start)?
+
+        "\\" -> [
+            after = row.rest.take or Unclosed(start)?
+            if after.value == "\n"
+                then Unclosed(start)?
+                else quoted(
+                    .signs = after.rest
+                    .text  = "{text}\\{after.value}"
+                    .start = start
+                )?
+        ]
+
+        ... -> quoted(
+            .signs = row.rest
+            .text  = "{text}{row.value}"
+            .start = start
+        )?
+    }
+]
+
+add = (
+    .state = state
+    .kind  = kind
+    .text  = text
+    .at    = at
+) ->
+    State(
+        .tokens = Token(
+            .kind   = kind
+            .text   = text
+            .at     = at
+            .column = at - state.line
+            .first  = state.first
+            .before = state.tokens
+        )
+
+        .first = 0
+        ...state
+    )
+
+word_kind = (.word = word, .c = c) -> [
+    is_keyword(word) |> {
+        -> Keyword
+
+        ? -> if c >= "A" and c <= "Z"
+            then Capital
+            else Name
+    }
+]
+
+read_all = (.state = state, .signs = signs) -> [
+    signs.take |> {
+        row -> read_one(
+            .state = state
+            .signs = signs
+            .row   = row
+        )?
+
+        ? -> state
+    }
+]
+
+read_one = (.state = state, .signs = signs, .row = row) -> [
+    at = row.key
+    row.value |> {
+        "\n" -> read_all(
+            .state =
+                State(.line = at + 1, .first = 1, ...state)
+
+            .signs = row.rest
+        )?
+
+        " " -> read_all(.state = state, .signs = row.rest)?
+
+        "\"" -> [
+            text = quoted(
+                .signs = row.rest
+                .text  = ""
+                .start = at
+            )?
+            read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Text
+                    .text  = text.text
+                    .at    = at
+                )
+
+                .signs = text.rest
+            )?
+        ]
+
+        "r" -> read_raw(
+            .state = state
+            .signs = signs
+            .row   = row
+        )?
+
+        ... -> is_letter(row.value)
+            or (row.value == "_") |> {
+                -> read_word(
+                    .state = state
+                    .signs = signs
+                    .at    = at
+                    .c     = row.value
+                )?
+
+                ? -> is_digit(row.value) |> {
+                    -> read_whole(
+                        .state = state
+                        .signs = signs
+                        .at    = at
+                    )?
+
+                    ? -> read_mark(
+                        .state = state
+                        .row   = row
+                    )?
+                }
+            }
+    }
+]
+
+# r".." or r#".."#, and otherwise a word
+read_raw = (.state = state, .signs = signs, .row = row) -> [
+    hashes = while_fits(
+        .signs = row.rest
+        .text  = ""
+        .fits  = c -> c == "#"?
+    )
+    next(hashes.rest) |> {
+        "\"" -> [
+            ending = "\"{hashes.text}"
+            inside = hashes.rest.skip(1)
+            raw = until(
+                .signs  = inside
+                .text   = ""
+                .ending = ending
+                .start  = row.key
+            )?
+            read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Raw
+                    .text  = raw.text
+                    .at    = row.key
+                )
+
+                .signs = raw.rest
+            )?
+        ]
+
+        ... -> read_word(
+            .state = state
+            .signs = signs
+            .at    = row.key
+            .c     = "r"
+        )?
+    }
+]
+
+until = (
+    .signs  = signs
+    .text   = text
+    .ending = ending
+    .start  = start
+) -> [
+    row = signs.take or Unclosed(start)?
+    row.value |> {
+        "\n" -> Unclosed(start)?
+
+        ... -> if signs.keep(ending.len).join("") == ending
+            then (
+                .text = text
+                .rest = signs.skip(ending.len)
+            )
+            else until(
+                .signs  = row.rest
+                .text   = "{text}{row.value}"
+                .ending = ending
+                .start  = start
+            )?
+    }
+]
+
+read_word =
+    (.state = state, .signs = signs, .at = at, .c = c) -> [
+        word = while_fits(
+            .signs = signs
+            .text  = ""
+            .fits  = in_word
+        )
+        kind = word_kind(.word = word.text, .c = c)
+        read_all(
+            .state = add(
+                .state = state
+                .kind  = kind
+                .text  = word.text
+                .at    = at
+            )
+
+            .signs = word.rest
+        )?
+    ]
+
+read_whole = (.state = state, .signs = signs, .at = at) -> [
+    whole = while_fits(
+        .signs = signs
+        .text  = ""
+        .fits  = is_digit
+    )
+    decimals = whole.rest.take |> {
+        dot -> if dot.value == "."
+            and is_digit(next(dot.rest))
+            then while_fits(
+                .signs = dot.rest
+                .text  = "{whole.text}."
+                .fits  = is_digit
+            )
+            else whole
+
+        ? -> whole
+    }
+    if in_word(next(decimals.rest))
+        then RunsIntoWord(at)?
+        else read_all(
+            .state = add(
+                .state = state
+                .kind  = Whole
+                .text  = decimals.text
+                .at    = at
+            )
+
+            .signs = decimals.rest
+        )?
+]
+
+read_mark = (.state = state, .row = row) -> [
+    at = row.key
+    second = next(row.rest)
+    two = "{row.value}{second}"
+    two |> {
+        "//" -> [
+            line = while_fits(
+                .signs = row.rest
+                .text  = ""
+                .fits  = c -> c != "\n"?
+            )
+            comments = state.comments + 1
+            read_all(
+                .state =
+                    State(.comments = comments, ...state)
+
+                .signs = line.rest
+            )?
+        ]
+
+        ... -> if next(row.rest.skip(1)) == "."
+            and two == ".."
+            then read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Mark
+                    .text  = "..."
+                    .at    = at
+                )
+
+                .signs = row.rest.skip(2)
+            )?
+            else read_short_mark(
+                .state = state
+                .row   = row
+                .two   = two
+            )?
+    }
+]
+
+read_short_mark =
+    (.state = state, .row = row, .two = two) -> [
+        at = row.key
+        is_long_mark(two) |> {
+            -> read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Mark
+                    .text  = two
+                    .at    = at
+                )
+
+                .signs = row.rest.skip(1)
+            )?
+
+            ? -> [
+                mark = is_mark(row.value)
+                    or Meaningless(at)?
+                read_all(
+                    .state = add(
+                        .state = state
+                        .kind  = Mark
+                        .text  = mark
+                        .at    = at
+                    )
+
+                    .signs = row.rest
+                )?
+            ]
+        }
+    ]
+
+kind_number = kind -> kind |> {
+    Name    -> 1
+    Capital -> 2
+    Keyword -> 3
+    Whole   -> 4
+    Text    -> 5
+    Raw     -> 6
+    Mark    -> 7
+}
+
+sum_of = (.tokens = tokens, .count = count, .sum = sum) ->
+    tokens |> {
+        None -> "{count} tokens, sum {sum}"
+
+        Token(token) -> [
+            own =
+                kind_number(token.kind) * 7 + token.text.len
+                    + token.at * 3
+                    + token.column * 5
+                    + token.first
+            sum_of(
+                .tokens = token.before
+                .count  = count + 1
+                .sum    = (sum * 31 + own) % 1000003
+            )
+        ]
+    }
+
+export main = () -> [
+    text = Read!("source.txt") or ""
+    start = State(
+        .tokens   = None
+        .comments = 0
+        .line     = 0
+        .first    = 1
+    )
+    read_all(.state = start, .signs = text.chars) |> {
+        state -> [
+            shown = sum_of(
+                .tokens = state.tokens
+                .count  = 0
+                .sum    = 0
+            )
+            Print!("{shown}, {state.comments} comments")
+        ]
+
+        Unclosed(at)? -> Print!("not closed: {at}")
+
+        RunsIntoWord(at)? ->
+            Print!("runs into a word: {at}")
+
+        Meaningless(at)? -> Print!("no meaning: {at}")
+    }
+]

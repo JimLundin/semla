@@ -1,0 +1,26 @@
+# Finds the best move in any game for two players that has an end.
+#
+# A game has `.moves`, the game after each move, empty when the game is over. It has `.result` too, for the player
+# whose turn it is when the game is over: 1 won, 0 draw, -1 lost.
+
+export score = game -> game.moves.take |> {
+    row -> row.rest.fold(
+        .start = -score(row.value)
+
+        .step = (.so_far = top, .value = next, ...) ->
+            higher(.a = top, .b = -score(next))
+    )
+
+    ? -> game.result
+}
+
+higher = (.a = a, .b = b) -> if b > a then b else a
+
+# the best move leaves the other player with the lowest score
+export best = game -> [
+    ranked =
+        game.moves.sort((.first = a, .second = b) ->
+            score(a) < score(b)?
+        )
+    ranked.first?
+]

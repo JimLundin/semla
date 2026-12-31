@@ -1,0 +1,384 @@
+# What the checker keeps while it works.
+import maps
+from memory import Load!, New!, Place, Save!
+import program
+from program import Made, Program
+from source import Answer, Maybe, No, None, Some, Span, Yes
+from syntax import Expr
+import types
+from types import Callee, Effect, Literal, Outcome, Reach
+from types import Reaches, Reason, Reasons, Site, Type, Types
+from types import Union, Whose
+
+# For the whole program.
+export All: (
+    .program -> Program
+    # what each type is made of, by its file and its name
+    .made -> String -> Made ?
+    # The same with its inputs, once somebody has asked.
+    .shapes -> Place(Union)
+    # what the places hold that a `New!` makes
+    .contents -> Place(Union)
+    # the places that something may reach that no type shows
+    .loose -> Place(Loose)
+    # goes up when one of those two changes
+    .changes -> Place(Int)
+)
+
+export Loose: (String -> Site ?)
+
+export start = program -> [
+    empty = Table(())
+    made = program.files.fold(
+        .start = empty
+
+        .step =
+            (.so_far = all, .key = file, .value = one) ->
+                one.types.fold(
+                    .start = all
+
+                    .step = (
+                        .so_far = so_far
+                        .key    = name
+                        ...
+                    ) -> [
+                        of = (.file = file, .name = name)
+                        made_of(
+                            .all = program
+                            .of  = of
+                        ) |> {
+                            made -> so_far.put(
+                                .key   = "{file} {name}"
+                                .value = made
+                            )
+
+                            ? -> so_far
+                        }
+                    ]
+                )
+    )
+    All(
+        .program  = program
+        .made     = made
+        .shapes   = New!(Union(()))
+        .contents = New!(Union(()))
+        .loose    = New!(Loose(()))
+        .changes  = New!(0)
+    )
+]
+
+Table: (String -> Made ?)
+
+made_of = (.all = all, .of = of) ->
+    program.made_of(.program = all, .of = of)?
+
+# While one function is worked out for the types that it gets.
+export Here: (
+    .all -> All
+    .of  -> Callee
+    # the failures that leave it, and the effects that it has
+    .leaves  -> Place(Reasons)
+    .reaches -> Place(Reaches)
+    .faults  -> Place(Faults)
+    .notes   -> Place(Notes)
+    .reads   -> Place(Reads)
+    .signs   -> Place(Signs)
+    # what it calls, and where
+    .calls -> Place(Calls)
+    # the call that is being worked out
+    .call -> Place(Call)
+    # how deep the comparison of two types is
+    .deep -> Int
+    # Whether places hold what is wanted from now on.
+    .is_settling -> Answer
+)
+
+# The calculations and comparisons that go to a type's own `.+`,
+# by `program.sign_key`. The others stay what they are in wasm.
+export Signs: (String -> () ?)
+
+export signed = (.here = here, .key = key) -> [
+    before = Load!(here.signs)
+    Save!(
+        .place = here.signs
+        .value = Signs(before.put(.key = key, .value = ()))
+    )
+]
+
+export Call: (.at -> Expr, .sent -> Int -> Expr ?)
+
+export Fault: (
+    .span          -> Span
+    .says          -> String
+    .help          -> String
+    .at_definition -> Answer = No
+)
+
+export Faults: (Int -> Fault ?)
+
+# A rule keeps its identity when the wording changes. A call
+# can be a map lookup for some inputs and a function for others.
+export Rule: {
+    Unused_or
+    Unused_pass
+    Unused_bang
+    Always_succeeds
+    Unused_then
+    Unused_answers
+    Unused_failures
+    Empty_reason
+    Unused_handler
+    Unused_arm
+    Unused_rest
+}
+
+export Note: (
+    .span        -> Span
+    .rule        -> Rule
+    .says        -> String
+    .help        -> String
+    .is_needless -> Answer
+)
+
+export Notes: (Int -> Note ?)
+
+# `.key` is the one of the work that was asked for.
+export Called: (.key -> String, .span -> Span)
+
+export Calls: (Int -> Called ?)
+
+export Read: (
+    .kind    -> String
+    .span    -> Span
+    .subject -> Type
+    .answer  -> Type
+)
+
+export Reads: (Int -> Read ?)
+
+export observe = (
+    .here    = here
+    .kind    = kind
+    .span    = span
+    .subject = subject
+    .answer  = answer
+) -> [
+    (here.of.file == "graph") |> {
+        ? -> ()
+        -> [
+            before = Load!(here.reads)
+            one = Read(
+                .kind    = kind
+                .span    = span
+                .subject = subject
+                .answer  = answer
+            )
+            Save!(
+                .place = here.reads
+
+                .value = Reads(before.put(
+                    .key   = before.len
+                    .value = one
+                ))
+            )
+        ]
+    }
+]
+
+export here = (.all = all, .of = of) -> Here(
+    .all         = all
+    .of          = of
+    .leaves      = New!(types.no_reasons)
+    .reaches     = New!(types.no_reaches)
+    .faults      = New!(Faults(()))
+    .notes       = New!(Notes(()))
+    .reads       = New!(Reads(()))
+    .signs       = New!(Signs(()))
+    .calls       = New!(Calls(()))
+    .call        = New!(Call(.at = of.value, .sent = ()))
+    .deep        = 0
+    .is_settling = No
+)
+
+# One function with the types that it gets. All that somebody has
+# to know about it is what this comes to.
+export Work: (.of -> Callee, .takes -> Int -> Type ?)
+
+export work_key = work -> [
+    takes =
+        work.takes.change((.value = one, ...) -> one.key)
+    listed = takes.join(",")
+    of = types.callee_key(work.of)
+    "{of}({listed})"
+]
+
+# Asks what a function comes to. Only whoever goes through the
+# program answers, so the work on one function never sees another.
+# It can say that this would never end.
+export Worked!: Work -> Outcome ? String
+
+# Asks what a call of this comes to, for the comparison of types.
+export Applied!: (
+    .here  -> Here
+    .f     -> Type
+    .takes -> Types
+) -> Outcome
+
+export call_now = here -> Load!(here.call)
+
+export calling = (.here = here, .at = at, .sent = sent) ->
+    Save!(
+        .place = here.call
+        .value = Call(.at = at, .sent = sent)
+    )
+
+export fault = (
+    .here = here
+    .span = span
+    .says = says
+    .help = help
+) ->
+    record_fault!(
+        .here = here
+
+        .one =
+            Fault(.span = span, .says = says, .help = help)
+    )
+
+export uncovered =
+    (.here = here, .span = span, .says = says) ->
+        record_fault!(.here = here, .one = Fault(
+            .span = span
+            .says = says
+            .help = "add an arm for the missing case"
+            .at_definition = Yes
+        ))
+
+record_fault = (.here = here, .one = one) -> [
+    before = Load!(here.faults)
+    Save!(
+        .place = here.faults
+
+        .value = Faults(before.put(
+            .key   = before.len
+            .value = one
+        ))
+    )
+]
+
+export needless = (
+    .here  = here
+    .span  = span
+    .rule  = rule
+    .is_so = is_so
+    .says  = says
+    .help  = help
+) -> [
+    before = Load!(here.notes)
+    one = Note(
+        .rule        = rule
+        .span        = span
+        .says        = says
+        .help        = help
+        .is_needless = is_so
+    )
+    Save!(
+        .place = here.notes
+
+        .value = Notes(before.put(
+            .key   = before.len
+            .value = one
+        ))
+    )
+]
+
+export work_out =
+    (.here = here, .of = of, .takes = takes) -> [
+        call = call_now!(here)
+        work = Work(.of = of, .takes = takes)
+        before = Load!(here.calls)
+        one =
+            Called(
+                .key  = work_key(work)
+                .span = call.at.span
+            )
+        Save!(
+            .place = here.calls
+
+            .value = Calls(before.put(
+                .key   = before.len
+                .value = one
+            ))
+        )
+        Worked!(work) |> {
+            found -> found
+
+            why? -> [
+                fault!(
+                    .here = here
+                    .span = call.at.span
+                    .says = why
+                    .help = ""
+                )
+                types.broken
+            ]
+        }
+    ]
+
+export leaving = (.here = here, .reasons = reasons) -> [
+    before = Load!(here.leaves)
+    Save!(
+        .place = here.leaves
+        .value = types.both(.some = before, .more = reasons)
+    )
+]
+
+export reaching = (.here = here, .reaches = reaches) -> [
+    before = Load!(here.reaches)
+    Save!(
+        .place = here.reaches
+
+        .value = Reaches(maps.with_all(
+            .all  = before
+            .more = reaches
+        ))
+    )
+]
+
+export content = (.here = here, .site = site) -> [
+    all = Load!(here.all.contents)
+    all(types.site_key(site)) or site.start
+]
+
+export replace =
+    (.here = here, .site = site, .type = type) -> [
+        all = Load!(here.all.contents)
+        key = types.site_key(site)
+        Save!(
+            .place = here.all.contents
+
+            .value =
+                Union(all.put(.key = key, .value = type))
+        )
+    ]
+
+export changed = here ->
+    Save!(
+        .place = here.all.changes
+        .value = Load!(here.all.changes) + 1
+    )
+
+export loosen = (.here = here, .site = site) -> [
+    all = Load!(here.all.loose)
+    key = types.site_key(site)
+    if not all(key)
+        then loosened!(
+            .here  = here
+            .sites = all.put(.key = key, .value = site)
+        )
+]
+
+loosened = (.here = here, .sites = sites) -> [
+    Save!(.place = here.all.loose, .value = Loose(sites))
+    changed!(here)
+]

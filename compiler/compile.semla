@@ -1,0 +1,56 @@
+# The compiler: writes `NAME.wasm` for the program in `NAME.semla`.
+# The name comes as a line of input.
+from checked import check, shown
+from file import Write_bytes!
+from input import Line!
+from link import link
+from program import at_path, load
+from terminal import Print!
+from write import file
+
+export main = () -> compiled!() |> {
+    done -> Print!(done)
+    why? -> Print!(why)
+}
+
+# No program becomes wasm without its check.
+compiled = () -> [
+    from_here = at_path(Line!()?)
+    name = from_here.name
+    all = load!(.folder = from_here.folder, .name = name)?
+    checked = check!(
+        .all    = all
+        .folder = from_here.folder
+        .name   = name
+    )?
+    build!(
+        .display = ()
+        .checked = checked
+        .folder  = from_here.folder
+        .name    = name
+    )?
+]
+
+export build = (
+    .display = display
+    .checked = checked
+    .folder  = folder
+    .name    = name
+) -> [
+    state = link!(.checked = checked, .display = display)?
+    if state.problems.len > 0
+        then fail(shown(
+            .all    = checked.known.program
+            .folder = folder
+            .found  = state.problems
+        ))?
+    bytes = file(state)
+    Write_bytes!(.path = "{name}.wasm", .bytes = bytes) |> {
+        -> "{name}.wasm: {bytes.len} bytes"
+
+        why? ->
+            "error: {name}.wasm can't be written: {why}"?
+    }
+]
+
+fail = why -> why?

@@ -13,7 +13,7 @@ out=$(realpath "$3")
 mkdir "$out/host"
 cp "$2" "$out/seed.wasm"
 cp "$root"/*.sql "$root"/reader.html "$root"/semla "$root"/recover.sh "$root"/backup.sh "$root"/rehearse.sh "$out/host/"
-for name in codebase commands contracts far graph-edit graph-program incremental library program reading \
+for name in codebase commands contracts far graph-edit graph-program incremental program reading \
     present rebuild recovery-test refused run semla serve signatures store tool; do
   cp "$root/$name.mjs" "$out/host/"
 done

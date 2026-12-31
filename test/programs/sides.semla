@@ -1,0 +1,29 @@
+from terminal import Print!
+
+StockError: {
+    Unknown
+    Short(Int)
+}
+
+read = n -> if n == 0 then "nothing there"? else "some text"
+
+from_code = code -> if code == 1
+    then Unknown
+    else "no such code"?
+
+show = n -> [
+    read(n) |> {
+        text     -> Print!("text: {text}")
+        problem? -> Print!("problem: {problem}")
+    }
+    from_code(n) |> {
+        Unknown     -> Print!("the code means Unknown")
+        Short(have) -> Print!("short {have}")
+        ?           -> Print!("bad code")
+    }
+]
+
+export main = () -> [
+    codes = (0 = 0, 1 = 1)
+    codes.each!((.value = item, ...) -> show!(item))
+]

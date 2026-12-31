@@ -1,0 +1,523 @@
+# What the checker knows about a value: its type, how it can fail
+# and what it does outside.
+import maps
+from source import Answer, Maybe, No, None, Some, Yes
+from syntax import Expr, Signature
+
+# Within one check a key stands for a type in a map. Keys can
+# contain expression numbers and names from this reading.
+export Type: (.is -> Is, .key -> String)
+
+export Is: {
+    # only that value
+    Only(Literal)
+    # Only these choices of a type. The others were taken before.
+    Some_of(
+        .whose    -> Whose
+        .inputs   -> Int -> Type ?
+        .choices  -> String -> Choice ?
+        .payloads -> Int -> Type ?
+    )
+    # a map with exactly these keys, as it was written
+    Written(String -> Item ?)
+    Whole
+    Exact
+    Words
+    Octets
+    Mapping(Pair)
+    # with a value for every key, which are the choices of a type
+    Total(Pair)
+    # labels, keys that are always there, and other keys
+    Product(Rows)
+    Named(.whose -> Whose, .inputs -> Int -> Type ?)
+    # what a `New!` gives, with what it holds
+    Cell(Type)
+    # What the places hold that are made there. Only in `Cell` or
+    # as an input of a type.
+    Made_at(Site)
+    # any type at all, in an arm for an effect such as `Pick!`
+    Rigid(String)
+    Several(String -> Type ?)
+    # all the functions that it can be
+    Functions(String -> Code ?)
+    # After a mistake, or too deep to follow. It fits everywhere.
+    Any
+}
+
+# A type with a name. `.is_inner` are the choices that are written
+# inside it, next to its labels.
+export Whose: (
+    .file     -> String
+    .name     -> String
+    .is_inner -> Answer
+)
+
+export Literal: {
+    Of_number(.text -> String, .is_whole -> Answer)
+    Of_text(String)
+    Of_choice(
+        .whose  -> Whose
+        .choice -> Choice
+        # how many inputs its type has
+        .count -> Int
+    )
+}
+
+export Choice: (.number -> Int, .name -> String)
+export Item: (.key -> Literal, .type -> Type)
+export Pair: (.key -> Type, .item -> Type)
+
+export Rows: (
+    .labels -> String -> Type ?
+    .keys   -> String -> Item ?
+    .others -> Maybe(Pair)
+)
+
+# The `New!` that makes some places, and the type that they start
+# with.
+export Site: (.file -> String, .at -> Int, .start -> Type)
+
+export Code: {
+    By_program(Callee)
+    # for this map, text, number or bytes
+    By_language(.name -> String, .about -> Type)
+    Outside(Effect)
+    # Only its type is known. `.inputs` stands for the names in it.
+    By_type(
+        .signature -> Signature
+        .at        -> String
+        .inputs    -> String -> Type ?
+    )
+}
+
+export Effect: (.file -> String, .name -> String)
+
+# A function or a value in the program. `.home` is what stands at
+# the top of a file with it inside, and `.id` says which
+# expression in there it is.
+export Callee: (
+    .file   -> String
+    .home   -> String
+    .value  -> Expr
+    .title  -> String
+    .around -> String -> Slot ?
+    # Whether it is a type instead, to be checked against what it
+    # takes in.
+    .is_type -> Answer = No
+)
+
+# A name inside a function. `.is_sent`: whoever calls the function
+# gave it.
+export Slot: (.type -> Type, .is_sent -> Answer)
+
+# Why something fails.
+export Reason: {
+    Plain
+    Because(Type)
+    # The function has no arm for this, which is a mistake where
+    # it is called.
+    No_arm(String)
+    # nothing is known, after a mistake
+    Open
+}
+
+export Reach: (
+    .effect -> Effect
+    # where the place is made that it is about
+    .on -> Maybe(Site)
+)
+
+export Types: (Int -> Type ?)
+export Union: (String -> Type ?)
+export Items: (String -> Item ?)
+export Codes: (String -> Code ?)
+export Chosen: (String -> Choice ?)
+export Slots: (String -> Slot ?)
+export Reasons: (String -> Reason ?)
+export Reaches: (String -> Reach ?)
+
+# What a call comes to.
+export Outcome: (
+    .gives   -> Type
+    .fails   -> Reasons
+    .reaches -> Reaches
+)
+
+# --- making types. The first sign of a text says what it is, so
+# a union is always written in this order.
+
+export empty_sum = several(Union(()))
+
+export is_empty_sum = type -> type.is |> {
+    Several(all) -> all.len == 0?
+    ...          -> ?
+}
+
+export whole = Type(.is = Whole, .key = "g")
+export exact = Type(.is = Exact, .key = "h")
+export words = Type(.is = Words, .key = "j")
+export octets = Type(.is = Octets, .key = "k")
+export any = Type(.is = Any, .key = "z")
+
+export mapping = (.key = key, .item = item) -> Type(
+    .is  = Mapping(Pair(.key = key, .item = item))
+    .key = "l({key.key}>{item.key})"
+)
+
+export total = (.key = key, .item = item) -> Type(
+    .is  = Total(Pair(.key = key, .item = item))
+    .key = "m({key.key}>{item.key})"
+)
+
+export empty_product =
+    mapping(.key = empty_sum, .item = empty_sum)
+
+export literal_key = one -> one |> {
+    Of_number(n)  -> "a{n.text};"
+    Of_text(text) -> "b{text.len}:{text}"
+
+    Of_choice(of) ->
+        "c{whose_key(of.whose)}{number_key(of.choice.number)}"
+}
+
+# in the order of the numbers
+number_key = n -> if n < 10
+    then "00{n}"
+    else (if n < 100 then "0{n}" else "{n}")
+
+export whose_key = of -> if of.is_inner == Yes
+    then "{of.file} {of.name}~"
+    else "{of.file} {of.name}."
+
+export only = one ->
+    Type(.is = Only(one), .key = literal_key(one))
+
+export only_text = text -> only(Of_text(text))
+
+export some_of = (
+    .whose   = whose
+    .inputs  = inputs
+    .choices = choices
+) ->
+    with_payloads(
+        .whose    = whose
+        .inputs   = inputs
+        .choices  = choices
+        .payloads = Types(())
+    )
+
+export with_payloads = (
+    .whose    = whose
+    .inputs   = inputs
+    .choices  = choices
+    .payloads = payloads
+) -> [
+    names = choices.change((.key = key, ...) -> key)
+    keys = payloads.change((.key = at, .value = one) ->
+        "{at}={one.key}"
+    )
+    extra = if payloads.len == 0
+        then ""
+        else "({listed(keys)})"
+    Type(
+        .is = Some_of(
+            .whose    = whose
+            .inputs   = inputs
+            .choices  = choices
+            .payloads = payloads
+        )
+
+        .key = "d{whose_key(whose)}{keys_of(inputs)}{listed(names)}{extra};"
+    )
+]
+
+export with_choice = (.all = all, .one = one) ->
+    all.put(.key = number_key(one.number), .value = one)
+
+listed = texts -> texts.join(",")
+
+keys_of = types -> [
+    all = types.change((.value = one, ...) -> one.key)
+    all.join(",")
+]
+
+# Without rows it is `()`.
+export written = items -> if items.len == 0
+    then empty_product
+    else Type(
+        .is  = Written(items)
+        .key = "e({items_key(items)})"
+    )
+
+items_key = items -> [
+    all =
+        items.change((.key = key, .value = item) ->
+            "{key}>{item.type.key}"
+        )
+    all.join(",")
+]
+
+export named = (.whose = whose, .inputs = inputs) -> Type(
+    .is  = Named(.whose = whose, .inputs = inputs)
+    .key = "p{whose_key(whose)}({keys_of(inputs)})"
+)
+
+export cell = type ->
+    Type(.is = Cell(type), .key = "q({type.key})")
+
+export made_at = site -> Type(
+    .is  = Made_at(site)
+    .key = "r({site_key(site)})"
+)
+
+export site_key = site ->
+    "{site.file} {site.at} {site.start.key}"
+
+export rigid = name ->
+    Type(.is = Rigid(name), .key = "s{name};")
+
+export functions = codes -> [
+    all = codes.change((.key = key, ...) -> key)
+    Type(
+        .is  = Functions(codes)
+        .key = "u({listed(all)})"
+    )
+]
+
+export function = code ->
+    functions(Codes(()).put(
+        .key   = code_key(code)
+        .value = code
+    ))
+
+export code_key = code -> code |> {
+    By_program(f)   -> callee_key(f)
+    By_language(f)  -> "language {f.name}({f.about.key})"
+    Outside(effect) -> "outside {effect.file} {effect.name}"
+
+    By_type(of) -> [
+        inputs =
+            of.inputs.change((.key = name, .value = type) ->
+                "{name}={type.key}"
+            )
+        "type {of.at}({listed(inputs)})"
+    ]
+}
+
+export callee_key = f -> [
+    around = f.around.change((.key = name, .value = slot) ->
+        "{name}={slot.type.key}"
+    )
+    "{f.file} {f.value.id}({listed(around)})"
+]
+
+export with_type = (.union = union, .type = type) ->
+    union.put(.key = type.key, .value = type)
+
+# Puts types next to each other, without looking at what fits.
+export joined = types -> [
+    all = types.fold(
+        .start = Union(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            one.is |> {
+                Several(more) -> Union(maps.with_all(
+                    .all  = so_far
+                    .more = more
+                ))
+
+                ... ->
+                    so_far.put(.key = one.key, .value = one)
+            }
+    )
+    if all.len == 0
+        then empty_sum
+        else all.first |> {
+            first -> if all.len == 1
+                then first
+                else several(all)
+
+            ? -> empty_sum
+        }
+]
+
+several = all -> [
+    keys = all.change((.key = key, ...) -> key)
+    Type(.is = Several(all), .key = "t({listed(keys)})")
+]
+
+# The types that this is one of.
+export each_of = type -> type.is |> {
+    Several(all) -> all
+    ... -> Union(()).put(.key = type.key, .value = type)
+}
+
+export no_rows = Rows(
+    .labels = Union(())
+    .keys   = Items(())
+    .others = None
+)
+
+# The simplest type with these rows.
+export of_rows = rows -> rows.others |> {
+    None -> if rows.labels.len + rows.keys.len == 0
+        then empty_product
+        else product(.rows = rows, .others = "")
+
+    Some(pair) -> if is_empty_sum(pair.key)
+        then of_rows(Rows(.others = None, ...rows))
+        else (
+            if rows.labels.len + rows.keys.len == 0
+                then mapping(
+                    .key  = pair.key
+                    .item = pair.item
+                )
+                else product(
+                    .rows = rows
+
+                    .others =
+                        "...{pair.key.key}>{pair.item.key}"
+                )
+        )
+}
+
+product = (.rows = rows, .others = others) -> [
+    labels =
+        rows.labels.change((.key = name, .value = type) ->
+            ".{name}>{type.key}"
+        )
+    front = if rows.keys.len == 0 and others == ""
+        then "n"
+        else "o"
+    Type(
+        .is = Product(rows)
+        .key = "{front}({listed(labels)};{items_key(rows.keys)};{others})"
+    )
+]
+
+# Whether these are labels and nothing else.
+export only_labels = rows -> rows.others |> {
+    Some -> ?
+    None -> rows.keys.len == 0?
+}
+
+export item = (.key = key, .type = type) ->
+    Item(.key = key, .type = type)
+
+export with_item =
+    (.items = items, .one = one, .type = type) ->
+        items.put(
+            .key   = literal_key(one)
+            .value = item(.key = one, .type = type)
+        )
+
+# How many maps and products are inside each other.
+export depth = type -> type.is |> {
+    Mapping(of) ->
+        1 + larger(.a = depth(of.key), .b = depth(of.item))
+
+    Total(of) ->
+        1 + larger(.a = depth(of.key), .b = depth(of.item))
+
+    Written(items) -> 1 + deepest_item(items)
+
+    Product(rows) -> [
+        inside = larger(
+            .a = deepest(rows.labels)
+            .b = deepest_item(rows.keys)
+        )
+        others = rows.others |> {
+            Some(of) ->
+                larger(
+                    .a = depth(of.key)
+                    .b = depth(of.item)
+                )
+
+            None -> 0
+        }
+        1 + larger(.a = inside, .b = others)
+    ]
+
+    Several(all) -> deepest(all)
+
+    Named(of) -> if of.inputs.len == 0
+        then 0
+        else 1 + deepest(of.inputs)
+
+    Some_of(of) -> if of.inputs.len + of.payloads.len == 0
+        then 0
+        else 1 + larger(
+            .a = deepest(of.inputs)
+            .b = deepest(of.payloads)
+        )
+
+    Cell(inside) -> 1 + depth(inside)
+    ...          -> 0
+}
+
+deepest = types ->
+    types.fold(
+        .start = 0
+
+        .step = (.so_far = most, .value = one, ...) ->
+            larger(.a = most, .b = depth(one))
+    )
+
+deepest_item = items -> items.fold(
+    .start = 0
+
+    .step = (.so_far = most, .value = one, ...) ->
+        larger(.a = most, .b = depth(one.type))
+)
+
+larger = (.a = a, .b = b) -> if a > b then a else b
+
+# --- failures and effects
+
+export no_reasons = Reasons(())
+export no_reaches = Reaches(())
+
+export with_reason = (.all = all, .reason = reason) ->
+    all.put(.key = reason_key(reason), .value = reason)
+
+reason_key = reason -> reason |> {
+    Plain         -> "a"
+    Because(type) -> "b{type.key}"
+    No_arm(text)  -> "c{text}"
+    Open          -> "d"
+}
+
+export one_reason = reason ->
+    with_reason(.all = no_reasons, .reason = reason)
+
+export both = (.some = some, .more = more) ->
+    Reasons(maps.with_all(.all = some, .more = more))
+
+export with_reach = (.all = all, .reach = reach) -> [
+    on = reach.on |> {
+        Some(site) -> site_key(site)
+        None       -> ""
+    }
+    all.put(
+        .key =
+            "{reach.effect.file} {reach.effect.name} {on}"
+
+        .value = reach
+    )
+]
+
+export gives = type -> Outcome(
+    .gives   = type
+    .fails   = no_reasons
+    .reaches = no_reaches
+)
+
+export may_fail = (.type = type, .reason = reason) ->
+    Outcome(
+        .gives   = type
+        .fails   = one_reason(reason)
+        .reaches = no_reaches
+    )
+
+# After a mistake, so that it doesn't lead to more of them.
+export broken = may_fail(.type = empty_sum, .reason = Open)

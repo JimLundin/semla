@@ -82,7 +82,7 @@ describe = order -> order |> remove_small_drinks |> {
 
 For an `Order` input, the checker infers `remove_small_drinks: Order -> { Drink{ Large, Medium }, Receipt } ?`. The remainder keeps the two possible sizes inside `Drink` and the separate `Receipt` choice. The [stored graph](graph.md) gives `Drink{ Medium, Large }` and `Drink({ Medium, Large })` the same pattern identity. A value carries one size, as in `Drink(Medium)`.
 
-In a declaration, braces after a choice describe a union of existing types. The runnable example (`test/selfhost/choice_payloads`) declares `Special{ Tea, Coffee }` using two product types. It uses `Drink(Size)` because `Small`, `Medium` and `Large` are choices of `Size`. The [SQLite store](graph.md#anonymous-unions) keeps separate references to `Tea` and `Coffee` even though both declare just one field, `.price -> Int`.
+In a declaration, braces after a choice describe a union of existing types. The [runnable example](../test/selfhost/choice_payloads.semla) declares `Special{ Tea, Coffee }` using two product types. It uses `Drink(Size)` because `Small`, `Medium` and `Large` are choices of `Size`. The [SQLite store](graph.md#anonymous-unions) keeps separate references to `Tea` and `Coffee` even though both declare just one field, `.price -> Int`.
 
 In `Order: { Drink{}, Receipt }`, no value can supply a payload for `Drink`. An arm for `Receipt` covers every possible order. A bare `Drink` in a declaration would instead make `Drink` a possible value with no payload. The compiler rejects `Drink{}` in an arm because the pattern could never match.
 
@@ -103,9 +103,9 @@ The store infers these contracts for product patterns and for functions that fai
 Nat: { Zero, Succ(Nat) }
 ```
 
-The declaration has two rows. The domain of `Zero` is the empty product. A value of that domain carries no information, so the source omits the payload. The domain of `Succ` is a reference to the same definition. Starting at that definition, the graph reader (`compiler/identity`) prints `@0: { Succ(@0), Zero }`. A value such as `Succ(Succ(Zero))` has two successor steps. No built-in integer is needed to describe those values.
+The declaration has two rows. The domain of `Zero` is the empty product. A value of that domain carries no information, so the source omits the payload. The domain of `Succ` is a reference to the same definition. Starting at that definition, the [graph reader](identity.semla) prints `@0: { Succ(@0), Zero }`. A value such as `Succ(Succ(Zero))` has two successor steps. No built-in integer is needed to describe those values.
 
-The stored model (`compiler/definitions`) has one row type shared by products and sums. A constructor use records the owning definition and, for a choice, its tag. Two types with a choice called `Same` can share storage for the row. Uses of that choice still identify the correct owner through the graph's member slots.
+The [stored model](definitions.semla) has one row type shared by products and sums. A constructor use records the owning definition and, for a choice, its tag. Two types with a choice called `Same` can share storage for the row. Uses of that choice still identify the correct owner through the graph's member slots.
 
 ## Which order matters
 
@@ -118,7 +118,7 @@ Size: { Small, Medium, Large }
 sizes = (Medium = "M", Large = "L", Small = "S")
 ```
 
-`sizes.join("")` gives `"LMS"` under every ordering of the three choices in `Size`. Both compilers and the interpreter visit choice keys in tag name order across sums, as the runnable example (`test/wasm/choice_order`) shows. If two sums both have a tag called `Same`, the self-hosted linker distinguishes their owners using the [resolved graph](graph.md#anonymous-unions). If it cannot determine the order from the graph, linking reports the problem. Within a single choice, the map compares payloads, so `Medium(1)` precedes `Medium(2)` in a sum that gives `Medium` an integer payload. A program that needs a business order such as small to large can select the keys in that order explicitly.
+`sizes.join("")` gives `"LMS"` under every ordering of the three choices in `Size`. Both compilers and the interpreter visit choice keys in tag name order across sums, as the [runnable example](../test/wasm/choice_order.semla) shows. If two sums both have a tag called `Same`, the self-hosted linker distinguishes their owners using the [resolved graph](graph.md#anonymous-unions). If it cannot determine the order from the graph, linking reports the problem. Within a single choice, the map compares payloads, so `Medium(1)` precedes `Medium(2)` in a sum that gives `Medium` an integer payload. A program that needs a business order such as small to large can select the keys in that order explicitly.
 
 ## Where patterns enter
 

@@ -1,0 +1,142 @@
+from terminal import Print!
+
+# A turn-based game: players have cities,
+# and cities have stores and work.
+World: (
+    .turn     -> Int
+    ...String -> Player ?
+
+    .harvest =
+        (.who = who, .where = where, .amount = amount) -> [
+            player = this(who)
+                or "there is no player {who}"?
+            city = player(where)
+                or "{who} has no city {where}"?
+            full = city.store(
+                .what   = "grain"
+                .amount = amount
+            )
+            .put(
+                .key = who
+
+                .value =
+                    player.put(.key = where, .value = full)
+            )
+        ]
+
+    .end_turn = this |> {
+        World(.turn = turn, ...players) -> World(
+            .turn = turn + 1
+            ...players.change((.value = player, ...) ->
+                player.end_turn
+            )
+        )
+    }
+
+    .show_harvest = (.who = who, .where = where) -> [
+        text = .harvest(
+            .who    = who
+            .where  = where
+            .amount = 7
+        ) |> {
+            next     -> "{next.end_turn:?}"
+            problem? -> problem
+        }
+        Print!(text)
+    ]
+)
+
+Player: (
+    .gold     -> Int
+    ...String -> City ?
+
+    .end_turn = this |> {
+        Player(.gold = gold, ...cities) -> Player(
+            .gold = gold
+            ...cities.change((.value = city, ...) ->
+                city.end_turn
+            )
+        )
+    }
+)
+
+# `...` is what is in store.
+City: (
+    .people   -> Int
+    .work     -> Work
+    ...String -> Int ?
+
+    .store = (.what = what, .amount = amount) -> [
+        before = this(what) or 0
+        .put(.key = what, .value = before + amount)
+    ]
+
+    .end_turn = City(
+        .work = .work.end_turn
+        ...this
+    )
+)
+
+Work: (
+    ...{
+        Idle
+        Building(
+            .what -> String
+            .left -> Int
+            .crew -> Int
+        )
+        Training(.unit -> String, .left -> Int)
+    }
+
+    .end_turn = this |> {
+        Idle -> Idle
+
+        Building(project) -> [
+            left = project.left - project.crew
+            if left <= 0
+                then Idle
+                else Building(.left = left, ...project)
+        ]
+
+        Training(course) -> [
+            left = course.left - 1
+            if left <= 0
+                then Idle
+                else Training(.left = left, ...course)
+        ]
+    }
+)
+
+export main = () -> [
+    wall = Building(
+        .what = "wall"
+        .left = 5
+        .crew = 3
+    )
+    guards = Training(.unit = "guard", .left = 1)
+    lund = City(
+        .people = 40
+        .work   = wall
+        "grain" = 5
+    )
+    ystad = City(
+        .people = 12
+        .work   = guards
+    )
+    ann = Player(
+        .gold   = 10
+        "Lund"  = lund
+        "Ystad" = ystad
+    )
+    world = World(
+        .turn = 1
+        "Ann" = ann
+        "Bo"  = Player(.gold = 3)
+    )
+
+    world.show_harvest!(.who = "Ann", .where = "Lund")
+    world.show_harvest!(.who = "Ann", .where = "Malmo")
+    world.show_harvest!(.who = "Cia", .where = "Lund")
+    (.turn = turn, ...players) = world
+    Print!("{players.len} players, turn {turn}")
+]

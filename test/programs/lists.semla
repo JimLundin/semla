@@ -1,0 +1,115 @@
+# Taking maps apart and putting them together with ...
+from terminal import Print!
+
+first = items -> [
+    row = items.take or "empty"?
+    row.value
+]
+
+last = items -> [
+    row = items.take or "empty"?
+    last(row.rest) or row.value
+]
+
+# a map is in the order of its keys
+reverse = items ->
+    items.build((.key = i, .value = item) ->
+        ().put(.key = -i, .value = item)
+    )
+
+sorted = items ->
+    items.build((.key = i, .value = item) -> ().put(
+        .key = (
+            .item  = item
+            .place = i
+        )
+
+        .value = item
+    ))
+
+words = line -> [
+    line != "" or "empty line"?
+    line.split(" ")
+]
+
+run = line -> words(line) |> {
+    found    -> told(found)
+    problem? -> "failed: {problem}"
+}
+
+told = words -> words |> {
+    (0 = command) -> "only {command}"
+    ()            -> "nothing"
+
+    ... -> [
+        command = words.first or ""
+        names = words.skip(1)
+        joined = names.join("+")
+        "{command} with {names.len}: {joined}"
+    ]
+}
+
+ends = other -> other |> {
+    (0 = a, 1 = c, ...rest) -> [
+        b = last(rest) or c
+        n = c + rest.sum - b
+        "{a} and {b} around {n}"
+    ]
+
+    ... -> [
+        n = other.len
+        "{n} items"
+    ]
+}
+
+show = items -> [
+    words = items.change((.value = n, ...) -> "{n}")
+    words.join(" ")
+]
+
+export main = () -> [
+    none = ()
+    Print!(show(
+        0 = first(
+            0 = 3
+            1 = 1
+            2 = 2
+        ) or 0
+
+        1 = last(
+            0 = 3
+            1 = 1
+            2 = 2
+        ) or 0
+
+        2 = last(none) or 0
+    ))
+    Print!(show(reverse(
+        0 = 1
+        1 = 2
+        2 = 3
+    )))
+    Print!(show(sorted(
+        0 = 3
+        1 = 1
+        2 = 2
+        3 = 3
+        4 = 0
+    )))
+    lines = (
+        0 = "add bolt nut"
+        1 = "list"
+        2 = ""
+    )
+    lines.each!((.value = line, ...) -> Print!(run(line)))
+    Print!(ends(
+        0 = 1
+        1 = 2
+        2 = 3
+        3 = 4
+    ))
+    Print!(ends(0 = 1))
+    bolt = (.name = "bolt", .count = 2)
+    more = (.count = 5, ...bolt)
+    Print!("{more.name} {more.count} {bolt.count}")
+]

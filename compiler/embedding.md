@@ -32,11 +32,11 @@ These approaches could work together. A host could inspect the inferred interfac
 
 ## Where the call would enter the compiler
 
-Today [the host](../host/run.mjs) starts Wasm without arguments. The entry wrapper (`compiler/emit`) supplies the empty product to Semla's `main`. The entry-point check (`compiler/checked`) requires the pattern `()`, and `compiler/whole` starts the check with that input type.
+Today [the host](../host/run.mjs) starts Wasm without arguments. The [entry wrapper](emit.semla) supplies the empty product to Semla's `main`. The [entry-point check](checked.semla) requires the pattern `()`, and [whole.semla](whole.semla) starts the check with that input type.
 
 For an embedded call, try making the selected export and its input type a root of the [checked call graph](graph.md). Reuse the ordinary call rules and keep type checking mandatory before emission. One definition can have several checked nodes. Whether those nodes need separate Wasm bodies or only separate wrappers is worth measuring.
 
-The linker (`compiler/link`) and Wasm writer (`compiler/write`) would need to expose the selected functions. A wrapper could convert host data to Semla values and return the result without exposing the compiler's internal layouts. Selecting a function for the host should require an explicit export.
+[The linker](link.semla) and [Wasm writer](write.semla) would need to expose the selected functions. A wrapper could convert host data to Semla values and return the result without exposing the compiler's internal layouts. Selecting a function for the host should require an explicit export.
 
 ## Questions at the boundary
 

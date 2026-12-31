@@ -1,0 +1,14 @@
+from terminal import Print!
+
+Shelf: String -> Int ?
+
+shelf = Shelf("pie" = 45, "tea" = 20)
+
+export main = () -> [
+    a = (shelf("tea") and shelf("pie")) or 0
+    b = (shelf("cola") and shelf("pie")) or 1
+    c = shelf("cola") or shelf("tea") or 2
+    d = if not shelf("cola") then "gone" else "here"
+    e = if not shelf("tea") then "gone" else "here"
+    Print!("{a} {b} {c} {d} {e}")
+]

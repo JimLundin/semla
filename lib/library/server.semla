@@ -1,0 +1,15 @@
+export Next!: Int -> (
+    .verb -> String
+    .path -> String
+    .body -> String
+)
+export Answer!: (
+    .request -> (
+        .verb -> String
+        .path -> String
+        .body -> String
+    )
+
+    .status -> Int
+    .body   -> String
+) -> ()

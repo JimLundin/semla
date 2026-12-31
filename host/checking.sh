@@ -13,8 +13,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-. "$root/host/inputs.sh"
-ln -s "$docs/compiler/library" "$work/library"
+ln -s "$root/compiler/library" "$work/library"
 cd "$work"
 
 run() {
@@ -168,7 +167,7 @@ EOF
   refuse 'a function takes one input' wrong.semla:1:27 <<'EOF'
 export main = () -> assert(1 == 1, 2 == 2)
 EOF
-  cp "$docs/test/selfhost/unit_calls.semla" .
+  cp "$root/test/selfhost/unit_calls.semla" .
   run "$compiler" unit_calls
   test -s unit_calls.wasm
   run unit_calls.wasm '' | grep -Fxq 42
@@ -367,7 +366,7 @@ EOF
   echo "$compiler refused invalid programs without writing wasm"
 
   # Check both paths through the arms, including the captured remainder.
-  run "$compiler" "$docs/test/wasm/remainder"
+  run "$compiler" "$root/test/wasm/remainder"
   test -s remainder.wasm
   run remainder.wasm '' >result
   diff -u - result <<'EOF'
@@ -384,14 +383,14 @@ keep this
 EOF
   rm remainder.wasm
 
-  run "$compiler" "$docs/test/selfhost/refined_returns"
+  run "$compiler" "$root/test/selfhost/refined_returns"
   test -s refined_returns.wasm
   run refined_returns.wasm '' >result
   diff -u - result <<'EOF'
 medium
 removed
 EOF
-  run "$compiler" "$docs/test/selfhost/nested_refinements"
+  run "$compiler" "$root/test/selfhost/nested_refinements"
   test -s nested_refinements.wasm
   run nested_refinements.wasm '' >result
   diff -u - result <<'EOF'
@@ -399,7 +398,7 @@ medium
 removed
 removed
 EOF
-  run "$compiler" "$docs/test/selfhost/choice_payloads"
+  run "$compiler" "$root/test/selfhost/choice_payloads"
   test -s choice_payloads.wasm
   run choice_payloads.wasm '' >result
   diff -u - result <<'EOF'
@@ -465,7 +464,7 @@ restore_small = size -> size |> {
 export main = () -> Box(.size = Medium).size |> restore_small |> { ? -> "removed", Large -> "large" }
 EOF
 
-  run "$compiler" "$docs/test/selfhost/plain_patterns"
+  run "$compiler" "$root/test/selfhost/plain_patterns"
   test -s plain_patterns.wasm
   run plain_patterns.wasm '' >result
   diff -u - result <<'EOF'
@@ -484,7 +483,7 @@ nothing
 text bun
 4
 EOF
-  run "$compiler" "$docs/test/selfhost/data"
+  run "$compiler" "$root/test/selfhost/data"
   test -s data.wasm
   run data.wasm '' >result
   diff -u - result <<'EOF'
@@ -500,7 +499,7 @@ Named(...Cm(3), .name = "x")
 Bytes(104, 195, 169)
 (.a = (.b = Drink(.name = "tea", .size = Cm(4))), .c = (0 = ("a" = 1, "b" = 2), 1 = (), 2 = Title("te")))
 EOF
-  run "$compiler" "$docs/test/selfhost/fractions"
+  run "$compiler" "$root/test/selfhost/fractions"
   test -s fractions.wasm
   run fractions.wasm '' >result
   diff -u - result <<'EOF'
@@ -511,7 +510,7 @@ none two and a half other other
 12.5 -0.05 "1." is not a number 7 ".5" is not a number
 (0.25 = "quarter", 0.5 = "half", 1 = "one")
 EOF
-  run "$compiler" "$docs/test/selfhost/spreads"
+  run "$compiler" "$root/test/selfhost/spreads"
   test -s spreads.wasm
   run spreads.wasm '' >result
   diff -u - result <<'EOF'
@@ -527,7 +526,7 @@ Box(.name = "c", .size = 3, .style = Style(.fill = "red", .width = 1))
 2
 (1 = "a", 2 = "b") (.count = 2, .name = "bolt")
 EOF
-  run "$compiler" "$docs/test/selfhost/this_type"
+  run "$compiler" "$root/test/selfhost/this_type"
   test -s this_type.wasm
   run this_type.wasm '' >result
   diff -u - result <<'EOF'
@@ -544,7 +543,7 @@ Big Mio 9
 older
 213
 EOF
-  run "$compiler" "$docs/test/selfhost/operators"
+  run "$compiler" "$root/test/selfhost/operators"
   test -s operators.wasm
   run operators.wasm '' >result
   diff -u - result <<'EOF'
@@ -699,7 +698,7 @@ export main = () -> A(.x = 1) / 2
 EOF
 
   # A request can recur before either terminal outcome.
-  run "$compiler" "$docs/test/selfhost/outcomes"
+  run "$compiler" "$root/test/selfhost/outcomes"
   test -s outcomes.wasm
   run outcomes.wasm '' >result
   diff -u - result <<'EOF'
@@ -710,7 +709,7 @@ request
 failure stopped
 EOF
 
-  run "$compiler" "$docs/test/selfhost/syntax"
+  run "$compiler" "$root/test/selfhost/syntax"
   test -s syntax.wasm
   run syntax.wasm '' >result
   diff -u - result <<'EOF'
@@ -835,7 +834,7 @@ EOF
 five
 EOF
   # The same narrowed field can be sent to a map or a function.
-  run "$compiler" "$docs/test/selfhost/subunion"
+  run "$compiler" "$root/test/selfhost/subunion"
   test -s subunion.wasm
   run subunion.wasm '' >result
   diff -u - result <<'EOF'
@@ -914,7 +913,7 @@ if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
 for tool in check graph lint identity codebase places; do
-  run "$out/semla.wasm" "$docs/compiler/$tool" &
+  run "$out/semla.wasm" "$root/compiler/$tool" &
 done
 wait
 for tool in check graph lint identity codebase places; do test -s "$tool.wasm"; done
@@ -948,10 +947,10 @@ grep -Fq 'calls.keep: \"tea\" -> String' calls.dot
 grep -Fq 'calls.keep: Int -> Int' calls.dot
 grep -Eq '^  (n[0-9]+) -> \1;$' calls.dot
 if grep -q 'unused' calls.dot; then exit 1; fi
-run graph.wasm "$docs/test/selfhost/subunion" >subunion.dot
+run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
 grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Created, Ok } -> String'
 grep -Fq 'subunion.describe: { Created, Ok } -> String' subunion.dot
-run graph.wasm "$docs/test/selfhost/choice_payloads" >payloads.dot
+run graph.wasm "$root/test/selfhost/choice_payloads" >payloads.dot
 grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Large, Medium }, Receipt, Special{ Tea, Coffee } } ?' payloads.dot
 cat >arm_calls.semla <<'EOF'
 Ticket!: () -> Int
@@ -1044,11 +1043,11 @@ passed() {
 lint needed
 passed needed
 for name in test/selfhost/subunion test/selfhost/choice_payloads test/wasm/remainder; do
-  lint "$docs/$name"
+  lint "$root/$name"
   passed "${name##*/}"
 done
 tools="compile check graph identity lint tokens tree codebase places"
-for tool in $tools; do lint "$docs/compiler/$tool" & done
+for tool in $tools; do lint "$root/compiler/$tool" & done
 wait
 for tool in $tools; do passed "$tool"; done
 "$root/host/identity.sh" "$work/identity.wasm"

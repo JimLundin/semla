@@ -1,0 +1,275 @@
+# Boundary between the definition store and the compiler.
+import archive
+import canonical
+from checked import check, check_names, check_with
+from compile import build
+import contract_wire
+import contracts
+import definitions
+import inferred
+from graph import visit
+from identity import render, resolve_in
+from input import Line!
+import known
+import places
+import previous
+import program
+from source import No, Yes
+import restore
+from terminal import Print!
+import types
+
+export main = () -> go!() |> {
+    -> ()
+    why? -> Print!(why)
+}
+
+go = () -> (Line!()?) |> {
+    "import" -> [
+        path = program.at_path(Line!()?)
+        all = program.load!(
+            .folder = path.folder
+            .name   = path.name
+        )?
+        found = resolve_in!(
+            .all  = all
+            .path = path
+            .name = Line!()?
+        )?
+        archive.library!(all)?
+        send!(found)?
+    ]
+
+    "edit" -> [
+        module = Line!()?
+        path = if module.contains("library/")
+            then (.folder = "", .name = module)
+            else program.at_path(module)
+        all = program.load!(
+            .folder = path.folder
+            .name   = path.name
+        )?
+        check_names(.all = all, .folder = path.folder)?
+        found = definitions.authored!(all)?
+        places.describe!(
+            .all    = all
+            .name   = path.name
+            .others = Yes
+        )
+        Print!("semla-edit-1")
+        implicit = all.order.pick((.value = file, ...) ->
+            (file.contains("library/")
+                and not program.is_library(
+                    program.at_path(file).name
+                ))?
+        )
+        Print!(implicit.len)
+        implicit.each!((.value = name, ...) -> Print!(name))
+        Print!(found.order.len)
+        found.order.each!((.value = where, ...) -> [
+            Print!("{path.folder}{where.file}")
+            Print!(where.name)
+        ])
+        archive.library!(all)?
+        archive.send!(found.members)
+    ]
+
+    "root" -> [
+        all = restore.read!()?
+        send!(
+            .ordered = canonical.graph(
+                definitions.stored_graph!(all)?
+            )?
+
+            .names = read_names!()?
+        )?
+    ]
+
+    "check" -> [
+        all = restore.read!()?
+        _ = check!(
+            .all    = all
+            .folder = ""
+            .name   = "graph"
+        )?
+        Print!("checked")
+    ]
+
+    "show" -> [
+        all = restore.read!()?
+        graph = definitions.stored_graph!(all)?
+        Print!(render(graph))
+    ]
+
+    "infer" -> [
+        all = restore.read!()?
+        contract_wire.send!(summaries!(all)?)
+    ]
+
+    "analyze" -> analyze!(No)?
+    "build"   -> analyze!(Yes)?
+
+    ... -> "unknown codebase operation"?
+}
+
+# Names belong to a view of the graph. Carry them through the same
+# permutation as the references, outside the stored expressions.
+send = (.ordered = ordered, .names = names) -> [
+    archive.send!(ordered.members)
+    Print!("semla-names-1")
+    Print!(names.len)
+    names.each!((.key = at, .value = name) -> [
+        slot = ordered.slots(at) or "missing type slot"?
+        Print!(slot)
+        Print!(name)
+    ])?
+    contract_wire.send!(contracts.infer!(ordered.members))
+]
+
+read_names = () -> [
+    count = (Line!()?).to_int?
+    restore.indices(count).fold!(
+        .start = ()
+
+        .step = (.so_far = names, ...) ->
+            names.put(
+                .key   = (Line!()?).to_int?
+                .value = Line!()?
+            )
+    )?
+]
+
+# A check and a build record the same call facts. Only a build links.
+analyze = emit -> [
+    all = restore.read!()?
+    plans = previous.read!(all)?
+    checked = check_with!(
+        .all    = all
+        .folder = ""
+        .name   = "graph"
+        .plans  = plans
+    )?
+    if emit == Yes
+        then [
+            display = (read_names!()?).fold(
+                .start = ()
+
+                .step = (
+                    .so_far = before
+                    .key    = slot
+                    .value  = name
+                ) ->
+                    before.put(
+                        .key   = restore.type_name(slot)
+                        .value = name
+                    )
+            )
+            _ = build!(
+                .display = display
+                .checked = checked
+                .folder  = ""
+                .name    = "graph"
+            )?
+            ()
+        ]
+    Print!("semla-check-4")
+    found = summaries!(all)?
+    contract_wire.send!(found)
+    owners = inferred.owners(all)
+    file = all.files("graph") or program.no_file
+    members = file.items.fold(
+        .start = ()
+
+        .step = (
+            .so_far = positions
+            .key    = at
+            .value  = item
+        ) ->
+            positions.put(
+                .key   = item.span.start
+                .value = at
+            )
+    )
+    record = (
+        .id    = id
+        .root  = root
+        .here  = here
+        .entry = entry
+    ) ->
+        call!(
+            .id        = id
+            .root      = root
+            .here      = here
+            .owners    = owners
+            .entry     = entry
+            .members   = members
+            .summaries = found
+        )
+    visit!(
+        .checked = checked
+        .node    = record
+        .edge    = edge
+    ) |> {
+        known.Applied! -> types.broken
+    }?
+]
+
+summaries = all ->
+    contracts.infer!(definitions.stored_graph!(all)?)
+
+call = (
+    .id        = id
+    .root      = root
+    .here      = here
+    .owners    = owners
+    .entry     = entry
+    .members   = members
+    .summaries = summaries
+) -> [
+    Print!("call")
+    Print!(id)
+    Print!(root)
+    # A check that wrote down facts for wasm is made again each time,
+    # since the facts aren't stored.
+    Print!(entry.reused |> {
+        Yes -> 1
+        No  -> if entry.signs.len == 0 then 0 else 2
+    })
+    inferred.send!(
+        .here   = here
+        .owners = owners
+        .entry  = entry
+    )
+    of = entry.work.of
+    summary_of(
+        .of        = of
+        .members   = members
+        .summaries = summaries
+    ) |> {
+        ? -> Print!(0)
+
+        one -> contract_wire.application!(
+            .here    = here
+            .owners  = owners
+            .entry   = entry
+            .summary = one
+        )
+    }
+]
+
+summary_of = (
+    .of        = of
+    .members   = members
+    .summaries = summaries
+) -> [
+    (of.file == "graph" and of.around.len == 0)?
+    summaries(members(of.value.span.start)?)?
+]
+
+edge =
+    (.caller = caller, .callee = callee, .span = span) -> [
+        Print!("edge")
+        Print!(caller)
+        Print!(callee)
+        Print!(span.start)
+    ]

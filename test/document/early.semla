@@ -1,0 +1,14 @@
+from terminal import Print!
+
+# goes through the prices, and stops at the first that is dear
+dear = prices -> [
+    row = prices.take?
+    Print!("looking at {row.key}")
+    if row.value > 30 then row.key else dear!(row.rest)?
+]
+
+export main = () -> [
+    prices = ("bun" = 15, "pie" = 45, "tea" = 20)
+    Print!(dear!(prices) or "none")
+    Print!(dear!("tea" = 20) or "none")
+]

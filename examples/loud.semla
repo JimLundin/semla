@@ -1,0 +1,22 @@
+from terminal import Print!
+
+# your own type around a text
+Title: (
+    ...String
+
+    .loud = "{this}!"
+)
+
+Tea: (
+    .cups -> Int
+
+    .loud = "{.cups} cups!"
+)
+
+# takes anything that has `.loud`
+twice = thing -> "{thing.loud} {thing.loud}"
+
+export main = () -> [
+    Print!(twice(Title("hi")))
+    Print!(twice(Tea(.cups = 2)))
+]

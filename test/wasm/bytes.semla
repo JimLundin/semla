@@ -1,0 +1,57 @@
+# Bytes, the numbers of signs, and whole division.
+from terminal import Print!
+
+say = work -> work!() |> {
+    answer -> Print!("{answer}")
+    why?   -> Print!("no: {why}")
+}
+
+sign_after = sign -> [
+    n = sign.code?
+    (n + 1).char?
+]
+
+text_of = numbers -> [
+    all = joined(numbers)?
+    all.to_text?
+]
+
+joined = numbers ->
+    numbers.fold(
+        .start = "".bytes
+
+        .step = (.so_far = all, .value = n, ...) ->
+            all.add(n.byte?)
+    )?
+
+divide = (.a = a, .b = b) -> a // b or 0
+
+left = (.a = a, .b = b) -> a % b or 99
+
+export main = () -> [
+    text = "tea, 20 €".bytes
+    Print!("{text.len} {text(0) or 0} {text(10) or 0} {text(11) or 0}")
+    say!(() -> text.to_text?)
+    say!(() -> text_of(0 = 226, 1 = 130, 2 = 172)?)
+    say!(() -> text_of(0 = 226, 1 = 130)?)
+    say!(() -> text_of(0 = 256)?)
+    say!(() -> sign_after("a")?)
+    say!(() -> sign_after("😀")?)
+    say!(() -> sign_after("")?)
+    say!(() -> 55296.char?)
+    say!(() -> 1114112.char?)
+    say!(() -> (0 - 1).char?)
+    Print!("{divide(.a = 7, .b = 2)} {divide(.a = -7, .b = 2)} {divide(.a = 7, .b = -2)}")
+    Print!("{divide(.a = -7, .b = -2)} {divide(.a = -6, .b = 2)} {divide(.a = 1, .b = 0)}")
+    Print!("{left(.a = 7, .b = 3)} {left(.a = -7, .b = 3)} {left(.a = 7, .b = -3)} {left(.a = 1, .b = 0)}")
+    Print!("{-7 // 2} {-7 % 2}")
+    names = ()
+        .put(.key = "b".bytes, .value = "3")
+        .put(.key = "a".bytes, .value = "1")
+        .put(.key = "ab".bytes, .value = "2")
+    order = names.join("")
+    Print!(order)
+    Print!(
+        if "a".bytes == "a".bytes then "same" else "other"
+    )
+]

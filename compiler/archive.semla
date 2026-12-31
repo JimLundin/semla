@@ -1,0 +1,610 @@
+# Export the resolved terms in preorder. One Print! is one host
+# value, even when a text literal contains newlines. The number
+# of children determines the ordered edges of each node.
+import definitions
+from show_tree import comparison, operator
+from source import None, Some, Yes
+from terminal import Print!
+
+export send = graph -> [
+    Print!("semla-graph-3")
+    Print!(graph.len)
+    graph.each!((.value = body, ...) -> member!(body))
+]
+
+# Every module is a graph. The wrapper describes the native
+# interface of one slot, including which entries are exported.
+export library = all -> [
+    modules = all.order.pick((.value = path, ...) ->
+        path.contains("library/")?
+    )
+    Print!("semla-library-1")
+    Print!(modules.len)
+    modules.each!((.value = path, ...) -> [
+        file = all.files(path) or "missing library module"?
+        graph = definitions.module_graph!(
+            .all  = all
+            .file = file
+        )?
+        Print!(path)
+        Print!("semla-graph-3")
+        Print!(graph.members.len)
+        graph.members.each!((.key = at, .value = body) -> [
+            entry = graph.order(at)
+                or "missing library entry"?
+            node!(
+                .tag = if file.exports(entry.name)
+                    then "export"
+                    else "internal"
+
+                .value = entry.name
+                .count = 1
+            )
+            member!(body)
+        ])?
+    ])?
+]
+
+member = body -> body |> {
+    definitions.Scoped(of) -> [
+        node!(.tag = "scoped", .value = "", .count = 2)
+        node!(.tag = "ref", .value = of.access, .count = 0)
+        member!(of.body)
+    ]
+
+    definitions.Value(value) -> term!(value)
+
+    definitions.Effect(of) -> [
+        node!(
+            .tag   = "effect"
+            .value = of.parameters
+            .count = 1
+        )
+        signature!(of.signature)
+    ]
+
+    definitions.Declared(of) -> [
+        node!(
+            .tag   = "domain"
+            .value = of.parameters
+            .count = 1 + of.fills.len
+        )
+        domain!(of.holds)
+        of.fills.each!((.value = fill, ...) -> [
+            node!(
+                .tag = if fill.is_private == Yes
+                    then (
+                        if fill.has_this == Yes
+                            then "private_method_this"
+                            else "private_method"
+                    )
+                    else (
+                        if fill.has_this == Yes
+                            then "method_this"
+                            else "method"
+                    )
+
+                .value = fill.name
+                .count = 1
+            )
+            term!(fill.value)
+        ])
+    ]
+
+    definitions.Type(type) -> [
+        node!(.tag = "domain", .value = "", .count = 1)
+        domain!(type)
+    ]
+}
+
+export node =
+    (.tag = tag, .value = value, .count = count) -> [
+        Print!(tag)
+        Print!(value)
+        Print!(count)
+    ]
+
+count = maybe -> maybe |> { None -> 0, Some -> 1 }
+
+optional = (.one = one, .write = write) -> one |> {
+    None        -> ()
+    Some(value) -> write!(value)
+}
+
+signature = of -> [
+    node!(.tag = "mapping", .value = "", .count = 4)
+    domain!(of.takes)
+    domain!(of.gives)
+    node!(
+        .tag   = "fails"
+        .value = ""
+        .count = count(of.fails)
+    )
+    optional!(.one = of.fails, .write = domain)
+    node!(
+        .tag   = "reaches"
+        .value = ""
+        .count = of.reaches.len
+    )
+    of.reaches.each!((.value = one, ...) -> term!(one))
+]
+
+domain = type -> type |> {
+    definitions.Parameter(at) ->
+        node!(.tag = "parameter", .value = at, .count = 0)
+
+    definitions.Library(name) -> node!(
+        .tag   = "library_type"
+        .value = name
+        .count = 0
+    )
+
+    definitions.This_type ->
+        node!(.tag = "this", .value = "", .count = 0)
+
+    definitions.Instance(of) -> [
+        node!(
+            .tag   = "instance"
+            .value = ""
+            .count = 1 + of.inputs.len
+        )
+        domain!(of.base)
+        of.inputs.each!((.value = one, ...) -> domain!(one))
+    ]
+
+    definitions.Mapping(of) -> signature!(of)
+
+    definitions.Extended_sum(of) -> [
+        node!(
+            .tag   = "extended_sum"
+            .value = ""
+            .count = 1 + of.includes.len
+        )
+        fields!(.tag = "sum", .rows = of.choices)
+        of.includes.each!((.value = one, ...) ->
+            domain!(one)
+        )
+    ]
+
+    definitions.Extended(of) -> [
+        node!(
+            .tag   = "extended"
+            .value = ""
+            .count = 3 + of.includes.len
+        )
+        fields!(.tag = "product", .rows = of.labels)
+        node!(
+            .tag   = "keys"
+            .value = ""
+            .count = of.keys.len
+        )
+        of.keys.each!((.value = row, ...) -> [
+            node!(
+                .tag   = "key_type"
+                .value = ""
+                .count = 2
+            )
+            term!(row.key)
+            domain!(row.domain)
+        ])
+        node!(
+            .tag   = "open"
+            .value = ""
+            .count = count(of.open)
+        )
+        optional!(.one = of.open, .write = domain)
+        of.includes.each!((.value = one, ...) ->
+            domain!(one)
+        )
+    ]
+
+    definitions.Product(rows) ->
+        fields!(.tag = "product", .rows = rows)
+
+    definitions.Sum(rows) ->
+        fields!(.tag = "sum", .rows = rows)
+
+    definitions.Union(all) -> [
+        node!(.tag = "union", .value = "", .count = all.len)
+        all.each!((.value = one, ...) -> domain!(one))
+    ]
+
+    definitions.Named(at) ->
+        node!(.tag = "ref", .value = at, .count = 0)
+
+    definitions.Whole ->
+        node!(.tag = "int", .value = "", .count = 0)
+
+    definitions.Exact ->
+        node!(.tag = "number", .value = "", .count = 0)
+
+    definitions.Words ->
+        node!(.tag = "string", .value = "", .count = 0)
+
+    definitions.Octets ->
+        node!(.tag = "bytes", .value = "", .count = 0)
+}
+
+fields = (.tag = tag, .rows = rows) -> [
+    node!(.tag = tag, .value = "", .count = rows.len)
+    rows.each!((.value = row, ...) -> [
+        node!(
+            .tag = if row.is_private == Yes
+                then "private_field"
+                else "field"
+
+            .value = row.name
+            .count = 1 + count(row.default)
+        )
+        domain!(row.domain)
+        optional!(.one = row.default, .write = term)
+    ])
+]
+
+unary = (.tag = tag, .body = body) -> [
+    node!(.tag = tag, .value = "", .count = 1)
+    term!(body)
+]
+
+binary = (.tag = tag, .left = left, .right = right) -> [
+    node!(.tag = tag, .value = "", .count = 2)
+    term!(left)
+    term!(right)
+]
+
+constructor =
+    (.of = of, .holds = holds, .write = write) -> [
+        tag = of.choice |> {
+            Some(name) -> name
+            None       -> ""
+        }
+        count = holds |> {
+            Some -> 2
+            None -> 1
+        }
+        node!(.tag = "make", .value = tag, .count = count)
+        node!(.tag = "ref", .value = of.owner, .count = 0)
+        holds |> {
+            Some(value) -> write!(value)
+            None        -> ()
+        }
+    ]
+
+term = body -> body |> {
+    definitions.Request(at) -> [
+        node!(.tag = "request", .value = "", .count = 1)
+        node!(.tag = "ref", .value = at, .count = 0)
+    ]
+
+    definitions.Intrinsic(name) ->
+        node!(.tag = "intrinsic", .value = name, .count = 0)
+
+    definitions.Builtin(name) ->
+        node!(.tag = "builtin", .value = name, .count = 0)
+
+    definitions.This_value(of) -> [
+        node!(
+            .tag   = "this"
+            .value = ""
+            .count = count(of.holds)
+        )
+        optional!(.one = of.holds, .write = term)
+    ]
+
+    definitions.Interpolate(words) -> [
+        node!(
+            .tag   = "interpolate"
+            .value = ""
+            .count = words.len
+        )
+        words.each!((.value = piece, ...) -> piece |> {
+            definitions.Plain(text) -> node!(
+                .tag   = "text"
+                .value = text
+                .count = 0
+            )
+
+            definitions.Hole(of) -> unary!(
+                .tag = if of.as_data == Yes
+                    then "data"
+                    else "hole"
+
+                .body = of.value
+            )
+        })
+    ]
+
+    definitions.When(of) -> binary!(
+        .tag   = "when"
+        .left  = of.test
+        .right = of.yes
+    )
+
+    definitions.Not(one) ->
+        unary!(.tag = "not", .body = one)
+
+    definitions.And(of) -> binary!(
+        .tag   = "and"
+        .left  = of.left
+        .right = of.right
+    )
+
+    definitions.Test(of) -> [
+        node!(.tag = "fits", .value = "", .count = 2)
+        pattern!(of.pattern)
+        term!(of.value)
+    ]
+
+    definitions.Destructure(of) -> [
+        node!(.tag = "unpack", .value = "", .count = 3)
+        pattern!(of.pattern)
+        term!(of.value)
+        term!(of.body)
+    ]
+
+    definitions.Local(at) ->
+        node!(.tag = "local", .value = at, .count = 0)
+
+    definitions.Reference(at) ->
+        node!(.tag = "ref", .value = at, .count = 0)
+
+    definitions.Text(s) ->
+        node!(.tag = "text", .value = s, .count = 0)
+
+    definitions.Amount(n) ->
+        node!(.tag = "amount", .value = n, .count = 0)
+
+    definitions.External(of) ->
+        node!(
+            .tag   = "external"
+            .value = "{of.module}.{of.name}"
+            .count = 0
+        )
+
+    definitions.Entries(rows) -> if rows.len == 0
+        then node!(.tag = "unit", .value = "", .count = 0)
+        else [
+            node!(
+                .tag   = "rows"
+                .value = ""
+                .count = rows.len
+            )
+            rows.each!((.value = row, ...) -> row |> {
+                definitions.Spread(value) ->
+                    unary!(.tag = "spread", .body = value)
+
+                definitions.Update(of) -> [
+                    node!(
+                        .tag   = "update"
+                        .value = ""
+                        .count = of.names.len + 1
+                    )
+                    of.names.each!((.value = name, ...) ->
+                        node!(
+                            .tag   = "label"
+                            .value = name
+                            .count = 0
+                        )
+                    )
+                    term!(of.value)
+                ]
+
+                definitions.Key(of) ->
+                    binary!(
+                        .tag   = "row"
+                        .left  = of.key
+                        .right = of.value
+                    )
+
+                definitions.Field(of) -> [
+                    node!(
+                        .tag   = "label"
+                        .value = of.name
+                        .count = 1
+                    )
+                    term!(of.value)
+                ]
+            })
+        ]
+
+    definitions.Make(one) ->
+        constructor!(
+            .of    = one.of
+            .holds = one.holds
+            .write = term
+        )
+
+    definitions.Apply(of) -> [
+        of.selector |> {
+            definitions.Label(label) -> node!(
+                .tag   = "apply"
+                .value = "label:{label}"
+                .count = 1
+            )
+
+            definitions.Input(input) ->
+                node!(
+                    .tag = "apply"
+
+                    .value = definitions.application_mode(
+                        .order   = input.order
+                        .reaches = input.reaches
+                    )
+
+                    .count = 2
+                )
+        }
+        term!(of.receiver)
+        of.selector |> {
+            definitions.Label        -> ()
+            definitions.Input(input) -> term!(input.value)
+        }
+    ]
+
+    definitions.Function(f) -> [
+        node!(.tag = "fn", .value = "input", .count = 2)
+        pattern!(f.input)
+        term!(f.body)
+    ]
+
+    definitions.Negate(e) ->
+        unary!(.tag = "negate", .body = e)
+
+    definitions.Fail(e) -> unary!(.tag = "fail", .body = e)
+    definitions.Pass(e) -> unary!(.tag = "pass", .body = e)
+
+    definitions.Or(e) -> binary!(
+        .tag   = "or"
+        .left  = e.left
+        .right = e.right
+    )
+
+    definitions.Do(e) -> binary!(
+        .tag   = "do"
+        .left  = e.value
+        .right = e.body
+    )
+
+    definitions.Bind(e) -> binary!(
+        .tag   = "let"
+        .left  = e.value
+        .right = e.body
+    )
+
+    definitions.Calculate(e) ->
+        binary!(
+            .tag   = operator(e.sign)
+            .left  = e.left
+            .right = e.right
+        )
+
+    definitions.Compare(e) ->
+        binary!(
+            .tag   = comparison(e.sign)
+            .left  = e.left
+            .right = e.right
+        )
+
+    definitions.If(e) -> [
+        node!(.tag = "if", .value = "", .count = 3)
+        term!(e.test)
+        term!(e.yes)
+        term!(e.no)
+    ]
+
+    definitions.Match(e) -> [
+        node!(
+            .tag   = "match"
+            .value = ""
+            .count = 3 + e.effects.len
+        )
+        term!(e.subject)
+        arms!(.tag = "answers", .group = e.answers)
+        arms!(.tag = "failures", .group = e.failures)
+        e.effects.each!((.value = handler, ...) -> [
+            node!(.tag = "handler", .value = "", .count = 2)
+            term!(handler.effect)
+            write_arm!(handler.arm)
+        ])
+    ]
+}
+
+arms = (.tag = tag, .group = group) -> [
+    node!(.tag = tag, .value = "", .count = group.len)
+    group.each!((.value = arm, ...) -> write_arm!(arm))
+]
+
+write_arm = arm -> [
+    mark = if arm.rest == Yes then "rest" else "case"
+    node!(
+        .tag   = mark
+        .value = ""
+        .count = arm.patterns.len + 1
+    )
+    arm.patterns.each!((.value = head, ...) ->
+        pattern!(head)
+    )
+    term!(arm.body)
+]
+
+pattern = head -> head |> {
+    definitions.Aligned(of) -> [
+        node!(
+            .tag   = "aligned"
+            .value = ""
+            .count = of.slots.len + 1
+        )
+        of.slots.each!((.value = at, ...) ->
+            node!(.tag = "binder", .value = at, .count = 0)
+        )
+        pattern!(of.input)
+    ]
+
+    definitions.Primitive(of) -> [
+        node!(
+            .tag   = "primitive"
+            .value = ""
+            .count = 1 + count(of.holds)
+        )
+        domain!(of.domain)
+        optional!(.one = of.holds, .write = pattern)
+    ]
+
+    definitions.This_pattern(of) -> [
+        node!(
+            .tag   = "this"
+            .value = ""
+            .count = count(of.holds)
+        )
+        optional!(.one = of.holds, .write = pattern)
+    ]
+
+    definitions.Any ->
+        node!(.tag = "any", .value = "", .count = 0)
+
+    definitions.Bound ->
+        node!(.tag = "bound", .value = "", .count = 0)
+
+    definitions.Unit ->
+        node!(.tag = "unit", .value = "", .count = 0)
+
+    definitions.Fields(all) -> pattern_fields!(
+        .tag  = "fields"
+        .tail = ""
+        .all  = all
+    )
+
+    definitions.Open_fields(of) -> pattern_fields!(
+        .tag = "open_fields"
+
+        .tail = if of.binds == Yes
+            then "bound"
+            else "ignored"
+
+        .all = of.fields
+    )
+
+    definitions.Is_amount(n) ->
+        node!(.tag = "amount", .value = n, .count = 0)
+
+    definitions.Is_text(s) ->
+        node!(.tag = "text", .value = s, .count = 0)
+
+    definitions.Is(one) -> constructor!(
+        .of    = one.of
+        .holds = one.holds
+        .write = pattern
+    )
+}
+
+pattern_fields = (.tag = tag, .tail = tail, .all = all) -> [
+    node!(.tag = tag, .value = tail, .count = all.len)
+    all.each!((.value = field, ...) -> [
+        node!(
+            .tag   = field.kind
+            .value = field.name
+            .count = 1
+        )
+        pattern!(field.input)
+    ])
+]

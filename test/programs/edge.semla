@@ -1,0 +1,17 @@
+from file import Write!
+from terminal import Print!
+
+save = text -> [
+    text != "" or "nothing to save"?
+    Write!(.path = "a.txt", .text = text)?
+]
+
+export main = () -> [
+    texts = (0 = "hi", 1 = "")
+    texts.each!((.value = item, ...) -> show!(item))
+]
+
+show = text -> save!(text) |> {
+    ...      -> Print!("saved")
+    problem? -> Print!(problem)
+}

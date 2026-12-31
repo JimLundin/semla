@@ -7,8 +7,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-. "$root/host/inputs.sh"
-ln -s "$docs/compiler/library" "$work/library"
+ln -s "$root/compiler/library" "$work/library"
 cd "$work"
 
 inspect() {

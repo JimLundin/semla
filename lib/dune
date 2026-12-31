@@ -54,5 +54,3 @@
      (echo "let map_in_wasm = {semla|")
      (cat in_wasm/map.semla)
      (echo "|semla}\n"))))))
-
-(include documents.inc)

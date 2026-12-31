@@ -1,0 +1,67 @@
+from terminal import Print!
+
+Problem: (
+    .line  -> Int
+    .about -> String
+)
+
+apply = (.n = n, .change = change) -> change(n)
+
+parse = (.line = line, .word = word) -> word.to_int |> {
+    about? -> Problem(
+        .line  = line
+        .about = about
+    )?
+}
+
+# two checks before the real work, without nesting
+share = (.total = total, .people = people) -> [
+    people != 0 or "nobody to share with"?
+    total >= people or "not enough for {people}"?
+    half = total / 2
+    half + people
+]
+
+try_twice = step -> step!() or step!()?
+
+busy = n -> if n > 0 then 404? else n
+
+show_parsed = word -> parse(.line = 3, .word = word) |> {
+    n  -> Print!("read {n}")
+    p? -> Print!("line {p.line}: {p.about}")
+}
+
+show_share = people ->
+    share(.total = 10, .people = people) |> {
+        each     -> Print!("{each}")
+        problem? -> Print!(problem)
+    }
+
+export main = () -> [
+    step = 10
+    add = x -> x + step
+    a = apply(.n = 1, .change = add)
+    b = add(5)
+    Print!("{a} {b}")
+
+    say = name -> Print!("hello {name}")
+    say!("Jim")
+
+    words = (0 = "7", 1 = "x")
+    words.each!((.value = item, ...) -> show_parsed!(item))
+    crowds = (
+        0 = 3
+        1 = 0
+        2 = 11
+    )
+    crowds.each!((.value = item, ...) -> show_share!(item))
+    attempt = () -> [
+        Print!("trying")
+        n = busy(1)?
+        n
+    ]
+    try_twice!(attempt) |> {
+        n     -> Print!("{n}")
+        code? -> Print!("error {code}")
+    }
+]

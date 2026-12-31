@@ -1,0 +1,77 @@
+from terminal import Print!
+
+Point: (
+    .x -> Number
+    .y -> Number
+)
+
+Payment: {
+    Unpaid
+    Status(Int)
+    Invoice(
+        .number -> Int
+        .days   -> Int = 30
+    )
+}
+
+Json: {
+    Null
+    Whole(Number)
+    Text(String)
+    Object(String -> Json ?)
+}
+
+# some texts have a price
+Prices: String -> Number ?
+
+Color: {
+    Red
+    Green
+}
+
+# every color has a number
+Stock: Color -> Int
+
+Player: (.name -> String)
+
+World: (
+    .turn    -> Int
+    .players -> String -> Player ?
+)
+
+Item: (
+    .name  -> String
+    .count -> Int
+)
+
+export main = () -> [
+    nut = Item(.name = "nut", .count = 3)
+    # a new item; nut is untouched
+    fewer = Item(.count = 2, ...nut)
+    paid = Status(200)
+    prices = Prices("tea" = 20)
+    drink = "coffee"
+    # the key is what drink holds
+    more = prices.put(.key = drink, .value = 25)
+    stock = Stock(
+        Red   = 5
+        Green = 0
+    )
+
+    a = nut.name  # always there
+    b = prices("tea") or 0  # may be missing
+    c = stock(Green)  # always there
+    w = World(
+        .turn    = 1
+        .players = ("ann" = Player(.name = "Ann"))
+    )
+    j = Object(
+        "a" = Whole(5)
+        "b" = Text("x")
+        "c" = Null
+    )
+    i = Invoice(.number = 7)
+    Print!("{nut:?} {fewer:?} {paid:?}")
+    Print!("{more:?} {w:?} {j:?}")
+    Print!("{i:?} {a} {b} {c}")
+]

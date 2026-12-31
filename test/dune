@@ -152,5 +152,3 @@
   (glob_files ../strict/*.{ml,mli}))
  (action
   (run ./interfaces.exe %{deps})))
-
-(include documents.inc)

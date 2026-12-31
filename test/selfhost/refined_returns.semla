@@ -1,0 +1,16 @@
+from terminal import Print!
+Size: { Small, Medium, Large }
+Box: (.size -> Size)
+remove_small = { Small -> ?, ...other -> other }
+identity = x -> x
+alias = identity
+pack = x -> (.outer = (.kept = x))
+unpack = x -> x.outer.kept
+export main = () -> [
+    Box(.size = Medium).size |> remove_small |> alias |> pack |> unpack |> {
+        ? -> "removed"
+        Medium -> "medium"
+        Large -> "large"
+    } |> Print!
+    Small |> remove_small |> { ? -> "removed" } |> Print!
+]

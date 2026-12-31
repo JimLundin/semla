@@ -8,13 +8,11 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-. "$root/host/inputs.sh"
 mkdir "$work/host" "$work/compiler"
 cp host/semla host/codebase host/*.mjs host/*.sql host/reader.html "$work/host/"
 ln -s "$root/host/node_modules" "$work/host/node_modules"
-cp -RL "$docs/compiler/library" "$work/compiler/"
+cp -RL compiler/library "$work/compiler/"
 cd "$work"
-unset SEMLA_DOCUMENTS
 
 editor() { operation=$1; shift; host/semla "$operation" shop.semla "$@"; }
 graph() { host/codebase store.db "$@"; }

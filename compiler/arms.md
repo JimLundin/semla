@@ -41,7 +41,7 @@ sum = (.first = a, .second = b) -> a + b
 sum(.first = 5, .second = 4)
 ```
 
-The subunion example (`test/selfhost/subunion`) passes either a map or a function in the same labelled field. A labelled field can also hold a closure with captured bindings.
+The [subunion example](../test/selfhost/subunion.semla) passes either a map or a function in the same labelled field. A labelled field can also hold a closure with captured bindings.
 
 Empty parentheses supply the empty product in calls, and the pattern `()` requires that product. A name takes the input as it is, so `sum = pair -> pair.first + pair.second` takes the same calls. Extra parentheses around labels say nothing, and the formatter removes them. Inputs of types, as in `Pair(Int, String)`, still stand in order.
 
@@ -73,7 +73,7 @@ Item(.value -> Note(.text = "tea")) # test for Note and a specific text
 (.value = (.text = s))              # unpack two anonymous products
 ```
 
-The distinction is a spelling convention. The `compiler/parser` also accepts `Item(.value = Note(.text = s))` and records the same field pattern. The named pattern narrows the field with either spelling. The literal `"tea"` restricts the input even though its label uses `=`.
+The distinction is a spelling convention. The [parser](parser.semla) also accepts `Item(.value = Note(.text = s))` and records the same field pattern. The named pattern narrows the field with either spelling. The literal `"tea"` restricts the input even though its label uses `=`.
 
 ### Proposal for field types and patterns
 
@@ -111,11 +111,11 @@ On the left, `Note` tests the tag, `s` binds the text and `...rest` collects the
 
 The same distinction matters for map keys. Today `(200 -> String)` requires a row at key `200`. Under this proposal `(200: String)` would require that row, leaving `200 -> String` available for a signature accepting only `200`.
 
-The checker already infers individual literals (`compiler/checker`) as `Only` (`compiler/types`). The current type comparison (`compiler/fit`) can widen both sides to `Int` or `String`. A declared literal constraint must survive comparison, including through calls and spreads. In the graph, a field's required type, optional default, computed body and an arm's local refinement have different meanings. Adding `500` to the declared set above should invalidate coverage at the arm group.
+The checker already [infers individual literals](checker.semla) as [`Only`](types.semla). The current [type comparison](fit.semla) can widen both sides to `Int` or `String`. A declared literal constraint must survive comparison, including through calls and spreads. In the graph, a field's required type, optional default, computed body and an arm's local refinement have different meanings. Adding `500` to the declared set above should invalidate coverage at the arm group.
 
 ### Narrowing to part of a union
 
-The self-hosted example (`test/selfhost/subunion`) uses the current field declaration and the proposed uniform spelling for field patterns. It runs with either a map or a function as `f`.
+The [self-hosted example](../test/selfhost/subunion.semla) uses the current field declaration and the proposed uniform spelling for field patterns. It runs with either a map or a function as `f`.
 
 ```text
 Code: { Ok, Created, Missing }
@@ -185,7 +185,7 @@ priority = order -> order |> {
 }
 ```
 
-Every ordinary row must be disjoint from every other row, including alternatives in the same arm. For example, `Order(.rush -> Large, ...)` would overlap both explicit arms above. The compiler rejects that ambiguity. The last arm denotes the set left by all the others and can also be written first. Inside a product, `...rest` collects the fields left at that node. See the tests (`test/programs/narrowing`) for nested products, closures and collecting and spreading fields.
+Every ordinary row must be disjoint from every other row, including alternatives in the same arm. For example, `Order(.rush -> Large, ...)` would overlap both explicit arms above. The compiler rejects that ambiguity. The last arm denotes the set left by all the others and can also be written first. Inside a product, `...rest` collects the fields left at that node. See [the tests](../test/programs/narrowing.semla) for nested products, closures and collecting and spreading fields.
 
 The two parsers currently expand a product of alternatives into rows, with a limit of 4,096 combinations per product or effect input list. The [graph model](graph.md) describes which parts of the lookup should survive changes to that implementation.
 
@@ -218,7 +218,7 @@ large = { Large -> 27 }
 choose = b -> if b == 0 then small else large
 ```
 
-In `choose(1)(Small)`, the first call has already selected `large` before `Small` arrives. The checker rejected this call because the selected function has no arm for `Small`. When the choice is unknown, the checker must consider every possible callee. A single function with both arms uses the argument itself to choose the arm. The `compiler/checker` already checks pattern coverage and overlap, even for a function with a single arm.
+In `choose(1)(Small)`, the first call has already selected `large` before `Small` arrives. The checker rejected this call because the selected function has no arm for `Small`. When the choice is unknown, the checker must consider every possible callee. A single function with both arms uses the argument itself to choose the arm. The [checker](checker.semla) already checks pattern coverage and overlap, even for a function with a single arm.
 
 The same rule for `->` works recursively.
 
@@ -248,9 +248,9 @@ Before restoring named remainders, I counted parsed expressions in the 37 compil
 | At least one failure arm, no effect arms | 449 | Need to intercept a failure while evaluating the input. |
 | At least one effect arm | 8 | Need to answer a request while the computation is running. |
 
-That gives 49 definitions shaped like `x -> x |> { … }`. Including `size` and `maps_take` from the runtime (`library/runtime`) brings the count to 51. The 42 simple rewrites above refer to the compiler and tools alone.
+That gives 49 definitions shaped like `x -> x |> { … }`. Including `size` and `maps_take` from [the runtime](library/runtime.semla) brings the count to 51. The 42 simple rewrites above refer to the compiler and tools alone.
 
-There are other opportunities if we change the patterns. Of the 700 matches with only value arms, 426 inspect a field or another dotted access. The coverage checker (`compiler/cover`) illustrates the tradeoff.
+There are other opportunities if we change the patterns. Of the 700 matches with only value arms, 426 inspect a field or another dotted access. The [coverage checker](cover.semla) illustrates the tradeoff.
 
 ```text
 # The arms after the field
@@ -270,7 +270,7 @@ Both gave the same results on the three patterns tried. The second version repea
 
 ## When a name helps
 
-In the order example (`test/document/func`), the count already has a name. Both versions work today.
+In [the order example](../test/document/func.semla), the count already has a name. Both versions work today.
 
 ```text
 # Reuse the outer name
@@ -324,8 +324,8 @@ bill = (.size = size, .fee = fee) -> size |> {
 
 `listed(Large)` gave `27`. The repeated `size` buys little here. In `bill`, the first pattern binds two names. The pipe selects the size for dispatch while the arms can still use the fee. Both `bill(.size = Large, .fee = 3)` and `later(3)(Large)` gave `30`. In the latter, the caller supplies the second input separately.
 
-`escape("x")` returned `"x"`. Piping a split line into the map transformation (`test/wasm/remainder`) kept the other words and returned the whole map when the first word differed.
-Two results matter for the design. `n + 2 |> inc |> double` produced the same tree and definition graph as `double(inc(n + 2))`. But ordinary calls evaluate the callee first. In `source!() |> choose!()`, the program printed `choose` before `source`. The current implementation (`test/selfhost/syntax`) evaluates the inputs from left to right before the target. Inline arms can handle failures from earlier steps in the pipe.
+`escape("x")` returned `"x"`. Piping a split line into the [map transformation](../test/wasm/remainder.semla) kept the other words and returned the whole map when the first word differed. 
+Two results matter for the design. `n + 2 |> inc |> double` produced the same tree and definition graph as `double(inc(n + 2))`. But ordinary calls evaluate the callee first. In `source!() |> choose!()`, the program printed `choose` before `source`. The [current implementation](../test/selfhost/syntax.semla) evaluates the inputs from left to right before the target. Inline arms can handle failures from earlier steps in the pipe.
 
 ## A call changes where failures go
 
@@ -338,7 +338,7 @@ order = text -> text.cut(" ") |> {
 }
 ```
 
-With `"tea"`, the cut fails. An ordinary call like `describe_cut(text.cut(" "))` has no result to pass to `describe_cut`. The checker reported an unhandled `? String`. Similarly, in the effects example (`test/wasm/effects`), `work!(n)` needs answers to `Ask!` and `Tell!` before it can produce a sum. A function receiving the sum arrives too late. A reusable handler could take the work as a function of `()`.
+With `"tea"`, the cut fails. An ordinary call like `describe_cut(text.cut(" "))` has no result to pass to `describe_cut`. The checker reported an unhandled `? String`. Similarly, in [the effects example](../test/wasm/effects.semla), `work!(n)` needs answers to `Ask!` and `Tell!` before it can produce a sum. A function receiving the sum arrives too late. A reusable handler could take the work as a function of `()`.
 
 There is also a change in the opposite direction. A failure raised *inside* an arm can cross a different function boundary.
 
@@ -370,11 +370,11 @@ run = () -> work!() |> {
 2. The `Ask!` arm supplies `10` to that request. The addition gives `11`.
 3. The result arm receives `11` and returns `22` to the caller of `run`.
 
-The two-path example (`test/selfhost/outcomes`) asks twice before returning on one path, and asks once before failing on the other. An answer to an effect can itself fail if the effect signature permits it. That failure goes back to the request site, which can recover.
+The [two-path example](../test/selfhost/outcomes.semla) asks twice before returning on one path, and asks once before failing on the other. An answer to an effect can itself fail if the effect signature permits it. That failure goes back to the request site, which can recover.
 
 ### What would a pipe connect?
 
-An ordinary application connects the successful value to a parameter. For example, `twice(work!())` needs an answer to `Ask!` before it can call `twice`. A surrounding handler can supply it. A handler can also live in a separate definition, as in the ticket example (`test/document/queue`).
+An ordinary application connects the successful value to a parameter. For example, `twice(work!())` needs an answer to `Ask!` before it can call `twice`. A surrounding handler can supply it. A handler can also live in a separate definition, as in [the ticket example](../test/document/queue.semla).
 
 The self-hosted compiler routes these outcomes to inline arms. Extending this to a named handler is still a proposal.
 
@@ -390,15 +390,15 @@ run = () -> () |> work! |> handler
 
 Here `() |> work!` would run once. Each `Ask!` goes to the request arm and receives its answer. The final result selects the result arm. A fallible expression could also supply a failure to a `why?` arm. Under this proposal, a named handler and inline arms have the same scope. The earlier reverse application experiment passed only the successful value.
 
-The graph needs the expression, the destination of each outcome and the type of the answer that resumes a request. The continuation belongs to a running invocation. There is no additional function in the source model. The current Wasm emitter (`compiler/emit`) creates a zero-argument function internally to start a separate stack and keeps the suspended stack until an arm answers.
+The graph needs the expression, the destination of each outcome and the type of the answer that resumes a request. The continuation belongs to a running invocation. There is no additional function in the source model. The current [Wasm emitter](emit.semla) creates a zero-argument function internally to start a separate stack and keeps the suspended stack until an arm answers.
 
 This leaves the usual meaning of a function body intact. If a collection of arms becomes a function value, `fee -> { Small -> 20 + fee, Large -> 27 + fee }` returns a function. Applying the arms to a particular input is a separate operation.
 
-The effect arm spelling works today. In a pattern, parentheses describe the inputs to bind. In an expression, `Ask!()` performs the request. See the ticket example (`test/document/queue`) for a handler that supplies a different number on each request.
+The effect arm spelling works today. In a pattern, parentheses describe the inputs to bind. In an expression, `Ask!()` performs the request. See [the ticket example](../test/document/queue.semla) for a handler that supplies a different number on each request.
 
 ## Reading inline arms
 
-The compiler entry point (`compiler/compile`) handles the result and the reason for failure directly.
+[The compiler entry point](compile.semla) handles the result and the reason for failure directly.
 
 ```text
 export main = () -> compiled!() |> {
@@ -413,7 +413,7 @@ This saves the old keyword and keeps the computation beside its handler. The cos
 
 The experiments kept blocks in braces. The parser looked for a top-level arrow before a binding or separator in the first item to recognize an arm collection after `->`. This worked on the examples. It needs a rule for malformed input and for nested functions before it could be standardized.
 
-At the time of the experiment the compiler had 992 blocks with two or more steps, 585 in functions and 407 in arms. The following change to the graph tool (`compiler/graph`) illustrates the indentation option we considered before choosing square brackets.
+At the time of the experiment the compiler had 992 blocks with two or more steps, 585 in functions and 407 in arms. The following change to [the graph tool](graph.semla) illustrates the indentation option we considered before choosing square brackets.
 
 ```text
 # Square brackets
@@ -441,4 +441,4 @@ This saves a closing line and makes indentation carry the scope. The layout read
 - The first two experiments each reproduced the original interpreter's output on all 45 programs. Focused tests also checked closures, an inline callback, a missing arm, overlapping arms and a type error. Neither of those builds updated the standard formatter, interpreter, editor support or all diagnostic suggestions. Passing this sample does not establish compatibility for every program.
 - The [checked call graph](graph.md) for a small `price` example had one edge from `main` to `price(Drink)`. Replacing the local dispatch with `{ Small -> 20, Large -> 27 }(drink.size)` added a call from `price(Drink)` to an anonymous function taking `Size`. That is an observable difference in checking. We did not measure execution speed.
 
-**What remains open.** Specify how a reusable handler receives the computation, how to type it and how effects raised inside an arm propagate. In the definition graph a remainder must stay distinct from an ordinary binding. Renaming the binding can preserve identity. A function returning a function must keep both bindings. The identity prototype (`compiler/definitions`) covers simple bindings, literals and remainders. Nominal and structural patterns and effect arms still need an encoding.
+**What remains open.** Specify how a reusable handler receives the computation, how to type it and how effects raised inside an arm propagate. In the definition graph a remainder must stay distinct from an ordinary binding. Renaming the binding can preserve identity. A function returning a function must keep both bindings. The [identity prototype](definitions.semla) covers simple bindings, literals and remainders. Nominal and structural patterns and effect arms still need an encoding.

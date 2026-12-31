@@ -1,0 +1,27 @@
+from terminal import Print!
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+Box: (.order -> Order)
+Single: { Only(Size) }
+Single_box: (.order -> Single)
+remove_only = { Only -> ?, ...other -> other }
+remove_small = { Drink(Small) -> ?, ...other -> other }
+identity = value -> value
+pack = value -> (.kept = value)
+export main = () -> [
+    Box(.order = Drink(Medium)).order |> remove_small |> identity |> pack |> {
+        ? -> "removed"
+        (.kept = Drink(Medium)) -> "medium"
+        (.kept = Drink(Large)) -> "large"
+        (.kept = Receipt) -> "receipt"
+    } |> Print!
+    Box(.order = Drink(Small)).order |> remove_small |> {
+        ? -> "removed"
+        Drink(size) -> size |> {
+            Medium -> "medium"
+            Large -> "large"
+        }
+        Receipt -> "receipt"
+    } |> Print!
+    Single_box(.order = Only(Small)).order |> remove_only |> { ? -> "removed" } |> Print!
+]

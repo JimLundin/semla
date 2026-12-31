@@ -1,0 +1,36 @@
+from terminal import Print!
+
+Problem: {
+    Unknown
+    Short(Int)
+}
+
+Shelf: String -> Int ?
+
+sell = (.shelf = shelf, .name = name, .n = n) -> [
+    left = shelf(name) or Unknown?
+    left >= n or Short(left)?
+    left - n
+]
+
+buy = (.shelf = shelf, .name = name, .n = n) ->
+    sell(.shelf = shelf, .name = name, .n = n) |> {
+        left -> "{left} left"
+        ?    -> "no sale"
+    }
+
+ask = (.shelf = shelf, .name = name, .n = n) ->
+    sell(.shelf = shelf, .name = name, .n = n) |> {
+        left         -> "{left} left"
+        Unknown?     -> "no such thing"
+        Short(left)? -> "only {left} left"
+    }
+
+export main = () -> [
+    s = Shelf("tea" = 3)
+    a = buy(.shelf = s, .name = "tea", .n = 5)
+    b = buy(.shelf = s, .name = "tea", .n = 2)
+    c = ask(.shelf = s, .name = "tea", .n = 5)
+    d = ask(.shelf = s, .name = "nut", .n = 5)
+    Print!("{a}, {b}, {c}, {d}")
+]

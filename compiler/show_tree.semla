@@ -1,0 +1,536 @@
+# The tree of a program as text.
+import syntax
+from source import Answer, Maybe, No, None, Some, Yes
+
+# A word and what belongs to it, in brackets. Each part starts
+# with a space.
+group = (.word = word, .parts = parts) -> "({word}{parts})"
+
+parts = (.all = all, .shown = shown) ->
+    all.fold(
+        .start = ""
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            "{so_far} {shown(one)}"
+    )
+
+maybe = (.one = one, .shown = shown) -> one |> {
+    Some(value) -> " {shown(value)}"
+    None        -> ""
+}
+
+word_if = (.answer = answer, .word = word) -> answer |> {
+    Yes -> " {word}"
+    No  -> ""
+}
+
+export quoted = text -> [
+    inside =
+        escaped(.bytes = text.bytes, .at = 0, .so_far = "")
+    "\"{inside}\""
+]
+
+# The later bytes of a sign are written as numbers.
+escaped = (.bytes = bytes, .at = at, .so_far = so_far) ->
+    bytes(at) |> {
+        byte -> escaped(
+            .bytes  = bytes
+            .at     = at + 1
+            .so_far = "{so_far}{escape(byte)}"
+        )
+
+        ? -> so_far
+    }
+
+escape = byte -> byte |> {
+    10 -> "\\n"
+    9  -> "\\t"
+    13 -> "\\r"
+    8  -> "\\b"
+    34 -> "\\\""
+    92 -> "\\\\"
+
+    ... -> if byte < 32 or byte > 126
+        then numbered(byte)
+        else byte.char or ""
+}
+
+numbered = byte -> [
+    hundreds = byte // 100
+    tens = byte // 10 % 10
+    "\\{hundreds}{tens}{byte % 10}"
+]
+
+name_of = name -> name.name
+
+path = one -> one.file |> {
+    Some(file) -> "{file.name}.{one.name.name}"
+    None       -> one.name.name
+}
+
+type = one -> one.is |> {
+    syntax.Whole  -> "Int"
+    syntax.Exact  -> "Number"
+    syntax.Words  -> "String"
+    syntax.Octets -> "Bytes"
+
+    syntax.Named(named) -> if named.inputs.len == 0
+        then path(named.path)
+        else group(
+            .word = path(named.path)
+
+            .parts =
+                parts(.all = named.inputs, .shown = type)
+        )
+
+    syntax.Product(labels) ->
+        group(
+            .word  = "all"
+            .parts = parts(.all = labels, .shown = label)
+        )
+
+    syntax.Rows(rows) -> [
+        taken = parts(.all = rows.puts_in, .shown = rest)
+        labels = parts(.all = rows.labels, .shown = label)
+        written = parts(.all = rows.written, .shown = row)
+        open = maybe(.one = rows.open, .shown = rest)
+        group(
+            .word  = "all"
+            .parts = "{taken}{labels}{written}{open}"
+        )
+    ]
+
+    syntax.Choices(all) -> [
+        taken = parts(.all = all.puts_in, .shown = rest)
+        group(
+            .word = "one"
+
+            .parts =
+                "{taken}{parts(.all = all.own, .shown = choice)}"
+        )
+    ]
+
+    syntax.Either(types) ->
+        group(
+            .word  = "either"
+            .parts = parts(.all = types, .shown = type)
+        )
+
+    syntax.Mapping(signature) -> signature_(signature)
+}
+
+rest = one -> group(.word = "...", .parts = " {type(one)}")
+row = one -> group(
+    .word  = expr(one.key)
+    .parts = " {type(one.type)}"
+)
+
+choice = one -> one.holds |> {
+    Some(holds) -> group(
+        .word  = one.name.name
+        .parts = " {type(holds)}"
+    )
+
+    None -> one.name.name
+}
+
+label = one -> [
+    private_ =
+        word_if(.answer = one.is_private, .word = "private")
+    default = maybe(.one = one.default, .shown = expr)
+    group(
+        .word  = one.name.name
+        .parts = "{private_} {type(one.type)}{default}"
+    )
+]
+
+signature_ = one -> [
+    takes = " {type(one.takes)}"
+    fails = maybe(
+        .one   = one.fails
+        .shown = why -> "? {type(why)}"
+    )
+    reaches = parts(
+        .all   = one.reaches
+        .shown = name -> "!{path(name)}"
+    )
+    group(
+        .word = "takes"
+
+        .parts =
+            "{takes} gives {type(one.gives)}{fails}{reaches}"
+    )
+]
+
+pattern = one -> one.takes |> {
+    syntax.Any            -> "_"
+    syntax.Named_as(name) -> name.name
+    syntax.Is_amount(n)   -> n
+    syntax.Is_text(text)  -> quoted(text)
+
+    syntax.Is_a(of) -> [
+        name = type(syntax.Type(
+            .is   = of.type
+            .span = one.span
+        ))
+        of.holds |> {
+            Some(inside) -> group(
+                .word  = name
+                .parts = " {pattern(inside)}"
+            )
+
+            None -> name
+        }
+    ]
+
+    syntax.Choice_is(found) -> found.holds |> {
+        Some(inside) ->
+            group(
+                .word  = path(found.path)
+                .parts = " {pattern(inside)}"
+            )
+
+        None -> path(found.path)
+    }
+
+    syntax.Map_is(map) -> [
+        slots = parts(.all = map.slots, .shown = slot)
+        others = map.others |> {
+            syntax.None_left  -> ""
+            syntax.Ignored    -> " ..."
+            syntax.Kept(name) -> " ...{name.name}"
+        }
+        group(.word = "map", .parts = "{slots}{others}")
+    ]
+}
+
+slot = one -> [
+    key = one.key |> {
+        syntax.At_field(name) -> name.name
+        syntax.At_core        -> "..."
+        syntax.At_amount(n)   -> n
+        syntax.At_text(text)  -> quoted(text)
+    }
+    group(.word = key, .parts = " {pattern(one.takes)}")
+]
+
+export operator = sign -> sign |> {
+    syntax.Add       -> "+"
+    syntax.Subtract  -> "-"
+    syntax.Multiply  -> "*"
+    syntax.Divide    -> "/"
+    syntax.Rounded   -> "//"
+    syntax.Remainder -> "%"
+}
+
+export comparison = sign -> sign |> {
+    syntax.Same      -> "=="
+    syntax.Different -> "!="
+    syntax.Below     -> "<"
+    syntax.Above     -> ">"
+    syntax.At_most   -> "<="
+    syntax.At_least  -> ">="
+}
+
+expr = one -> one.it |> {
+    syntax.Amount(n)         -> n
+    syntax.Text(pieces)      -> text(pieces)
+    syntax.Variable(name)    -> name
+    syntax.Effect_name(name) -> "{path(name)}!"
+
+    syntax.Make(made) -> made.holds |> {
+        Some(value) ->
+            group(
+                .word  = path(made.path)
+                .parts = " {expr(value)}"
+            )
+
+        None -> path(made.path)
+    }
+
+    syntax.Record(all) -> group(
+        .word  = "map"
+        .parts = parts(.all = all, .shown = part)
+    )
+
+    syntax.Access(of) -> "{expr(of.value)}.{of.name.name}"
+
+    syntax.Call(call) -> [
+        word = if call.piped == Yes then "pipe" else "call"
+        name = if call.reaches == Yes
+            then "{word}!"
+            else word
+        group(
+            .word = name
+
+            .parts =
+                " {expr(call.f)} {expr(call.input)}"
+        )
+    ]
+
+    syntax.Negate(value) ->
+        group(.word = "-", .parts = " {expr(value)}")
+
+    syntax.Calculate(of) ->
+        two(.sign = operator(of.sign), .of = of)
+
+    syntax.Compare(of) ->
+        two(.sign = comparison(of.sign), .of = of)
+
+    syntax.Not(value) ->
+        group(.word = "not", .parts = " {expr(value)}")
+
+    syntax.And(of) -> two(.sign = "and", .of = of)
+    syntax.Or(of)  -> two(.sign = "or", .of = of)
+
+    syntax.Fail(value) ->
+        group(.word = "fail", .parts = " {expr(value)}")
+
+    syntax.Pass(value) ->
+        group(.word = "pass", .parts = " {expr(value)}")
+
+    syntax.Fits(of) -> group(
+        .word  = "fits"
+        .parts = " {pattern(of.pattern)} {expr(of.value)}"
+    )
+
+    syntax.If(question) -> [
+        yes = group(
+            .word  = "then"
+            .parts = " {expr(question.yes)}"
+        )
+        no = maybe(.one = question.no, .shown = value ->
+            group(
+                .word  = "else"
+                .parts = " {expr(value)}"
+            ))
+        group(
+            .word  = "if"
+            .parts = " {expr(question.test)} {yes}{no}"
+        )
+    ]
+
+    syntax.Match(found) -> [
+        answers = some(
+            .word  = "answers"
+            .all   = found.answers
+            .shown = arm
+        )
+        failures = some(
+            .word  = "failures"
+            .all   = found.failures
+            .shown = arm
+        )
+        effects = some(
+            .word  = "effects"
+            .all   = found.effects
+            .shown = effect_arm
+        )
+        group(
+            .word = "match"
+
+            .parts =
+                " {expr(found.ask)}{answers}{failures}{effects}"
+        )
+    ]
+
+    syntax.Function(f) -> [
+        takes = " {pattern(f.takes)}"
+        group(
+            .word  = "function"
+            .parts = "{takes} -> {expr(f.body)}"
+        )
+    ]
+
+    syntax.Block(steps) ->
+        group(
+            .word  = "block"
+            .parts = parts(.all = steps, .shown = step)
+        )
+}
+
+two = (.sign = sign, .of = of) ->
+    group(
+        .word  = sign
+        .parts = " {expr(of.left)} {expr(of.right)}"
+    )
+
+some = (
+    .word  = word
+    .all   = all
+    .shown = shown
+) -> if all.len == 0
+    then ""
+    else " {group(.word = word, .parts = parts(.all = all, .shown = shown))}"
+
+text = pieces -> pieces.len |> {
+    0 -> "\"\""
+
+    1 -> pieces(0) |> {
+        syntax.Plain(plain) -> quoted(plain)
+
+        syntax.Hole ->
+            group(
+                .word = "text"
+
+                .parts =
+                    parts(.all = pieces, .shown = piece)
+            )
+
+        ? -> ""
+    }
+
+    ... -> group(
+        .word  = "text"
+        .parts = parts(.all = pieces, .shown = piece)
+    )
+}
+
+piece = one -> one |> {
+    syntax.Plain(plain) -> quoted(plain)
+
+    syntax.Hole(hole) -> hole.as_data |> {
+        Yes -> group(
+            .word  = "data"
+            .parts = " {expr(hole.value)}"
+        )
+
+        No -> expr(hole.value)
+    }
+}
+
+step = one -> one |> {
+    syntax.Let(let) ->
+        group(
+            .word = "let"
+
+            .parts =
+                " {pattern(let.pattern)} {expr(let.value)}"
+        )
+
+    syntax.Do(value) -> expr(value)
+}
+
+part = one -> one |> {
+    syntax.Field_is(field) -> [
+        names = field.names.change((.value = name, ...) ->
+            name.name
+        )
+        group(
+            .word  = names.join(".")
+            .parts = " {expr(field.value)}"
+        )
+    ]
+
+    syntax.Key_is(row) ->
+        group(
+            .word  = "key"
+            .parts = " {expr(row.key)} {expr(row.value)}"
+        )
+
+    syntax.Spread(value) -> "...{expr(value)}"
+}
+
+effect_arm = one ->
+    group(
+        .word  = "{path(one.path)}!"
+        .parts = " {arm(one.arm)}"
+    )
+
+arm = one -> [
+    choices = if one.is_rest == Yes
+        then one.choices(0) |> {
+            line -> " ...{alternative(line)}"
+            ?    -> " ..."
+        }
+        else parts(.all = one.choices, .shown = alternative)
+    group(
+        .word  = "arm"
+        .parts = "{choices} -> {expr(one.body)}"
+    )
+]
+
+alternative = patterns -> if patterns.len == 1
+    then patterns.fold(
+        .start = ""
+        .step  = (.value = one, ...) -> pattern(one)
+    )
+    else group(
+        .word  = ""
+        .parts = parts(.all = patterns, .shown = pattern)
+    )
+
+fill = one -> [
+    private_ =
+        word_if(.answer = one.is_private, .word = "private")
+    group(
+        .word = "fill"
+
+        .parts =
+            "{private_} {one.name.name} {expr(one.value)}"
+    )
+]
+
+named =
+    (.name = name, .inputs = inputs) -> if inputs.len == 0
+        then name
+        else group(
+            .word  = name
+            .parts = parts(.all = inputs, .shown = name_of)
+        )
+
+export show = item -> [
+    exported =
+        word_if(.answer = item.exported, .word = "export")
+    item.is |> {
+        syntax.Import(name) ->
+            group(.word = "import", .parts = " {name.name}")
+
+        syntax.Import_from(of) -> [
+            names =
+                parts(.all = of.names, .shown = imported)
+            group(
+                .word  = "from"
+                .parts = " {of.file.name}{names}"
+            )
+        ]
+
+        syntax.New_type(new) -> [
+            name = named(
+                .name   = new.name.name
+                .inputs = new.inputs
+            )
+            fills = parts(.all = new.fills, .shown = fill)
+            group(
+                .word = "type"
+
+                .parts =
+                    "{exported} {name} {type(new.holds)}{fills}"
+            )
+        ]
+
+        syntax.New_effect(new) -> [
+            name = named(
+                .name   = "{new.name.name}!"
+                .inputs = new.inputs
+            )
+            signature = signature_(new.signature)
+            group(
+                .word  = "effect"
+                .parts = "{exported} {name} {signature}"
+            )
+        ]
+
+        syntax.Value(value) -> group(
+            .word = "value"
+
+            .parts =
+                "{exported} {value.name.name} {expr(value.value)}"
+        )
+    }
+]
+
+imported = one -> one.is_effect |> {
+    Yes -> "{one.name.name}!"
+    No  -> one.name.name
+}

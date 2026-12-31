@@ -1,0 +1,1034 @@
+# What the compiler puts into each program that uses it. It is
+# written in Semla as far as that goes. The effects here are no
+# effects: `library/runtime.semla` alone can ask what is written in
+# wasm by hand, in `compiler/helpers.semla`.
+#
+# What is built in has the name of what it is for in front:
+# `texts_split` is `split` of a text.
+
+# How a map is held: a tree in the order of the keys. A new map
+# shares nearly all of it with the old one. The linker reserves
+# tags 0 and 1 for Empty and Node, so that `Empty` is `()`.
+Tree: {
+    Empty
+    Node(
+        .item  -> Int
+        .key   -> Int
+        .left  -> Tree
+        .right -> Tree
+        .size  -> Int
+    )
+}
+
+size = tree -> tree |> {
+    Empty   -> 0
+    Node(n) -> n.size
+    ...     -> 0 - 1
+}
+
+node = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    Node(
+        .item  = item
+        .key   = key
+        .left  = left
+        .right = right
+        .size  = size(left) + size(right) + 1
+    )
+
+# One side may have three times as many rows as the other.
+# With more than that, a row from there comes to the top.
+balanced = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) -> [
+    a = size(left)
+    b = size(right)
+    a + b < 2 |> {
+        -> node(
+            .left  = left
+            .key   = key
+            .item  = item
+            .right = right
+        )
+
+        ? -> b > a * 3 |> {
+            -> from_right(
+                .left  = left
+                .key   = key
+                .item  = item
+                .right = right
+            )
+
+            ? -> a > b * 3 |> {
+                -> from_left(
+                    .left  = left
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+
+                ? -> node(
+                    .left  = left
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+            }
+        }
+    }
+]
+
+from_right = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    right |> {
+        Empty -> node(
+            .left  = left
+            .key   = key
+            .item  = item
+            .right = right
+        )
+
+        Node(r) -> r.left |> {
+            Node(m) -> if m.size < size(r.right) * 2
+                then node(
+                    .left = node(
+                        .left  = left
+                        .key   = key
+                        .item  = item
+                        .right = r.left
+                    )
+
+                    .key   = r.key
+                    .item  = r.item
+                    .right = r.right
+                )
+                else node(
+                    .left = node(
+                        .left  = left
+                        .key   = key
+                        .item  = item
+                        .right = m.left
+                    )
+
+                    .key  = m.key
+                    .item = m.item
+
+                    .right = node(
+                        .left  = m.right
+                        .key   = r.key
+                        .item  = r.item
+                        .right = r.right
+                    )
+                )
+
+            Empty -> node(
+                .left = node(
+                    .left  = left
+                    .key   = key
+                    .item  = item
+                    .right = Empty
+                )
+
+                .key   = r.key
+                .item  = r.item
+                .right = r.right
+            )
+        }
+    }
+
+from_left = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    left |> {
+        Empty -> node(
+            .left  = left
+            .key   = key
+            .item  = item
+            .right = right
+        )
+
+        Node(l) -> l.right |> {
+            Node(m) -> if m.size < size(l.left) * 2
+                then node(
+                    .left = l.left
+                    .key  = l.key
+                    .item = l.item
+
+                    .right = node(
+                        .left  = l.right
+                        .key   = key
+                        .item  = item
+                        .right = right
+                    )
+                )
+                else node(
+                    .left = node(
+                        .left  = l.left
+                        .key   = l.key
+                        .item  = l.item
+                        .right = m.left
+                    )
+
+                    .key  = m.key
+                    .item = m.item
+
+                    .right = node(
+                        .left  = m.right
+                        .key   = key
+                        .item  = item
+                        .right = right
+                    )
+                )
+
+            Empty -> node(
+                .left = l.left
+                .key  = l.key
+                .item = l.item
+
+                .right = node(
+                    .left  = Empty
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+            )
+        }
+    }
+
+put = (.tree = tree, .key = key, .item = item) -> tree |> {
+    Empty -> node(
+        .left  = Empty
+        .key   = key
+        .item  = item
+        .right = Empty
+    )
+
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
+            0 -> node(
+                .left  = n.left
+                .key   = key
+                .item  = item
+                .right = n.right
+            )
+
+            ... -> if order < 0
+                then balanced(
+                    .left = put(
+                        .tree = n.left
+                        .key  = key
+                        .item = item
+                    )
+
+                    .key   = n.key
+                    .item  = n.item
+                    .right = n.right
+                )
+                else balanced(
+                    .left = n.left
+                    .key  = n.key
+                    .item = n.item
+
+                    .right = put(
+                        .tree = n.right
+                        .key  = key
+                        .item = item
+                    )
+                )
+        }
+    ]
+}
+
+# the part of the tree with this key at its top
+find = (.tree = tree, .key = key) -> tree |> {
+    Empty -> Empty
+
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
+            0 -> tree
+
+            ... -> if order < 0
+                then find(.tree = n.left, .key = key)
+                else find(.tree = n.right, .key = key)
+        }
+    ]
+}
+
+remove = (.tree = tree, .key = key) -> tree |> {
+    Empty -> Empty
+
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
+            0 -> together(.left = n.left, .right = n.right)
+
+            ... -> if order < 0
+                then balanced(
+                    .left =
+                        remove(.tree = n.left, .key = key)
+
+                    .key   = n.key
+                    .item  = n.item
+                    .right = n.right
+                )
+                else balanced(
+                    .left = n.left
+                    .key  = n.key
+                    .item = n.item
+
+                    .right =
+                        remove(.tree = n.right, .key = key)
+                )
+        }
+    ]
+}
+
+# All keys on the left come before those on the right.
+together = (.left = left, .right = right) -> right |> {
+    Empty -> left
+
+    Node(r) -> [
+        row = first(
+            .left  = r.left
+            .key   = r.key
+            .item  = r.item
+            .right = r.right
+        )
+        balanced(
+            .left  = left
+            .key   = row.key
+            .item  = row.value
+            .right = row.rest
+        )
+    ]
+}
+
+# the first row of a node, and all others
+first = (
+    .left  = left
+    .key   = key
+    .item  = item
+    .right = right
+) ->
+    left |> {
+        Empty -> (.key = key, .rest = right, .value = item)
+
+        Node(l) -> [
+            row = first(
+                .left  = l.left
+                .key   = l.key
+                .item  = l.item
+                .right = l.right
+            )
+            (
+                .key = row.key
+
+                .rest = balanced(
+                    .left  = row.rest
+                    .key   = key
+                    .item  = item
+                    .right = right
+                )
+
+                .value = row.value
+            )
+        ]
+    }
+
+# Two maps with the same key can't be put together.
+join = (.tree = tree, .more = more) -> tree |> {
+    Empty -> more
+    Node  -> joined(.tree = tree, .more = more)
+}
+
+joined = (.tree = tree, .more = more) -> more |> {
+    Empty -> tree
+
+    Node(m) -> [
+        before = joined(.tree = tree, .more = m.left)
+        assert(find(.tree = before, .key = m.key) |> {
+            Empty -> ()
+            Node  -> ?
+        })
+        now = put(
+            .tree = before
+            .key  = m.key
+            .item = m.item
+        )
+        joined(.tree = now, .more = m.right)
+    ]
+}
+
+# --- what every map has
+
+maps_take = tree -> tree |> {
+    Empty -> ?
+
+    Node(n) -> first(
+        .left  = n.left
+        .key   = n.key
+        .item  = n.item
+        .right = n.right
+    )
+}
+
+maps_put = (.tree = tree, .key = key, .item = item) ->
+    put(.tree = tree, .key = key, .item = item)
+maps_remove = (.tree = tree, .key = key) ->
+    remove(.tree = tree, .key = key)
+maps_len = tree -> size(tree)
+
+# what a map has for a key
+look = (.tree = tree, .key = key) -> tree |> {
+    Empty -> ?
+
+    Node(n) -> [
+        order = Order!(.first = key, .second = n.key)
+        order |> {
+            0 -> n.item
+
+            ... -> look(
+                .tree = if order < 0
+                    then n.left
+                    else n.right
+
+                .key = key
+            )?
+        }
+    ]
+}
+
+order_maps = (.a = a, .b = b) -> a |> {
+    Empty -> if size(b) == 0 then 0 else 0 - 1
+
+    ... -> b |> {
+        Empty -> 1
+
+        ... -> [
+            x = maps_take(a)?
+            y = maps_take(b)?
+            order_rows(.x = x, .y = y)
+        ]
+    }
+}
+
+order_rows = (.x = x, .y = y) -> [
+    keys = Order!(.first = x.key, .second = y.key)
+    items = if keys == 0
+        then Order!(.first = x.value, .second = y.value)
+        else keys
+    if items == 0
+        then order_maps(.a = x.rest, .b = y.rest)
+        else items
+]
+
+# --- texts
+
+texts_len = text -> Signs!(text)
+
+texts_code = text -> if Units!(text) == 0
+    then "an empty text has no first sign"?
+    else First!(text)
+
+texts_bytes = text -> Octets!(text)
+
+# where the mark starts, or -1
+where = (
+    .text = text
+    .mark = mark
+    .at   = at
+    .size = size
+    .last = last
+) -> if at > last
+    then 0 - 1
+    else where_from(
+        .text = text
+        .mark = mark
+        .at   = at
+        .size = size
+        .last = last
+    )
+
+where_from = (
+    .text = text
+    .mark = mark
+    .at   = at
+    .size = size
+    .last = last
+) -> if Part!(
+    .text  = text
+    .start = at
+    .stop  = at + size
+) == mark
+    then at
+    else where(
+        .text = text
+        .mark = mark
+        .at   = at + 1
+        .size = size
+        .last = last
+    )
+
+found = (.text = text, .mark = mark, .at = at) -> [
+    size = Units!(mark)
+    where(
+        .text = text
+        .mark = mark
+        .at   = at
+        .size = size
+        .last = Units!(text) - size
+    )
+]
+
+texts_contains = (.text = text, .part = part) -> if found(
+    .text = text
+    .mark = part
+    .at   = 0
+) < 0
+    then ?
+    else ()
+
+# Between all signs there is nothing, so a split without a mark
+# would never end.
+texts_split = (.text = text, .mark = mark) -> [
+    assert(Units!(mark) > 0)
+    split(
+        .text  = text
+        .mark  = mark
+        .start = 0
+        .parts = ()
+    )
+]
+
+split = (
+    .text  = text
+    .mark  = mark
+    .start = start
+    .parts = parts
+) -> [
+    at = found(.text = text, .mark = mark, .at = start)
+    if at < 0
+        then put(
+            .tree = parts
+            .key  = size(parts)
+
+            .item = Part!(
+                .text  = text
+                .start = start
+                .stop  = Units!(text)
+            )
+        )
+        else split(
+            .text  = text
+            .mark  = mark
+            .start = at + Units!(mark)
+
+            .parts = put(
+                .tree = parts
+                .key  = size(parts)
+
+                .item = Part!(
+                    .text  = text
+                    .start = start
+                    .stop  = at
+                )
+            )
+        )
+]
+
+texts_chars = text -> chars(
+    .text  = text
+    .at    = 0
+    .stop  = Units!(text)
+    .signs = ()
+)
+
+# A large sign takes two units.
+chars = (
+    .text  = text
+    .at    = at
+    .stop  = stop
+    .signs = signs
+) -> if at >= stop
+    then signs
+    else one_sign(
+        .text  = text
+        .at    = at
+        .stop  = stop
+        .signs = signs
+    )
+
+one_sign = (
+    .text  = text
+    .at    = at
+    .stop  = stop
+    .signs = signs
+) -> [
+    unit = Unit!(.text = text, .at = at)
+    next = if unit >= 55296 and unit < 56320
+        then at + 2
+        else at + 1
+    all = put(
+        .tree = signs
+        .key  = size(signs)
+
+        .item =
+            Part!(.text = text, .start = at, .stop = next)
+    )
+    chars(
+        .text  = text
+        .at    = next
+        .stop  = stop
+        .signs = all
+    )
+]
+
+texts_to_int = text -> [
+    stop = Units!(text)
+    start = if stop > 0
+        then minus(Unit!(.text = text, .at = 0))
+        else 0
+    if stop == start then no_int(text)?
+    # counting down also reaches the smallest number that there is
+    below = digits_from(
+        .text  = text
+        .at    = start
+        .stop  = stop
+        .total = 0
+    )?
+    if start == 1 then below else 0 - below
+]
+
+minus = unit -> if unit == 45 then 1 else 0
+
+no_int = text -> "\"{text}\" is not a whole number"?
+
+digits_from = (
+    .text  = text
+    .at    = at
+    .stop  = stop
+    .total = total
+) -> if at >= stop
+    then total
+    else digits_from(
+        .text = text
+        .at   = at + 1
+        .stop = stop
+
+        .total = total * 10 - digit(
+            .text = text
+            .n    = Unit!(.text = text, .at = at) - 48
+        )?
+    )?
+
+digit = (.text = text, .n = n) -> if n >= 0 and n < 10
+    then n
+    else no_int(text)?
+
+# --- data
+
+# These are for `{x:?}`, which shows a value as it looks in a
+# program.
+quoted = text -> [
+    all = escaped(
+        .text  = text
+        .start = 0
+        .at    = 0
+        .stop  = Units!(text)
+    )
+    "\"{all}\""
+]
+
+escaped = (
+    .text  = text
+    .start = start
+    .at    = at
+    .stop  = stop
+) -> if at >= stop
+    then Part!(.text = text, .start = start, .stop = stop)
+    else escaped_one(
+        .text  = text
+        .start = start
+        .at    = at
+        .stop  = stop
+        .sign  = escape(Unit!(.text = text, .at = at))
+    )
+
+escaped_one = (
+    .text  = text
+    .start = start
+    .at    = at
+    .stop  = stop
+    .sign  = sign
+) -> if sign == ""
+    then escaped(
+        .text  = text
+        .start = start
+        .at    = at + 1
+        .stop  = stop
+    )
+    else [
+        before =
+            Part!(.text = text, .start = start, .stop = at)
+        rest = escaped(
+            .text  = text
+            .start = at + 1
+            .at    = at + 1
+            .stop  = stop
+        )
+        "{before}{sign}{rest}"
+    ]
+
+escape = unit -> unit |> {
+    9   -> "\\t"
+    10  -> "\\n"
+    34  -> "\\\""
+    92  -> "\\\\"
+    123 -> "{{{{"
+    125 -> "}}}}"
+    ... -> ""
+}
+
+maps_data = tree -> [
+    rows = rows_data(.tree = tree, .before = "")
+    "({rows})"
+]
+
+# the rows after what stands before them
+rows_data = (.tree = tree, .before = before) -> tree |> {
+    Empty -> before
+
+    Node(n) -> [
+        left = rows_data(.tree = n.left, .before = before)
+        row = "{Data!(n.key)} = {Data!(n.item)}"
+        rows_data(
+            .tree = n.right
+
+            .before = if left == ""
+                then row
+                else "{left}, {row}"
+        )
+    ]
+}
+
+# With what a value is besides its labels: the rows of a map
+# stand after them, and anything else before.
+core_data = (.core = core, .labels = labels) -> core |> {
+    {
+        Empty
+        Node
+    } -> rows_data(.tree = core, .before = labels)
+
+    ... -> "...{Data!(core)}, {labels}"
+}
+
+# What a product or a map gives has its own.
+in_brackets = x -> [
+    text = Data!(x)
+    if Unit!(.text = text, .at = 0) == 40
+        then text
+        else "({text})"
+]
+
+bytes_data = bytes -> octets_data(
+    .bytes  = bytes
+    .at     = 0
+    .before = ""
+)
+
+octets_data = (
+    .bytes  = bytes
+    .at     = at
+    .before = before
+) -> if at >= Octets_len!(bytes)
+    then "Bytes({before})"
+    else octets_data(
+        .bytes = bytes
+        .at    = at + 1
+
+        .before = if at == 0
+            then "{Octet_at!(.bytes = bytes, .at = at)}"
+            else "{before}, {Octet_at!(.bytes = bytes, .at = at)}"
+    )
+
+# --- operators
+
+# These are for a place where a value with an operator of its own
+# can come too. Everywhere else they are written in wasm.
+numbers_sign_add = (.a = a, .b = b) -> a + b
+numbers_sign_subtract = (.a = a, .b = b) -> a - b
+numbers_sign_multiply = (.a = a, .b = b) -> a * b
+numbers_sign_whole = (.a = a, .b = b) -> a // b?
+numbers_sign_remainder = (.a = a, .b = b) -> a % b?
+numbers_sign_less = (.a = a, .b = b) -> a < b?
+texts_sign_less = (.a = a, .b = b) -> a < b?
+
+# --- numbers
+
+numbers_abs = n -> if n < 0 then 0 - n else n
+numbers_round = n -> n
+
+numbers_char = n -> if n >= 0
+    and n < 55296
+    or n >= 57344
+    and n < 1114112
+    then Sign_of!(n)
+    else "no sign has the number {n}"?
+
+numbers_byte = n -> if n >= 0 and n < 256
+    then Octet!(n)
+    else "a byte is a whole number from 0 to 255"?
+
+# a number as a text
+show = n -> if n < 0 then "-{digits(n)}" else digits(0 - n)
+
+# The digits of a number below 0, since there is one more of those.
+digits = n -> if n > 0 - 10
+    then Sign_of!(48 - n)
+    else long(.n = n, .last = n % 10)
+
+long = (.n = n, .last = last) -> if last == 0
+    then "{digits(n // 10)}0"
+    else "{digits(n // 10 + 1)}{digits(last - 10)}"
+
+# --- numbers that aren't whole
+
+# Only a program that can make such a number has these. Every
+# number has a part above the line and one below it, and below a
+# whole one stands 1.
+ratio = (.above = above, .below = below) -> if below < 0
+    then lowest(.above = 0 - above, .below = 0 - below)
+    else lowest(.above = above, .below = below)
+
+lowest = (.above = above, .below = below) -> [
+    by = shared(.a = numbers_abs(above), .b = below)
+    if by == below
+        then above // by
+        else Fraction!(
+            .above = above // by
+            .below = below // by
+        )
+]
+
+# what both can be divided by
+shared = (.a = a, .b = b) -> if b == 0
+    then a
+    else shared(.a = b, .b = a % b)
+
+fractions_sign_add = (.a = a, .b = b) -> ratio(
+    .above = Above!(a) * Below!(b) + Above!(b) * Below!(a)
+    .below = Below!(a) * Below!(b)
+)
+
+fractions_sign_subtract = (.a = a, .b = b) -> ratio(
+    .above = Above!(a) * Below!(b) - Above!(b) * Below!(a)
+    .below = Below!(a) * Below!(b)
+)
+
+fractions_sign_multiply = (.a = a, .b = b) -> ratio(
+    .above = Above!(a) * Above!(b)
+    .below = Below!(a) * Below!(b)
+)
+
+fractions_sign_divide =
+    (.a = a, .b = b) -> if Above!(b) == 0
+        then ?
+        else ratio(
+            .above = Above!(a) * Below!(b)
+            .below = Below!(a) * Above!(b)
+        )
+
+fractions_sign_whole = (.a = a, .b = b) -> [
+    times = fractions_sign_divide(.a = a, .b = b)?
+    Above!(times) // Below!(times)
+]
+
+fractions_sign_remainder = (.a = a, .b = b) -> [
+    times = fractions_sign_whole(.a = a, .b = b)?
+    fractions_sign_subtract(
+        .a = a
+        .b = fractions_sign_multiply(.a = b, .b = times)
+    )
+]
+
+fractions_order = (.a = a, .b = b) -> Order!(
+    .first  = Above!(a) * Below!(b)
+    .second = Above!(b) * Below!(a)
+)
+
+fractions_abs = n -> if n < 0
+    then fractions_sign_subtract(.a = 0, .b = n)
+    else n
+
+# A half goes away from 0.
+fractions_round = n -> [
+    below = Below!(n)
+    twice = numbers_abs(Above!(n)) * 2 + below
+    size = twice // (below * 2)
+    if n < 0 then 0 - size else size
+]
+
+fractions_char = n -> if Below!(n) == 1
+    then numbers_char(n)?
+    else "no sign has the number {n}"?
+
+fractions_byte = n -> if Below!(n) == 1
+    then numbers_byte(n)?
+    else "a byte is a whole number from 0 to 255"?
+
+# `2.5`, or `1/3` if the decimals would never end
+fractions_show = n -> [
+    above = Above!(n)
+    below = Below!(n)
+    if below == 1
+        then show(above)
+        else [
+            twos = without(.n = below, .by = 2)
+            if without(.n = twos, .by = 5) == 1
+                then decimals(
+                    .above = above
+                    .below = below
+                    .ten   = 10
+                )
+                else "{show(above)}/{show(below)}"
+        ]
+]
+
+without = (.n = n, .by = by) -> if n % by == 0
+    then without(.n = n // by, .by = by)
+    else n
+
+# `.ten` is 10, 100 and so on, for as many decimals as it needs.
+decimals = (
+    .above = above
+    .below = below
+    .ten   = ten
+) -> if ten % below != 0
+    then decimals(
+        .above = above
+        .below = below
+        .ten   = ten * 10
+    )
+    else [
+        size = numbers_abs(above) * (ten // below)
+        minus = if above < 0 then "-" else ""
+        # with a 1 in front, to keep the zeros
+        rest = show(size % ten + ten)
+        after = Part!(
+            .text  = rest
+            .start = 1
+            .stop  = Units!(rest)
+        )
+        "{minus}{show(size // ten)}.{after}"
+    ]
+
+texts_to_number = text -> number_in(text)
+    or "\"{text}\" is not a number"?
+
+number_in = text -> [
+    stop = Units!(text)
+    start = if stop > 0
+        then minus(Unit!(.text = text, .at = 0))
+        else 0
+    dot = found(.text = text, .mark = ".", .at = start)
+    size = if dot < 0
+        then below_zero(
+            .text  = text
+            .at    = start
+            .stop  = stop
+            .total = 0
+        )?
+        else [
+            before = below_zero(
+                .text  = text
+                .at    = start
+                .stop  = dot
+                .total = 0
+            )?
+            all = below_zero(
+                .text  = text
+                .at    = dot + 1
+                .stop  = stop
+                .total = before
+            )?
+            ratio(
+                .above = all
+                .below = tens(stop - dot - 1)
+            )
+        ]
+    if start == 1
+        then size
+        else fractions_sign_subtract(.a = 0, .b = size)
+]
+
+# At least one digit has to stand there.
+below_zero =
+    (
+        .text  = text
+        .at    = at
+        .stop  = stop
+        .total = total
+    ) -> if at >= stop
+        then ?
+        else digits_from(
+            .text  = text
+            .at    = at
+            .stop  = stop
+            .total = total
+        )?
+
+tens = n -> if n > 0 then 10 * tens(n - 1) else 1
+
+# --- bytes
+
+bytes_len = bytes -> Octets_len!(bytes)
+bytes_add = (.bytes = bytes, .more = more) ->
+    Octets_add!(.bytes = bytes, .more = more)
+
+bytes_to_text = bytes ->
+    Text_from!(
+        .bytes  = bytes
+        .reason = "these bytes are no text"
+    )
+
+look_in_bytes = (.bytes = bytes, .at = at) -> if at >= 0
+    and at < Octets_len!(bytes)
+    then Octet_at!(.bytes = bytes, .at = at)
+    else ?
+
+order_bytes = (.a = a, .b = b) ->
+    order_from(.a = a, .b = b, .at = 0)
+
+order_from = (.a = a, .b = b, .at = at) -> [
+    first = Octets_len!(a)
+    second = Octets_len!(b)
+    if at < first and at < second
+        then order_one(.a = a, .b = b, .at = at)
+        else Order!(.first = first, .second = second)
+]
+
+order_one = (.a = a, .b = b, .at = at) -> [
+    order = Order!(
+        .first  = Octet_at!(.bytes = a, .at = at)
+        .second = Octet_at!(.bytes = b, .at = at)
+    )
+    if order == 0
+        then order_from(.a = a, .b = b, .at = at + 1)
+        else order
+]

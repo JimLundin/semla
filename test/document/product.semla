@@ -1,0 +1,26 @@
+from terminal import Print!
+
+Size: { Small, Large }
+
+Drink: (
+    .name -> String
+    .size -> Size = Small
+
+    .each = .size |> {
+        Small -> 20
+        Large -> 27.5
+    }
+
+    .twice  = .each * 2
+    .bigger = Drink(.size = Large, ...this)
+
+    .copy = Drink(
+        .name = .name
+        .size = .size
+    )
+)
+
+export main = () -> [
+    tea = Drink(.name = "tea")
+    Print!("{tea.each} {tea.bigger.twice}")
+]

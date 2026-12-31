@@ -1,0 +1,149 @@
+# A calculator: turns text into tokens, then works out the value.
+from terminal import Print!
+
+Token: (
+    ...{
+        Num(Int)
+        Sign(String)
+    }
+
+    .name = this |> {
+        Num     -> "number"
+        Sign(s) -> s
+    }
+)
+
+read_tokens = chars -> chars.take |> {
+    row -> read_from(
+        .at   = row.key
+        .c    = row.value
+        .rest = row.rest
+    )
+
+    ? -> ()
+}
+
+read_from = (.at = at, .c = c, .rest = rest) -> c |> {
+    " " -> read_tokens(rest)
+
+    ... -> c.to_int |> {
+        digit ->
+            read_number(.at = at, .n = digit, .chars = rest)
+
+        ? -> read_tokens(rest).put(
+            .key   = at
+            .value = Sign(c)
+        )
+    }
+}
+
+# goes on with a number for as long as there are digits
+read_number = (.at = at, .n = n, .chars = chars) -> [
+    next = chars.first or ""
+    next.to_int |> {
+        digit -> read_number(
+            .at    = at
+            .n     = n * 10 + digit
+            .chars = chars.skip(1)
+        )
+
+        ? -> read_tokens(chars).put(
+            .key   = at
+            .value = Num(n)
+        )
+    }
+]
+
+next_name = tokens -> tokens.first |> {
+    token -> token.name
+    ?     -> "end"
+}
+
+single = tokens -> [
+    row = tokens.take
+        or "something is missing at the end"?
+    row.value |> {
+        Num(n) -> (.value = n, .rest = row.rest)
+
+        Sign(s) ->
+            read_inside(.sign = s, .tokens = row.rest)?
+    }
+]
+
+# what stands between a ( and its )
+read_inside = (.sign = sign, .tokens = tokens) -> [
+    sign == "(" or "did not expect {sign}"?
+    inside = sums(tokens)?
+    if next_name(inside.rest) == ")"
+        then (
+            .value = inside.value
+            .rest  = inside.rest.skip(1)
+        )
+        else "a ) is missing"?
+]
+
+more_products = left -> next_name(left.rest) |> {
+    "*" -> [
+        right = single(left.rest.skip(1))?
+        more_products(
+            .value = left.value * right.value
+            .rest  = right.rest
+        )?
+    ]
+
+    ... -> left
+}
+
+products = tokens -> [
+    left = single(tokens)?
+    more_products(left)?
+]
+
+more_sums = left -> next_name(left.rest) |> {
+    "+" -> [
+        right = products(left.rest.skip(1))?
+        more_sums(
+            .value = left.value + right.value
+            .rest  = right.rest
+        )?
+    ]
+
+    "-" -> [
+        right = products(left.rest.skip(1))?
+        more_sums(
+            .value = left.value - right.value
+            .rest  = right.rest
+        )?
+    ]
+
+    ... -> left
+}
+
+sums = tokens -> [
+    left = products(tokens)?
+    more_sums(left)?
+]
+
+calculate = written -> [
+    result = sums(read_tokens(written.chars))?
+    result.rest.first |> {
+        token -> "did not expect {token.name}"?
+        ?     -> result.value
+    }
+]
+
+export main = () -> [
+    all = (
+        0 = "2 * (3 + 4) - 5"
+        1 = "10 - 3 - 2"
+        2 = "2 * (3 + 4"
+        3 = "7 +"
+        4 = "2 3"
+    )
+    all.each!((.value = item, ...) -> show!(item))
+]
+
+show = written -> calculate(written) |> {
+    value    -> Print!("{written} = {value}")
+    problem? -> Print!("{written}: {problem}")
+}

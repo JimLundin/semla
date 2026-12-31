@@ -1,0 +1,412 @@
+# Finds the new lines that say the same as a comma, and brackets
+# that aren't closed.
+from lexer import Close_curly, Close_round, Close_square,
+    closes, Comma, Else, Kind, Lexed, Open_round, Open_square,
+    opens, Pipe, Then
+from source import Maybe, No, None, Problem, Some, Source,
+    Span, Yes
+
+# A comma, or a new line that is one, is a `Next`.
+export Shape: { Of(Kind), Next, End }
+
+export Piece: (
+    .shape -> Shape
+    .span  -> Span
+    # the token that it is, or that it stands before
+    .token -> Int
+)
+
+export Layout: (
+    .pieces -> Int -> Piece ?
+    # for each bracket the one that belongs to it
+    .partners -> Int -> Int ?
+    # the last piece, and all that would come after it
+    .last -> Piece
+
+    .piece = at -> .pieces(at) or .last
+)
+
+Frame: (
+    # the bracket that opened it, or nothing for the file itself
+    .bracket -> Maybe(Int)
+    # Where its lines start. What follows on the same line has no
+    # line of its own.
+    .column -> Maybe(Int)
+    # where the line that opened it starts
+    .base  -> Int
+    .below -> Maybe(Frame)
+)
+
+State: (
+    .pieces      -> Int -> Piece ?
+    .partners    -> Int -> Int ?
+    .top         -> Frame
+    .line_column -> Int
+
+    .with =
+        (.shape = shape, .span = span, .token = token) -> [
+            piece = Piece(
+                .shape = shape
+                .span  = span
+                .token = token
+            )
+            State(
+                .pieces = .pieces.put(
+                    .key   = .pieces.len
+                    .value = piece
+                )
+
+                ...this
+            )
+        ]
+)
+
+export arrange = (.source = source, .lexed = lexed) -> [
+    file = Frame(
+        .bracket = None
+        .column  = Some(0)
+        .base    = 0
+        .below   = None
+    )
+    start = State(
+        .pieces      = ()
+        .partners    = ()
+        .top         = file
+        .line_column = 0
+    )
+    last = lexed.tokens.fold(
+        .start = start
+
+        .step = (.so_far = so_far, .key = at, ...) ->
+            token(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
+    )?
+    last.top.bracket |> {
+        Some(opener) -> Problem(
+            .span = lexed.token(opener).span
+
+            .says =
+                "this `{written(.source = source, .lexed = lexed, .at = opener)}` is never closed"
+        )?
+
+        None -> ()
+    }
+    end = Piece(
+        .shape = End
+
+        .span = source.span(
+            .start = source.stop
+            .stop  = source.stop
+        )
+
+        .token = lexed.tokens.len
+    )
+    Layout(
+        .pieces   = last.pieces
+        .partners = last.partners
+        .last     = end
+    )
+]
+
+written = (.source = source, .lexed = lexed, .at = at) -> [
+    span = lexed.token(at).span
+    source.slice(.start = span.start, .stop = span.stop)
+]
+
+line_of = (.source = source, .lexed = lexed, .at = at) ->
+    source.line(lexed.token(at).span.start)
+
+token = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    now = lexed.token(at)
+    lined = if now.first == Yes
+        then State(
+            .line_column = now.column
+            ...line(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
+        )
+        else so_far
+    closed = if closes(now.kind)
+        then close(
+            .source = source
+            .lexed  = lexed
+            .so_far = lined
+            .at     = at
+        )?
+        else lined
+    shape = if now.kind == Comma then Next else Of(now.kind)
+    all = closed.with(
+        .shape = shape
+        .span  = now.span
+        .token = at
+    )
+    if opens(now.kind)
+        then open(.so_far = all, .at = at)
+        else all
+]
+
+open = (.so_far = so_far, .at = at) -> State(
+    .top = Frame(
+        .bracket = Some(at)
+        .column  = None
+        .base    = so_far.line_column
+        .below   = Some(so_far.top)
+    )
+
+    ...so_far
+)
+
+# Looks at the first token of a line.
+line = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    now = lexed.token(at)
+    at |> {
+        0 -> if now.column > 0
+            then Problem(
+                .span = now.span
+                .says = "the first line can't be indented"
+            )?
+            else so_far
+
+        ... -> if goes_on(now.kind)
+            then so_far
+            else later_line(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
+    }
+]
+
+goes_on = kind -> kind |> {
+    { Then, Else, Pipe } -> ()
+    ...                  -> closes(kind)?
+}
+
+later_line = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    now = lexed.token(at)
+    top = so_far.top
+    if opens(lexed.token(at - 1).kind)
+        then if_deeper(
+            .source = source
+            .lexed  = lexed
+            .so_far = so_far
+            .at     = at
+        )?
+        else top.column |> {
+            Some(start) ->
+                compared(.a = now.column, .b = start) |> {
+                    Before ->
+                        astray(
+                            .source = source
+                            .lexed  = lexed
+                            .so_far = so_far
+                            .at     = at
+                        )?
+
+                    Same -> next_part(
+                        .lexed  = lexed
+                        .so_far = so_far
+                        .at     = at
+                    )
+
+                    After ->
+                        inside_top(
+                            .source = source
+                            .lexed  = lexed
+                            .so_far = so_far
+                            .at     = at
+                        )?
+                }
+
+            None -> inside_top(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
+        }
+]
+
+Compared: { Before, Same, After }
+
+compared = (.a = a, .b = b) -> if a < b
+    then Before
+    else same_or_after(.a = a, .b = b)
+
+same_or_after = (.a = a, .b = b) -> if a == b
+    then Same
+    else After
+
+# The line after a bracket says where the lines in it start.
+if_deeper = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    column = lexed.token(at).column
+    if column <= so_far.top.base
+        then astray(
+            .source = source
+            .lexed  = lexed
+            .so_far = so_far
+            .at     = at
+        )?
+        else State(
+            .top =
+                Frame(.column = Some(column), ...so_far.top)
+
+            ...so_far
+        )
+]
+
+next_part =
+    (.lexed = lexed, .so_far = so_far, .at = at) -> [
+        before = lexed.token(at - 1)
+        stop = before.span.stop
+        if before.kind == Comma
+            then so_far
+            else so_far.with(
+                .shape = Next
+                .span  = Span(.start = stop, ...before.span)
+                .token = at
+            )
+    ]
+
+inside_top = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    top = so_far.top
+    if lexed.token(at).column <= top.base
+        and top.bracket != None
+        then astray(
+            .source = source
+            .lexed  = lexed
+            .so_far = so_far
+            .at     = at
+        )?
+        else so_far
+]
+
+astray = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    now = lexed.token(at)
+    top = so_far.top
+    top.bracket |> {
+        Some(opener) -> if now.column <= top.base
+            then Problem(
+                .span = lexed.token(opener).span
+
+                .says =
+                    "this `{written(.source = source, .lexed = lexed, .at = opener)}` isn't closed before line {line_of(.source = source, .lexed = lexed, .at = at)}"
+
+                .help =
+                    "close it, or move the lines that belong in it further in"
+            )?
+            else no_such_line(now)?
+
+        None -> no_such_line(now)?
+    }
+]
+
+no_such_line = now -> Problem(
+    .span = now.span
+
+    .says =
+        "this line doesn't line up with any line above it"
+
+    .help =
+        "start it where the step, arm or part before it starts"
+)?
+
+close = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
+    now = lexed.token(at)
+    top = so_far.top
+    sign =
+        written(.source = source, .lexed = lexed, .at = at)
+    top.bracket |> {
+        None -> Problem(
+            .span = now.span
+            .says = "this `{sign}` closes nothing"
+        )?
+
+        Some(opener) -> [
+            fits(
+                .source = source
+                .lexed  = lexed
+                .opener = opener
+                .at     = at
+            )?
+            partners = so_far.partners
+                .put(.key = opener, .value = at)
+                .put(.key = at, .value = opener)
+            State(
+                .top = top.below |> {
+                    Some(below) -> below
+                    None        -> top
+                }
+
+                .partners = partners
+                ...so_far
+            )
+        ]
+    }
+]
+
+fits = (
+    .source = source
+    .lexed  = lexed
+    .opener = opener
+    .at     = at
+) -> [
+    now = lexed.token(at)
+    wanted = lexed.token(opener).kind |> {
+        Open_round  -> (.kind = Close_round, .sign = ")")
+        Open_square -> (.kind = Close_square, .sign = "]")
+        ...         -> (.kind = Close_curly, .sign = "}}")
+    }
+    if now.kind != wanted.kind
+        then Problem(
+            .span = now.span
+
+            .says =
+                "`{written(.source = source, .lexed = lexed, .at = at)}` can't close `{written(.source = source, .lexed = lexed, .at = opener)}` from line {line_of(.source = source, .lexed = lexed, .at = opener)}"
+
+            .help = "a `{wanted.sign}` is missing before it"
+        )?
+]

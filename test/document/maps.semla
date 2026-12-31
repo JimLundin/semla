@@ -1,0 +1,88 @@
+from terminal import Print!
+
+Task: (
+    .name  -> String
+    .state -> State
+)
+
+State: {
+    Todo
+    Done
+}
+
+Prices: String -> Int ?
+
+cheap = prices ->
+    prices.pick((.value = price, ...) -> price < 25?)
+
+doubled = prices ->
+    prices.change((.value = price, ...) -> price * 2)
+
+# what each thing in the order costs
+costs = (.order = order, .prices = prices) ->
+    order.build((.key = name, .value = count) ->
+        prices(name) |> {
+            price ->
+                ().put(.key = name, .value = count * price)
+
+            ? -> ()
+        }
+    )
+
+# every name gets a line
+labels = (.order = order, .prices = prices) ->
+    order.change((.key = name, .value = count) ->
+        prices(name) |> {
+            price -> "{count * price} kr"
+            ?     -> "not sold here"
+        }
+    )
+
+# two maps give a key with two parts
+pairs = (.rows = rows, .columns = columns) ->
+    rows.build((.key = r, .value = row) ->
+        columns.build((.key = c, .value = column) -> [
+            key = (.row = r, .column = c)
+            ().put(.key = key, .value = row * column)
+        ])
+    )
+
+finish = (.tasks = tasks, .name = name) ->
+    tasks.change(
+        (.value = task, ...) -> if task.name == name
+            then Task(.state = Done, ...task)
+            else task
+    )
+
+# the first price over a limit
+over = (.prices = prices, .limit = limit) -> [
+    row = prices.take or "none"?
+    if row.value > limit
+        then row.key
+        else over(.prices = row.rest, .limit = limit)?
+]
+
+export main = () -> [
+    prices = Prices("tea" = 20, "coffee" = 30)
+    order = ("tea" = 2, "milk" = 1)
+    a = cheap(prices)
+    b = doubled(prices)
+    c = costs(.order = order, .prices = prices)
+    l = labels(.order = order, .prices = prices)
+    d = pairs(
+        .rows    = ("a" = 1)
+        .columns = ("x" = 2, "y" = 3)
+    )
+    e = finish(
+        .tasks = (
+            "mon" = Task(
+                .name  = "wash"
+                .state = Todo
+            )
+        )
+
+        .name = "wash"
+    )
+    f = over(.prices = prices, .limit = 25) or "none"
+    Print!("{a:?}\n{b:?}\n{c:?}\n{l:?}\n{d:?}\n{e:?}\n{f}")
+]

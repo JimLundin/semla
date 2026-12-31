@@ -47,9 +47,8 @@ exercise() {
 # Each stage has to write a fresh file. Publish only after both generations work.
 work=$(mktemp -d "$out/.bootstrap.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-. "$root/host/inputs.sh"
-cp "$docs"/compiler/*.semla "$docs/test/wasm/fib.semla" "$work"
-cp -RL "$docs/compiler/library" "$work/library"
+cp compiler/*.semla test/wasm/fib.semla "$work"
+cp -RL compiler/library "$work/library"
 if [ -z "$seed" ]; then
   seed=$work/by-ocaml.wasm
   "$root/host/seed.sh" "$seed"

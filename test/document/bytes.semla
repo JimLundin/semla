@@ -1,0 +1,43 @@
+from file import Write_bytes!
+from terminal import Print!
+
+# a number as four bytes, the smallest part first
+four = n -> [
+    a = (n % 256).byte?
+    b = (n // 256 % 256).byte?
+    c = (n // 65536 % 256).byte?
+    d = (n // 16777216 % 256).byte?
+    a.add(b).add(c).add(d)
+]
+
+save = path -> [
+    all = "size".bytes.add(four(1000)?)
+    Write_bytes!(.path = path, .bytes = all)?
+    all.len
+]
+
+# a byte is not always a text by itself
+alone = n -> [
+    one = n.byte?
+    one.to_text?
+]
+
+say = work -> work!() |> {
+    answer -> Print!("{answer}")
+    why?   -> Print!("no: {why}")
+}
+
+export main = () -> [
+    text = "tea, 20 €".bytes
+    first = text(0) or 0
+    Print!("{text.len} bytes, the first is {first}")
+    say!(() -> text.to_text?)
+    say!(() -> alone(233)?)
+    say!(() -> alone(256)?)
+    say!(() -> save!("out.bin")?)
+    Print!(
+        if "a".bytes.add("b".bytes) == "ab".bytes
+            then "same"
+            else "other"
+    )
+]

@@ -1,0 +1,116 @@
+from terminal import Print!
+
+# Every way to take a reason, or to leave it alone.
+Outer: { Wrapped(Problem) }
+
+Problem: {
+    Down
+    Status(Int)
+}
+
+load = n -> [
+    n != 0 or Down?
+    n != 2 or Status(500)?
+    n
+]
+
+keyed = words -> words.build((.value = word, ...) ->
+    ().put(.key = word, .value = word.to_int or 0)
+)
+
+keyed_why = words ->
+    words.build((.value = word, ...) -> word.to_int |> {
+        n    -> ().put(.key = word, .value = "{n}")
+        why? -> ().put(.key = word, .value = why)
+    })
+
+keyed_arms = ns ->
+    ns.build((.value = n, ...) -> load(n) |> {
+        page       -> ().put(.key = n, .value = page)
+        Down?      -> ().put(.key = n, .value = -1)
+        Status(c)? -> ().put(.key = n, .value = c)
+    })
+
+nested = table ->
+    table.build((.key = i, .value = row) ->
+        row.build((.key = j, .value = n) -> ().put(
+            .key   = (.row = i, .n = j)
+            .value = if n > 1 then n else row.len
+        ))
+    )
+
+line = n -> [
+    load(n) |> {
+        why? -> Wrapped(why)?
+    }
+    n
+]
+
+skip = n -> [
+    page = load(n) |> {
+        Down?         -> 7
+        Status(code)? -> "Status({code})"
+    }
+    page
+]
+
+deep = n -> [
+    x = load(n) or load(n + 2) |> {
+        Down?      -> 1
+        Status(c)? -> c
+    }
+    x * 2
+]
+
+inside = n -> [
+    page = load(n) or 5
+    if page > 4 then "yes" else "no"
+]
+
+passed = (.n = n, .f = f) -> f(n) |> {
+    x    -> x
+    why? -> why
+}
+
+passed_or = (.n = n, .f = f) -> f(n) or "none"
+
+apart = ns -> ns.first |> {
+    first -> load(first) |> {
+        why? -> "{why:?}"
+    }
+
+    ? -> "()"
+}
+
+passed_if = (.n = n, .f = f) -> if f(n) then "a" else "b"
+
+export main = () -> [
+    a = keyed(
+        0 = "1"
+        1 = "x"
+    )
+    b = keyed_why(
+        0 = "1"
+        1 = "x"
+    )
+    c = keyed_arms(
+        0 = 0
+        1 = 1
+        2 = 2
+    )
+    Print!("{a:?} {b:?} {c:?}")
+    h = line(0) |> {
+        why? -> "{why:?}"
+    }
+    Print!(h)
+    d = nested(
+        0 = (0 = 1, 1 = 2)
+        1 = (0 = 3)
+    )
+    Print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
+    e = passed(.n = 0, .f = n -> load(n)?)
+    f = passed_or(.n = 0, .f = n -> load(n)?)
+    i = apart(0 = 2)
+    g = passed_if(.n = 0, .f = n -> load(n)?)
+    Print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")
+]

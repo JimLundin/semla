@@ -1,0 +1,26 @@
+from terminal import Print!
+from memory import Place, New!, Load!, Save!
+
+# for a place with anything in it
+Fill!(Item): (.place -> Place(Item), .value -> Item) -> Item
+
+work = () -> [
+    mine = New!(1)
+    word = New!("tea")
+    a = Fill!(.place = mine, .value = 5)
+    b = Fill!(.place = word, .value = "pie")
+    Print!("{a} {b}")
+    now = Load!(mine)
+    next = Load!(word)
+    Print!("{now} {next}")
+]
+
+export main = () -> work!() |> {
+    done -> done
+
+    Fill!(.place = place, .value = value) -> [
+        old = Load!(place)
+        Save!(.place = place, .value = value)
+        old
+    ]
+}

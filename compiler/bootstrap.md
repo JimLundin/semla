@@ -4,7 +4,7 @@ The compiler runs in Node 27. CI uses `27.0.0-alpha.0.5.0`. This version provide
 
 ## Start from the initial save
 
-To join an existing program, use [its address](program.md#one-program-that-everybody-works-on). To recover later saves, use a backup of that program. The [bundled checkpoint](../host/initial/CHECKSUMS) is a [reviewed publication](program.md#publish-a-checkpoint) from the editor. Its only save is numbered 1. Use `host/project history` to see the shared history.
+To join an existing program, use [its address](program.md#one-program-that-everybody-works-on). To recover later saves, use a backup of that program. The [initial checkpoint](../host/initial/CHECKSUMS) is a fixed starting point made from the public Semla sources at migration.
 
 ```sh
 export NODE=node27
@@ -47,7 +47,7 @@ The host sees only the read-only backup, system binaries and libraries, and scra
 
 ## Test the document frontend
 
-The document build exercises parsing and the historical seed chain. These commands use a temporary rendering of the verified checkpoint. To test a particular shared save, run them in a [generated view](program.md#generate-a-document-view) and supply an explicit seed.
+The document build still exercises parsing and the historical seed chain. It also supplies the initial Wasm reader when preparing a new checkpoint.
 
 ```sh
 host/itself.sh _build/bootstrap /path/to/semla.wasm
@@ -99,14 +99,13 @@ root=$PWD
 work=$(mktemp -d "$root/_build/bootstrap/inspect.XXXXXX")
 (
     cd "$work"
-    "$root/host/documents.sh" view
-    ln -s "$work/view/compiler/library" library
-    cp view/test/wasm/fib.semla source.txt
+    ln -s "$root/compiler/library" library
+    cp "$root/test/wasm/fib.semla" source.txt
     run() {
         "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
     }
     for tool in tokens tree; do
-        printf '%s\n' "$work/view/compiler/$tool" | run "$root/_build/bootstrap/semla.wasm"
+        printf '%s\n' "$root/compiler/$tool" | run "$root/_build/bootstrap/semla.wasm"
         run "$tool.wasm"
     done
 )
@@ -120,5 +119,5 @@ rm -rf "$work"
 - The OCaml checker infers functions that have no concrete caller. Its diagnostics, colored source and type display are used by the CLI and web worker. The self-hosted checker describes reachable calls, and the codebase tool also shows [structural contracts](graph.md#inspect-a-structural-contract) for eligible definitions without callers. Remove the OCaml checker when those users have an equivalent way to inspect their programs.
 - The OCaml Wasm command, its snapshots and `host/check.sh` cover the legacy backend. Keep them while the published CLI uses that backend. A self-hosted replacement needs a CLI contract for output files and diagnostics, with runtime checks for the supported targets.
 - The page builds both native-effects and CPS workers with `wasm_of_ocaml`. The workers provide diagnostics, highlighting, formatting, interactive input and virtual files. Replace them when those behaviors and the supported browser range have a working replacement. The web build also needs a replacement for the example packer in `web/pack.ml`.
-- Dune uses a temporary presentation of the library from the checkpoint. The editor stores the library modules once.
-- CI still tests the historical seed chain on a cache miss. CI independently rebuilds the toolchain from the graph and tests recovery without OCaml.
+- The standard library sources in `lib/library/` are shared with the self-hosted compiler through links in `compiler/library/`. Keep the sources available when removing the OCaml library.
+- CI still tests the historical seed chain on a cache miss. The initial graph checkpoint provides independent recovery without OCaml. Keep the historical toolchain until CI has switched its bootstrap and tested recovery there.

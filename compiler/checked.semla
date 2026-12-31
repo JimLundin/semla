@@ -1,0 +1,196 @@
+# The step that every program goes through before it becomes wasm:
+# first its names, and then its types.
+import known
+import maps
+from memory import Load!, New!, Save!
+import names
+from program import no_file
+import report
+import syntax
+from source import Problem, Yes
+from told import Wrong!, show
+import whole
+
+Problems: (Int -> Problem ?)
+
+# One node for each definition with the types that it gets.
+# Its calls point to other nodes by their work keys.
+export Checked: (
+    .known   -> known.All
+    .main    -> whole.Entry
+    .entries -> whole.Entries
+    .roots   -> String -> () ?
+    # where a type's own operators are used
+    .signs -> known.Signs
+)
+
+# Fails with all that is wrong, ready to be shown.
+export check =
+    (.all = all, .folder = folder, .name = name) ->
+        check_with!(
+            .all    = all
+            .folder = folder
+            .name   = name
+            .plans  = whole.Plans(())
+        )?
+
+export check_with = (
+    .all    = all
+    .folder = folder
+    .name   = name
+    .plans  = plans
+) -> [
+    check_names(.all = all, .folder = folder)?
+    checked = known.start!(all)
+    starts = whole.starts_of!(.all = checked, .name = name)
+        or "error: `{name}` has no `main`"?
+    file = all.files(name) or no_file
+    wrong = starts.fold(
+        .start = Problems(())
+
+        .step = (.so_far = so_far, .value = start, ...) ->
+            entry_point(
+                .file  = file
+                .all   = so_far
+                .start = start
+            )
+    )
+    if wrong.len > 0
+        then fail(shown(
+            .all    = all
+            .folder = folder
+            .found  = wrong
+        ))?
+    kept = whole.types_of(checked)
+    entries = whole.check!(
+        .all = checked
+
+        .starts =
+            whole.and_also(.first = starts, .more = kept)
+
+        .plans = plans
+    )
+    found = report.report!(
+        .all     = checked
+        .starts  = starts
+        .types   = kept
+        .entries = entries
+    )
+    if found.problems.len > 0
+        then fail(shown(
+            .all    = all
+            .folder = folder
+            .found  = found.problems
+        ))?
+    start = starts(0) or "error: no entry point"?
+    main = found.entries(whole.key_of(start))
+        or "error: no type for `main`"?
+    Checked(
+        .known   = checked
+        .main    = main
+        .entries = found.entries
+
+        .roots = starts.fold(
+            .start = ()
+
+            .step = (.so_far = keys, .value = one, ...) ->
+                keys.put(
+                    .key   = whole.key_of(one)
+                    .value = ()
+                )
+        )
+
+        .signs = found.entries.fold(
+            .start = known.Signs(())
+
+            .step = (
+                .so_far = so_far
+                .value  = one
+                ...
+            ) -> if one.signs.len == 0
+                then so_far
+                else known.Signs(maps.with_all(
+                    .all  = so_far
+                    .more = one.signs
+                ))
+        )
+    )
+]
+
+takes_unit = value -> value.it |> {
+    syntax.Function(f) -> syntax.is_unit_pattern(f.takes)?
+    ...                -> ?
+}
+
+# Both the host and the checker start these functions with ().
+entry_point =
+    (
+        .file  = file
+        .all   = all
+        .start = start
+    ) -> if takes_unit(start.value)
+        then all
+        else Problems(all.put(
+            .key = all.len
+
+            .value = Problem(
+                .span =
+                    file.places(start.home)
+                        or start.value.span
+
+                .says =
+                    "{start.title} has to be a function that takes no input"
+
+                .help = "write `{start.home} = () -> ..`"
+            )
+        ))
+
+fail = why -> why?
+
+# Resolving a definition doesn't require a call to main.
+export check_names = (.all = all, .folder = folder) -> [
+    problems = names_in(all)
+    if problems.len > 0
+        then fail(shown(
+            .all    = all
+            .folder = folder
+            .found  = problems
+        ))?
+]
+
+names_in = all -> [
+    found = New!(Problems(()))
+    names.check!(all) |> {
+        -> Load!(found)
+
+        names.Means!(_) -> ()
+
+        Wrong!(one) -> [
+            before = Load!(found)
+            Save!(
+                .place = found
+
+                .value = Problems(before.put(
+                    .key   = before.len
+                    .value = one
+                ))
+            )
+        ]
+    }
+]
+
+export shown =
+    (.all = all, .folder = folder, .found = found) -> [
+        lines = found.change((.value = one, ...) -> [
+            name = all.numbers(one.span.file) or "?"
+            file = all.files(name) or no_file
+            if file.stored == Yes
+                then "error: {one.says}\n  --> graph node {one.span.start}"
+                else show(
+                    .path    = "{folder}{name}.semla"
+                    .text    = file.text
+                    .problem = one
+                )
+        ])
+        lines.join("\n\n")
+    ]

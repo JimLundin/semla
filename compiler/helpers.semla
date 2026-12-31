@@ -1,0 +1,329 @@
+# The few functions that are written in wasm by hand, since the
+# language has no words for what they do.
+import pieces
+from pieces import Code, Func, Helper
+
+# What a helper takes and gives, and how it does it.
+make = (
+    .name   = name
+    .takes  = takes
+    .gives  = gives
+    .locals = locals
+    .code   = code
+) ->
+    Func(
+        .name   = Helper(name)
+        .takes  = takes
+        .gives  = gives
+        .locals = locals
+        .code   = pieces.wasm(code)
+    )
+
+on_numbers = (.name = name, .code = code) -> make(
+    .name   = name
+    .takes  = "ll"
+    .gives  = "l"
+    .locals = "l"
+    .code   = code
+)
+
+# what `library/runtime.semla` asks: anything in, anything out
+asked = (.name = name, .takes = takes, .code = code) ->
+    make(
+        .name   = name
+        .takes  = pieces.anythings(takes)
+        .gives  = "a"
+        .locals = ""
+        .code   = code
+    )
+
+# The same in a program that can have numbers that aren't whole.
+export exact_helper = name -> name |> {
+    "layout" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "i"
+        .locals = ""
+
+        .code =
+            "get 0 is_small if_i32 get 0 as_small else get 0 is holding if_i32 get 0 as holding field holding 0 else get 0 is base if_i32 get 0 as base field base 0 else get 0 is boxed get 0 is fraction i32.or if_i32 i32 -2 else get 0 is octets if_i32 i32 -3 else i32 -1 end end end end end"
+    )
+
+    "text" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "t"
+        .locals = ""
+
+        .code =
+            "get 0 is boxed get 0 is fraction i32.or if_words get 0 run fractions_show as_words else get 0 as_words end"
+    )
+
+    # what stands above the line of a number, and below it
+    "Above" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 call core is fraction if_any get 0 call core as fraction field fraction 0 new boxed else get 0 call core end"
+    )
+
+    "Below" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 call core is fraction if_any get 0 call core as fraction field fraction 1 new boxed else i64 1 new boxed end"
+    )
+
+    "Fraction" -> asked(
+        .name  = name
+        .takes = 2
+
+        .code =
+            "get 0 call unbox get 1 call unbox new fraction"
+    )
+
+    ... -> helper(name)
+}
+
+export helper = name -> name |> {
+    # Whole numbers are exact, so the program stops where 64 bits
+    # are not enough.
+    "add" -> on_numbers(
+        .name = name
+
+        .code =
+            "get 0 get 1 i64.add tee 2 get 0 i64.xor get 2 get 1 i64.xor i64.and i64 0 i64.lt if stop end get 2"
+    )
+
+    "subtract" -> on_numbers(
+        .name = name
+
+        .code =
+            "get 0 get 1 i64.sub tee 2 get 0 i64.xor get 0 get 1 i64.xor i64.and i64 0 i64.lt if stop end get 2"
+    )
+
+    "multiply" -> on_numbers(
+        .name = name
+
+        .code =
+            "get 0 get 1 i64.mul set 2 get 0 i64.eqz i32.eqz if get 2 get 0 i64.div get 1 i64.ne if stop end end get 2"
+    )
+
+    # What is left has the sign of the second number.
+    "remainder" -> on_numbers(
+        .name = name
+
+        .code =
+            "get 1 i64.eqz if i32 0 small fail end get 0 get 1 i64.rem tee 2 get 1 i64.xor i64 0 i64.lt get 2 i64.eqz i32.eqz i32.and if_i64 get 2 get 1 i64.add else get 2 end"
+    )
+
+    # `//` is rounded down, and wasm rounds towards 0.
+    "whole" -> on_numbers(
+        .name = name
+
+        .code =
+            "get 1 i64.eqz if i32 0 small fail end get 0 get 1 i64.div tee 2 get 1 i64.mul get 0 i64.ne get 0 get 1 i64.xor i64 0 i64.lt i32.and if_i64 get 2 i64 1 i64.sub else get 2 end"
+    )
+
+    "unbox" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "l"
+        .locals = ""
+        .code   = "get 0 as boxed field boxed 0"
+    )
+
+    # The number of the choice or the layout, or less than 0 for
+    # texts, numbers and bytes.
+    "layout" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "i"
+        .locals = ""
+
+        .code =
+            "get 0 is_small if_i32 get 0 as_small else get 0 is holding if_i32 get 0 as holding field holding 0 else get 0 is base if_i32 get 0 as base field base 0 else get 0 is boxed if_i32 i32 -2 else get 0 is octets if_i32 i32 -3 else i32 -1 end end end end end"
+    )
+
+    "held" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "a"
+        .locals = ""
+        .code   = "get 0 as holding field holding 1"
+    )
+
+    # The same for what a value is besides its labels.
+    "which" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "i"
+        .locals = ""
+        .code   = "get 0 call layout"
+    )
+
+    # the rows of a value, or none
+    "rows" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "a"
+        .locals = ""
+
+        .code =
+            "get 0 call core call layout i32 2 i32.lt_u if_any get 0 call core else i32 0 small end"
+    )
+
+    # what `{x}` puts into a text
+    "text" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "t"
+        .locals = ""
+
+        .code =
+            "get 0 is boxed if_words get 0 run show as_words else get 0 as_words end"
+    )
+
+    "save" -> asked(
+        .name  = name
+        .takes = 2
+        .code  = "get 0 as cell get 1 save i32 0 small"
+    )
+
+    "Data" -> asked(
+        .name  = name
+        .takes = 1
+        .code  = "get 0 call data"
+    )
+
+    "Order" -> asked(
+        .name  = name
+        .takes = 2
+        .code  = "get 0 get 1 call order to_i64 new boxed"
+    )
+
+    "Units" -> asked(
+        .name  = name
+        .takes = 1
+        .code  = "get 0 as_words text.len to_i64 new boxed"
+    )
+
+    "Signs" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 as_words text.signs i32 -1 text.move to_i64 new boxed"
+    )
+
+    "First" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 as_words text.signs text.next to_i64 new boxed"
+    )
+
+    "Part" -> asked(
+        .name  = name
+        .takes = 3
+
+        .code =
+            "get 0 as_words text.units get 1 call unbox to_i32 get 2 call unbox to_i32 text.part"
+    )
+
+    "Unit" -> asked(
+        .name  = name
+        .takes = 2
+
+        .code =
+            "get 0 as_words text.units get 1 call unbox to_i32 text.unit to_i64 new boxed"
+    )
+
+    "Sign_of" -> asked(
+        .name  = name
+        .takes = 1
+        .code  = "get 0 call unbox to_i32 text.of_sign"
+    )
+
+    "Octets" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "a"
+        .locals = "o"
+
+        .code =
+            "get 0 as_words text.utf8 octets.new set 1 get 0 as_words get 1 i32 0 text.into drop get 1"
+    )
+
+    # the second one is the reason if they are no text
+    "Text_from" -> make(
+        .name   = name
+        .takes  = pieces.anythings(2)
+        .gives  = "a"
+        .locals = "t"
+
+        .code =
+            "get 0 as octets i32 0 get 0 as octets octets.len text.of_bytes tee 2 null if get 1 fail end get 2"
+    )
+
+    "Octet" ->
+        asked(
+            .name  = name
+            .takes = 1
+            .code  = "get 0 call unbox to_i32 octets.one"
+        )
+
+    "Octets_len" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 as octets octets.len to_i64 new boxed"
+    )
+
+    "Octet_at" -> asked(
+        .name  = name
+        .takes = 2
+
+        .code =
+            "get 0 as octets get 1 call unbox to_i32 octets.at to_i64 new boxed"
+    )
+
+    "Octets_add" -> make(
+        .name   = name
+        .takes  = pieces.anythings(2)
+        .gives  = "a"
+        .locals = "ooo"
+
+        .code =
+            "get 0 as octets set 2 get 1 as octets set 3 get 2 octets.len get 3 octets.len i32.add octets.new set 4 get 4 i32 0 get 2 i32 0 get 2 octets.len octets.copy get 4 get 2 octets.len get 3 i32 0 get 3 octets.len octets.copy get 4"
+    )
+
+    # what the world outside needs to read bytes
+    "bytes.len" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "i"
+        .locals = ""
+        .code   = "get 0 as octets octets.len"
+    )
+
+    "bytes.at" -> make(
+        .name   = name
+        .takes  = "ai"
+        .gives  = "i"
+        .locals = ""
+        .code   = "get 0 as octets get 1 octets.at"
+    )
+
+    ... -> make(
+        .name   = name
+        .takes  = ""
+        .gives  = "a"
+        .locals = ""
+        .code   = "stop"
+    )
+}

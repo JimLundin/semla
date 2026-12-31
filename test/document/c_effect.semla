@@ -1,0 +1,26 @@
+from terminal import Print!
+
+Discount!: Number -> Number
+
+pay = price -> [
+    off = Discount!(price)
+    price - off
+]
+
+monday = work -> work!() |> {
+    price -> price
+
+    Discount!(_) -> 0
+}
+
+friday = work -> work!() |> {
+    price -> price
+
+    Discount!(price) -> price / 10
+}
+
+export main = () -> [
+    lunch = () -> pay!(90) + pay!(30)
+    Print!(monday(lunch))
+    Print!(friday(lunch))
+]

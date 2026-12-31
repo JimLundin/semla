@@ -1,0 +1,91 @@
+# A mark or an arm is needless only when no checked call uses it.
+from checked import check, shown
+from input import Line!
+from known import Note, Rule
+from program import at_path, load
+from report import Problems, at_place, is_library
+from source import No, Problem, Yes
+from terminal import Print!
+
+export main = () -> go!() |> {
+    done -> Print!(done)
+    why? -> Print!(why)
+}
+
+go = () -> [
+    path = at_path(Line!()?)
+    all = load!(.folder = path.folder, .name = path.name)?
+    checked = check!(
+        .all    = all
+        .folder = path.folder
+        .name   = path.name
+    )?
+    found = needless(checked)
+    if found.len == 0
+        then "{path.name}: lint passed"
+        else shown(
+            .all    = all
+            .folder = path.folder
+            .found  = found
+        )
+]
+
+By_rule: (Rule -> Note ?)
+Observations: (String -> By_rule ?)
+
+# Only the final, reachable calls count. Positions identify
+# occurrences within this check, even for identical definitions.
+needless = checked -> [
+    notes = checked.entries.fold(
+        .start = Observations(())
+
+        .step = (
+            .so_far = all
+            .value  = entry
+            ...
+        ) -> if is_library(entry.work.of.file)
+            then all
+            else entry.notes.fold(
+                .start = all
+                .step  = remember
+            )
+    )
+    notes.fold(
+        .start = Problems(())
+
+        .step = (.so_far = found, .value = rules, ...) ->
+            rules.fold(.start = found, .step = report_one)
+    )
+]
+
+# One call that needs the code wins over any number that don't.
+remember = (.so_far = notes, .value = note, ...) -> [
+    key = at_place(note.span)
+    rules = notes(key) or By_rule(())
+    before = rules(note.rule) or note
+    kept = if before.is_needless == No then before else note
+    Observations(notes.put(
+        .key = key
+
+        .value = By_rule(rules.put(
+            .key   = note.rule
+            .value = kept
+        ))
+    ))
+]
+
+report_one = (
+    .so_far = found
+    .value  = note
+    ...
+) -> if note.is_needless == Yes
+    then Problems(found.put(
+        .key = found.len
+
+        .value = Problem(
+            .span = note.span
+            .says = note.says
+            .help = note.help
+        )
+    ))
+    else found

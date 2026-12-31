@@ -1,0 +1,30 @@
+from memory import New!, Load!, Save!
+from terminal import Print!
+
+Ticket!: () -> Int ? String
+
+work = () -> [
+    a = Ticket!()?
+    b = Ticket!() or 0
+    c = Ticket!() or 0
+    "{a} {b} {c}"
+]
+
+serve = work -> [
+    tickets = New!(1)
+    work!() |> {
+        text -> text
+        why? -> why
+
+        Ticket! -> [
+            number = Load!(tickets)
+            Save!(.place = tickets, .value = number + 1)
+            if number == 2 then "no"? else number
+        ]
+    }
+]
+
+export main = () -> [
+    text = serve(work)
+    Print!(text)
+]

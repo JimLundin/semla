@@ -1,0 +1,28 @@
+from terminal import Print!
+
+Priced: (
+    .price -> Number
+
+    .less  = percent -> .price * (100 - percent) / 100
+    .offer = "{.price} kr, today {.less(10)} kr"
+)
+
+Drink: (
+    ...Priced
+    .name -> String
+)
+
+# a book never gets cheaper, and .offer knows it
+Book: (
+    ...Priced
+    .title -> String
+
+    .less = _ -> .price
+)
+
+export main = () -> [
+    tea = Drink(.name = "tea", .price = 30)
+    book = Book(.title = "Emma", .price = 90)
+    Print!(tea.offer)
+    Print!(book.offer)
+]

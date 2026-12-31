@@ -1,0 +1,170 @@
+# A web server that keeps notes and saves them after every change.
+from file import Write!
+from server import Answer!, Next!
+from terminal import Print!
+
+State: (
+    .notes -> Int -> String ?
+    .next  -> Int
+
+    .find = id -> .notes(id) or Missing(id)?
+
+    .all = [
+        lines =
+            .notes.change((.key = id, .value = text) ->
+                "{id}. {text}"
+            )
+        (
+            .state  = this
+            .status = 200
+            .body   = lines.join("; ")
+        )
+    ]
+
+    .add = body -> [
+        body != "" or Empty?
+        id = .next
+        changed = State(
+            .notes = .notes.put(.key = id, .value = body)
+            .next  = id + 1
+        )
+        (
+            .state  = changed
+            .status = 201
+            .body   = "{id}"
+        )
+    ]
+
+    .show = id -> [
+        note = .find(id)?
+        (
+            .state  = this
+            .status = 200
+            .body   = note
+        )
+    ]
+
+    .change = (.id = id, .body = body) -> [
+        old = .find(id)?
+        body != "" or Empty?
+        changed = State(
+            .notes = .notes.put(.key = id, .value = body)
+            ...this
+        )
+        (
+            .state  = changed
+            .status = 200
+            .body   = "was: {old}"
+        )
+    ]
+
+    .remove = id -> [
+        old = .find(id)?
+        changed = State(
+            .notes = .notes.remove(id)
+            ...this
+        )
+        (
+            .state  = changed
+            .status = 200
+            .body   = "removed: {old}"
+        )
+    ]
+
+    .handle = request -> request.path.split("/") |> {
+        (0 = "", 1 = "notes") -> request.verb |> {
+            "GET"  -> .all
+            "POST" -> .add(request.body)?
+            ...    -> NotAllowed(request.verb)?
+        }
+
+        (0 = "", 1 = "notes", 2 = written) -> [
+            id = read_id(written)?
+            request.verb |> {
+                "GET" -> .show(id)?
+
+                "PUT" -> .change(
+                    .id   = id
+                    .body = request.body
+                )?
+
+                "DELETE" -> .remove(id)?
+                ...      -> NotAllowed(request.verb)?
+            }
+        ]
+
+        ... -> NoPage?
+    }
+
+    .save = () -> [
+        lines =
+            .notes.change((.key = id, .value = text) ->
+                "{id} {text}"
+            )
+        Write!(
+            .path = "notes.txt"
+            .text = lines.join("\n")
+        ) |> {
+            ...      -> ""
+            problem? -> "couldn't save: {problem}"
+        }
+    ]
+
+    # answers one request after another and never ends
+    .serve = () -> [
+        request = Next!(8080)
+        reply = .handle(request) |> {
+            problem? -> (
+                .state  = this
+                .status = problem.status
+                .body   = problem.explain
+            )
+        }
+        trouble = if reply.state != this
+            then reply.state.save!()
+            else ""
+        if trouble != "" then Print!(trouble)
+        Answer!(
+            .request = request
+            .status  = reply.status
+            .body    = reply.body
+        )
+        reply.state.serve!()
+    ]
+)
+
+Problem: (
+    ...{
+        Missing(Int)
+        BadId(String)
+        Empty
+        NoPage
+        NotAllowed(String)
+    }
+
+    .status = this |> {
+        Missing    -> 404
+        NoPage     -> 404
+        BadId      -> 400
+        Empty      -> 400
+        NotAllowed -> 405
+    }
+
+    .explain = this |> {
+        Missing(id)      -> "there is no note {id}"
+        NoPage           -> "there is no such page"
+        NotAllowed(verb) -> "{verb} doesn't work here"
+
+        BadId(written) ->
+            "{written} is not a note number"
+
+        Empty -> "a note can't be empty"
+    }
+)
+
+read_id = written -> written.to_int or BadId(written)?
+
+export main = () -> State(
+    .notes = ()
+    .next  = 1
+).serve!()

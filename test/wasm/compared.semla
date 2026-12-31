@@ -1,0 +1,73 @@
+# Products as keys, and data that is compared as a whole.
+from terminal import Print!
+
+Point: (.x -> Int, .y -> Int)
+Shape: {
+    Dot(Point)
+    Line(.start -> Point, .to -> Point)
+    Empty
+}
+Seat: (.row -> String, .number -> Int)
+Taken: Seat -> String ?
+
+shown = point -> "{point.x},{point.y}"
+
+same = (.a = a, .b = b) -> if a == b
+    then "same"
+    else "other"
+
+is = (.kept = kept, .wanted = wanted) -> kept |> {
+    Line(line) -> (line.to == wanted)?
+    Dot(point) -> (point == wanted)?
+    Empty      -> ?
+}
+
+export main = () -> [
+    at = (.x = x, .y = y) -> Point(.x = x, .y = y)
+    colors = ()
+        .put(.key = at(.x = 2, .y = 1), .value = "red")
+        .put(.key = at(.x = 1, .y = 5), .value = "blue")
+        .put(.key = at(.x = 1, .y = 2), .value = "green")
+        .put(.key = at(.x = 2, .y = 1), .value = "black")
+    colors.each!((.key = point, .value = color) ->
+        Print!("{shown(point)} {color}")
+    )
+    Print!(colors(at(.x = 1, .y = 5)) or "none")
+    Print!(colors(at(.x = 5, .y = 1)) or "none")
+
+    taken = Taken()
+        .put(
+            .key   = Seat(.row = "b", .number = 3)
+            .value = "Bo"
+        )
+        .put(
+            .key   = Seat(.row = "a", .number = 12)
+            .value = "Ann"
+        )
+    Print!(taken.join(" "))
+
+    a = Dot(at(.x = 1, .y = 2))
+    line = Line(
+        .start = at(.x = 1, .y = 2)
+        .to    = at(.x = 3, .y = 4)
+    )
+    Print!(same(.a = a, .b = Dot(at(.x = 1, .y = 2))))
+    Print!(same(.a = a, .b = Dot(at(.x = 1, .y = 3))))
+    Print!(same(.a = a, .b = line))
+    Print!(same(.a = line, .b = line))
+    Print!(same(.a = Empty, .b = line))
+    Print!(
+        if is(.kept = line, .wanted = at(.x = 3, .y = 4))
+            then "yes"
+            else "no"
+    )
+    Print!(
+        if is(.kept = a, .wanted = at(.x = 3, .y = 4))
+            then "yes"
+            else "no"
+    )
+    Print!(same(
+        .a = (.a = 1, .b = "x")
+        .b = (.b = "x", .a = 1)
+    ))
+]

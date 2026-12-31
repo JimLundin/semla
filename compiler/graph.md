@@ -4,9 +4,9 @@ The design is a database of definitions. Its graph is the codebase. A definition
 
 Text is an editable view. An editor can ask for a function, its callers and the types they use, then display those definitions together. The same definition can appear in another view. The formatter chooses a spelling and records how each range maps back to the definition. A reader can also navigate directly from a call to its target without opening a document.
 
-The [published checkpoint](bootstrap.md#start-from-the-initial-save) holds all Semla modules at a reviewed save. To see a module in the shared editor, use `host/project show MODULE`. Its reader rebuilds the toolchain from authored bodies, handles and the libraries pinned to that save. The [offline recovery test](../host/recovery-test.mjs) edits and rebuilds the compiler in a copy and brings the original body back as a new save.
+The [initial project database](bootstrap.md#start-from-the-initial-save) holds all Semla modules at the first save. Its reader rebuilds the toolchain from authored bodies, handles and the libraries pinned to that save. The [offline recovery test](../host/recovery-test.mjs) edits and rebuilds the compiler in a copy and brings the original body back as a new save.
 
-The [SQLite store](../host/codebase.sql) can also hold individual snapshots of the self-hosted compiler, its graph reader and their libraries as resolved nodes. The [bootstrap test](bootstrap.md#rebuild-from-the-graph) removes the input documents and rebuilds both tools. The reader (`compiler/restore`) supplies declarations and expressions directly to the same name checker, type checker, linker and Wasm writer as a document build. The [editor](program.md#what-is-stored) stores these same nodes and the editable presentation in a single Turso database. A save is the only revision number inside a program. `host/semla` checks and builds its graph directly.
+The [SQLite store](../host/codebase.sql) can also hold individual snapshots of the self-hosted compiler, its graph reader and their libraries as resolved nodes. The [bootstrap test](bootstrap.md#rebuild-from-the-graph) removes the input documents and rebuilds both tools. The [reader](restore.semla) supplies declarations and expressions directly to the same name checker, type checker, linker and Wasm writer as a document build. The [editor](program.md#what-is-stored) stores these same nodes and the editable presentation in a single Turso database. A save is the only revision number inside a program. `host/semla` checks and builds its graph directly.
 
 ## Try a stored definition
 
@@ -17,8 +17,7 @@ After [building the tools](bootstrap.md), run these commands from the project ro
 ```sh
 work=$(mktemp -d)
 db="$work/definitions.db"
-host/documents.sh "$work/view"
-host/codebase "$db" import demo.fib "$work/view/test/wasm/fib.semla"
+host/codebase "$db" import demo.fib test/wasm/fib.semla
 host/codebase "$db" show demo.fib
 host/codebase "$db" rename demo.fib examples.fibonacci
 host/codebase "$db" list
@@ -38,7 +37,7 @@ To export an independent snapshot, use `host/codebase "$db" import-program demo.
 
 - `expression` stores an operation and its scalar value. `operand` stores the ordered child expression IDs. The expression ID hashes the format tag, operation, value and ordered child IDs. Each reference is a placeholder in the expression and takes its target from a separate row. A definition's body is its root expression. Independent graphs can share bodies and their subexpressions.
 - `definition` identifies a body with its resolved references. To calculate the ID of any member, the store starts at that member and numbers its reachable targets in order of first mention. It hashes the format tag and the resulting list of body IDs and ordered reference targets. Each member gets a number before the traversal follows its references, so self and mutual recursion work without unrolling. The ID also records whether two references reach the same member or distinct members with equal bodies. Changing a callee can change the caller's definition ID while leaving its body ID intact. Renumbering members in the enclosing graph preserves the definition ID.
-- `graph` identifies the rooted graph in the compiler's wire format. `member` records each local slot, definition ID and starting preorder position. The selected root is slot zero. The `@N` in `show`, `calls` and `contracts` refers to the same stored slot. `reference` maps each member's reference placeholders in preorder to target slots in that graph. The [host](../host/codebase.mjs) reconstructs the exporter's (`compiler/archive`) preorder stream and checks the graph, expression and definition IDs when loading it. All three IDs hash UTF-8 JSON with SHA-256.
+- `graph` identifies the rooted graph in the compiler's wire format. `member` records each local slot, definition ID and starting preorder position. The selected root is slot zero. The `@N` in `show`, `calls` and `contracts` refers to the same stored slot. `reference` maps each member's reference placeholders in preorder to target slots in that graph. The [host](../host/codebase.mjs) reconstructs the [exporter's](archive.semla) preorder stream and checks the graph, expression and definition IDs when loading it. All three IDs hash UTF-8 JSON with SHA-256.
 - [`graph_library`](../host/library.sql) links each loaded library module to a separate graph. Its `export` and `internal` nodes retain the names the compiler and host use. Native input fields keep their ABI order. For example, the host expects the path before the bytes in `Write_bytes!`. The program snapshot ID includes the sorted list of module names and graph IDs. Replacing a library changes that ID while leaving the user definition IDs intact.
 - In a [standalone snapshot](../host/namespace.sql), `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. A historical build uses the current reader and the libraries captured at import. Importing, inferring or building upgrades a version 4 database to version 5 in place. To bring data from older versions, keep those databases and reimport the sources you need.
 - `checked_call` points to a callee and a signature in the same expression store. A `call_edge` links one checked call to another. Its site is a `checked_occurrence`, which locates an expression within one member of a graph. Two uses can share an expression and still have different sites.
@@ -60,13 +59,12 @@ A new graph still stores all its member slots and reference targets. The store t
 
 The [row model](core.md) gives a product and a sum the same kind of child. Each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands. [SQLite schema](../host/codebase.sql)
 
-Use this example (`test/selfhost/rows`) with the self-hosted tools. The commands create a new database and edit a disposable copy of the example.
+Use [this example](../test/selfhost/rows.semla) with the self-hosted tools. The commands create a new database and edit a disposable copy of the example.
 
 ```sh
 work=$(mktemp -d _build/rows.XXXXXX)
 db="$work/rows.db"
-host/documents.sh "$work/view"
-cp "$work/view/test/selfhost/rows.semla" "$work/rows.semla"
+cp test/selfhost/rows.semla "$work/rows.semla"
 host/codebase "$db" import demo.price "$work/rows.semla"
 host/codebase "$db" build demo.price "$work/price.wasm"
 sed -i 's/Small, Large/Small, Medium, Large/' "$work/rows.semla"
@@ -115,11 +113,11 @@ For `Nat`, the payload of `Succ` points to a `ref` expression. The only referenc
 
 ### Anonymous unions
 
-In the menu example (`test/selfhost/choice_payloads`), `Special{ Tea, Coffee }` adds one choice to `Order`. Its payload can be a value of either existing type. The `field` named `Special` points to a `union` with two operands. Each operand points directly to a domain. A product field such as `.drink -> { Tea, Coffee }` uses the same representation.
+In the [menu example](../test/selfhost/choice_payloads.semla), `Special{ Tea, Coffee }` adds one choice to `Order`. Its payload can be a value of either existing type. The `field` named `Special` points to a `union` with two operands. Each operand points directly to a domain. A product field such as `.drink -> { Tea, Coffee }` uses the same representation.
 
 Both operands here use the same `ref` expression. Their positions in the definition give them separate entries in `reference`, so the checker can distinguish `Tea` from `Coffee` even when their product bodies are identical. Swapping the alternatives preserves the graph ID. Replacing both alternatives with references to `Tea` changes the graph because those references now share one target.
 
-The compiler (`compiler/canonical`) first orders alternatives by their local shape, using the shapes of the declarations they mention. When two alternatives tie, the compiler compares the rooted graph. It starts with the root in its own group. Each pass splits groups whose bodies differ, sorting union members and alternatives within each arm along the way. Recursive references can stay in the graph throughout.
+The [compiler](canonical.semla) first orders alternatives by their local shape, using the shapes of the declarations they mention. When two alternatives tie, the compiler compares the rooted graph. It starts with the root in its own group. Each pass splits groups whose bodies differ, sorting union members and alternatives within each arm along the way. Recursive references can stay in the graph throughout.
 
 When two declarations still look alike, the compiler examines where each one is used. For example, a separate `.special -> Tea` field distinguishes `Tea` from `Coffee`. If a group remains tied, the compiler tries labelling a member separately and compares the resulting graphs. It can skip a labelling when swapping the two members leaves the graph unchanged. Large groups with many symmetries can make this search expensive.
 
@@ -130,8 +128,7 @@ This ordering applies when importing a graph. Earlier SQLite revisions retain th
 ```sh
 work=$(mktemp -d _build/menu.XXXXXX)
 db="$work/menu.db"
-host/documents.sh "$work/view"
-host/codebase "$db" import menu "$work/view/test/selfhost/choice_payloads.semla"
+host/codebase "$db" import menu test/selfhost/choice_payloads.semla
 host/codebase "$db" show menu
 host/codebase "$db" build menu "$work/menu.wasm"
 ```
@@ -140,7 +137,7 @@ The view shows `Special{ @6, @5 }` for this root. Writing `Special({ Tea, Coffee
 
 ## Inspect an inferred call
 
-The compiler adapter (`compiler/inferred`) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
+The [compiler adapter](inferred.semla) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
 
 The `result` and `failures` rows both point to domains. A function that can only fail with text has `{}` as its result and `String` as its failure domain. A successful function that cannot fail has `{}` in the failure row. A plain `?` carries `()`. The store sorts inferred union members and effects by expression ID because their order has no meaning. For declared sums, the compiler orders choices by tag before it numbers them for checking and linking.
 
@@ -188,13 +185,13 @@ size_of: (.size -> T, ...) -> T
 
 An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The [open tail](core.md#what-remains-in-a-row) `...` allows additional fields. The printed notation describes the generated contract and introduces no source syntax.
 
-The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T, ...), ...) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. Inference (`compiler/contracts`)
+The self-hosted compiler derives these contracts from resolved bodies. A path starts at the function input. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T, ...), ...) -> T`. A result product can carry independent domains, as in `both = (.left = a, .right = b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.semla)
 
 A closed product pattern lists every row. A projection or a pattern ending in `...` leaves an anonymous tail. Returning the remainder of `(.x = x, ...rest)` instead gives `(.x -> T, ...R) -> (...R)`, where both occurrences of `R` refer to the same rows. A match that fails on named choices and returns its remainder derives a sum contract, such as `{ @1.Small, ...R } -> { ...R } ?`. The member reference identifies the nominal owner of the excluded choice.
 
 `general_contract` links a graph member to a shared `contract` expression. The expression contains required stored-label paths and the result. It contains no nominal owners, definition names, concrete domains or compiler work keys. The member supplies the resolved body, and `contract_dependency` links its summary to the summaries of direct callees used during inference. Equivalent direct and composed projections can share the same contract node. [Contract tables](../host/contracts.sql)
 
-After a successful concrete check, the compiler binds the contract's paths using the checked inputs and verifies the instantiated result against the checked result. `contract_application` links that call to a node containing the contract and its concrete bindings. A path explored only to reach a nested field contributes the existence of its intermediate stored labels. The terminal domain contributes a binding. A path returned as a value also contributes its domain, even when a longer path is required. An extra field can leave the general contract and application node intact while the concrete checker rechecks the changed nominal input. A different required domain changes the binding. A missing required field is still reported by the concrete checker and yields no application. Application validation (`compiler/contract_wire`)
+After a successful concrete check, the compiler binds the contract's paths using the checked inputs and verifies the instantiated result against the checked result. `contract_application` links that call to a node containing the contract and its concrete bindings. A path explored only to reach a nested field contributes the existence of its intermediate stored labels. The terminal domain contributes a binding. A path returned as a value also contributes its domain, even when a longer path is required. An extra field can leave the general contract and application node intact while the concrete checker rechecks the changed nominal input. A different required domain changes the binding. A missing required field is still reported by the concrete checker and yields no application. [Application validation](contract_wire.semla)
 
 The pass is limited to parameters, stored projections, local bindings, certain closed product expressions and direct acyclic calls through this same subset. It stops when substitution exceeds its work limit. Coverage, effects, failure, mutable operations, indirect calls and recursion use the concrete checker. Computed labels can have effects or fail. The compiler tests stored-label requirements using the stored fields of the concrete receiver. It can omit an application when it cannot validate that requirement or the result. Contract records do not authorize reuse of a concrete check or determine Wasm layouts.
 
@@ -263,7 +260,7 @@ The scalar `receiver` evaluates the receiver before the inputs and requires succ
 
 When a pipe refers to a named definition, the editor keeps the original evaluation order in the authored body. The compiler can prove the shorter form when it selects a root at a particular save. For example, editing `f = x -> x + 1` to `f = make(2)` leaves the caller `40 |> f` unchanged. The new graph must account for evaluating `make(2)` even if the caller was last edited when `f` was a plain function.
 
-An appended `!` preserves the application's effect permission. The `match` node keeps a subject and separate value, failure and effect arms. An external effect keeps its module and operation. A local request and its handler refer to the same effect declaration, whose signature is part of the graph. Renaming that declaration preserves the references. A receiver-first application of a label selection retains the direct method context. An inputs-first application evaluates the target as a value and uses the checker rules for that context. Definition reader (`compiler/definitions`) · Graph reader (`compiler/restore`)
+An appended `!` preserves the application's effect permission. The `match` node keeps a subject and separate value, failure and effect arms. An external effect keeps its module and operation. A local request and its handler refer to the same effect declaration, whose signature is part of the graph. Renaming that declaration preserves the references. A receiver-first application of a label selection retains the direct method context. An inputs-first application evaluates the target as a value and uses the checker rules for that context. [Definition reader](definitions.semla) · [Graph reader](restore.semla)
 
 The same authored graph drives concrete checking and structural contract inference. Checked signatures, reads, call edges and contract applications remain derived records. Local effects in checked signatures point back to graph members.
 
@@ -286,7 +283,7 @@ measure = item -> item |> {
 }
 ```
 
-The body of `double` requires a readable `.twice`. Its caller may add requirements on the result, the failures it handles and the effects it answers. The current checker follows concrete calls from the entry points. Calling `measure` with an `Item` and also calling `double(Count(.twice = 9))` produces these entries in the checked graph (`compiler/graph`).
+The body of `double` requires a readable `.twice`. Its caller may add requirements on the result, the failures it handles and the effects it answers. The current checker follows concrete calls from the entry points. Calling `measure` with an `Item` and also calling `double(Count(.twice = 9))` produces these entries in [the checked graph](graph.semla).
 
 | Inferred signature | Where the result comes from |
 | --- | --- |
@@ -296,9 +293,9 @@ The body of `double` requires a readable `.twice`. Its caller may add requiremen
 
 The [structural contract for a stored label](#inspect-a-structural-contract) describes the second call to `double`. The computed label in `Price` is resolved during concrete checking. In `measure`, the requirement on `.twice` belongs to the price arm alone. Combining all label uses into one list of requirements on the input would incorrectly require a note to have that label too.
 
-Each entry (`compiler/whole`) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the checker's environment (`compiler/checker`) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
+[Each entry](whole.semla) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the [checker's environment](checker.semla) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
 
-The subunion example (`test/selfhost/subunion`) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Created, Ok } -> String`. With the map argument the checker (`compiler/calls`) looks up the two keys and joins the types of just those rows. The stored input preserves the keys and their individual domains. Tracking which rows the lookup actually read is still work for incremental checking. The definition can keep a single application in both cases.
+The [subunion example](../test/selfhost/subunion.semla) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Created, Ok } -> String`. With the map argument the [checker](calls.semla) looks up the two keys and joins the types of just those rows. The stored input preserves the keys and their individual domains. Tracking which rows the lookup actually read is still work for incremental checking. The definition can keep a single application in both cases.
 
 For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. The store can already reuse the caller of a direct function whose outcome stays the same. Computed labels still need the full check. An optimizer that inlines the arithmetic would also depend on the body.
 
@@ -314,7 +311,7 @@ In the database the diagnostic should refer to the checked call and the group wi
 
 Consider `item |> { Item(.value -> Price) -> item.value.twice, Item(.value -> Note) -> 0 }`. The semantic definition needs the subject, the nominal references to `Item`, `Price` and `Note`, the label `value`, and a body for each disjoint case. Field order, source positions and the layout numbers chosen by a linker are incidental. A named remainder binds the complement of the explicit cases at its node. Dropping a binding or changing a field projection can change the body that a value reaches.
 
-The `compiler/checker` and coverage analysis (`compiler/cover`) use those patterns to narrow stored fields and reject overlaps. Each shared body gets only facts that hold for all alternatives. The emitter (`compiler/emit`) derives a lookup for this build. Dense tags use a branch table, sparse literals use balanced comparisons, and a selected choice can dispatch on its payload. For structural cases the emitter checks for a unique complete row before entering a body. A second hit is an error. A missing hit goes to the remainder if there is one.
+The [checker](checker.semla) and [coverage analysis](cover.semla) use those patterns to narrow stored fields and reject overlaps. Each shared body gets only facts that hold for all alternatives. The [emitter](emit.semla) derives a lookup for this build. Dense tags use a branch table, sparse literals use balanced comparisons, and a selected choice can dispatch on its payload. For structural cases the emitter checks for a unique complete row before entering a body. A second hit is an error. A missing hit goes to the remainder if there is one.
 
 An inline group evaluates its subject once. Failure arms receive the failures the subject returns, and an effect arm supplies an answer before the subject continues. An explicit `?` still passes the failure out of the enclosing function. Applying the group inline adds no call to a function for the dispatch itself. Applying a standalone arm group through a variable adds a call to that function.
 
@@ -322,12 +319,12 @@ A future store could share the checked tests and projections between tools. The 
 
 ## Check a call and build a program
 
-In the effects example (`test/wasm/effects`), `work(1)` gives an `Int` and asks for `Ask` and `Tell`. Its caller `run(1, 10)` answers both, so only `Print` leaves that call. The same definition of `work` has another checked call with input `2`.
+In [the effects example](../test/wasm/effects.semla), `work(1)` gives an `Int` and asks for `Ask` and `Tell`. Its caller `run(1, 10)` answers both, so only `Print` leaves that call. The same definition of `work` has another checked call with input `2`.
 
-1. The checker (`compiler/known`) records a request as a `Called` with a work key and source span. The whole-program check (`compiler/whole`) works out an `Entry` for that key. Recursive calls can refer back to an entry while its answer is being worked out.
-2. Reporting (`compiler/report`) follows the final calls from the roots. Earlier rounds can leave entries for types nobody asks about any more. Only the reachable entries remain in the checked program (`compiler/checked`).
-3. The graph drawing (`compiler/graph`) gives these entries short numbers for one drawing. The linter (`compiler/lint`) groups observations by rule and source occurrence. For example, a fallback can be needed for one set of arguments even when another call always succeeds.
-4. The linker (`compiler/link`) starts at the checked `main` and follows Wasm symbols (`compiler/pieces`). It includes dispatch functions and runtime helpers that have no source call. A test alone cannot pull code into the executable.
+1. [The checker](known.semla) records a request as a `Called` with a work key and source span. [The whole-program check](whole.semla) works out an `Entry` for that key. Recursive calls can refer back to an entry while its answer is being worked out.
+2. [Reporting](report.semla) follows the final calls from the roots. Earlier rounds can leave entries for types nobody asks about any more. Only the reachable entries remain in [the checked program](checked.semla).
+3. [The graph drawing](graph.semla) gives these entries short numbers for one drawing. [The linter](lint.semla) groups observations by rule and source occurrence. For example, a fallback can be needed for one set of arguments even when another call always succeeds.
+4. [The linker](link.semla) starts at the checked `main` and follows [Wasm symbols](pieces.semla). It includes dispatch functions and runtime helpers that have no source call. A test alone cannot pull code into the executable.
 
 [Typed host calls](embedding.md) could add other roots. Stored graphs distinguish two nominal types with the same layout by their member slots. Labels and external effects keep their semantic names.
 
@@ -348,7 +345,7 @@ Four relations explain that decision.
 - `checked_read` records the subject and answer at a graph occurrence. A label read connects the receiver to the selected domain. A coverage check connects the domain examined by a value arm group to `()` on success. The group itself holds the patterns. A failed check reports a diagnostic and publishes no new answers.
 - `query_type` links each reusable call to the declarations reachable through its references, inputs, outcomes, reads and direct call signatures. The store checks these links, including distinct occurrences of otherwise identical nominal declarations. Unrelated declarations can change independently.
 
-The `proof` column is a checksum of the context, signature, reads, ordered dependencies and resolved declaration links. A missing edge or changed observation prevents reuse. The adapter (`compiler/previous`) restores eligible requests using current graph positions. The solver (`compiler/whole`) starts at the entry point. For a matching request it asks each dependency for its current answer. A different result, failure domain or effect set makes the solver check the caller again. An unchanged answer lets it stop propagating that edit. Name checking, reporting, linking and Wasm generation still run. The `reused` flag describes the last successful build of that graph.
+The `proof` column is a checksum of the context, signature, reads, ordered dependencies and resolved declaration links. A missing edge or changed observation prevents reuse. The [adapter](previous.semla) restores eligible requests using current graph positions. The [solver](whole.semla) starts at the entry point. For a matching request it asks each dependency for its current answer. A different result, failure domain or effect set makes the solver check the caller again. An unchanged answer lets it stop propagating that edit. Name checking, reporting, linking and Wasm generation still run. The `reused` flag describes the last successful build of that graph.
 
 Use this query on the database above to follow the subject of the coverage check back to its label read.
 

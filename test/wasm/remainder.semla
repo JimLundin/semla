@@ -1,0 +1,45 @@
+from terminal import Print!
+
+Size: { Small, Large }
+Drink: (.size -> Size)
+
+large_price = (Large) -> 27
+
+price = drink -> drink.size |> {
+    ...size -> large_price(size)
+    Small   -> 20
+}
+
+Order: (.value -> { Size, String })
+
+measure = order -> order.value |> {
+    Small   -> 1
+    Large   -> 2
+    ...name -> name.len
+}
+
+read = text -> [
+    Print!("reading {text}")
+    text
+]
+
+escape = text -> read!(text) |> {
+    "<"      -> () -> "&lt;"
+    ...other -> () -> other
+}
+
+change = words -> words |> {
+    (0 = "say", ...rest) -> (0 = "tell", ...rest)
+    ...other             -> other
+}
+
+export main = () -> [
+    Print!(price(Drink(.size = Small)))
+    Print!(price(Drink(.size = Large)))
+    Print!(measure(Order(.value = Large)))
+    Print!(measure(Order(.value = "unknown")))
+    Print!(escape!("<")())
+    Print!(escape!("x")())
+    Print!(change("say tea now".split(" ")).join(" "))
+    Print!(change("keep this".split(" ")).join(" "))
+]

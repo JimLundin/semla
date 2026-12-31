@@ -1,0 +1,22 @@
+from terminal import Print!
+
+export main = () -> [
+    text = "aå😀b漢😀"
+    Print!("{text.len}")
+    text.chars.each!((.key = at, .value = sign) ->
+        Print!("{at} {sign}")
+    )
+    "😀-😀--é"
+        .split("-")
+        .each!((.key = at, .value = part) ->
+            Print!("{at} [{part}]")
+        )
+    "abc"
+        .split("abc")
+        .each!((.key = at, .value = part) ->
+            Print!("{at} [{part}]")
+        )
+    Print!(if text.contains("漢😀") then "yes" else "no")
+    Print!(if text.contains("") then "yes" else "no")
+    Print!(if text.contains("漢😀x") then "yes" else "no")
+]

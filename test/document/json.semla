@@ -1,0 +1,12 @@
+# json.semla
+
+# each thing has a `.text` that says how it is written
+export write = thing -> thing.text
+
+export object = things -> [
+    all = things.change((.key = key, .value = value) ->
+        "\"{key}\": {value.text}"
+    )
+    inside = all.join(", ")
+    "{{{inside}}}"
+]

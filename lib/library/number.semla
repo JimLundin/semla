@@ -1,0 +1,28 @@
+# What every number has. The others are built in.
+
+Number: (
+    # 12.5.decimals(2) is "12.50"
+    .decimals = places -> [
+        scaled = this * power(places)
+        rounded = scaled.round
+        size = rounded.abs
+        digits = "{size}"
+        signs =
+            pad(.digits = digits, .size = places + 1).chars
+        whole = signs.keep(signs.len - places).join("")
+        rest = signs.skip(signs.len - places).join("")
+        minus = if rounded < 0 then "-" else ""
+        if places == 0
+            then "{minus}{whole}"
+            else "{minus}{whole}.{rest}"
+    ]
+)
+
+# 10 * 10 * .., as often as n says
+power = n -> if n > 0 then 10 * power(n - 1) else 1
+
+# with zeros in front, until it is long enough
+pad =
+    (.digits = digits, .size = size) -> if digits.len < size
+        then pad(.digits = "0{digits}", .size = size)
+        else digits

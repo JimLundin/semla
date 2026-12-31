@@ -7,20 +7,18 @@
 
 set -eu
 cd "$(dirname "$0")/.."
-root=$PWD
 dune build
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-. "$root/host/inputs.sh"
-cp "$docs"/test/wasm/*.semla "$docs/examples/priced.semla" examples/*.txt "$work"
-for name in calc lits main ors points sides solve sticks stock tasks words; do cp "$docs/test/programs/$name.semla" "$work"; done
+cp test/wasm/*.semla examples/priced.semla examples/*.txt "$work"
+for name in calc lits main ors points sides solve sticks stock tasks words; do cp "test/programs/$name.semla" "$work"; done
 for name in any_loud any_nested any_pick cell change close func load loud queue ranked remember same sell shape total tree ways; do
-  cp "$docs/test/document/$name.semla" "$work"
+  cp "test/document/$name.semla" "$work"
 done
 # A number that isn't whole can't become wasm yet, so a large coffee costs a little more here.
-sed 's/27\.5/28/' "$docs/examples/cafe.semla" >"$work/cafe.semla"
+sed 's/27\.5/28/' examples/cafe.semla >"$work/cafe.semla"
 # The lexer reads itself.
-cp "$docs/test/wasm/lexer.semla" "$work/source.txt"
+cp test/wasm/lexer.semla "$work/source.txt"
 semla=$PWD/_build/default/bin/main.exe
 cd "$work"
 files=$(for file in *.txt; do printf '"%s": "%s", ' "$file" "$(base64 -w0 "$file")"; done)

@@ -1,0 +1,142 @@
+from terminal import Print!
+
+Order: (.items -> Int -> Item ?)
+
+Item: (
+    .name  -> String
+    .count -> Int
+    .price -> Int
+)
+
+fetch = url -> if url == "up"
+    then (.text = "hello from {url}")
+    else "down"?
+
+fetch_retry = (.tries = tries, .url = url) ->
+    fetch(url) |> {
+        problem? -> if tries > 1
+            then fetch_retry(
+                .tries = tries - 1
+                .url   = url
+            )?
+            else problem?
+    }
+# a loop that can fail: the first error leaves the function
+read_all = words ->
+    words.change((.value = word, ...) -> word.to_int?)?
+# a word that can't be read counts as 0
+read_or_zero = words ->
+    words.change((.value = word, ...) -> word.to_int or 0)
+# all the errors, and none of the values
+problems = words -> words
+    .pick((.value = item, ...) -> failed(item)?)
+    .change((.value = word, ...) -> failed(word) or "")
+
+failed = word -> word.to_int |> {
+    ...      -> ?
+    problem? -> problem
+}
+
+show = url -> fetch_retry(.tries = 5, .url = url) |> {
+    page     -> Print!(page.text)
+    problem? -> Print!("{url}: {problem}")
+}
+
+show_numbers = words -> read_all(words) |> {
+    numbers  -> Print!("{numbers:?}")
+    problem? -> Print!(problem)
+}
+
+gcd = (.a = a, .b = b) -> a % b |> {
+    rest -> gcd(.a = b, .b = rest)
+    ?    -> a
+}
+
+squares_from = n -> if n * n >= 50
+    then ()
+    else squares_from(n + 1).put(.key = n, .value = n * n)
+
+export main = () -> [
+    nut = Item(
+        .name  = "nut"
+        .count = 3
+        .price = 2
+    )
+    bolt = Item(
+        .name  = "bolt"
+        .count = 10
+        .price = 1
+    )
+    orders = (
+        0 = Order(
+            .items = (
+                0 = nut
+                1 = bolt
+            )
+        )
+
+        1 = Order(.items = (0 = nut))
+    )
+    costs = orders
+        .build((.key = i, .value = order) ->
+            order.items.build((.key = j, .value = item) ->
+                ().put(
+                    .key = (
+                        .order = i
+                        .item  = j
+                    )
+
+                    .value = item
+                )
+            )
+        )
+        .pick((.value = item, ...) -> item.count < 5?)
+        .change((.value = item, ...) ->
+            item.count * item.price
+        )
+    total = costs.sum
+    numbers = (0 = 1, 1 = 2, 2 = 3)
+    pairs = numbers
+        .build((.value = a, ...) ->
+            numbers
+                .pick((.value = b, ...) -> b >= a?)
+                .build((.value = b, ...) ->
+                    ().put(
+                        .key = (.a = a, .b = b)
+
+                        .value = (
+                            .a = a
+                            .b = b
+                        )
+                    )
+                )
+        )
+        .pick((.value = pair, ...) -> pair.a + pair.b > 4?)
+    squares = squares_from(0)
+    show!("up")
+    show!("x")
+    show_numbers!(
+        0 = "1"
+        1 = "2"
+    )
+    show_numbers!(
+        0 = "1"
+        1 = "two"
+        2 = "3"
+        3 = "four"
+    )
+    zeros = read_or_zero(
+        0 = "1"
+        1 = "two"
+        2 = "3"
+        3 = "four"
+    )
+    wrong = problems(
+        0 = "1"
+        1 = "two"
+        2 = "3"
+        3 = "four"
+    )
+    g = gcd(.a = 48, .b = 18)
+    Print!("{total} {pairs:?} {squares:?} {g} {zeros:?} {wrong:?}")
+]

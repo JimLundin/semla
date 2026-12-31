@@ -1,0 +1,463 @@
+from archive import node
+import calls
+import fit
+import program
+from source import None, Some, Yes
+from terminal import Print!
+import syntax
+import types
+
+Owners: (String -> Int ?)
+
+export owners = all -> [
+    file = all.files("graph") or program.no_file
+    file.items.fold(
+        .start = Owners(())
+
+        .step = (.so_far = found, .value = item, ...) ->
+            item.is |> {
+                {
+                    syntax.New_type(of)
+                    syntax.New_effect(of)
+                } ->
+                    Owners(found.put(
+                        .key   = of.name.name
+                        .value = item.span.start
+                    ))
+
+                ... -> found
+            }
+    )
+]
+
+export send =
+    (.here = here, .owners = owners, .entry = entry) -> [
+        context = (.here = here, .owners = owners)
+        closure!(.context = context, .f = entry.work.of)
+        signature!(
+            .context = context
+            .takes   = entry.work.takes
+            .result  = entry.outcome
+        )
+        Print!(entry.reads.len)
+        entry.reads.each!((.value = read, ...) -> [
+            Print!(read.kind)
+            Print!(read.span.start)
+            domain!(
+                .context = context
+                .type    = read.subject
+            )
+            domain!(.context = context, .type = read.answer)
+        ])
+    ]
+
+capture_path = (.parts = parts, .at = at) -> [
+    part = parts(at) or ""
+    if at == 0
+        then node!(
+            .tag   = "local"
+            .value = part
+            .count = 0
+        )
+        else [
+            node!(
+                .tag   = "select"
+                .value = part
+                .count = 1
+            )
+            capture_path!(.parts = parts, .at = at - 1)
+        ]
+]
+
+captures = (.context = context, .f = f) -> [
+    node!(
+        .tag   = "product"
+        .value = ""
+        .count = f.around.len
+    )
+    f.around.each!((.key = name, .value = slot) -> [
+        if f.file == "graph"
+            then [
+                node!(
+                    .tag   = "entry"
+                    .value = ""
+                    .count = 2
+                )
+                parts = name.split(".")
+                capture_path!(
+                    .parts = parts
+                    .at    = parts.len - 1
+                )
+            ]
+            else node!(
+                .tag   = "field"
+                .value = name
+                .count = 1
+            )
+        domain!(.context = context, .type = slot.type)
+    ])
+]
+
+signature = (
+    .context = context
+    .takes   = takes
+    .result  = result
+) -> [
+    node!(.tag = "signature", .value = "", .count = 4)
+    input!(.context = context, .takes = takes)
+    node!(.tag = "field", .value = "result", .count = 1)
+    domain!(.context = context, .type = result.gives)
+    node!(.tag = "field", .value = "failures", .count = 1)
+    failures = calls.without_arms(result.fails)
+    domain!(
+        .context = context
+
+        .type = types.joined(failures.change(
+            (.value = reason, ...) -> reason |> {
+                types.Plain         -> types.empty_product
+                types.Because(type) -> type
+                ...                 -> types.any
+            }
+        ))
+    )
+    node!(.tag = "field", .value = "effects", .count = 1)
+    node!(
+        .tag   = "effects"
+        .value = ""
+        .count = result.reaches.len
+    )
+    result.reaches.each!((.value = reach, ...) ->
+        reach.on |> {
+            None -> effect!(
+                .context = context
+                .of      = reach.effect
+            )
+
+            Some(place) -> [
+                node!(.tag = "on", .value = "", .count = 2)
+                effect!(
+                    .context = context
+                    .of      = reach.effect
+                )
+                site!(.context = context, .place = place)
+            ]
+        }
+    )
+]
+
+# A value at the top of a file takes nothing.
+input = (.context = context, .takes = takes) ->
+    takes(0) |> {
+        type -> [
+            node!(
+                .tag   = "field"
+                .value = "input"
+                .count = 1
+            )
+            domain!(.context = context, .type = type)
+        ]
+
+        ? -> [
+            node!(
+                .tag   = "field"
+                .value = "no_input"
+                .count = 1
+            )
+            node!(
+                .tag   = "no_input"
+                .value = ""
+                .count = 0
+            )
+        ]
+    }
+
+effect =
+    (.context = context, .of = of) -> if of.file == "graph"
+        then node!(
+            .tag   = "target"
+            .value = context.owners(of.name) or -1
+            .count = 0
+        )
+        else [
+            module = program.at_path(of.file).name
+            node!(
+                .tag   = "external"
+                .value = "{module}.{of.name}"
+                .count = 0
+            )
+        ]
+
+site = (.context = context, .place = place) -> [
+    node!(.tag = "site", .value = "", .count = 2)
+    if place.file == "graph"
+        then node!(
+            .tag   = "target"
+            .value = place.at
+            .count = 0
+        )
+        else node!(
+            .tag   = "library_site"
+            .value = program.at_path(place.file).name
+            .count = 0
+        )
+    domain!(.context = context, .type = place.start)
+]
+
+owner = (.context = context, .whose = whose) -> [
+    if whose.is_inner == Yes
+        then node!(.tag = "inner", .value = "", .count = 1)
+    if whose.file == "graph"
+        then node!(
+            .tag   = "target"
+            .value = context.owners(whose.name) or -1
+            .count = 0
+        )
+        else [
+            module = program.at_path(whose.file).name
+            node!(
+                .tag   = "library_type"
+                .value = "{module}.{whose.name}"
+                .count = 0
+            )
+        ]
+]
+
+named = (.context = context, .of = of) -> [
+    if of.inputs.len > 0
+        then node!(
+            .tag   = "instance"
+            .value = ""
+            .count = of.inputs.len + 1
+        )
+    owner!(.context = context, .whose = of.whose)
+    of.inputs.each!((.value = type, ...) ->
+        domain!(.context = context, .type = type)
+    )
+]
+
+literal = (.context = context, .one = one) -> one |> {
+    types.Of_text(s) ->
+        node!(.tag = "text", .value = s, .count = 0)
+
+    types.Of_number(n) ->
+        node!(.tag = "amount", .value = n.text, .count = 0)
+
+    types.Of_choice(of) -> [
+        node!(
+            .tag   = "choice"
+            .value = of.choice.name
+            .count = 1
+        )
+        owner!(.context = context, .whose = of.whose)
+    ]
+}
+
+items = (.context = context, .all = all) ->
+    all.each!((.value = one, ...) -> [
+        node!(.tag = "entry", .value = "", .count = 2)
+        literal!(.context = context, .one = one.key)
+        domain!(.context = context, .type = one.type)
+    ])
+
+pair = (.context = context, .tag = tag, .of = of) -> [
+    node!(.tag = tag, .value = "", .count = 2)
+    domain!(.context = context, .type = of.key)
+    domain!(.context = context, .type = of.item)
+]
+
+product = (.context = context, .rows = rows) -> [
+    extra = rows.others |> { None -> 0, Some -> 1 }
+    node!(
+        .tag   = "product"
+        .value = ""
+        .count = rows.labels.len + rows.keys.len + extra
+    )
+    rows.labels.each!((.key = name, .value = type) -> [
+        node!(.tag = "field", .value = name, .count = 1)
+        domain!(.context = context, .type = type)
+    ])
+    items!(.context = context, .all = rows.keys)
+    rows.others |> {
+        Some(of) -> pair!(
+            .context = context
+            .tag     = "open"
+            .of      = of
+        )
+
+        None -> ()
+    }
+]
+
+closure = (.context = context, .f = f) -> [
+    node!(.tag = "closure", .value = "", .count = 2)
+    if f.file == "graph"
+        then node!(
+            .tag   = "target"
+            .value = f.value.span.start
+            .count = 0
+        )
+        else [
+            module = program.at_path(f.file).name
+            node!(
+                .tag   = "library_function"
+                .value = "{module}.{f.home}"
+                .count = 0
+            )
+        ]
+    captures!(.context = context, .f = f)
+]
+
+code = (.context = context, .one = one) -> one |> {
+    types.By_program(f) ->
+        closure!(.context = context, .f = f)
+
+    types.By_language(f) -> [
+        node!(.tag = "method", .value = f.name, .count = 1)
+        domain!(.context = context, .type = f.about)
+    ]
+
+    types.Outside(of) ->
+        effect!(.context = context, .of = of)
+
+    types.By_type(of) -> [
+        here = context.here
+        takes = (0 = fit.written(
+            .here   = here
+            .inputs = of.inputs
+            .type   = of.signature.takes
+        ))
+        signature!(
+            .context = context
+            .takes   = takes
+
+            .result = types.Outcome(
+                .reaches = calls.effects_of(
+                    .here      = here
+                    .signature = of.signature
+                )
+
+                ...calls.promised(
+                    .here      = here
+                    .inputs    = of.inputs
+                    .signature = of.signature
+                )
+            )
+        )
+    ]
+}
+
+export domain = (.context = context, .type = type) ->
+    type.is |> {
+        types.Whole ->
+            node!(.tag = "int", .value = "", .count = 0)
+
+        types.Exact ->
+            node!(.tag = "number", .value = "", .count = 0)
+
+        types.Words ->
+            node!(.tag = "string", .value = "", .count = 0)
+
+        types.Octets ->
+            node!(.tag = "bytes", .value = "", .count = 0)
+
+        types.Any ->
+            node!(.tag = "unknown", .value = "", .count = 0)
+
+        types.Rigid(name) ->
+            node!(.tag = "rigid", .value = name, .count = 0)
+
+        types.Only(one) ->
+            literal!(.context = context, .one = one)
+
+        types.Named(of) ->
+            named!(.context = context, .of = of)
+
+        types.Made_at(place) ->
+            site!(.context = context, .place = place)
+
+        types.Total(of) ->
+            pair!(
+                .context = context
+                .tag     = "total"
+                .of      = of
+            )
+
+        types.Mapping(of) -> if type.key == types.empty_product.key
+            then node!(
+                .tag   = "product"
+                .value = ""
+                .count = 0
+            )
+            else pair!(
+                .context = context
+                .tag     = "mapping"
+                .of      = of
+            )
+
+        types.Product(rows) ->
+            product!(.context = context, .rows = rows)
+
+        types.Written(all) -> [
+            node!(
+                .tag   = "product"
+                .value = ""
+                .count = all.len
+            )
+            items!(.context = context, .all = all)
+        ]
+
+        types.Some_of(of) -> [
+            node!(
+                .tag   = "subset"
+                .value = ""
+                .count = of.choices.len + 1
+            )
+            named!(.context = context, .of = of)
+            of.choices.each!((.value = choice, ...) ->
+                of.payloads(choice.number) |> {
+                    held -> [
+                        node!(
+                            .tag   = "tag"
+                            .value = choice.name
+                            .count = 1
+                        )
+                        domain!(
+                            .context = context
+                            .type    = held
+                        )
+                    ]
+
+                    ? -> node!(
+                        .tag   = "tag"
+                        .value = choice.name
+                        .count = 0
+                    )
+                }
+            )
+        ]
+
+        types.Several(all) -> [
+            tag = if all.len == 0 then "sum" else "union"
+            node!(.tag = tag, .value = "", .count = all.len)
+            all.each!((.value = part, ...) ->
+                domain!(.context = context, .type = part)
+            )
+        ]
+
+        types.Cell(inside) -> [
+            node!(.tag = "cell", .value = "", .count = 1)
+            domain!(.context = context, .type = inside)
+        ]
+
+        types.Functions(codes) -> [
+            if codes.len != 1
+                then node!(
+                    .tag   = "union"
+                    .value = ""
+                    .count = codes.len
+                )
+            codes.each!((.value = one, ...) ->
+                code!(.context = context, .one = one)
+            )
+        ]
+    }

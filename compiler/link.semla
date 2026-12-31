@@ -1,0 +1,2662 @@
+# Puts the pieces of a program together: everything that `main`
+# leads to, each with its number.
+import canonical
+import data
+import definitions
+import emit
+import helpers
+import parser
+from pieces import All, Code, Func, Helper
+from pieces import Layout, Of_type, Shape, Symbol
+from pieces import Takes
+import pieces
+from program import File, Program, choices_of
+import program
+from program import has
+from source import Maybe, No, None, Problem, Some, Yes
+from syntax import Expr
+import syntax
+
+Laid_out: (.number -> Int, .labels -> Int -> String ?)
+
+Type_made: (
+    .file -> String
+    .name -> String
+    .made -> program.Made
+)
+
+# The first tag is that of a failure.
+Tagged: (.number -> Int, .count -> Int)
+
+export tag_key = (.file = file, .name = name) ->
+    "{file} {name}"
+
+export State: (
+    .program -> Program
+    .main    -> String
+    # Presentation names used only by the data printer.
+    .display -> String -> String ?
+    # every function in the order that it was found in
+    .order   -> Int -> Symbol ?
+    .numbers -> Symbol -> Int ?
+    # those that are written already
+    .funcs    -> Symbol -> Func ?
+    .outside  -> Symbol -> Int ?
+    .layouts  -> Layout -> Laid_out ?
+    .choices  -> String -> Int ?
+    .shapes   -> Shape -> Int ?
+    .texts    -> String -> Int ?
+    .globals  -> Symbol -> Int ?
+    .tags     -> String -> Tagged ?
+    .values   -> Symbol -> () ?
+    .problems -> Int -> Problem ?
+    # every type with what it is made of
+    .types -> Int -> Type_made ?
+)
+
+# --- what is needed
+
+export link = (.checked = checked, .display = display) -> [
+    all = Program(
+        .signs = checked.signs
+        ...checked.known.program
+    )
+    main = checked.main.work.of.file
+    start = State(
+        .display = display
+        .program = all
+        .main    = main
+        .order   = ()
+        .numbers = ()
+        .funcs   = ()
+        .outside = ()
+        .layouts = ()
+
+        .choices =
+            numbered_choices!(.all = all, .main = main)?
+
+        .shapes   = ()
+        .texts    = ()
+        .globals  = ()
+        .tags     = ()
+        .values   = ()
+        .problems = ()
+        .types    = types_made(all)
+    )
+    ready =
+        needs(
+            .state = needs(
+                .state  = start
+                .symbol = Helper("core")
+            )
+
+            .symbol = Helper("bare")
+        )
+    first = needs(
+        .state  = ready
+        .symbol = pieces.Top(.file = main, .name = "main")
+    )
+    second =
+        needs(.state = first, .symbol = Helper("bytes.len"))
+    asked_for = find(
+        .state = needs(
+            .state  = second
+            .symbol = Helper("bytes.at")
+        )
+
+        .at = 0
+    )
+    ready_to_run =
+        with_performing(.state = asked_for, .main = main)
+    projections =
+        ready_to_run.order.pick((.value = symbol, ...) ->
+            symbol |> {
+                { pieces.Without, pieces.Placed } -> ()
+                ...                               -> ?
+            }
+        )
+    found = with_remainders(
+        .state       = ready_to_run
+        .projections = projections
+    )
+    # Only now it is known which layouts there are.
+    whole = found.order.fold(
+        .start = found
+
+        .step = (.so_far = so_far, .value = symbol, ...) ->
+            finished(.state = so_far, .symbol = symbol)
+    )
+    with_shapes(whole)
+]
+
+# What the world outside does, as far as an arm in the program
+# answers that too.
+performed = state ->
+    state.outside.pick((.key = symbol, ...) -> symbol |> {
+        pieces.Outside(of) ->
+            has(
+                .map = state.tags
+
+                .key = tag_key(
+                    .file = of.file
+                    .name = of.name
+                )
+            )?
+
+        ... -> ?
+    })
+
+with_performing = (.state = state, .main = main) -> [
+    all = performed(state)
+    with_all = all.fold(
+        .start = state
+
+        .step = (.so_far = so_far, .key = symbol, ...) ->
+            symbol |> {
+                pieces.Outside(of) ->
+                    needs(
+                        .state = so_far
+
+                        .symbol = pieces.Performs(
+                            .file = of.file
+                            .name = of.name
+                        )
+                    )
+
+                ... -> so_far
+            }
+    )
+    if all.len == 0
+        then state
+        else find(
+            .state = runs(
+                .state = with_all
+                .all   = all
+                .main  = main
+            )
+
+            .at = state.order.len
+        )
+]
+
+# `main` as something that waits, with the world outside around it.
+runs = (.state = state, .all = all, .main = main) -> [
+    symbol = pieces.Runs(main)
+    asked_for = all.fold(
+        .start = ()
+
+        .step =
+            (.so_far = so_far, .key = one, ...) -> one |> {
+                pieces.Outside(of) ->
+                    emit.signature_in(
+                        .all = state.program
+                        .of  = of
+                    ) |> {
+                        found -> pieces.add(
+                            .all = so_far
+
+                            .one = emit.by_world(
+                                .symbol    = one
+                                .of        = of
+                                .signature = found
+                            )
+                        )
+
+                        ? -> so_far
+                    }
+
+                ... -> so_far
+            }
+    )
+    func = emit.runs(
+        .all       = state.program
+        .symbol    = symbol
+        .main      = main
+        .asked_for = asked_for
+    )
+    needs(
+        .state = State(
+            .funcs = state.funcs.put(
+                .key   = symbol
+                .value = func
+            )
+
+            ...state
+        )
+
+        .symbol = symbol
+    )
+]
+
+types_made = all -> all.files.fold(
+    .start = ()
+
+    .step = (.so_far = found, .key = file, .value = one) ->
+        one.types.fold(
+            .start = found
+
+            .step = (.so_far = more, .key = name, ...) ->
+                program.made_of(
+                    .program = all
+                    .of      = (.file = file, .name = name)
+                ) |> {
+                    made ->
+                        pieces.add(
+                            .all = more
+
+                            .one = Type_made(
+                                .file = file
+                                .name = name
+                                .made = made
+                            )
+                        )
+
+                    ? -> more
+                }
+        )
+)
+
+export choice_key =
+    (.file = file, .type = type, .name = name) ->
+        "{file} {type} {name}"
+
+# Map comparison sees the numbers assigned here. The runtime
+# reserves 0 and 1 for Tree.Empty and Tree.Node. All other tags
+# sort by spelling across sums. Only equal tags need owner ranks.
+numbered_choices = (.all = all, .main = main) -> [
+    tags = all.files.fold(
+        .start = ()
+
+        .step = (
+            .so_far = found
+            .key    = file
+            .value  = source
+        ) ->
+            source.types.fold(
+                .start = found
+
+                .step = (
+                    .so_far = more
+                    .key    = type
+                    .value  = declared
+                ) -> [
+                    owner = definitions.key(
+                        .file = file
+                        .name = type
+                    )
+                    choices_of(declared.holds).fold(
+                        .start = more
+
+                        .step = (
+                            .so_far = most
+                            .value  = one
+                            ...
+                        ) -> [
+                            name = one.name.name
+                            key = choice_key(
+                                .file = file
+                                .type = type
+                                .name = name
+                            )
+                            tag = if file == "library/runtime"
+                                and type == "Tree"
+                                then "0 {name}"
+                                else "1 {name}"
+                            bucket = most(tag) or ()
+                            most.put(
+                                .key = tag
+
+                                .value = bucket.put(
+                                    .key   = key
+                                    .value = owner
+                                )
+                            )
+                        ]
+                    )
+                ]
+            )
+    )
+    ties =
+        tags.pick((.value = bucket, ...) -> bucket.len > 1?)
+    # Only reachable owners participate in the order of observable
+    # keys. The rest of the declarations can share the unused rank.
+    # Never switch to ordering reachable keys by document name.
+    ranks = if ties.len == 0
+        then ()
+        else canonical.ranks!(
+            .all  = all
+            .file = main
+            .name = "main"
+
+            .wanted = ties.fold(
+                .start = ()
+
+                .step = (
+                    .so_far = so_far
+                    .value  = bucket
+                    ...
+                ) ->
+                    bucket.fold(
+                        .start = so_far
+
+                        .step = (
+                            .so_far = more
+                            .value  = owner
+                            ...
+                        ) ->
+                            more.put(
+                                .key   = owner
+                                .value = ()
+                            )
+                    )
+            )
+        )?
+    tags.fold(
+        .start = ()
+
+        .step =
+            (.so_far = numbered, .value = bucket, ...) ->
+                bucket
+                    .group((.value = owner, ...) ->
+                        ranks(owner) or -1
+                    )
+                    .fold(
+                        .start = numbered
+
+                        .step = (
+                            .so_far = before
+                            .value  = group
+                            ...
+                        ) ->
+                            group.fold(
+                                .start = before
+
+                                .step = (
+                                    .so_far = result
+                                    .key    = key
+                                    ...
+                                ) ->
+                                    result.put(
+                                        .key   = key
+                                        .value = result.len
+                                    )
+                            )
+                    )
+    )
+]
+
+needs = (.state = state, .symbol = symbol) -> symbol |> {
+    pieces.Outside -> state.outside(symbol) |> {
+        -> state
+
+        ? -> State(
+            .outside =
+                state.outside.put(
+                    .key   = symbol
+                    .value = state.outside.len
+                )
+
+            ...state
+        )
+    }
+
+    ... -> state.numbers(symbol) |> {
+        -> state
+
+        ? -> State(
+            .order =
+                state.order.put(
+                    .key   = state.order.len
+                    .value = symbol
+                )
+
+            .numbers =
+                state.numbers.put(
+                    .key   = symbol
+                    .value = state.numbers.len
+                )
+
+            ...state
+        )
+    }
+}
+
+find = (.state = state, .at = at) -> state.order(at) |> {
+    ? -> state
+
+    symbol -> [
+        func = state.funcs(symbol) |> {
+            func_there -> func_there
+
+            ? ->
+                make(.all = state.program, .symbol = symbol)
+        }
+        with_func = State(
+            .funcs = state.funcs.put(
+                .key   = symbol
+                .value = func
+            )
+
+            ...state
+        )
+        find(
+            .state =
+                noted(.state = with_func, .code = func.code)
+
+            .at = at + 1
+        )
+    ]
+}
+
+noted = (.state = state, .code = code) -> code |> {
+    { All(parts), pieces.By_tag(parts) } ->
+        parts.fold(
+            .start = state
+
+            .step =
+                (.so_far = so_far, .value = part, ...) ->
+                    noted(.state = so_far, .code = part)
+        )
+
+    pieces.Function_at(symbol) ->
+        needs(.state = state, .symbol = symbol)
+
+    pieces.Value_at(symbol) ->
+        needs(
+            .state =
+                as_value(.state = state, .symbol = symbol)
+
+            .symbol = symbol
+        )
+
+    pieces.Inner(func) -> needs(
+        .state = State(
+            .funcs = state.funcs.put(
+                .key   = func.name
+                .value = func
+            )
+
+            ...as_value(.state = state, .symbol = func.name)
+        )
+
+        .symbol = func.name
+    )
+
+    pieces.Layout_at(of) -> state.layouts(of.is) |> {
+        -> state
+
+        ? -> State(
+            .layouts = state.layouts.put(
+                .key = of.is
+
+                .value = Laid_out(
+                    .number =
+                        state.choices.len
+                            + state.layouts.len
+
+                    .labels = of.labels
+                )
+            )
+
+            ...state
+        )
+    }
+
+    pieces.Text_at(words) -> state.texts(words) |> {
+        -> state
+
+        ? -> State(
+            .texts = state.texts.put(
+                .key   = words
+                .value = state.texts.len
+            )
+
+            ...state
+        )
+    }
+
+    pieces.Global_at(symbol) ->
+        state.globals(symbol) |> {
+            -> state
+
+            ? -> State(
+                .globals =
+                    state.globals.put(
+                        .key   = symbol
+                        .value = state.globals.len
+                    )
+
+                ...state
+            )
+        }
+
+    pieces.Tag_at(of) -> [
+        key = tag_key(.file = of.file, .name = of.name)
+        state.tags(key) |> {
+            -> state
+
+            ? -> State(
+                .tags = state.tags.put(
+                    .key = key
+
+                    .value = Tagged(
+                        .number = state.tags.len + 1
+                        .count  = of.count
+                    )
+                )
+
+                ...state
+            )
+        }
+    ]
+
+    pieces.Refused(why) -> State(
+        .problems =
+            state.problems.put(
+                .key   = state.problems.len
+                .value = why
+            )
+
+        ...state
+    )
+
+    ... -> state
+}
+
+as_value = (.state = state, .symbol = symbol) -> State(
+    .values = state.values.put(.key = symbol, .value = ())
+    ...state
+)
+
+# --- one function
+
+make = (.all = all, .symbol = symbol) -> symbol |> {
+    pieces.Top(of) ->
+        value_at(
+            .all  = all
+            .file = of.file
+            .name = of.name
+        ) |> {
+            found -> found.value.it |> {
+                syntax.Function(f) ->
+                    emit.function(
+                        .all   = all
+                        .file  = found.file
+                        .name  = symbol
+                        .takes = syntax.apart(f.takes)
+                        .body  = f.body
+                    )
+
+                ... -> emit.kept(
+                    .all  = all
+                    .file = found.file
+                    .name = symbol
+                    .body = found.value
+                )
+            }
+
+            ? -> nowhere(symbol)
+        }
+
+    pieces.Wrapped(of) -> [
+        labels = value_at(
+            .all  = all
+            .file = of.file
+            .name = of.name
+        ) |> {
+            found -> program.labels(found.value)
+            ?     -> ()
+        }
+        pieces.func(
+            .name  = symbol
+            .takes = 2
+
+            .code = pieces.two(
+                .a = if labels.len == 0
+                    then pieces.get(1)
+                    else emit.labels_of_local(
+                        .slot   = 1
+                        .labels = labels
+                    )
+
+                .b = pieces.call_last(pieces.Top(
+                    .file = of.file
+                    .name = of.name
+                ))
+            )
+        )
+    ]
+
+    pieces.Fill_of(of) -> fill_at(.all = all, .of = of) |> {
+        found -> found.value.it |> {
+            syntax.Function(f) ->
+                emit.function(
+                    .all   = all
+                    .file  = found.file
+                    .name  = symbol
+                    .takes = (0 = f.takes)
+                    .body  = f.body
+                )
+
+            ... -> nowhere(symbol)
+        }
+
+        ? -> nowhere(symbol)
+    }
+
+    pieces.Method_of(of) ->
+        fill_at(.all = all, .of = of) |> {
+            found -> found.value.it |> {
+                syntax.Function(f) -> f.body.it |> {
+                    syntax.Function(inner) -> emit.function(
+                        .all  = all
+                        .file = found.file
+                        .name = symbol
+
+                        .takes =
+                            syntax.apart(inner.takes).fold(
+                                .start = (0 = f.takes)
+
+                                .step = (
+                                    .so_far = so_far
+                                    .value  = one
+                                    ...
+                                ) ->
+                                    pieces.add(
+                                        .all = so_far
+                                        .one = one
+                                    )
+                            )
+
+                        .body = inner.body
+                    )
+
+                    ... -> nowhere(symbol)
+                }
+
+                ... -> nowhere(symbol)
+            }
+
+            ? -> nowhere(symbol)
+        }
+
+    # These are written in the end. Here it only matters what
+    # they may call.
+    pieces.Label_of(name) ->
+        mentions(
+            .symbol = symbol
+
+            .all = fills(
+                .all   = all
+                .label = name
+                .sent  = None
+            )
+        )
+
+    pieces.Method(of) ->
+        pieces.func(
+            .name  = symbol
+            .takes = sent_size(Some(of.sent))
+
+            .code = pieces.three(
+                .a = mentions(
+                    .symbol = symbol
+
+                    .all = fills(
+                        .all   = all
+                        .label = of.label
+                        .sent  = Some(of.sent)
+                    )
+                ).code
+
+                .b = as_asked(.sent = of.sent, .wanted = ())
+                .c = pieces.call(pieces.Apply(1))
+            )
+        )
+
+    # The same here: the last two are written in the end.
+    pieces.Placed(names) -> pieces.func(
+        .name  = symbol
+        .takes = labels_in(names).len + 1
+        .code  = pieces.wasm("get 0 call layout")
+    )
+
+    pieces.Replaced -> pieces.func(
+        .name  = symbol
+        .takes = 2
+        .code  = pieces.wasm("get 0 call layout")
+    )
+
+    pieces.Joined -> pieces.func(
+        .name  = symbol
+        .takes = 2
+
+        .code = pieces.two(
+            .a = pieces.wasm("get 0 call layout")
+
+            .b = All(joined_with(all).change(
+                (.value = names, ...) ->
+                    pieces.call(pieces.Placed(names))
+            ))
+        )
+    )
+
+    pieces.Without -> pieces.func(
+        .name  = symbol
+        .takes = 1
+        .code  = pieces.wasm("get 0 call layout")
+    )
+
+    pieces.Apply(count) ->
+        apply(.symbol = symbol, .count = count)
+
+    Helper(name) -> name |> {
+        "data" -> data.start(
+            .symbol = symbol
+            .show   = shows(all)
+        )
+
+        "order" -> pieces.func(
+            .name  = symbol
+            .takes = 2
+
+            .code = pieces.two(
+                .a = pieces.call(pieces.runtime("order_maps"))
+                .b = pieces.wasm("run order_bytes call which call layout call unbox call held{order_exact(all)}")
+            )
+        )
+
+        ... -> if program.has_fractions(all)
+            then helpers.exact_helper(name)
+            else helpers.helper(name)
+    }
+
+    pieces.Performs(of) ->
+        emit.signature_in(.all = all, .of = of) |> {
+            found -> emit.performs(
+                .symbol    = symbol
+                .of        = of
+                .signature = found
+            )
+
+            ? -> nowhere(symbol)
+        }
+
+    ... -> nowhere(symbol)
+}
+
+nowhere = symbol -> pieces.func(
+    .name  = symbol
+    .takes = 0
+    .code  = pieces.stop
+)
+
+mentions = (.symbol = symbol, .all = all) ->
+    pieces.func(.name = symbol, .takes = 0, .code = All(
+        all.change((.value = one, ...) -> one.code)
+    ))
+
+inputs = e -> e.it |> {
+    syntax.Function(f) -> syntax.apart(f.takes).len
+    ...                -> 0
+}
+
+# How many values a dispatcher gets, with the one before the dot.
+sent_size = sent -> sent |> {
+    None         -> 1
+    Some(labels) -> larger(.a = labels.len, .b = 1) + 1
+}
+
+# What was sent is in the locals from 1 on, by its labels or as
+# one value. This gives what a function wants, by its own labels
+# or as one value.
+as_asked = (.sent = sent, .wanted = wanted) ->
+    wanted.len == 0 |> {
+        -> if sent.len == 0
+            then pieces.get(1)
+            else emit.packed(.first = 1, .labels = sent)
+
+        ? -> if sent.len == 0
+            then emit.labels_of_local(
+                .slot   = 1
+                .labels = wanted
+            )
+            else All(wanted.change((.value = name, ...) -> [
+                found = sent.pick((.value = one, ...) ->
+                    one == name?
+                )
+                found.take |> {
+                    row -> pieces.get(1 + row.key)
+                    ?   -> pieces.stop
+                }
+            ]))
+    }
+
+value_at = (.all = all, .file = file, .name = name) -> [
+    found = all.files(file)?
+    value = found.values(name)?
+    (.file = found, .value = value)
+]
+
+fill_at = (.all = all, .of = of) -> [
+    file = all.files(of.file)?
+    type = file.types(of.type)?
+    found = type.fills.pick((.value = one, ...) ->
+        one.name.name == of.label?
+    )
+    fill = found.first?
+    (
+        .file =
+            for_this(.file = file, .ends_in = of.ends_in)
+
+        .value = fill.value
+    )
+]
+
+# The same file, where `This` stands for this type. The functions
+# inside get a name of their own by that of the file.
+for_this = (.file = file, .ends_in = ends_in) ->
+    ends_in |> {
+        None -> file
+
+        Some(one) -> program.File(
+            .name = "{file.name} for {one.file} {one.type}"
+
+            .names = file.names.put(
+                .key = syntax.this_type
+
+                .value = program.A_type(
+                    .file = one.file
+                    .name = one.type
+                )
+            )
+
+            ...file
+        )
+    }
+
+gets = (.first = first, .count = count) ->
+    All(pieces
+        .times(.n = count, .one = 0)
+        .change((.key = at, ...) ->
+            pieces.get(first + at)
+        ))
+
+# --- labels
+
+# Which values something is for, and what it does with them.
+Case: (.numbers -> Int -> Int ?, .code -> Code)
+
+# `.is` is for which values: the number of a layout, those of all
+# choices of a type, or of what is built in.
+Filled: (
+    .file  -> String
+    .type  -> String
+    .label -> String
+    # the only type that it is for, if `This` stands in it
+    .ends_in -> Maybe(program.Owner)
+    .code    -> Code
+)
+
+# Everything that fills in this label. Without `sent` it asks for
+# the label itself, and with it also calls that.
+fills = (.all = all, .label = label, .sent = sent) -> [
+    own = all.files.fold(
+        .start = ()
+
+        .step =
+            (.so_far = found, .key = name, .value = file) ->
+                file.types.fold(
+                    .start = found
+
+                    .step = (
+                        .so_far = more
+                        .key    = type
+                        .value  = declared
+                    ) ->
+                        fills_in(
+                            .all      = all
+                            .found    = more
+                            .file     = name
+                            .type     = type
+                            .declared = declared
+                            .label    = label
+                            .sent     = sent
+                        )
+                )
+    )
+    built_in.fold(
+        .start = own
+
+        .step =
+            (.so_far = found, .key = type, .value = name) ->
+                built(
+                    .all   = all
+                    .found = found
+                    .type  = type
+
+                    .name = name_of(
+                        .all   = all
+                        .type  = name
+                        .label = in_words(label)
+                    )
+
+                    .sent = sent
+                )
+    )
+]
+
+fills_in = (
+    .all      = in_program
+    .found    = found
+    .file     = file
+    .type     = type
+    .declared = declared
+    .label    = label
+    .sent     = sent
+) -> [
+    all = declared.fills.pick((.value = one, ...) ->
+        one.name.name == label?
+    )
+    all.first |> {
+        fill -> [
+            owner =
+                program.Owner(.file = file, .type = type)
+            row = ends_in -> Filled(
+                .file    = file
+                .type    = type
+                .label   = label
+                .ends_in = ends_in
+
+                .code = filled(
+                    .row = pieces.Row(
+                        .file    = file
+                        .type    = type
+                        .label   = label
+                        .ends_in = ends_in
+                    )
+
+                    .inner = inner_inputs(fill.value)
+                    .sent  = sent
+                )
+            )
+            if fill.has_this == No
+                then pieces.add(
+                    .all = found
+                    .one = row(None)
+                )
+                else types_with(
+                    .all   = in_program
+                    .owner = owner
+                    .label = label
+                ).fold(
+                    .start = found
+
+                    .step = (
+                        .so_far = so_far
+                        .value  = one
+                        ...
+                    ) ->
+                        pieces.add(
+                            .all = so_far
+                            .one = row(Some(one))
+                        )
+                )
+        ]
+
+        ? -> found
+    }
+]
+
+# The types that get this label from that one, itself included.
+types_with =
+    (.all = all, .owner = owner, .label = label) -> [
+        mine = types_made(all).pick((.value = one, ...) ->
+            (one.made.fills(label)?) == owner?
+        )
+        Owners(mine.fold(
+            .start = ()
+
+            .step = (.so_far = so_far, .value = one, ...) ->
+                pieces.add(
+                    .all = so_far
+
+                    .one = program.Owner(
+                        .file = one.file
+                        .type = one.name
+                    )
+                )
+        ))
+    ]
+
+Owners: (Int -> program.Owner ?)
+
+# The labels that what a fill gives takes, if it is a function.
+inner_inputs = value -> value.it |> {
+    syntax.Function(f) -> f.body.it |> {
+        syntax.Function -> Some(program.labels(f.body))
+        ...             -> None
+    }
+
+    ... -> None
+}
+
+filled = (.row = row, .inner = inner, .sent = sent) -> [
+    whole = pieces.Fill_of(row)
+    sent |> {
+        None -> pieces.two(
+            .a = pieces.get(0)
+            .b = pieces.call_last(whole)
+        )
+
+        Some(labels) -> inner |> {
+            Some(wanted) -> pieces.three(
+                .a = pieces.get(0)
+
+                .b = as_asked(
+                    .sent   = labels
+                    .wanted = wanted
+                )
+
+                .c =
+                    pieces.call_last(pieces.Method_of(row))
+            )
+
+            None -> pieces.four(
+                .a = pieces.get(0)
+                .b = pieces.call(whole)
+                .c = as_asked(.sent = labels, .wanted = ())
+                .d = pieces.call_last(pieces.Apply(1))
+            )
+        }
+    }
+]
+
+# The names in `library/runtime.semla` for what is built in.
+built_in = (
+    "Bytes"  = "bytes"
+    "Map"    = "maps"
+    "Number" = "numbers"
+    "String" = "texts"
+)
+
+# A name can't have a sign in it.
+in_words = label -> label |> {
+    "+"  -> "sign_add"
+    "-"  -> "sign_subtract"
+    "*"  -> "sign_multiply"
+    "/"  -> "sign_divide"
+    "//" -> "sign_whole"
+    "%"  -> "sign_remainder"
+    "<"  -> "sign_less"
+    ...  -> label
+}
+
+# A label is asked from one value alone.
+is_for = (.sent = sent, .count = count) -> sent |> {
+    None -> count == 1?
+    Some -> count > 1?
+}
+
+# What numbers have in a program where not all of them are whole.
+name_of = (.all = all, .type = type, .label = label) -> [
+    exact = "fractions_{label}"
+    if type == "numbers"
+        and program.has_fractions(all)
+        and value_at(
+            .all  = all
+            .file = "library/runtime"
+            .name = exact
+        )
+        then exact
+        else "{type}_{label}"
+]
+
+# The first part is what stands before the dot.
+built = (
+    .all   = all
+    .found = found
+    .type  = type
+    .name  = name
+    .sent  = sent
+) ->
+    value_at(
+        .all  = all
+        .file = "library/runtime"
+        .name = name
+    ) |> {
+        value -> [
+            count = inputs(value.value)
+            wanted = if count < 3
+                then ()
+                else (0 = "key", 1 = "value")
+            code = sent |> {
+                None -> pieces.get(0)
+
+                Some(labels) -> pieces.two(
+                    .a = pieces.get(0)
+
+                    .b = as_asked(
+                        .sent   = labels
+                        .wanted = wanted
+                    )
+                )
+            }
+            is_for(.sent = sent, .count = count) |> {
+                -> pieces.add(.all = found, .one = Filled(
+                    .file    = "library/runtime"
+                    .type    = type
+                    .label   = name
+                    .ends_in = None
+
+                    .code = pieces.two(
+                        .a = code
+                        .b = pieces.call_last(pieces.runtime(name))
+                    )
+                ))
+
+                ? -> found
+            }
+        ]
+
+        ? -> found
+    }
+
+larger = (.a = a, .b = b) -> if a > b then a else b
+
+# The numbers that `which` gives for the values of a type.
+numbers_of = (
+    .state = state
+    .of    = of
+) -> if of.file.contains("library/")
+    then of.type |> {
+        "Map"    -> (0 = 0, 1 = 1)
+        "String" -> (0 = 0 - 1)
+        "Number" -> (0 = 0 - 2)
+        "Bytes"  -> (0 = 0 - 3)
+        ...      -> ()
+    }
+    else numbers_of_own(.state = state, .of = of)
+
+Numbers: (Int -> Int ?)
+
+numbers_of_own = (.state = state, .of = of) ->
+    state.types.fold(
+        .start = Numbers(())
+
+        .step = (
+            .so_far = all
+            .value  = type
+            ...
+        ) -> if fills_from(
+            .made = type.made
+            .of   = of
+        )
+            and is_for_type(
+                .ends_in = of.ends_in
+                .type    = type
+            )
+            then with_numbers(
+                .state = state
+                .all   = all
+                .type  = type
+            )
+            else all
+    )
+
+is_for_type = (.ends_in = ends_in, .type = type) ->
+    ends_in |> {
+        None -> ()
+
+        Some(one) ->
+            (
+                one.file == type.file
+                    and one.type == type.name
+            )?
+    }
+
+fills_from = (.made = made, .of = of) -> [
+    owner = made.fills(of.label)?
+    (owner.file == of.file and owner.type == of.type)?
+]
+
+with_numbers = (.state = state, .all = all, .type = type) ->
+    type.made.is_choice |> {
+        No -> state.layouts(Of_type(
+            .file = type.file
+            .name = type.name
+        )) |> {
+            layout ->
+                pieces.add(.all = all, .one = layout.number)
+
+            ? -> all
+        }
+
+        Yes -> [
+            declared_at(
+                .all = state.program
+                .of  = type
+            ) |> {
+                type_there ->
+                    choices_of(type_there.holds).fold(
+                        .start = all
+
+                        .step = (
+                            .so_far = so_far
+                            .value  = one
+                            ...
+                        ) ->
+                            pieces.add(
+                                .all = so_far
+
+                                .one = state.choices(
+                                    choice_key(
+                                        .file = type.file
+                                        .type = type.name
+
+                                        .name =
+                                            one.name.name
+                                    )
+                                ) or 0
+                            )
+                    )
+
+                ? -> all
+            }
+        ]
+    }
+
+declared_at = (.all = all, .of = of) -> [
+    file = all.files(of.file)?
+    file.types(of.name)?
+]
+
+# The products that keep this label, by where they have it.
+Place: (.size -> Int, .at -> Int)
+
+Places: (Place -> Numbers ?)
+
+places = (.state = state, .label = label) ->
+    state.layouts.fold(
+        .start = Places(())
+
+        .step = (.so_far = all, .value = layout, ...) ->
+            place_in(
+                .labels = layout.labels
+                .label  = label
+            ) |> {
+                at -> [
+                    place =
+                        Place(
+                            .size = layout.labels.len
+                            .at   = at
+                        )
+                    numbers = all(place) or Numbers(())
+                    all.put(
+                        .key = place
+
+                        .value = pieces.add(
+                            .all = numbers
+                            .one = layout.number
+                        )
+                    )
+                ]
+
+                ? -> all
+            }
+    )
+
+place_in = (.labels = labels, .label = label) -> [
+    found =
+        labels.pick((.value = one, ...) -> one == label?)
+    row = found.take?
+    row.key
+]
+
+cases = (.state = state, .label = label, .sent = sent) -> [
+    kept = places(.state = state, .label = label).fold(
+        .start = ()
+
+        .step = (
+            .so_far = all
+            .key    = place
+            .value  = numbers
+        ) ->
+            pieces.add(.all = all, .one = Case(
+                .numbers = numbers
+
+                .code = pieces.two(
+                    .a = pieces.three(
+                        .a = pieces.get(0)
+
+                        .b = pieces.cast(pieces.Fields(
+                            place.size
+                        ))
+
+                        .c = pieces.field(
+                            .shape =
+                                pieces.Fields(place.size)
+
+                            .at = place.at + 1
+                        )
+                    )
+
+                    .b = sent |> {
+                        None -> pieces.empty
+
+                        Some(labels) -> pieces.two(
+                            .a = as_asked(
+                                .sent   = labels
+                                .wanted = ()
+                            )
+
+                            .b = pieces.call_last(pieces.Apply(1))
+                        )
+                    }
+                )
+            ))
+    )
+    fills(
+        .all   = state.program
+        .label = label
+        .sent  = sent
+    ).fold(
+        .start = kept
+
+        .step = (.so_far = all, .value = one, ...) -> [
+            numbers = numbers_of(.state = state, .of = one)
+            if numbers.len == 0
+                then all
+                else pieces.add(
+                    .all = all
+
+                    .one = Case(
+                        .numbers = numbers
+                        .code    = one.code
+                    )
+                )
+        ]
+    )
+]
+
+# Whether a product with this layout is something else too.
+is_besides = layout -> layout.labels(0) or "-" == ""?
+
+# A value that is something else too can do what that can. What
+# changes a map gives the whole value with the new one.
+besides = (
+    .state  = state
+    .symbol = symbol
+    .label  = label
+    .sent   = sent
+) -> [
+    found =
+        cases(.state = state, .label = label, .sent = sent)
+    known = found.fold(
+        .start = ()
+
+        .step = (.so_far = all, .value = one, ...) ->
+            one.numbers.fold(
+                .start = all
+
+                .step = (.so_far = more, .value = n, ...) ->
+                    more.put(.key = n, .value = ())
+            )
+    )
+    others = state.layouts.pick((.value = one, ...) ->
+        (is_besides(one) and not known(one.number))?
+    )
+    if found.len == 0 or others.len == 0
+        then found
+        else if_changing(
+            .symbol = symbol
+            .label  = label
+            .count  = sent_size(sent) - 1
+            .found  = found
+            .others = others
+        )
+]
+
+if_changing = (
+    .symbol = symbol
+    .label  = label
+    .count  = count
+    .found  = found
+    .others = others
+) -> if count > 0 and (label == "put" or label == "remove")
+    then others.fold(
+        .start = found
+
+        .step =
+            (.so_far = all, .key = layout, .value = one) ->
+                pieces.add(.all = all, .one = Case(
+                    .numbers = (0 = one.number)
+
+                    .code =
+                        changed(
+                            .symbol = symbol
+                            .count  = count
+                            .layout = layout
+                            .labels = one.labels
+                        )
+                ))
+    )
+    else pieces.add(.all = found, .one = Case(
+        .numbers = others.fold(
+            .start = ()
+
+            .step = (.so_far = all, .value = one, ...) ->
+                pieces.add(.all = all, .one = one.number)
+        )
+
+        .code = pieces.three(
+            .a = pieces.wasm("get 0 call core")
+            .b = gets(.first = 1, .count = count)
+            .c = pieces.call_last(symbol)
+        )
+    ))
+
+changed = (
+    .symbol = symbol
+    .count  = count
+    .layout = layout
+    .labels = labels
+) -> [
+    shape = pieces.Fields(labels.len)
+    others = labels
+        .skip(1)
+        .change((.key = at, ...) -> pieces.four(
+            .a = pieces.get(0)
+            .b = pieces.cast(shape)
+            .c = pieces.field(.shape = shape, .at = at + 1)
+            .d = pieces.empty
+        ))
+    pieces.All((
+        0 = pieces.Layout_at(.is = layout, .labels = labels)
+        1 = pieces.wasm("get 0 call core")
+        2 = gets(.first = 1, .count = count)
+        3 = pieces.call(symbol)
+
+        4 = All(others.fold(
+            .start = ()
+
+            .step = (.so_far = all, .value = one, ...) ->
+                pieces.add(.all = all, .one = one)
+        ))
+
+        5 = pieces.new(shape)
+    ))
+]
+
+# A remainder may itself be taken apart. Each projection removes
+# at least one field, so the set of layouts eventually closes.
+with_remainders =
+    (.state = state, .projections = projections) -> [
+        next = projections.fold(
+            .start = state
+
+            .step =
+                (.so_far = before, .value = symbol, ...) ->
+                    symbol |> {
+                        pieces.Without(names) -> [
+                            func = project(
+                                .state  = before
+                                .symbol = symbol
+                                .names  = names
+                            )
+                            noted(
+                                .state = State(
+                                    .funcs =
+                                        before.funcs.put(
+                                            .key   = symbol
+                                            .value = func
+                                        )
+
+                                    ...before
+                                )
+
+                                .code = func.code
+                            )
+                        ]
+
+                        pieces.Placed(names) -> [
+                            func = placed(
+                                .state  = before
+                                .symbol = symbol
+                                .names  = names
+                            )
+                            noted(
+                                .state = State(
+                                    .funcs =
+                                        before.funcs.put(
+                                            .key   = symbol
+                                            .value = func
+                                        )
+
+                                    ...before
+                                )
+
+                                .code = func.code
+                            )
+                        ]
+
+                        ... -> before
+                    }
+        )
+        if next.layouts.len == state.layouts.len
+            then next
+            else with_remainders(
+                .state       = next
+                .projections = projections
+            )
+    ]
+
+project =
+    (.state = state, .symbol = symbol, .names = names) -> [
+        cases = state.layouts.fold(
+            .start = ()
+
+            .step =
+                (.so_far = all, .value = layout, ...) -> [
+                    remaining =
+                        layout.labels.pick(
+                            (.value = label, ...) ->
+                                not "{names} ".contains(" {label} ")?
+                        )
+                    removed = layout.labels.fold(
+                        .start = ""
+
+                        .step = (
+                            .so_far = so_far
+                            .key    = at
+                            .value  = label
+                        ) -> if has(
+                            .map = remaining
+                            .key = at
+                        )
+                            then so_far
+                            else "{so_far} {label}"
+                    )
+                    if removed == names
+                        then pieces.add(
+                            .all = all
+
+                            .one = Case(
+                                .numbers =
+                                    (0 = layout.number)
+
+                                .code = project_fields(
+                                    .layout    = layout
+                                    .remaining = remaining
+                                )
+                            )
+                        )
+                        else all
+                ]
+        )
+        by_layout(
+            .symbol = symbol
+            .takes  = 1
+            .all    = cases
+        )
+    ]
+
+project_fields =
+    (.layout = layout, .remaining = remaining) ->
+        remaining.len |> {
+            0 -> pieces.nothing
+
+            ... -> [
+                shape = pieces.Fields(layout.labels.len)
+                labels = remaining.fold(
+                    .start = ()
+
+                    .step =
+                        (
+                            .so_far = all
+                            .value  = label
+                            ...
+                        ) ->
+                            pieces.add(
+                                .all = all
+                                .one = label
+                            )
+                )
+                names = labels.fold(
+                    .start = ""
+
+                    .step = (
+                        .so_far = before
+                        .value  = label
+                        ...
+                    ) ->
+                        "{before} {label}"
+                )
+                fields = remaining.fold(
+                    .start = ()
+
+                    .step =
+                        (.so_far = all, .key = at, ...) ->
+                            pieces.add(
+                                .all = all
+
+                                .one = pieces.three(
+                                    .a = pieces.get(0)
+                                    .b = pieces.cast(shape)
+
+                                    .c = pieces.field(
+                                        .shape = shape
+                                        .at    = at + 1
+                                    )
+                                )
+                            )
+                )
+                pieces.three(
+                    .a = pieces.Layout_at(
+                        .is     = pieces.With(names)
+                        .labels = labels
+                    )
+
+                    .b = All(fields)
+
+                    .c = pieces.new(pieces.Fields(
+                        labels.len
+                    ))
+                )
+            ]
+        }
+# --- products put together
+
+Labels: (Int -> String ?)
+
+# The names in the form of `program.names_of`. What a value is
+# besides its labels has the name "".
+labels_in = names -> names.split(" ").skip(1).fold(
+    .start = Labels(())
+
+    .step = (.so_far = all, .value = name, ...) ->
+        Labels(pieces.add(.all = all, .one = name))
+)
+
+names_in = labels -> labels.fold(
+    .start = ""
+
+    .step = (.so_far = so_far, .value = label, ...) ->
+        "{so_far} {label}"
+)
+
+# The products that come second somewhere, by their labels. That
+# one is the first value of `Joined`.
+joined_with = all -> [
+    start = program.joined_key("")
+    all.signs.fold(
+        .start = Labels(())
+
+        .step = (.so_far = so_far, .key = key, ...) ->
+            after(.text = key, .start = start) |> {
+                names -> Labels(pieces.add(
+                    .all = so_far
+                    .one = names
+                ))
+
+                ? -> so_far
+            }
+    )
+]
+
+after = (.text = text, .start = start) -> [
+    parts = text.cut(start)?
+    if parts.before == "" then parts.after else ?
+]
+
+is_joined = (.known = known, .names = names) -> [
+    found = known.pick((.value = one, ...) -> one == names?)
+    found.len > 0?
+]
+
+# A label of the first value, which has these.
+label_of = (.labels = labels, .at = at, .slot = slot) -> [
+    shape = pieces.Fields(labels.len)
+    pieces.three(
+        .a = pieces.get(slot)
+        .b = pieces.cast(shape)
+        .c = pieces.field(.shape = shape, .at = at + 1)
+    )
+]
+
+placed =
+    (.state = state, .symbol = symbol, .names = names) -> [
+        new = labels_in(names)
+        is_met = labels -> has(
+            .map = state.program.signs
+
+            .key = program.placed_key(
+                .names = names
+                .onto  = names_in(labels)
+            )
+        )?
+        all = state.layouts.fold(
+            .start = ()
+
+            .step = (
+                .so_far = all
+                .value  = layout
+                ...
+            ) -> if is_met(layout.labels)
+                then pieces.add(.all = all, .one = Case(
+                    .numbers = (0 = layout.number)
+
+                    .code = both(
+                        .new    = new
+                        .labels = layout.labels
+                    )
+                ))
+                else all
+        )
+        if is_met(0 = "")
+            then with_last(
+                .symbol = symbol
+                .takes  = new.len + 1
+                .others = all
+                .code   = both(.new = new, .labels = ())
+            )
+            else by_layout(
+                .symbol = symbol
+                .takes  = new.len + 1
+                .all    = all
+            )
+    ]
+
+# What is new wins. A value without labels is only something
+# besides them.
+both = (.new = new, .labels = labels) -> [
+    before = if labels.len == 0
+        then ("" = pieces.get(0))
+        else labels.fold(
+            .start = ()
+
+            .step = (
+                .so_far = all
+                .key    = at
+                .value  = label
+            ) ->
+                all.put(
+                    .key = label
+
+                    .value = label_of(
+                        .labels = labels
+                        .at     = at
+                        .slot   = 0
+                    )
+                )
+        )
+    all = new.fold(
+        .start = before
+
+        .step =
+            (.so_far = all, .key = at, .value = label) ->
+                all.put(
+                    .key   = label
+                    .value = pieces.get(at + 1)
+                )
+    )
+    pieces.three(
+        .a = pieces.Layout_at(
+            .is = pieces.With(program.names_of(all))
+
+            .labels = all.fold(
+                .start = Labels(())
+
+                .step =
+                    (.so_far = so_far, .key = label, ...) ->
+                        Labels(pieces.add(
+                            .all = so_far
+                            .one = label
+                        ))
+            )
+        )
+
+        .b = All(all.fold(
+            .start = ()
+
+            .step =
+                (.so_far = so_far, .value = code, ...) ->
+                    pieces.add(.all = so_far, .one = code)
+        ))
+
+        .c = pieces.new(pieces.Fields(all.len))
+    )
+]
+
+joined = (.state = state, .symbol = symbol) -> [
+    known = joined_with(state.program)
+    all = state.layouts.fold(
+        .start = ()
+
+        .step = (.so_far = all, .value = layout, ...) -> [
+            names = names_in(layout.labels)
+            if is_joined(.known = known, .names = names)
+                then pieces.add(.all = all, .one = Case(
+                    .numbers = (0 = layout.number)
+
+                    .code = pieces.three(
+                        .a = pieces.get(1)
+
+                        .b = All(layout.labels.change((.key = at, ...) ->
+                            label_of(
+                                .labels = layout.labels
+                                .at     = at
+                                .slot   = 0
+                            )
+                        ))
+
+                        .c = pieces.call_last(pieces.Placed(names))
+                    )
+                ))
+                else all
+        ]
+    )
+    if is_joined(.known = known, .names = " ")
+        then with_last(
+            .symbol = symbol
+            .takes  = 2
+            .others = all
+
+            .code = pieces.three(
+                .a = pieces.get(1)
+                .b = pieces.get(0)
+                .c = pieces.call_last(pieces.Placed(" "))
+            )
+        )
+        else by_layout(
+            .symbol = symbol
+            .takes  = 2
+            .all    = all
+        )
+]
+
+replaced =
+    (.state = state, .symbol = symbol, .name = name) ->
+        by_layout(
+            .symbol = symbol
+            .takes  = 2
+
+            .all = state.layouts.fold(
+                .start = ()
+
+                .step = (
+                    .so_far = all
+                    .key    = is
+                    .value  = layout
+                ) ->
+                    place_in(
+                        .labels = layout.labels
+                        .label  = name
+                    ) |> {
+                        ? -> all
+
+                        place ->
+                            pieces.add(
+                                .all = all
+
+                                .one = Case(
+                                    .numbers =
+                                        (0 = layout.number)
+
+                                    .code = pieces.three(
+                                        .a = pieces.Layout_at(
+                                            .is = is
+
+                                            .labels =
+                                                layout.labels
+                                        )
+
+                                        .b = All(layout.labels.change((.key = at, ...) -> if at == place
+                                            then pieces.get(1)
+                                            else label_of(
+                                                .labels =
+                                                    layout.labels
+
+                                                .at   = at
+                                                .slot = 0
+                                            )
+                                        ))
+
+                                        .c = pieces.new(pieces.Fields(
+                                            layout.labels.len
+                                        ))
+                                    )
+                                )
+                            )
+                    }
+            )
+        )
+
+# The case with the most numbers comes last, without a test.
+dispatch = (
+    .state  = state
+    .symbol = symbol
+    .label  = label
+    .sent   = sent
+) -> [
+    all = besides(
+        .state  = state
+        .symbol = symbol
+        .label  = label
+        .sent   = sent
+    )
+    by_layout(
+        .symbol = symbol
+        .takes  = sent_size(sent)
+        .all    = all
+    )
+]
+
+by_layout =
+    (.symbol = symbol, .takes = takes, .all = all) -> [
+        last = all.fold(
+            .start = 0
+
+            .step = (
+                .so_far = best
+                .key    = at
+                .value  = one
+            ) -> if one.numbers.len > size_of(
+                .all = all
+                .at  = best
+            )
+                then at
+                else best
+        )
+        with_last(
+            .symbol = symbol
+            .takes  = takes
+            .others = all.remove(last)
+
+            .code = all(last) |> {
+                one -> one.code
+                ?   -> pieces.stop
+            }
+        )
+    ]
+
+with_last =
+    (
+        .symbol = symbol
+        .takes  = takes
+        .others = others
+        .code   = code
+    ) -> [
+        slot = pieces.get(takes)
+        tests = others.fold(
+            .start = pieces.empty
+
+            .step = (.so_far = so_far, .value = one, ...) ->
+                pieces.All((
+                    0 = so_far
+
+                    1 = one_of(
+                        .numbers = one.numbers
+                        .slot    = slot
+                    )
+
+                    2 = pieces.wasm("if_any")
+                    3 = one.code
+                    4 = pieces.wasm("else")
+                ))
+        )
+        ends =
+            pieces.times(.n = others.len, .one = pieces.end)
+        Func(
+            .name  = symbol
+            .takes = pieces.anythings(takes)
+            .gives = pieces.anythings(1)
+
+            .locals = if others.len == 0
+                then ""
+                else "i"
+
+            .code = if others.len == 0
+                then code
+                else pieces.All((
+                    0 = pieces.wasm("get 0 call layout")
+                    1 = pieces.wasm("set {takes}")
+                    2 = tests
+                    3 = code
+                    4 = All(ends)
+                ))
+        )
+    ]
+
+size_of = (.all = all, .at = at) -> all(at) |> {
+    one -> one.numbers.len
+    ?   -> 0
+}
+
+# The numbers from one to another, all of them.
+Range: (.first -> Int, .last -> Int)
+
+ranges = numbers -> [
+    sorted = numbers.fold(
+        .start = ()
+
+        .step = (.so_far = all, .value = n, ...) ->
+            all.put(.key = n, .value = ())
+    )
+    start = (
+        .all = ()
+        .now = Range(.first = 0, .last = 0 - 1)
+    )
+    found = sorted.fold(
+        .start = start
+
+        .step = (
+            .so_far = so_far
+            .key    = n
+            ...
+        ) -> if so_far.now.last + 1 == n
+            and so_far.now.last >= so_far.now.first
+            then (
+                .all = so_far.all
+
+                .now =
+                    Range(
+                        .first = so_far.now.first
+                        .last  = n
+                    )
+            )
+            else (
+                .all = with_range(
+                    .all   = so_far.all
+                    .range = so_far.now
+                )
+
+                .now = Range(.first = n, .last = n)
+            )
+    )
+    with_range(.all = found.all, .range = found.now)
+]
+
+with_range = (
+    .all   = all
+    .range = range
+) -> if range.last < range.first
+    then all
+    else pieces.add(.all = all, .one = range)
+
+one_of = (.numbers = numbers, .slot = slot) ->
+    ranges(numbers).fold(
+        .start = pieces.empty
+
+        .step =
+            (.so_far = so_far, .key = at, .value = range) ->
+                pieces.three(
+                    .a = so_far
+
+                    .b = in_range(
+                        .range = range
+                        .slot  = slot
+                    )
+
+                    .c = if at == 0
+                        then pieces.empty
+                        else pieces.wasm("i32.or")
+                )
+    )
+
+in_range = (
+    .range = range
+    .slot  = slot
+) -> if range.first == range.last
+    then pieces.three(
+        .a = slot
+        .b = pieces.small(range.first)
+        .c = pieces.wasm("i32.eq")
+    )
+    else pieces.All((
+        0 = slot
+        1 = pieces.small(range.first)
+        2 = pieces.wasm("i32.sub")
+        3 = pieces.small(range.last - range.first + 1)
+        4 = pieces.wasm("i32.lt_u")
+    ))
+
+# --- calls and order
+
+# A function value gets itself first. A map gives what it has for
+# a key, and so do bytes.
+apply = (.symbol = symbol, .count = count) -> [
+    shape = pieces.Closure(count)
+    code = pieces.All((
+        0 = gets(.first = 0, .count = count + 1)
+        1 = pieces.get(0)
+        2 = pieces.cast(shape)
+        3 = pieces.field(.shape = shape, .at = 0)
+        4 = pieces.op(21)
+        5 = pieces.Shape_at(function_of(count))
+    ))
+    pieces.func(
+        .name  = symbol
+        .takes = count + 1
+
+        .code = if count == 1
+            then pieces.All((
+                0 = pieces.get(0)
+                1 = pieces.fits(shape)
+                2 = pieces.wasm("if_any")
+                3 = code
+                4 = pieces.wasm("else get 0 is octets if_any get 0 get 1 run look_in_bytes else get 0 get 1 run look end end")
+            ))
+            else code
+    )
+]
+
+function_of = count -> Takes(
+    .takes = pieces.anythings(count + 1)
+    .gives = pieces.anythings(1)
+)
+
+# Less than 0, 0 or more than 0. Products are compared label by
+# label.
+order = (.state = state, .symbol = symbol) -> [
+    sizes = state.layouts.fold(
+        .start = ()
+
+        .step = (.so_far = all, .value = one, ...) ->
+            all.put(.key = one.labels.len, .value = ())
+    )
+    products = sizes.fold(
+        .start = pieces.empty
+
+        .step = (.so_far = so_far, .key = size, ...) ->
+            pieces.two(
+                .a = so_far
+                .b = order_products(size)
+            )
+    )
+    Func(
+        .name   = symbol
+        .takes  = pieces.anythings(2)
+        .gives  = "i"
+        .locals = "ii"
+
+        .code = pieces.All((
+            0 = pieces.wasm("get 0 call bare set 0 get 1 call bare set 1 get 0 is boxed get 1 is boxed i32.and if get 0 call unbox get 1 call unbox i64.gt get 0 call unbox get 1 call unbox i64.lt i32.sub return end")
+            1 = products
+            2 = pieces.wasm("get 0 call layout tee 2 get 1 call layout tee 3 i32.or i32 2 i32.lt_u if get 0 get 1 run order_maps call unbox to_i32 return end")
+            3 = pieces.wasm("get 2 get 3 i32.ne if get 2 get 3 i32.sub return end")
+            4 = pieces.wasm("get 2 i32 -1 i32.eq if get 0 as_words get 1 as_words text.order return end")
+
+            5 = pieces.wasm(
+                if program.has_fractions(state.program)
+                    then "get 2 i32 -2 i32.eq if get 0 get 1 run fractions_order call unbox to_i32 return end"
+                    else ""
+            )
+
+            6 = pieces.wasm("get 2 i32 -3 i32.eq if get 0 get 1 run order_bytes call unbox to_i32 return end")
+            7 = pieces.wasm("get 0 is holding if_i32 get 0 call held get 1 call held call order else i32 0 end")
+        ))
+    )
+]
+
+order_products = size -> [
+    shape = pieces.Fields(size)
+    labels =
+        pieces
+            .times(.n = size, .one = 0)
+            .change((.key = at, ...) -> pieces.All((
+                0 = pieces.get(0)
+                1 = pieces.cast(shape)
+
+                2 = pieces.field(
+                    .shape = shape
+                    .at    = at + 1
+                )
+
+                3 = pieces.get(1)
+                4 = pieces.cast(shape)
+
+                5 = pieces.field(
+                    .shape = shape
+                    .at    = at + 1
+                )
+
+                6 = pieces.wasm("call order tee 2 if get 2 return end")
+            )))
+    pieces.All((
+        0 = pieces.get(0)
+        1 = pieces.fits(shape)
+        2 = pieces.get(1)
+        3 = pieces.fits(shape)
+        4 = pieces.wasm("i32.and if")
+        5 = All(labels)
+        6 = pieces.wasm("i32 0 return end")
+    ))
+]
+
+finished = (.state = state, .symbol = symbol) -> [
+    written = state.funcs(symbol) or nowhere(symbol)
+    func = symbol |> {
+        pieces.Label_of(name) ->
+            dispatch(
+                .state  = state
+                .symbol = symbol
+                .label  = name
+                .sent   = None
+            )
+
+        pieces.Joined ->
+            joined(.state = state, .symbol = symbol)
+
+        pieces.Replaced(name) -> replaced(
+            .state  = state
+            .symbol = symbol
+            .name   = name
+        )
+
+        pieces.Method(of) ->
+            dispatch(
+                .state  = state
+                .symbol = symbol
+                .label  = of.label
+                .sent   = Some(of.sent)
+            )
+
+        pieces.Apply(count) -> if count == 1
+            then through_core(
+                .state = state
+                .func  = written
+            )
+            else written
+
+        Helper(name) ->
+            finished_helper(
+                .state   = state
+                .symbol  = symbol
+                .name    = name
+                .written = written
+            )
+
+        ... -> written
+    }
+    with_func = State(
+        .funcs =
+            state.funcs.put(.key = symbol, .value = func)
+
+        ...state
+    )
+    # It is the only one with texts that nobody has seen yet.
+    if symbol == Helper("data")
+        then noted(.state = with_func, .code = func.code)
+        else with_func
+]
+
+shows = all -> if program.has_fractions(all)
+    then "fractions_show"
+    else "show"
+
+order_exact = all -> if program.has_fractions(all)
+    then " run fractions_order"
+    else ""
+
+products_of = state -> state.layouts.fold(
+    .start = ()
+
+    .step = (.so_far = all, .key = is, .value = one) ->
+        pieces.add(.all = all, .one = data.Product(
+            .number = one.number
+
+            .is = is |> {
+                Of_type(of) -> if of.file == state.main
+                    then Of_type(
+                        .file = of.file
+
+                        .name = state.display(of.name)
+                            or of.name
+                    )
+                    else is
+
+                ... -> is
+            }
+
+            .labels = one.labels
+        ))
+)
+
+# The names of all choices that the program names itself. There
+# can't be any others.
+choices_made = state -> state.funcs.fold(
+    .start = ()
+
+    .step = (.so_far = all, .value = func, ...) ->
+        choices_in(
+            .state = state
+            .all   = all
+            .code  = func.code
+        )
+)
+
+choices_in = (.state = state, .all = all, .code = code) ->
+    code |> {
+        { All(parts), pieces.By_tag(parts) } -> parts.fold(
+            .start = all
+
+            .step =
+                (.so_far = so_far, .value = part, ...) ->
+                    choices_in(
+                        .state = state
+                        .all   = so_far
+                        .code  = part
+                    )
+        )
+
+        pieces.Inner(func) -> choices_in(
+            .state = state
+            .all   = all
+            .code  = func.code
+        )
+
+        pieces.Choice_at(of) -> if of.file == "library/runtime"
+            then all
+            else all.put(
+                .key = state.choices(choice_key(
+                    .file = of.file
+                    .type = of.type
+                    .name = of.name
+                )) or 0
+
+                .value = of.name
+            )
+
+        ... -> all
+    }
+
+finished_helper = (
+    .state   = state
+    .symbol  = symbol
+    .name    = name
+    .written = written
+) ->
+    name |> {
+        "order" -> order(.state = state, .symbol = symbol)
+
+        "data" -> data.finish(
+            .symbol   = symbol
+            .show     = shows(state.program)
+            .products = products_of(state)
+            .choices  = choices_made(state)
+        )
+
+        "core" -> inside_of(
+            .state  = state
+            .symbol = symbol
+
+            .is_asked = one ->
+                is_besides(one)?
+        )
+
+        "bare" -> inside_of(
+            .state  = state
+            .symbol = symbol
+
+            .is_asked = one ->
+                (is_besides(one) and one.labels.len == 1)?
+        )
+
+        { "which", "held", "text", "unbox" } ->
+            through_core(.state = state, .func = written)
+
+        ... -> written
+    }
+
+# Nothing is changed in a program without such values.
+through_core = (.state = state, .func = func) -> [
+    any =
+        state.layouts.pick((.value = one, ...) ->
+            is_besides(one)?
+        )
+    if any.len == 0
+        then func
+        else Func(
+            .code = pieces.two(
+                .a = pieces.wasm("get 0 call core set 0")
+                .b = func.code
+            )
+
+            ...func
+        )
+]
+
+# What a value is besides its labels, or the value itself.
+inside_of = (
+    .state    = state
+    .symbol   = symbol
+    .is_asked = is_asked
+) -> [
+    found = state.layouts.pick((.value = one, ...) ->
+        is_asked(one)?
+    )
+    sizes = found.fold(
+        .start = ()
+
+        .step = (.so_far = all, .value = one, ...) -> [
+            size = one.labels.len
+            numbers = all(size) or Numbers(())
+            all.put(
+                .key = size
+
+                .value = pieces.add(
+                    .all = numbers
+                    .one = one.number
+                )
+            )
+        ]
+    )
+    tests = sizes.fold(
+        .start = pieces.empty
+
+        .step = (
+            .so_far = so_far
+            .key    = size
+            .value  = numbers
+        ) ->
+            pieces.All((
+                0 = so_far
+
+                1 = one_of(
+                    .numbers = numbers
+                    .slot    = pieces.get(1)
+                )
+
+                2 = pieces.wasm("if get 0")
+                3 = pieces.cast(pieces.Fields(size))
+
+                4 = pieces.field(
+                    .shape = pieces.Fields(size)
+                    .at    = 1
+                )
+
+                5 = pieces.call_last(symbol)
+                6 = pieces.end
+            ))
+    )
+    Func(
+        .name   = symbol
+        .takes  = "a"
+        .gives  = "a"
+        .locals = "i"
+
+        .code = if found.len == 0
+            then pieces.get(0)
+            else pieces.three(
+                .a = pieces.wasm("get 0 call layout set 1")
+                .b = tests
+                .c = pieces.get(0)
+            )
+    )
+]
+
+# --- types
+
+# The types that it is made of come before it.
+with_shape = (.state = state, .shape = shape) ->
+    state.shapes(shape) |> {
+        -> state
+
+        ? -> [
+            before = shape |> {
+                Takes(of) -> held_shapes(
+                    .state = held_shapes(
+                        .state   = state
+                        .letters = of.takes
+                    )
+
+                    .letters = of.gives
+                )
+
+                pieces.Fields ->
+                    with_shape(
+                        .state = state
+                        .shape = pieces.Base
+                    )
+
+                pieces.Waits ->
+                    with_shape(
+                        .state = state
+                        .shape = function_of(0)
+                    )
+
+                pieces.Paused -> with_shape(
+                    .state = state
+                    .shape = pieces.Waits
+                )
+
+                pieces.Closure(count) ->
+                    with_shape(
+                        .state = state
+                        .shape = function_of(count)
+                    )
+
+                pieces.Captures(of) ->
+                    with_shape(
+                        .state = state
+                        .shape = pieces.Closure(of.arity)
+                    )
+
+                ... -> state
+            }
+            State(
+                .shapes =
+                    before.shapes.put(
+                        .key   = shape
+                        .value = before.shapes.len
+                    )
+
+                ...before
+            )
+        ]
+    }
+
+held_shapes = (.state = state, .letters = letters) -> [
+    with_octets = if letters.contains("o")
+        then with_shape(
+            .state = state
+            .shape = pieces.Octets
+        )
+        else state
+    if letters.contains("w")
+        then with_shape(
+            .state = with_octets
+            .shape = pieces.Waits
+        )
+        else with_octets
+]
+
+export signature = func ->
+    Takes(.takes = func.takes, .gives = func.gives)
+
+with_tags = state -> state.tags.fold(
+    .start = with_shape(.state = state, .shape = fail_shape)
+
+    .step = (.so_far = so_far, .value = one, ...) ->
+        with_shape(
+            .state = so_far
+            .shape = effect_shape(one.count)
+        )
+)
+
+with_outside = state -> state.outside.fold(
+    .start = with_tags(state)
+
+    .step = (.so_far = so_far, .key = symbol, ...) ->
+        symbol |> {
+            pieces.Outside(of) ->
+                emit.signature_in(
+                    .all = state.program
+                    .of  = of
+                ) |> {
+                    found -> with_shape(
+                        .state = so_far
+
+                        .shape = Takes(
+                            .takes =
+                                emit.outside_takes(found)
+
+                            .gives =
+                                emit.outside_gives(found)
+                        )
+                    )
+
+                    ? -> so_far
+                }
+
+            ... -> so_far
+        }
+)
+
+with_shapes = state -> state.order.fold(
+    .start = with_outside(state)
+
+    .step = (.so_far = so_far, .value = symbol, ...) ->
+        state.funcs(symbol) |> {
+            func -> shapes_in(
+                .state = held_shapes(
+                    .state = with_shape(
+                        .state = so_far
+                        .shape = signature(func)
+                    )
+
+                    .letters = func.locals
+                )
+
+                .code = func.code
+            )
+
+            ? -> so_far
+        }
+)
+
+export effect_shape = count -> Takes(
+    .takes = pieces.anythings(count)
+    .gives = "a"
+)
+
+export fail_shape =
+    Takes(.takes = pieces.anythings(1), .gives = "")
+
+shapes_in = (.state = state, .code = code) -> code |> {
+    All(parts) -> parts.fold(
+        .start = state
+
+        .step = (.so_far = so_far, .value = part, ...) ->
+            shapes_in(.state = so_far, .code = part)
+    )
+
+    pieces.Shape_at(shape) ->
+        with_shape(.state = state, .shape = shape)
+
+    pieces.Signed_shape(shape) ->
+        with_shape(.state = state, .shape = shape)
+
+    ... -> state
+}

@@ -1,0 +1,24 @@
+from terminal import Print!
+
+Priced: (
+    .price -> Number
+    .less  -> Number -> Number
+)
+
+Tea: (
+    ...Priced
+    .name -> String
+
+    .price = 3
+    .less  = n -> 3 - n
+)
+Pie: (
+    .price -> Number
+
+    .less = n -> .price - n
+)
+export main = () -> [
+    all = ("a" = Tea(.name = "tea"), "b" = Pie(.price = 9))
+    some = all.change((.value = x, ...) -> x.less(1))
+    Print!("{some:?}")
+]

@@ -1,0 +1,27 @@
+from terminal import Print!
+
+Cafe: (
+    .name     -> String
+    ...String -> Int ?
+)
+
+cafe = Cafe(
+    .name = "Rost"
+    "tea" = 5
+    "pie" = 3
+)
+
+export main = () -> [
+    tea = cafe("tea") or 0 + 1
+    more = cafe.put(.key = "cola", .value = 2)
+    less = cafe.remove("tea")
+    (.name = name, ...stock) = cafe
+    twice = Cafe(
+        .name = name
+        ...stock.change((.value = n, ...) -> n * 2)
+    )
+    Print!("{cafe.name} {tea} {stock.len}")
+    Print!("{more:?}")
+    Print!("{twice:?}")
+    Print!("{less:?}")
+]

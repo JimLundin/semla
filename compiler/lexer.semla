@@ -1,0 +1,533 @@
+# Cuts a file into tokens and comments.
+from source import Answer, No, Problem, Source, Span, Yes
+
+export Kind: {
+    # starts with a small letter, or is `_`
+    Name(String)
+    # a type, a choice or an effect
+    Capital(String)
+    Digits(String)
+    Text
+    Import
+    Export
+    Private
+    From
+    This_value
+    If
+    Then
+    Else
+    And
+    Or
+    Not
+    Open_round
+    Close_round
+    Open_curly
+    Close_curly
+    Open_square
+    Close_square
+    Comma
+    Colon
+    # =
+    Is
+    # ->
+    Gives
+    # =>, which only an error needs
+    Old_arrow
+    Ampersand
+    Bar
+    Pipe
+    Question
+    Bang
+    Dot
+    Rest
+    Plus
+    Minus
+    Star
+    Slash
+    Double_slash
+    Percent
+    Equal
+    Not_equal
+    Less
+    Greater
+    Less_or_equal
+    Greater_or_equal
+}
+
+export Token: (
+    .kind -> Kind
+    .span -> Span
+    # the first token on its line
+    .first -> Answer
+    # signs before it on its line
+    .column -> Int
+)
+
+export Comment: (
+    .span     -> Span
+    .own_line -> Answer
+    .column   -> Int
+    # the number of tokens before it
+    .before -> Int
+)
+
+export Lexed: (
+    .tokens   -> Int -> Token ?
+    .comments -> Int -> Comment ?
+    # where the line starts that is being read
+    .line -> Int
+    # whether no token came on that line yet
+    .first -> Answer
+
+    .token = at -> .tokens(at) or no_token
+)
+
+# What stands before the first token and after the last one.
+no_token = Token(
+    .kind   = Comma
+    .span   = Span(.file = 0, .start = 0, .stop = 0)
+    .first  = No
+    .column = 0
+)
+
+export read = source ->
+    read_from(.source = source, .start = 0)?
+
+# Reads the source from a place on, until its `.stop`.
+export read_from = (.source = source, .start = start) -> [
+    empty = Lexed(
+        .tokens   = ()
+        .comments = ()
+        .line     = start
+        .first    = Yes
+    )
+    next(.source = source, .so_far = empty, .at = start)?
+]
+
+export opens = kind ->
+    (kind == Open_round or kind == Open_curly
+        or kind == Open_square)?
+
+export closes = kind ->
+    (kind == Close_round or kind == Close_curly
+        or kind == Close_square)?
+
+is_digit = byte -> (byte >= 48 and byte <= 57)?
+
+# A sign outside of ASCII is taken for a letter.
+is_letter = byte -> (
+    (byte >= 97 and byte <= 122)
+        or (byte >= 65 and byte <= 90)
+        or byte >= 128
+)?
+
+in_word = byte ->
+    (byte == 95 or is_letter(byte) or is_digit(byte))?
+
+not_a_new_line = byte -> (byte != 10 and byte >= 0)?
+
+# The place after all bytes that fit.
+skip = (.source = source, .at = at, .fits = fits) ->
+    fits(source.byte(at)) |> {
+        -> skip(
+            .source = source
+            .at     = at + 1
+            .fits   = fits
+        )
+        ? -> at
+    }
+
+next = (.source = source, .so_far = so_far, .at = at) ->
+    source.sign(at) |> {
+        "" -> so_far
+
+        "\n" -> next(
+            .source = source
+
+            .so_far =
+                Lexed(
+                    .line  = at + 1
+                    .first = Yes
+                    ...so_far
+                )
+
+            .at = at + 1
+        )?
+
+        " " -> next(
+            .source = source
+            .so_far = so_far
+            .at     = at + 1
+        )?
+
+        "#" -> comment(
+            .source = source
+            .so_far = so_far
+            .at     = at
+        )?
+
+        "\"" ->
+            text(
+                .source = source
+                .so_far = so_far
+                .at     = at
+            )?
+
+        "\t" -> Problem(
+            .span = source.span(.start = at, .stop = at + 1)
+            .says = "a tab can't be used here"
+            .help = "use four spaces for each step in"
+        )?
+
+        ... -> word_or_mark(
+            .source = source
+            .so_far = so_far
+            .at     = at
+        )?
+    }
+
+word_or_mark =
+    (.source = source, .so_far = so_far, .at = at) -> [
+        byte = source.byte(at)
+        if byte == 114 and source.byte(at + 1) == 34
+            then Problem(
+                .span =
+                    source.span(.start = at, .stop = at + 2)
+
+                .says =
+                    "texts that start with `r` are on pause"
+
+                .help =
+                    "write `\"` alone, with `\\\\` for `\\` and `{{{{` for `{{`"
+            )?
+        is_digit(byte) |> {
+            -> number(
+                .source = source
+                .so_far = so_far
+                .at     = at
+            )?
+
+            ? -> byte == 95 or is_letter(byte) |> {
+                -> word(
+                    .source = source
+                    .so_far = so_far
+                    .at     = at
+                )?
+
+                ? -> if byte == 13
+                    and source.byte(at + 1) == 10
+                    then next(
+                        .source = source
+                        .so_far = so_far
+                        .at     = at + 1
+                    )?
+                    else mark(
+                        .source = source
+                        .so_far = so_far
+                        .at     = at
+                    )?
+            }
+        }
+    ]
+
+# Adds a token, and goes on after it.
+push = (
+    .source = source
+    .so_far = so_far
+    .kind   = kind
+    .at     = at
+    .stop   = stop
+) -> [
+    token = Token(
+        .kind  = kind
+        .span  = source.span(.start = at, .stop = stop)
+        .first = so_far.first
+
+        .column =
+            source.signs(.start = so_far.line, .stop = at)
+    )
+    tokens = so_far.tokens.put(
+        .key   = so_far.tokens.len
+        .value = token
+    )
+    next(
+        .source = source
+
+        .so_far =
+            Lexed(.tokens = tokens, .first = No, ...so_far)
+
+        .at = stop
+    )?
+]
+
+comment =
+    (.source = source, .so_far = so_far, .at = at) -> [
+        stop = skip(
+            .source = source
+            .at     = at
+            .fits   = not_a_new_line
+        )
+        found = Comment(
+            .span = source.span(
+                .start = at
+
+                .stop = written_end(
+                    .source = source
+                    .stop   = stop
+                )
+            )
+
+            .own_line = so_far.first
+
+            .column =
+                source.signs(
+                    .start = so_far.line
+                    .stop  = at
+                )
+
+            .before = so_far.tokens.len
+        )
+        comments =
+            so_far.comments.put(
+                .key   = so_far.comments.len
+                .value = found
+            )
+        next(
+            .source = source
+            .so_far = Lexed(.comments = comments, ...so_far)
+            .at     = stop
+        )?
+    ]
+
+# Without the spaces at the end of a comment.
+written_end = (.source = source, .stop = stop) -> [
+    last = source.byte(stop - 1)
+    if last == 32 or last == 13 or last == 9
+        then written_end(.source = source, .stop = stop - 1)
+        else stop
+]
+
+text = (.source = source, .so_far = so_far, .at = at) -> [
+    stop = text_end(.source = source, .at = at + 1)
+        or Problem(
+            .span = source.span(.start = at, .stop = at + 1)
+            .says = "this text is never closed"
+            .help = "end it with `\"` on the same line"
+        )?
+    push(
+        .source = source
+        .so_far = so_far
+        .kind   = Text
+        .at     = at
+        .stop   = stop
+    )?
+]
+
+# The place after the last quote.
+text_end = (.source = source, .at = at) ->
+    source.sign(at) |> {
+        "\""         -> at + 1
+        { "", "\n" } -> ?
+
+        "\\" -> source.sign(at + 1) |> {
+            { "", "\n" } -> ?
+            ... -> text_end(.source = source, .at = at + 2)?
+        }
+
+        ... -> text_end(.source = source, .at = at + 1)?
+    }
+
+number = (.source = source, .so_far = so_far, .at = at) -> [
+    whole =
+        skip(.source = source, .at = at, .fits = is_digit)
+    stop = if source.sign(whole) == "."
+        and is_digit(source.byte(whole + 1))
+        then skip(
+            .source = source
+            .at     = whole + 1
+            .fits   = is_digit
+        )
+        else whole
+    tail =
+        skip(.source = source, .at = stop, .fits = in_word)
+    if tail > stop
+        then Problem(
+            .span = source.span(.start = at, .stop = tail)
+            .says = "a number can't run into a word"
+
+            .help =
+                "numbers are written `12` or `27.5`, and names start with a letter"
+        )?
+        else push(
+            .source = source
+            .so_far = so_far
+
+            .kind = Digits(source.slice(
+                .start = at
+                .stop  = stop
+            ))
+
+            .at   = at
+            .stop = stop
+        )?
+]
+
+word = (.source = source, .so_far = so_far, .at = at) -> [
+    stop = skip(.source = source, .at = at, .fits = in_word)
+    found = source.slice(.start = at, .stop = stop)
+    kind = reserved(found)
+        or named(
+            .source = source
+            .word   = found
+            .at     = at
+            .stop   = stop
+        )?
+    push(
+        .source = source
+        .so_far = so_far
+        .kind   = kind
+        .at     = at
+        .stop   = stop
+    )?
+]
+
+reserved = word -> word |> {
+    "import"  -> Import
+    "export"  -> Export
+    "private" -> Private
+    "from"    -> From
+    "if"      -> If
+    "then"    -> Then
+    "else"    -> Else
+    "and"     -> And
+    "or"      -> Or
+    "not"     -> Not
+    "this"    -> This_value
+    ...       -> ?
+}
+
+named = (
+    .source = source
+    .word   = word
+    .at     = at
+    .stop   = stop
+) -> if source.byte(at) == 95
+    and stop > at + 1
+    then Problem(
+        .span = source.span(.start = at, .stop = stop)
+        .says = "a name starts with a letter"
+
+        .help =
+            "`_` alone takes any value without naming it"
+    )?
+    else kind_of(.source = source, .word = word, .at = at)
+
+kind_of = (.source = source, .word = word, .at = at) ->
+    is_capital(
+        .first  = source.byte(at)
+        .second = source.byte(at + 1)
+    ) |> {
+        -> Capital(word)
+        ? -> Name(word)
+    }
+
+# Also one such as `Å`, which is two bytes.
+is_capital = (.first = first, .second = second) -> (
+    (first >= 65 and first <= 90)
+        or (first == 195 and is_later_capital(second))
+)?
+
+is_later_capital = byte ->
+    (byte >= 128 and byte <= 158 and byte != 151)?
+
+mark = (.source = source, .so_far = so_far, .at = at) -> [
+    one = source.sign(at)
+    two = "{one}{source.sign(at + 1)}"
+    if two == ".." and source.sign(at + 2) != "."
+        then Problem(
+            .span = source.span(.start = at, .stop = at + 2)
+            .says = "ranges are on pause"
+
+            .help =
+                "write the numbers, `(0 = 1, 1 = 2)`, or a function that calls itself"
+        )?
+    long_mark(two) |> {
+        kind -> [
+            size = if kind == Rest then 3 else 2
+            push(
+                .source = source
+                .so_far = so_far
+                .kind   = kind
+                .at     = at
+                .stop   = at + size
+            )?
+        ]
+
+        ? -> [
+            kind = short_mark(one)
+                or meaningless(
+                    .source = source
+                    .sign   = one
+                    .at     = at
+                )?
+            push(
+                .source = source
+                .so_far = so_far
+                .kind   = kind
+                .at     = at
+                .stop   = at + 1
+            )?
+        ]
+    }
+]
+
+long_mark = two -> two |> {
+    # three of them
+    ".." -> Rest
+    "|>" -> Pipe
+    "->" -> Gives
+    "=>" -> Old_arrow
+    "==" -> Equal
+    "!=" -> Not_equal
+    "<=" -> Less_or_equal
+    ">=" -> Greater_or_equal
+    "//" -> Double_slash
+    ...  -> ?
+}
+
+short_mark = one -> one |> {
+    "("  -> Open_round
+    ")"  -> Close_round
+    "{{" -> Open_curly
+    "}}" -> Close_curly
+    "["  -> Open_square
+    "]"  -> Close_square
+    ","  -> Comma
+    ":"  -> Colon
+    "="  -> Is
+    "&"  -> Ampersand
+    "|"  -> Bar
+    "?"  -> Question
+    "!"  -> Bang
+    "."  -> Dot
+    "+"  -> Plus
+    "-"  -> Minus
+    "*"  -> Star
+    "/"  -> Slash
+    "%"  -> Percent
+    "<"  -> Less
+    ">"  -> Greater
+    ...  -> ?
+}
+
+meaningless = (.source = source, .sign = sign, .at = at) ->
+    Problem(
+        .span = source.span(.start = at, .stop = at + 1)
+        .says = "`{sign}` means nothing in Semla"
+
+        .help = sign |> {
+            ";" -> "start a new line instead"
+
+            ... -> ""
+        }
+    )?

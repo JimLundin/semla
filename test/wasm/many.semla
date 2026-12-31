@@ -1,0 +1,58 @@
+from terminal import Print!
+
+Table: Int -> Int ?
+
+after = n -> (n * 7919 + 13) % 100003
+
+# puts two rows and takes one away, again and again
+mix = (.n = n, .seed = seed, .all = all) -> n |> {
+    0   -> all
+    ... -> step(.n = n, .a = after(seed), .all = all)
+}
+
+step = (.n = n, .a = a, .all = all) -> [
+    b = after(a)
+    c = after(b)
+    one = all.put(.key = a % 90, .value = n)
+    two = one.put(.key = b % 90, .value = n + 1)
+    mix(.n = n - 1, .seed = c, .all = two.remove(c % 90))
+]
+
+show = all ->
+    all.fold(
+        .start = ""
+
+        .step =
+            (.so_far = text, .key = key, .value = item) ->
+                "{text} {key}={item}"
+    )
+
+# takes the rows one by one
+drain = (.all = all, .text = text) -> all.take |> {
+    row ->
+        drain(.all = row.rest, .text = "{text}{row.key} ")
+
+    ? -> text
+}
+
+# the rows of `more` win
+laid_over = (.all = all, .more = more) -> more.fold(
+    .start = all
+
+    .step =
+        (.so_far = so_far, .key = key, .value = value) ->
+            so_far.put(.key = key, .value = value)
+)
+
+export main = () -> [
+    a = mix(.n = 300, .seed = 1, .all = Table())
+    b = mix(.n = 120, .seed = 77, .all = Table())
+    Print!(show(a))
+    Print!(show(b))
+    Print!(show(laid_over(.all = a, .more = b)))
+    Print!(drain(
+        .all  = laid_over(.all = b, .more = a)
+        .text = ""
+    ))
+    Print!("{a.len} {laid_over(.all = a, .more = b).len}")
+]

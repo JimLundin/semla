@@ -1,0 +1,33 @@
+from terminal import Print!
+
+Ranked(Same): (
+    .before -> Same -> Int ?
+
+    .after = other -> other.before(this)?
+)
+
+Money: (
+    ...Ranked(Money)
+    .kr -> Int
+
+    .before = other -> .kr < other.kr?
+)
+
+Version: (
+    ...Ranked(Version)
+    .major -> Int
+    .minor -> Int
+
+    .before = other -> if .major == other.major
+        then .minor < other.minor?
+        else .major < other.major?
+)
+
+export main = () -> [
+    a = Money(.kr = 20)
+    b = Money(.kr = 5)
+    Print!(if a.after(b) then "more" else "not more")
+    old = Version(.major = 1, .minor = 9)
+    new = Version(.major = 1, .minor = 10)
+    Print!(if old.after(new) then "newer" else "older")
+]

@@ -2,38 +2,9 @@
 
 A `.semla` file is a [Turso](https://github.com/tursodatabase/turso) database with a whole program. Turso is SQLite written anew, runs inside `host/semla` and needs no account. One save holds the resolved definitions, their names and the text you edit. Checking and building use the [semantic graph](graph.md) in this same database. A text edit, a rename and a removal each use the same history.
 
-## Join the shared project
+The [initial save](bootstrap.md#start-from-the-initial-save) contains all the Semla modules of this project. It is a fixed copy, and later changes to the files aren't in it. Until everybody works on one shared program, change the text files in this repository. After that, work on the shared program through its address. A change to a file in a checkout never updates a running program.
 
-Use `host/project` in every worktree. This client always addresses a running editor. Ordinary reads, edits and server-side checks need Node alone. Running Wasm locally needs [Node 27](bootstrap.md). The editor stores each save immediately. A Git branch does not isolate edits to the program.
-
-```sh
-export SEMLA_WHO=ann
-host/project history
-host/project show compiler/compile.main
-host/project users compiler/compile.main
-host/project run test/wasm/fib
-```
-
-To change a definition, edit the output of `show` and send it back on standard input. For example, keep the original `--- compiler/compile @N` header in the following private scratch file.
-
-```sh
-draft=$(mktemp)
-host/project show compiler/compile.main >"$draft"
-"$EDITOR" "$draft"
-host/project set --why "Explain the change here" <"$draft"
-```
-
-Use the returned save number in `host/project check compiler/compile@N`. Keep the draft until the change is verified, then remove it. If another writer changed that definition, reconcile the draft with a fresh `show`. A lost connection can leave the outcome unknown. Consult history before retrying.
-
-The default address is `http://127.0.0.1:4040` on the editor host. From another machine with authorized SSH access, forward a local loopback port in a separate terminal. Substitute the approved host for `EDITOR_HOST`.
-
-```sh
-ssh -N -L 127.0.0.1:14040:127.0.0.1:4040 EDITOR_HOST
-```
-
-Set `SEMLA_EDITOR=http://127.0.0.1:14040` in your working shell and export it. Verify the project and history before saving. Keep the editor private. If the connection fails, preserve your draft and reconnect to the same program.
-
-## Work on a separate example program
+## Work on a program
 
 [Build the compiler](bootstrap.md), then its tools with `host/tools.sh`. Set `NODE` to Node 27. `npm ci --prefix host --ignore-scripts` gets Turso.
 
@@ -183,30 +154,21 @@ This uses the saved spelling, spacing, comments and links. It recreates the shar
 To run the document tests, `host/view.sh` combines all the Semla modules from one save with the other tracked files from the current working tree. It accepts an address or closed database and an optional save number. Run it in a Git checkout. Choose a new directory outside the checkout.
 
 ```sh
-host/project view ../semla-view 1
+host/view.sh http://127.0.0.1:4040 ../semla-view 1
 cd ../semla-view
 dune build @fmt @runtest web/examples.json
 ```
 
 The view is disposable. It carries no save history and has no connection back to the editor.
 
-## Publish a checkpoint
+## How the initial save was made
 
-The [public checkpoint](../host/initial/CHECKSUMS) gives CI and fresh checkouts a reviewed graph. It has its own single save numbered 1. Publishing is separate from normal editing. A [private backup](bootstrap.md#back-up-and-recover-a-shared-program) keeps the full history.
-
-Choose a specific shared save and review all changes since the previous publication. The example uses shared save 2. Run it from a checkout with the host dependencies installed.
+The one-time importer reads a checkout from its root, with the tools in `SEMLA_TOOLS`. Use a destination outside the checkout.
 
 ```sh
-work=$(mktemp -d)
-host/project checkpoint 2 "$work/next"
-host/documents.sh "$work/before"
-xz -dc "$work/next/program.semla.xz" >"$work/selected.semla"
-"${NODE:-node}" host/present.mjs "$work/selected.semla" "$work/after"
-diff -ru "$work/before" "$work/after"
+"$NODE" --stack-size=30000 --wasm-wasmfx --wasm-stringref host/move-in.mjs /path/to/new/program.semla
 ```
 
-The exporter reads a closed copy and writes a fresh database. It follows active handles, verified expression nodes, targets, name links and pinned libraries. It keeps the project runtime fixtures. It excludes past versions, editor discussions, author names, save messages and cached checks. All definitions, their inline source comments and fixture data in the chosen save will be public. Review for unrelated work and private material before publishing.
+It accounts for every tracked Semla path, including the library links, and refuses unexpected untracked sources. A failed parse, unresolved name, missing body, changed inventory or changed presentation prevents publication. The original presentations must survive that transfer exactly. Compiler verification checks behavior, including type errors and their locations. Wasm bytes can differ.
 
-Once reviewed, copy the new `program.semla.xz` and `CHECKSUMS` into `host/initial/`. The exporter keeps the existing reader seed. Test [a clean restore](bootstrap.md#start-from-the-initial-save) and the document checks before pushing. Include the shared save number and changes in the pull request. Never commit the downloaded copy or a live backup.
-
-The original migration verified all 203 paths, including nine library links. The first publication after retirement includes the linker changes from PR #26, with 194 modules, 3,318 definitions and 84 runtime cases.
+Save 1 contains 194 modules, 3,316 definitions, 528 imports, ten pinned libraries and 84 runtime cases. Nine library links account for the difference between 194 modules and 203 paths. The initial checkpoint contains only this public import. Keep later saves, comments, copies and offline backups outside the repository.

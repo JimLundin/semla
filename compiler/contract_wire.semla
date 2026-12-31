@@ -1,0 +1,370 @@
+# The contract and its bindings use the same node stream as checked domains.
+from archive import node
+import contracts
+import cover
+import fit
+import inferred
+import restore
+import syntax
+from memory import Load!, New!, Save!
+from source import No, None, Some
+from terminal import Print!
+import types
+
+export send = summaries -> [
+    Print!("semla-contracts-1")
+    Print!(summaries.len)
+    summaries.each!((.key = at, .value = summary) -> [
+        contract = summary.contract
+        Print!(at)
+        children = if contract.products.len == 0
+            then 2
+            else 3
+        node!(
+            .tag   = "contract"
+            .value = ""
+            .count = children
+        )
+        node!(
+            .tag   = "requires"
+            .value = ""
+            .count = contract.requires.len
+        )
+        contract.requires.each!((.value = one, ...) ->
+            path!(.one = one, .count = one.labels.len)
+        )
+        value!(contract.result)
+        contract.products.len > 0 |> {
+            -> [
+                node!(
+                    .tag   = "product_shapes"
+                    .value = ""
+                    .count = contract.products.len
+                )
+                contract.products.each!((.value = shape, ...) ->
+                    product_shape!(shape)
+                )
+            ]
+            ? -> ()
+        }
+        Print!(summary.calls.len)
+        summary.calls.each!((.key = target, ...) ->
+            Print!(target)
+        )
+    ])
+]
+
+path = (.one = one, .count = count) -> if count == 0
+    then node!(.tag = "input", .value = "", .count = 0)
+    else [
+        node!(
+            .tag   = "stored_label"
+            .value = one.labels(count - 1) or ""
+            .count = 1
+        )
+        path!(.one = one, .count = count - 1)
+    ]
+
+product_shape = shape -> [
+    tag = if shape.open == No
+        then "closed_product"
+        else "open_product"
+    node!(
+        .tag   = tag
+        .value = ""
+        .count = shape.labels.len + 1
+    )
+    path!(.one = shape.path, .count = shape.path.labels.len)
+    shape.labels.each!((.key = label, ...) -> node!(
+        .tag   = "row_label"
+        .value = label
+        .count = 0
+    ))
+]
+
+value = one -> one |> {
+    contracts.From(of) ->
+        path!(.one = of, .count = of.labels.len)
+
+    contracts.Product_tail(shape) -> [
+        node!(
+            .tag   = "product_tail"
+            .value = ""
+            .count = 1
+        )
+        product_shape!(shape)
+    ]
+
+    contracts.Sum_tail(of) -> [
+        node!(
+            .tag   = "sum_tail"
+            .value = ""
+            .count = of.excluded.len + 1
+        )
+        path!(.one = of.path, .count = of.path.labels.len)
+        of.excluded.each!((.value = choice, ...) -> [
+            tag = choice.choice |> {
+                Some(name) -> name
+                None       -> ""
+            }
+            node!(
+                .tag   = "excluded_choice"
+                .value = tag
+                .count = 1
+            )
+            node!(
+                .tag   = "contract_owner"
+                .value = choice.owner
+                .count = 0
+            )
+        ])
+    ]
+
+    contracts.Record(fields) -> [
+        node!(
+            .tag   = "product"
+            .value = ""
+            .count = fields.len
+        )
+        fields.each!((.key = label, .value = part) -> [
+            node!(
+                .tag   = "field"
+                .value = label
+                .count = 1
+            )
+            value!(part)
+        ])
+    ]
+}
+
+export application = (
+    .here    = here
+    .owners  = owners
+    .entry   = entry
+    .summary = summary
+) ->
+    bindings!(
+        .here    = here
+        .entry   = entry
+        .summary = summary.contract
+    ) |> {
+        ? -> Print!(0)
+
+        found -> [
+            Print!(1)
+            node!(
+                .tag   = "contract_bindings"
+                .value = ""
+                .count = found.len
+            )
+            found.each!((.value = binding, ...) -> [
+                node!(
+                    .tag   = "contract_binding"
+                    .value = ""
+                    .count = 2
+                )
+                one = binding.path
+                path!(.one = one, .count = one.labels.len)
+                inferred.domain!(
+                    .context =
+                        (.here = here, .owners = owners)
+
+                    .type = binding.type
+                )
+            ])
+        ]
+    }
+
+Binding: (.path -> contracts.Path, .type -> types.Type)
+Bindings: (String -> Binding ?)
+
+bindings =
+    (.here = here, .entry = entry, .summary = summary) -> [
+        (
+            entry.is_endless == No
+                and entry.outcome.reaches.len == 0
+        )?
+        summary.result |> {
+            contracts.Sum_tail -> [
+                entry.outcome.fails.each(
+                    (.value = reason, ...) -> reason |> {
+                        types.Plain -> ()
+                        ...         -> ?
+                    }
+                )?
+                ()
+            ]
+
+            ... -> [
+                entry.outcome.fails.len == 0?
+                ()
+            ]
+        }
+        input = entry.work.takes(0)?
+        found = New!(Bindings(()))
+        read = one -> [
+            type = one.labels.fold!(
+                .start = input
+
+                .step = (
+                    .so_far = receiver
+                    .value  = label
+                    ...
+                ) -> [
+                    labels = fit.labels_of!(
+                        .here = here
+                        .type = receiver
+                    )?
+                    labels(label)?
+                ]
+            )?
+            stable!(.here = here, .type = type)?
+            key = contracts.path_key(one)
+            Save!(
+                .place = found
+
+                .value = Bindings(Load!(found).put(
+                    .key = key
+
+                    .value =
+                        Binding(.path = one, .type = type)
+                ))
+            )
+            type
+        ]
+        summary.products.each!((.value = shape, ...) -> [
+            rows = rows_for!(
+                .here  = here
+                .read  = read
+                .shape = shape
+            )?
+            shape.open == No |> {
+                -> [
+                    (rows.labels.len == shape.labels.len
+                        and types.only_labels(rows))?
+                    ()
+                ]
+                ? -> ()
+            }
+        ])?
+        summary.requires.each!((.value = one, ...) -> [
+            _ = read!(one)?
+            ()
+        ])?
+        result = instantiate!(
+            .here  = here
+            .span  = entry.work.of.value.span
+            .value = summary.result
+            .read  = read
+        )?
+        (fit.keep_maps!(
+            .here = here
+            .type = result
+        )).key == entry.outcome.gives.key?
+        Load!(found)
+    ]
+
+rows_for = (.here = here, .read = read, .shape = shape) -> [
+    type = read!(shape.path)?
+    rows = fit.rows_of!(.here = here, .type = type)?
+    shape.labels.each((.key = label, ...) -> [
+        _ = rows.labels(label)?
+        ()
+    ])?
+    rows
+]
+
+instantiate = (
+    .here  = here
+    .span  = span
+    .value = value
+    .read  = read
+) ->
+    value |> {
+        contracts.From(one) -> read!(one)?
+
+        contracts.Product_tail(shape) -> [
+            rows = rows_for!(
+                .here  = here
+                .read  = read
+                .shape = shape
+            )?
+            labels = types.Union(rows.labels.pick(
+                (.key = label, ...) ->
+                    not shape.labels(label)?
+            ))
+            types.of_rows(types.Rows(
+                .labels = labels
+                ...rows
+            ))
+        ]
+
+        contracts.Sum_tail(of) -> [
+            source = read!(of.path)?
+            lines = cover.Lines(of.excluded.change(
+                (.value = choice, ...) -> [
+                    tag = choice.choice |> {
+                        Some(name) -> name
+                        None       -> ""
+                    }
+                    pattern = syntax.Pattern(
+                        .span = span
+
+                        .takes = syntax.Choice_is(
+                            .path = syntax.Path(
+                                .file = None
+
+                                .name = syntax.Name(
+                                    .span = span
+
+                                    .name =
+                                        "{restore.type_name(choice.owner)}.{tag}"
+                                )
+                            )
+
+                            .holds = None
+                        )
+                    )
+                    cover.Line((0 = Some(pattern)))
+                ]
+            ))
+            cover.left!(
+                .here  = here
+                .lines = lines
+                .type  = source
+            )
+        ]
+
+        contracts.Record(fields) -> [
+            labels = fields.change!((.value = part, ...) ->
+                instantiate!(
+                    .here  = here
+                    .span  = span
+                    .value = part
+                    .read  = read
+                )?
+            )?
+            types.of_rows(types.Rows(
+                .labels = labels
+                ...types.no_rows
+            ))
+        ]
+    }
+
+stable = (.here = here, .type = type) -> not fit.exists!(
+    .here = here
+    .type = type
+
+    .test = one -> one.is |> {
+        {
+            types.Any
+            types.Rigid
+            types.Cell
+            types.Made_at
+            types.Functions
+        } -> ()
+
+        types.Named(of) -> of.whose.file != "graph"?
+        ...             -> ?
+    }
+)?

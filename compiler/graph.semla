@@ -1,0 +1,125 @@
+# Two views of one traversal of the final, reachable checked calls.
+from checked import check
+from input import Line!
+import known
+from program import at_path, has, load
+import shown
+from terminal import Print!
+import types
+import whole
+
+export main = () -> go!() |> {
+    -> ()
+    why? -> Print!(why)
+}
+
+go = () -> [
+    path = at_path(Line!()?)
+    all = load!(.folder = path.folder, .name = path.name)?
+    checked = check!(
+        .all    = all
+        .folder = path.folder
+        .name   = path.name
+    )?
+    Print!("digraph calls {{")
+    visit!(
+        .checked = checked
+        .node    = draw_node
+        .edge    = draw_edge
+    ) |> {
+        known.Applied! -> types.broken
+    }?
+    Print!("}}")
+]
+
+Ids: (String -> Int ?)
+
+# Work keys have meaning within this check. Number them once so
+# different specializations of a definition have distinct edges.
+export visit =
+    (.checked = checked, .node = node, .edge = edge) -> [
+        here = known.here!(
+            .all = checked.known
+            .of  = whole.no_function
+        )
+        ids = checked.entries.fold(
+            .start = Ids(())
+
+            .step = (.so_far = all, .key = key, ...) ->
+                all.put(.key = key, .value = all.len)
+        )
+        checked.entries.each!(
+            (.key = key, .value = entry) -> [
+                id = ids(key) or "missing node"?
+                root = if has(
+                    .map = checked.roots
+                    .key = key
+                )
+                    then 1
+                    else 0
+                node!(
+                    .id    = id
+                    .root  = root
+                    .here  = here
+                    .entry = entry
+                )
+                entry.calls.each!((.value = call, ...) -> [
+                    to_id = ids(call.key) or "missing call"?
+                    edge!(
+                        .caller = id
+                        .callee = to_id
+                        .span   = call.span
+                    )
+                ])?
+            ]
+        )?
+    ]
+
+signature = (.here = here, .entry = entry) -> [
+    outcome = entry.outcome
+    (
+        .inputs = shown.inputs!(
+            .here  = here
+            .takes = entry.work.takes
+        )
+
+        .result =
+            shown.show!(.here = here, .type = outcome.gives)
+
+        .fails = shown.show_fails!(
+            .here    = here
+            .reasons = outcome.fails
+        )
+
+        .effects = shown.show_reaches(outcome.reaches)
+    )
+]
+
+draw_node = (
+    .id    = id
+    .root  = root
+    .here  = here
+    .entry = entry
+) -> [
+    of = entry.work.of
+    sig = signature!(.here = here, .entry = entry)
+    why = if sig.fails == "" then "" else " {sig.fails}"
+    effects = if sig.effects == ""
+        then ""
+        else " ! {sig.effects}"
+    label = quoted(
+        "{of.file}.{of.home}: {sig.inputs} -> {sig.result}{why}{effects}"
+    )
+    shape = if root == 1 then "box" else "ellipse"
+    Print!("  n{id} [label={label}, shape={shape}];")
+]
+
+draw_edge = (.caller = caller, .callee = callee, ...) ->
+    Print!("  n{caller} -> n{callee};")
+
+quoted = text -> [
+    a = text.split("\\").join("\\\\")
+    b = a.split("\"").join("\\\"")
+    c = b.split("\n").join("\\n")
+    "\"{c}\""
+]

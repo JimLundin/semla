@@ -1,0 +1,546 @@
+# Types as they are shown to whoever writes the program.
+import fit
+from known import Here
+from source import No, None, Some, Yes, from_text
+from syntax import Expr
+import syntax
+import types
+from types import Items, Literal, Type, Union
+
+# Of more keys or values than this, the others are left out.
+most_shown = 3
+
+quote = "\""
+
+export quoted_text = text -> [
+    a = text.split("\\").join("\\\\")
+    b = a.split(quote).join("\\\"")
+    c = b.split("\n").join("\\n")
+    d = c.split("\t").join("\\t")
+    e = d.split("{{").join("{{{{")
+    f = e.split("}}").join("}}}}")
+    "{quote}{f}{quote}"
+]
+
+export literal = one -> one |> {
+    types.Of_number(n)  -> n.text
+    types.Of_text(text) -> quoted_text(text)
+    types.Of_choice(of) -> of.choice.name
+}
+
+# Some of the choices of a type, as they are written there.
+choices =
+    (.here = here, .whose = whose, .numbers = numbers) -> [
+        all = fit.choices_of(.here = here, .whose = whose)
+        numbers.change((.value = one, ...) ->
+            all(one.number) |> {
+                ? -> one.name
+
+                choice -> choice.holds |> {
+                    None -> one.name
+
+                    Some(held) ->
+                        "{one.name}{inside(.here = here, .type = held)}"
+                }
+            }
+        )
+    ]
+
+subset = (.here = here, .of = of) -> [
+    written = choices(
+        .here    = here
+        .whose   = of.whose
+        .numbers = of.choices
+    )
+    of.choices.change!((.key = key, .value = choice) ->
+        of.payloads(choice.number) |> {
+            held -> [
+                text = show!(.here = here, .type = held)
+                if first_sign(text) == "{{"
+                    and not has_arrow!(
+                        .here = here
+                        .type = held
+                    )
+                    then "{choice.name}{text}"
+                    else "{choice.name}({text})"
+            ]
+
+            ? -> written(key) or choice.name
+        }
+    )
+]
+
+inside = (.here = here, .type = type) -> [
+    text = slice(.here = here, .span = type.span)
+    if text.len > 30 or text.contains("\n")
+        then "(..)"
+        else type.is |> {
+            syntax.Either(all) ->
+                one_of(all.change((.value = one, ...) ->
+                    slice(.here = here, .span = one.span)
+                ))
+
+            ... -> if first_sign(text) == "("
+                then text
+                else "({text})"
+        }
+]
+
+first_sign = text -> text.chars.first or ""
+
+export slice = (.here = here, .span = span) ->
+    fit.file_of(.here = here, .span = span) |> {
+        file -> [
+            source = from_text(
+                .file = file.number
+                .text = file.text
+            )
+            source.slice(
+                .start = span.start
+                .stop  = span.stop
+            )
+        ]
+
+        ? -> ""
+    }
+
+one_of = texts -> if texts.len == 0
+    then "{{}}"
+    else "{{ {listed(texts)} }}"
+listed = texts -> texts.join(", ")
+
+every_choice = (.here = here, .whose = whose) -> [
+    all = fit.choices_of(.here = here, .whose = whose)
+    choices(
+        .here  = here
+        .whose = whose
+
+        .numbers =
+            all.change((.key = number, .value = one) ->
+                types.Choice(
+                    .number = number
+                    .name   = one.name.name
+                )
+            )
+    )
+]
+
+# Texts that aren't there twice.
+Texts: (Int -> String ?)
+
+once = texts -> texts.fold(
+    .start = Texts(())
+
+    .step = (
+        .so_far = all
+        .value  = text
+        ...
+    ) -> if all.contains(text)
+        then all
+        else Texts(all.put(.key = all.len, .value = text))
+)
+
+literals = items -> [
+    some = items.fold(
+        .start = Texts(())
+
+        .step = (
+            .so_far = all
+            .value  = one
+            ...
+        ) -> if all.len < most_shown
+            then Texts(all.put(
+                .key   = all.len
+                .value = literal(one.key)
+            ))
+            else all
+    )
+    one_of(
+        if items.len > most_shown
+            then some.put(.key = some.len, .value = "..")
+            else some
+    )
+]
+
+# Whether the type has an arrow that isn't inside brackets, so
+# that it needs some where another arrow stands.
+has_arrow = (.here = here, .type = type) -> type.is |> {
+    types.Written(rows) -> rows.len > 0?
+
+    ... -> [
+        plain = fit.settled!(.here = here, .type = type)
+        plain.is |> {
+            types.Mapping ->
+                plain.key != types.empty_product.key?
+
+            types.Total     -> ()
+            types.Functions -> ()
+            ...             -> ?
+        }
+    ]
+}
+
+export show = (.here = here, .type = type) -> type.is |> {
+    types.Only(one) -> literal(one)
+
+    types.Some_of(of) -> [
+        all = subset!(.here = here, .of = of)
+        if all.len == 1
+            then all.first or ""
+            else one_of(all)
+    ]
+
+    types.Several -> [
+        all = fit.literals(type)
+        if all.len > 0 and all.len <= most_shown
+            then literals(all)
+            else show_general!(.here = here, .type = type)
+    ]
+
+    types.Written(rows) -> [
+        item = fit.join_general!(
+            .here = here
+
+            .some =
+                rows.change((.value = one, ...) -> one.type)
+        )
+        key = if fit.has_every_key(
+            .here  = here
+            .items = rows
+        )
+            then rows.first |> {
+                one -> show!(
+                    .here = here
+                    .type = fit.general(one.key)
+                )
+
+                ? -> ""
+            }
+            else literals(rows)
+        "{key} -> {show!(.here = here, .type = item)}"
+    ]
+
+    ... -> show_general!(.here = here, .type = type)
+}
+
+show_general = (.here = here, .type = type) -> [
+    plain = fit.settled!(.here = here, .type = type)
+    plain.is |> {
+        types.Whole  -> "Int"
+        types.Exact  -> "Number"
+        types.Words  -> "String"
+        types.Octets -> "Bytes"
+
+        types.Mapping(of) -> if plain.key == types.empty_product.key
+            then "()"
+            else "{row!(.here = here, .of = of)} ?"
+
+        types.Total(of) -> row!(.here = here, .of = of)
+
+        types.Product(rows) ->
+            product!(.here = here, .rows = rows)
+
+        types.Named(of) -> if of.whose.is_inner == Yes
+            then one_of(every_choice(
+                .here  = here
+                .whose = of.whose
+            ))
+            else (
+                if of.inputs.len == 0
+                    then of.whose.name
+                    else "{of.whose.name}{in_brackets!(.here = here, .inputs = of.inputs)}"
+            )
+
+        types.Cell(held) ->
+            "Place{in_brackets!(.here = here, .inputs = (0 = held))}"
+
+        types.Rigid(name) -> name
+
+        types.Several(all) ->
+            several!(.here = here, .all = all)
+
+        types.Functions(codes) ->
+            function(.here = here, .codes = codes)
+
+        ... -> "anything"
+    }
+]
+
+function = (.here = here, .codes = codes) ->
+    codes.first |> {
+        ? -> "a function"
+
+        code -> code |> {
+            types.By_type(of) ->
+                signature(.here = here, .of = of)
+
+            ... -> "a function"
+        }
+    }
+
+# A function as the input needs parentheses to distinguish taking
+# a function from returning one.
+export inputs = (.here = here, .takes = takes) ->
+    takes(0) |> {
+        type -> show_simple!(.here = here, .type = type)
+        ?    -> "()"
+    }
+
+signature = (.here = here, .of = of) -> [
+    signature_of = of.signature
+    takes =
+        slice(.here = here, .span = signature_of.takes.span)
+    fails = signature_of.fails |> {
+        None -> ""
+
+        Some(why) -> if syntax.is_empty_product(why)
+            then " ?"
+            else " ? {slice(.here = here, .span = why.span)}"
+    }
+    reaches =
+        signature_of.reaches.change((.value = path, ...) ->
+            path.name.name
+        )
+    effects = if reaches.len == 0
+        then ""
+        else " ! {also(reaches)}"
+    "{takes} -> {slice(.here = here, .span = signature_of.gives.span)}{fails}{effects}"
+]
+
+also = texts -> texts.join(" & ")
+
+several = (.here = here, .all = all) -> [
+    has_number = all("h") |> {
+        -> Yes
+        ? -> No
+    }
+    texts = all.fold!(
+        .start = Texts(())
+
+        .step = (
+            .so_far = so_far
+            .key    = key
+            .value  = one
+        ) -> if has_number == Yes
+            and key == "g"
+            then so_far
+            else added(
+                .all = so_far
+
+                .more =
+                    one_by_one!(.here = here, .type = one)
+            )
+    )
+    left = once(texts)
+    if left.len == 1 then left.first or "" else one_of(left)
+]
+
+added = (.all = all, .more = more) -> more.fold(
+    .start = all
+
+    .step = (.so_far = so_far, .value = text, ...) ->
+        Texts(so_far.put(.key = so_far.len, .value = text))
+)
+
+one_by_one = (.here = here, .type = type) -> type.is |> {
+    types.Any -> Texts((0 = ".."))
+
+    types.Named(of) -> if of.whose.is_inner == Yes
+        then Texts(every_choice(
+            .here  = here
+            .whose = of.whose
+        ))
+        else Texts((0 = show!(.here = here, .type = type)))
+
+    ... -> Texts((0 = show!(.here = here, .type = type)))
+}
+
+product = (.here = here, .rows = rows) -> [
+    with_labels =
+        rows.labels.fold!(
+            .start = Texts(())
+
+            .step = (
+                .so_far = all
+                .key    = name
+                .value  = type
+            ) ->
+                Texts(all.put(
+                    .key = all.len
+
+                    .value = if name == ""
+                        then "...{show_simple!(.here = here, .type = type)}"
+                        else ".{name} -> {show!(.here = here, .type = type)}"
+                ))
+        )
+    with_keys =
+        rows.keys.fold!(
+            .start = with_labels
+
+            .step = (.so_far = all, .value = one, ...) ->
+                Texts(all.put(
+                    .key = all.len
+
+                    .value =
+                        "{literal(one.key)} -> {show!(.here = here, .type = one.type)}"
+                ))
+        )
+    all = rows.others |> {
+        None -> with_keys
+
+        Some(of) -> Texts(with_keys.put(
+            .key   = with_keys.len
+            .value = "...{row!(.here = here, .of = of)} ?"
+        ))
+    }
+    "({listed(all)})"
+]
+
+in_brackets = (.here = here, .inputs = inputs) -> [
+    all = inputs.change!((.value = one, ...) ->
+        show!(.here = here, .type = one)
+    )
+    "({listed(all)})"
+]
+
+# With brackets around an arrow.
+show_simple = (.here = here, .type = type) -> [
+    text = show!(.here = here, .type = type)
+    if has_arrow!(.here = here, .type = type)
+        then "({text})"
+        else text
+]
+
+row = (.here = here, .of = of) ->
+    "{show_simple!(.here = here, .type = of.key)} -> {show!(.here = here, .type = of.item)}"
+
+export quoted = (.here = here, .type = type) -> [
+    plain = fit.settled!(.here = here, .type = type)
+    plain.is |> {
+        types.Functions -> "a function"
+        ... -> "`{show!(.here = here, .type = plain)}`"
+    }
+]
+
+# `? OrderError`, or nothing if it can't fail.
+export show_fails = (.here = here, .reasons = reasons) -> [
+    known = reasons.fold(
+        .start = Union(())
+
+        .step = (.so_far = all, .value = reason, ...) ->
+            reason |> {
+                types.Because(type) ->
+                    types.with_type(
+                        .union = all
+                        .type  = type
+                    )
+
+                ... -> all
+            }
+    )
+    parted = known.pick((.value = type, ...) ->
+        fit.is_some_of(type)?
+    )
+    # What is left of a type in one place, and in another one, is
+    # shown once.
+    reasons_left = if parted.len > 0
+        then types.each_of(fit.join!(
+            .here = here
+            .some = known
+        ))
+        else known
+    start = reasons.fold(
+        .start = Texts(())
+
+        .step = (.so_far = all, .value = reason, ...) ->
+            reason |> {
+                types.Plain -> Texts(all.put(
+                    .key   = all.len
+                    .value = "()"
+                ))
+
+                types.No_arm -> Texts(all.put(
+                    .key   = all.len
+                    .value = "()"
+                ))
+
+                ... -> all
+            }
+    )
+    texts = once(reasons_left.fold!(
+        .start = start
+
+        .step = (.so_far = all, .value = type, ...) ->
+            added(
+                .all = all
+
+                .more = reason_texts!(
+                    .here = here
+                    .type = type
+                )
+            )
+    ))
+    texts.len |> {
+        0 -> ""
+
+        1 -> [
+            only = texts.first or ""
+            if only == "()" then "?" else "? {only}"
+        ]
+
+        ... -> "? {one_of(texts)}"
+    }
+]
+
+reason_texts = (.here = here, .type = type) -> type.is |> {
+    types.Some_of(of) ->
+        subset!(.here = here, .of = of).fold(
+            .start = Texts(())
+
+            .step = (.so_far = all, .value = one, ...) ->
+                Texts(all.put(.key = all.len, .value = one))
+        )
+
+    ... -> [
+        plain = fit.settled!(.here = here, .type = type)
+        plain.is |> {
+            types.Several(all) -> all.fold!(
+                .start = Texts(())
+
+                .step =
+                    (.so_far = so_far, .value = one, ...) ->
+                        Texts(so_far.put(
+                            .key = so_far.len
+
+                            .value =
+                                show!(
+                                    .here = here
+                                    .type = one
+                                )
+                        ))
+            )
+
+            ... -> Texts((0 =
+                show_simple!(.here = here, .type = type)))
+        }
+    ]
+}
+
+export show_reaches = reaches -> [
+    names = reaches.fold(
+        .start = Names(())
+
+        .step = (.so_far = all, .value = one, ...) -> [
+            name = one.effect.name
+            Names(all.put(.key = name, .value = name))
+        ]
+    )
+    also(names.fold(
+        .start = Texts(())
+
+        .step = (.so_far = all, .value = name, ...) ->
+            Texts(all.put(.key = all.len, .value = name))
+    ))
+]
+
+Names: (String -> String ?)
