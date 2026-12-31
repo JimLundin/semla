@@ -161,7 +161,7 @@ export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   drinks("Tea, Coffee");
   const menu = compare(0);
   drinks("Coffee, Tea");
-  assert.deepEqual(snapshot(0), menu);
+  assert.deepEqual(compare(2), menu);
   const drinkTypes = run(["calls", "demo"]).match(/: \{ (@\d+), (@\d+) \} -> Int$/m);
   assert.ok(drinkTypes);
   assert.notEqual(drinkTypes[1], drinkTypes[2]);

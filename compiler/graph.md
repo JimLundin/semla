@@ -349,6 +349,8 @@ The [comparison tests](../host/incremental-test.mjs) build each edit with reuse 
 
 The graph distinguishes the value selected by a label, the domain consumed by an arm group and the outcome of a call. A syntax change that preserves those operations can keep their representation. Adding a new kind of operation requires identifying what it reads and which edits can invalidate it.
 
-Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. A graph using memory operations gets a full check because one call can change what another call reads. Source builds and lint still run the full checker.
+Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Inputs, results and reads can also use unions of named types. For example, changing `{ Tea, Coffee }` to `{ Coffee, Tea }` reuses the checks of both `main` and `price` in the [edit test](../host/incremental-test.mjs). Adding `Juice` changes the domain and prompts a new coverage check. Failure unions still need a full check because the signature alone does not say how the separate reasons arose.
+
+Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. A graph using memory operations gets a full check because one call can change what another call reads. Source builds and lint still run the full checker.
 
 For `size_of = box -> box.size`, an unrelated declaration can leave the concrete answer reusable. Adding a field to `Box` changes the concrete input and requires a new check. The [structural contract](#inspect-a-structural-contract) describes both inputs with the same requirement and result relationship.
