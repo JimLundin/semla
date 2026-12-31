@@ -330,6 +330,10 @@ EOF
 9
 7
 EOF
+  refuse '`sum` has no arm for `(.first -> 5)`' wrong.fri:2:21 <<'EOF'
+sum = (.first = a, .second = b) -> a + b
+export main = () -> sum(.first = 5)
+EOF
   # The same narrowed field can be sent to a map or a function.
   run "$compiler" "$root/test/selfhost/subunion"
   test -s subunion.wasm

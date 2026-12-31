@@ -53,27 +53,45 @@ remember = (scope, at, entry) ->
     Save!(scope.memo, Memo(Load!(scope.memo).put(at, entry)))
 
 function = (scope, at) -> scope.graph(at)? {
-    definitions.Value(definitions.Function(f)) -> {
-        state = State(
-            .scope = scope
-            .reads = New!(Paths(()))
-            .calls = New!(Members(()))
-            .steps = New!(0)
+    definitions.Value(definitions.Function(f)) ->
+        summarize!(scope, f.arity, f.body, _ -> inputs(f.arity))?
+
+    definitions.Value(definitions.Input_function(f)) ->
+        summarize!(scope, 1, f.body, state ->
+            bind_input!(state, Values(()), (inputs(1))(0)?, f.input)?
+        )?
+
+    ... -> ?
+}
+
+summarize = (scope, arity, body, bindings) -> {
+    state = State(
+        .scope = scope
+        .reads = New!(Paths(()))
+        .calls = New!(Members(()))
+        .steps = New!(0)
+    )
+    result = evaluate!(state, bindings!(state)?, body)?
+    paths = Load!(state.reads)
+    parents = paths.fold((), (all, _, path) -> all.put(path_key(
+        Path(.labels = path.labels.keep(path.labels.len - 1), ...path)
+    ), ()))
+    Summary(
+        .contract = Contract(
+            .arity = arity
+            .requires = Paths(paths.pick((key, _) -> parents(key) { -> ?, ? -> () }))
+            .result = result
         )
-        result = evaluate!(state, inputs(f.arity), f.body)?
-        paths = Load!(state.reads)
-        parents = paths.fold((), (all, _, path) -> all.put(path_key(
-            Path(.labels = path.labels.keep(path.labels.len - 1), ...path)
-        ), ()))
-        Summary(
-            .contract = Contract(
-                .arity = f.arity
-                .requires = Paths(paths.pick((key, _) -> parents(key) { -> ?, ? -> () }))
-                .result = result
-            )
-            .calls = Load!(state.calls)
-        )
-    }
+        .calls = Load!(state.calls)
+    )
+}
+
+bind_input = (state, locals, value, head) -> head {
+    definitions.Any -> locals
+    definitions.Bound -> Values(locals.put(locals.len, value))
+    definitions.Fields(all) -> all.fold!(locals, (before, _, field) ->
+        bind_input!(state, before, select!(state, value, field.name)?, field.input)?
+    )?
     ... -> ?
 }
 
