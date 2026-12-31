@@ -426,6 +426,19 @@ rm color.fri size.fri tags.fri
 codebase build tags tags.wasm
 test "$(run tags.wasm)" = "$(printf '1\n2')"
 
+cp "$root/test/selfhost/choice_payloads.fri" menu.fri
+codebase import menu menu.fri >direct
+sed -i 's/Special{ Tea, Coffee }/Special({ Tea, Coffee })/' menu.fri
+codebase import grouped_menu menu.fri >grouped
+test "$(cut -d' ' -f3 direct)" = "$(cut -d' ' -f3 grouped)"
+rm menu.fri
+codebase show menu | grep -Fxq '@3: { Drink(@4), Special{ @5, @6 }, Sold_out{}, Receipt }'
+codebase build menu menu.wasm
+codebase build grouped_menu grouped.wasm --clean
+for example in menu grouped; do
+  test "$(run "$example.wasm")" = "$(printf '1\n2\n2\n3\n4\n0')"
+done
+
 cp "$root/test/selfhost/rows.fri" price.fri
 codebase import price price.fri >original
 previous=$(cut -d' ' -f1 original)

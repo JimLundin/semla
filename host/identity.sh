@@ -160,12 +160,18 @@ Pair: (.right -> Unit, .left -> Nat)
 Changed: (.left -> Nat, .right -> Void)
 Blocked: (.value -> {})
 Order: { Drink{}, Receipt }
+Menu: { Special{ Nat, Unit }, Regular }
+Box: (.value -> { Int, { String, () }, (.drink -> { Nat, Unit }) })
+Unsupported: (.value -> { Int, String -> Int })
 Default: (.value -> Int = 1)
 EOF_DOMAINS
 identity domains Void | grep -Fxq '@0: {}'
 identity domains Unit | grep -Fxq '@0: ()'
 identity domains Blocked | grep -Fxq '@0: (.value -> {})'
 identity domains Order | grep -Fxq '@0: { Drink{}, Receipt }'
+identity domains Menu | grep -Fxq '@0: { Special{ @1, @2 }, Regular }'
+identity domains Box | grep -Fxq '@0: (.value -> { Int, { String, () }, (.drink -> { @1, @2 }) })'
+inspect domains Unsupported | grep -Fq 'no definition identity yet for a function type'
 identity domains Nat | grep -Fxq '@0: { Zero, Succ(@0) }'
 pair=$(identity domains Pair)
 test "$pair" != "$(identity domains Changed)"
