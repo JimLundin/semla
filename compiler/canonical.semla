@@ -40,12 +40,75 @@ Labelling: (.members -> Graph, .slots -> Slots)
 
 # The linker uses these ranks to tell identically named choices
 # apart, including after the store has replaced every owner name.
-export ranks = source -> [
+# It asks about a few owners, so stop once these are told apart.
+# Declarations alone are often enough. Mutual use and equal twins
+# need the whole graph.
+export ranks = (.wanted = wanted, ...source) -> [
     found = indexed!(source)?
-    labels = graph(found.members)?
-    found.numbers.change((.value = at, ...) ->
-        labels.slots(at) or -1
+    members = wanted.fold(
+        .start = Members(())
+
+        .step = (.so_far = all, .key = owner, ...) ->
+            found.numbers(owner) |> {
+                at ->
+                    Members(all.put(.key = at, .value = ()))
+
+                ? -> all
+            }
     )
+    slots = apart(
+        .graph =
+            Graph(found.members.pick((.value = body, ...) ->
+                body |> {
+                    Value -> ?
+                    ...   -> ()
+                }
+            ))
+
+        .wanted = members
+    )
+        or apart(
+            .graph  = found.members
+            .wanted = members
+        )
+        or (rank(found.members)?).slots
+    found.numbers.change((.value = at, ...) ->
+        slots(at) or -1
+    )
+]
+
+# Split groups until each wanted member is alone in its group.
+apart = (.graph = original, .wanted = wanted) ->
+    split_until(
+        .graph  = original
+        .slots  = Slots(original.change(_ -> 0))
+        .wanted = wanted
+    )?
+
+split_until = (
+    .graph  = original
+    .slots  = slots
+    .wanted = wanted
+) -> [
+    bodies = project(.graph = original, .slots = slots)
+    before = classes(slots)
+    after =
+        split(.groups = before, .key = at -> bodies(at)?)?
+    crowded = after.pick((.value = group, ...) -> [
+        (group.len > 1)?
+        group.pick((.key = at, ...) -> wanted(at)?).take?
+    ])
+    if crowded.len == 0
+        then number(after)
+        else (
+            if after.len > before.len
+                then split_until(
+                    .graph  = original
+                    .slots  = number(after)
+                    .wanted = wanted
+                )?
+                else ?
+        )
 ]
 
 rank = original -> [

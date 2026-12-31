@@ -327,6 +327,29 @@ numbered_choices = (.all = all, .main = main) -> [
             .all  = all
             .file = main
             .name = "main"
+
+            .wanted = ties.fold(
+                .start = ()
+
+                .step = (
+                    .so_far = so_far
+                    .value  = bucket
+                    ...
+                ) ->
+                    bucket.fold(
+                        .start = so_far
+
+                        .step = (
+                            .so_far = more
+                            .value  = owner
+                            ...
+                        ) ->
+                            more.put(
+                                .key   = owner
+                                .value = ()
+                            )
+                    )
+            )
         )?
     tags.fold(
         .start = ()
