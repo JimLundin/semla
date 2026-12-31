@@ -9,7 +9,7 @@ module rec Value : sig
     | Bytes of string
     | Map of { fields : t Names.t; rows : t Rows.t }
         (** a product or a map, or both at once. The choice, text or number that it is too is under {!Syntax.core} *)
-    | Choice of { of_type : int; number : int; holds : t option }
+    | Choice of { of_type : int; number : int; name : string; holds : t option }
     | Of of int * t  (** made with the name of a type that has no choices *)
     | Function of { takes : Syntax.pattern list; body : Syntax.expr; around : t Names.t }
     | Built_in of Program.built_in * t  (** for this map, text or number *)
@@ -23,7 +23,7 @@ end = struct
     | Text of string
     | Bytes of string
     | Map of { fields : t Names.t; rows : t Rows.t }
-    | Choice of { of_type : int; number : int; holds : t option }
+    | Choice of { of_type : int; number : int; name : string; holds : t option }
     | Of of int * t
     | Function of { takes : Syntax.pattern list; body : Syntax.expr; around : t Names.t }
     | Built_in of Program.built_in * t
@@ -48,7 +48,8 @@ end = struct
     | Text a, Text b | Bytes a, Bytes b -> String.compare a b
     | Map a, Map b -> Names.compare compare a.fields b.fields |> or_else (fun () -> Rows.compare compare a.rows b.rows)
     | Choice a, Choice b ->
-        Int.compare a.of_type b.of_type
+        String.compare a.name b.name
+        |> or_else (fun () -> Int.compare a.of_type b.of_type)
         |> or_else (fun () -> Int.compare a.number b.number)
         |> or_else (fun () -> Option.compare compare a.holds b.holds)
     | _ -> Int.compare (rank a) (rank b)
@@ -113,11 +114,7 @@ let rec write (program : Program.t) value =
       ^ String.concat ", " (List.map (fun c -> string_of_int (Char.code c)) (List.of_seq (String.to_seq b)))
       ^ ")"
   | Of (id, value) -> (type_ id).called ^ in_brackets program value
-  | Choice { of_type; number; holds } ->
-      let choice =
-        Must.at (Program.choices_of (type_ of_type).is.definition) number ~why:"a choice is one of its type"
-      in
-      choice.name.name ^ Option.fold holds ~none:"" ~some:(in_brackets program)
+  | Choice { name; holds; _ } -> name ^ Option.fold holds ~none:"" ~some:(in_brackets program)
   | Map { fields; rows } ->
       let field (name, value) =
         if name = Syntax.core then "..." ^ write value else Printf.sprintf ".%s = %s" name (write value)

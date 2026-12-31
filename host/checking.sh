@@ -77,6 +77,62 @@ EOF
   run "$compiler" empty
   test -s empty.wasm
   run empty.wasm '' | grep -Fxq 43
+  cat >order.semla <<'EOF'
+from terminal import Print!
+Size: { Small, Medium(Int), Large }
+export main = () -> [
+    all = (Small = "S", Large = "L")
+        .put(.key = Medium(2), .value = "2")
+        .put(.key = Medium(1), .value = "1")
+    all.join("") |> Print!
+    all.take |> { row -> row.rest.join("") |> Print!, ? -> () }
+    (all(Medium(2)) or "missing") |> Print!
+]
+EOF
+  sed 's/Small, Medium(Int), Large/Large, Small, Medium(Int)/' order.semla >reordered.semla
+  for example in order reordered; do
+    run "$compiler" "$example"
+    test -s "$example.wasm"
+    run "$example.wasm" '' >result
+    diff -u - result <<'EOF'
+L12S
+12S
+2
+EOF
+  done
+  echo 'export Color: { Same, Small, Large }' >color.semla
+  echo 'export Size: { Same, Medium, Huge }' >size.semla
+  cat >keys.semla <<'EOF'
+from terminal import Print!
+import color
+import size
+export main = () -> [
+    ()
+        .put(.key = size.Medium, .value = "M")
+        .put(.key = color.Large, .value = "L")
+        .put(.key = color.Small, .value = "S")
+        .put(.key = size.Huge, .value = "H")
+        .join("") |> Print!
+    ()
+        .put(.key = size.Same, .value = "S")
+        .put(.key = color.Same, .value = "C")
+        .join("") |> Print!
+]
+EOF
+  sed '2s/import color/import size/;3s/import size/import color/' keys.semla >swapped.semla
+  # Reverse the order of the qualified names as well as the tag declarations.
+  echo 'export Alpha: { Huge, Medium, Same }' >apple.semla
+  echo 'export Zulu: { Large, Small, Same }' >zebra.semla
+  sed 's/color/zebra/g;s/size/apple/g' keys.semla >moved.semla
+  for example in keys swapped moved; do
+    run "$compiler" "$example"
+    test -s "$example.wasm"
+    run "$example.wasm" '' >"$example.result"
+    grep -Fxq HLMS "$example.result"
+    grep -Exq 'CS|SC' "$example.result"
+  done
+  diff -u keys.result swapped.result
+  diff -u keys.result moved.result
   cat >computed.semla <<'EOF'
 from terminal import Print!
 Box: (.count -> Int, .size = .count * 2)
@@ -808,7 +864,7 @@ Response: (.code -> Code)
 names = (Ok = "ok", Missing = "missing", Start = "start")
 export main = () -> Response(.code = Created).code |> names
 EOF
-  refuse 'but this can be any `{ Ok, Created(Int) }`' wrong.semla:5:42 <<'EOF'
+  refuse 'but this can be any `{ Created(Int), Ok }`' wrong.semla:5:42 <<'EOF'
 Code: { Ok, Created(Int), Missing }
 Response: (.code -> Code)
 names = (Ok = "ok")
@@ -859,6 +915,18 @@ for tool in check graph lint identity codebase places; do
 done
 wait
 for tool in check graph lint identity codebase places; do test -s "$tool.wasm"; done
+(
+  export SEMLA_CODEBASE="$work/codebase.wasm"
+  "$root/host/codebase" keys.db import keys keys.semla >original
+  "$root/host/codebase" keys.db import swapped swapped.semla >reordered
+  test "$(cut -d' ' -f3 original)" = "$(cut -d' ' -f3 reordered)"
+  "$root/host/codebase" keys.db import moved moved.semla >renamed
+  test "$(cut -d' ' -f3 original)" = "$(cut -d' ' -f3 renamed)"
+  rm keys.semla swapped.semla moved.semla color.semla size.semla apple.semla zebra.semla
+  "$root/host/codebase" keys.db build keys stored.wasm
+  run stored.wasm '' >stored.result
+  diff -u keys.result stored.result
+)
 cat >calls.semla <<'EOF'
 from terminal import Print!
 keep = x -> x
@@ -878,10 +946,10 @@ grep -Fq 'calls.keep: Int -> Int' calls.dot
 grep -Eq '^  (n[0-9]+) -> \1;$' calls.dot
 if grep -q 'unused' calls.dot; then exit 1; fi
 run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
-grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Ok, Created } -> String'
-grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
+grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Created, Ok } -> String'
+grep -Fq 'subunion.describe: { Created, Ok } -> String' subunion.dot
 run graph.wasm "$root/test/selfhost/choice_payloads" >payloads.dot
-grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Medium, Large }, Special{ Tea, Coffee }, Receipt } ?' payloads.dot
+grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Large, Medium }, Receipt, Special{ Tea, Coffee } } ?' payloads.dot
 cat >arm_calls.semla <<'EOF'
 Ticket!: () -> Int
 work = () -> () |> Ticket!

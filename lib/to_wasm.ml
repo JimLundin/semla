@@ -41,8 +41,7 @@ type t = {
   mutable scope : string;  (** goes behind the name of each function that is made only for some calls *)
   scopes : (int * shape list list, string * known) Hashtbl.t;
   answered : (place, unit) Hashtbl.t;  (** the effects that have an arm somewhere *)
-  choices : (int, int) Hashtbl.t;  (** the number of the first choice of a type *)
-  mutable next_choice : int;
+  choices : (int * int, int) Hashtbl.t;  (** the number of a choice, by its type and its place there *)
   functions : (string, func option) Hashtbl.t;  (** [None] for one that is being made *)
   mutable order : string list;  (** the last one comes first *)
   imports : (string, import) Hashtbl.t;
@@ -128,18 +127,18 @@ let place_of_label place labels name =
   | Some at -> at
   | None -> refuse place "the label `%s` here" name
 
-(** Every choice in the whole program has its own number, so failures of several types can be told apart. *)
-let number_of m of_type number =
-  let first =
-    match Hashtbl.find_opt m.choices of_type with
-    | Some first -> first
-    | None ->
-        let first = m.next_choice in
-        Hashtbl.replace m.choices of_type first;
-        m.next_choice <- first + List.length (Program.choices_of (Dynarray.get m.program.types of_type).is.definition);
-        first
+(** Every choice in the whole program has its own number, so failures of several types can be told apart. The numbers
+    follow the names, since that is the order of keys in a map. *)
+let numbers_of (program : Program.t) ~first =
+  let in_type (t : Program.type_ Program.named) =
+    let choice number (one : Syntax.choice) = (one.name.name, (t.is.id, number)) in
+    List.mapi choice (Program.choices_of t.is.definition)
   in
-  first + number
+  let all = List.sort compare (List.concat_map in_type (Dynarray.to_list program.types)) in
+  Hashtbl.of_seq (List.to_seq (List.mapi (fun at (_, choice) -> (choice, first + at)) all))
+
+let number_of m of_type number =
+  Must.some (Hashtbl.find_opt m.choices (of_type, number)) ~why:"every choice of the program has a number"
 
 let order_kind m kind = if not (List.mem kind m.ordered) then m.ordered <- kind :: m.ordered
 
@@ -1835,7 +1834,7 @@ let module_of m (main : expr) main_key =
     exported_tag = (if m.outside_fails then Some failure else None);
   }
 
-let start_with (c : State.checker) starts ~for_maps ~is_for_maps ~next_choice =
+let start_with (c : State.checker) starts ~for_maps ~is_for_maps ~first_choice =
   let known = known_from c starts ~is_left_out:(fun _ -> false) in
   let m =
     {
@@ -1846,8 +1845,7 @@ let start_with (c : State.checker) starts ~for_maps ~is_for_maps ~next_choice =
       scope = "";
       scopes = Hashtbl.create 8;
       answered = Hashtbl.create 8;
-      choices = Hashtbl.create 16;
-      next_choice;
+      choices = numbers_of c.program ~first:first_choice;
       functions = Hashtbl.create 64;
       order = [];
       imports = Hashtbl.create 8;
@@ -1883,13 +1881,11 @@ let for_maps =
          (Names.bindings top)
      in
      let main = Must.some (List.assoc_opt "main" functions) ~why:"the file for maps has a `main`" in
-     let m = start_with checker (starts_of checker main) ~for_maps:(lazy []) ~is_for_maps:true ~next_choice:0 in
+     let m = start_with checker (starts_of checker main) ~for_maps:(lazy []) ~is_for_maps:true ~first_choice:0 in
      (* An empty map is [()], which is the choice 0. *)
      (match Names.find_opt "Empty" top with
-     | Some (Choice { is = { of_type; number; _ }; _ }) ->
-         let (_ : int) = number_of m of_type number in
-         ()
-     | _ -> ());
+     | Some (Choice { is = { of_type; number; _ }; _ }) when number_of m of_type number = 0 -> ()
+     | _ -> Must.broken "an empty map isn't the first choice");
      let functions = List.filter (fun (name, _) -> name <> "main" && name <> "uses") functions in
      let names = List.map (fun (name, value) -> (function_named m value, name)) functions in
      (* What the compiler calls with the values one after another gets a function of its own that puts them together. *)
@@ -1933,7 +1929,7 @@ let program (c : State.checker) =
   | Some (Value { is = { it = Function _; _ } as value; _ }) -> (
       let starts = starts_of c value in
       (* The first two choices are a map without rows and one with rows. *)
-      let m = start_with c starts ~for_maps ~is_for_maps:false ~next_choice:2 in
+      let m = start_with c starts ~for_maps ~is_for_maps:false ~first_choice:2 in
       try Ok (module_of m value (Must.first starts ~why:"the checker has worked out `main`"))
       with Diagnostic.Error error -> Error error)
   | Some (Value { at; _ }) ->

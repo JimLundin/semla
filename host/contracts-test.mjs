@@ -231,7 +231,7 @@ export main = () -> Box(.order = Drink(Medium)).order |> remove_small |> {
   assert.equal(publish("nested_grouped", grouped), nestedRest);
   run(["build", "nested_rest", "nested.wasm"]);
   const nestedCalls = run(["calls", "nested_rest"], 0, offline);
-  assert.match(nestedCalls, / -> @\d+\.\{ Drink\{ Medium, Large \}, Receipt \} \?$/m);
+  assert.match(nestedCalls, / -> @\d+\.\{ Drink\{ Large, Medium \}, Receipt \} \?$/m);
   const nestedChecked = snapshot(nestedRest);
   run(["build", "nested_rest", "nested-clean.wasm", "--clean"]);
   assert.deepEqual(snapshot(nestedRest), nestedChecked);

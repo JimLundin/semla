@@ -1,5 +1,6 @@
 # Show the resolved graph of one definition before checking
 # any calls. No name or source position goes into the result.
+import canonical
 from checked import check_names
 import definitions
 from input import Line!
@@ -28,7 +29,7 @@ export resolve = (.path = path, .name = name) -> [
         .file = path.name
         .name = name
     ) |> {
-        nodes -> nodes
+        nodes -> canonical.graph(nodes)?
         why?  -> "error: {why}"?
     }
 ]
