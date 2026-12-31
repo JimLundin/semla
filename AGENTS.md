@@ -5,16 +5,15 @@ Several agents change this repository at the same time. Read this before you sta
 ## Before you change anything
 
 1. Merge `origin/main`. It moves several times a day.
-2. Look at the [open pull requests](https://github.com/JimLundin/rostfri/pulls) and the table below. Stay out of files that someone else has.
+2. Look at the [open pull requests](https://github.com/JimLundin/semla/pulls) and the table below. Stay out of files that someone else has.
 3. Open a draft pull request before the work starts. Say in a few lines what you are about to do and which files you expect to change. That is how the others see it.
 
 ## While you work
 
 - One branch and one pull request for each piece of work. Small ones, merged early, instead of one long branch.
 - Merge `main` into your branch at least before each push. Merge with a merge commit, since `host/seed.sh` builds from commits by their id. Don't squash or rebase what has been pushed.
-- GitHub's minutes are few, so it doesn't test a draft. Test here first, then mark the pull request as ready. Each push after that starts the tests again, so gather small fixes into one push.
+- GitHub doesn't test a draft. Test here first, then mark the pull request as ready. Each push after that starts the tests again, so gather small fixes into one push.
 - A pull request is merged when the checks on GitHub are green, or skipped because nothing they test has changed. It must have the newest `main` in it then, since `main` isn't tested again after the merge.
-- Since 31 December 2026 GitHub starts no tests, because this month's minutes are used up. Until that is fixed, Jim lets us merge when all of the tests below pass on our own machine. Say in the pull request which ones ran.
 - A change in what the language means needs a yes from Jim first. Show a short program, and what it does before and after. Mark a proposal in the documents as a proposal.
 - New syntax in the compiler's own sources needs a step in `host/seed.sh`, see the comment there.
 
