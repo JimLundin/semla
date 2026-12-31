@@ -34,7 +34,7 @@ dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
 - The order in which choices, members of a union, labels and arms are written means nothing. Patterns don't overlap. Steps, `|>`, `or`, `and` and expressions with effects still run in the order they are written.
 - Two `...` in one value or type can't share a label. Two maps that are spread into one can't share a key.
 - Replaced forms are removed. Nothing is kept for old code, and longer example code is no argument against a rule.
-- A `.semla` file is to be the database that holds the program. Text is a way to read and write a definition. The `.semla` text files in this repository are there until they have moved in.
+- A `.semla` file is to be the database that holds the program. Text is a way to read and write a definition. The `.semla` text files in this repository are still what we change. `host/initial` is a copy of them as a database from 31 December 2026, to recover from, and it doesn't follow later changes.
 - Agents write the code, and Jim reads it and comments on it. The goal is one database, SQLite or Turso, that every agent works against.
 - Type checking is part of the compiler. No Wasm comes from code that hasn't passed it.
 
@@ -44,6 +44,6 @@ As of 31 December 2026. Whoever merges a pull request updates its row. A file th
 
 | Work | Where | Files |
 | --- | --- | --- |
-| The resolved graph, stored with the saves of a program, and building from it | #20, `t3/graph-bootstrap` | `host/*` except `host/seed.sh`, `definitions`, `restore`, `archive`, `canonical`, `identity`, `contracts`, `codebase`, `places`, `compiler/graph.md`, `compiler/program.md` |
+| Nothing at the moment | | |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.

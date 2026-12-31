@@ -2,7 +2,7 @@
 
 A `.semla` file is a [Turso](https://github.com/tursodatabase/turso) database with a whole program. Turso is SQLite written anew, runs inside `host/semla` and needs no account. One save holds the resolved definitions, their names and the text you edit. Checking and building use the [semantic graph](graph.md) in this same database. A text edit, a rename and a removal each use the same history.
 
-The [initial save](bootstrap.md#start-from-the-initial-save) contains all the Semla modules of this project. Work on the shared program through its address. The checkout still has text views for tools that read documents. A change to a file in a checkout never updates a running program.
+The [initial save](bootstrap.md#start-from-the-initial-save) contains all the Semla modules of this project. It is a fixed copy, and later changes to the files aren't in it. Until everybody works on one shared program, change the text files in this repository. After that, work on the shared program through its address. A change to a file in a checkout never updates a running program.
 
 ## Work on a program
 
