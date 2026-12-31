@@ -58,6 +58,6 @@ As of 31 December 2026. Whoever merges a pull request updates its row. A file th
 
 | Work | Where | Files |
 | --- | --- | --- |
-| Nothing at the moment | | |
+| Moving the program to a shared editor and removing the `.semla` text files | #25 | all `.semla` files, `host/`, the build scripts |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.
