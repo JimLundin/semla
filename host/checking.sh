@@ -656,7 +656,7 @@ compiler=lint.wasm
 refuse 'the other arms leave nothing for `...`' wrong.fri:1:36 <<'EOF'
 export main = () -> 1 |> { 1 -> 0, ...x -> x }
 EOF
-refuse 'this arm is never used' wrong.fri:3:37 <<'EOF_HANDLER'
+refuse 'this arm is never used' wrong.fri:3:40 <<'EOF_HANDLER'
 Ask!: () -> Int
 get = () -> 3
 export main = () -> get() |> { n -> n, Ask! -> 2 }
