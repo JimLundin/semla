@@ -19,6 +19,8 @@ refuses() {
   if "$@" >said 2>&1; then echo "$* should have been refused" >&2; cat said >&2; exit 1; fi
   test "$before" = "$("$semla" history "$db")"
 }
+# The first line of a text of this module, as it is now.
+top() { "$semla" show "$db" "$1" | sed 1q; }
 prints() { test "$("$semla" run "$db" "$1")" = "$2" || { echo "$1 should print $2" >&2; exit 1; }; }
 
 "$semla" new "$db"
@@ -67,17 +69,17 @@ says 'cafe/shop: nothing wrong'
 says 'no program has changed'
 
 # Everything comes back as it was written.
-for module in prices cafe/shop cafe/menu; do "$semla" show "$db" "$module" | sed 's/^\(--- .*\) @1$/\1/'; done >back
+for module in prices cafe/shop cafe/menu; do "$semla" show "$db" "$module" | sed 's/^\(--- .*\) @1-.*$/\1/'; done >back
 sed '/^export twice/{n;d;}' first >expected
 sed -i '/^from input/{N;d;}' expected
 diff expected back
 
 # The second of two that began at the same place is refused, and sees what the other wrote.
 "$semla" show "$db" cafe/menu.cost >read
-grep -Fxq -- '--- cafe/menu @1' read
-sed 's/7/8/' read | save --who ann
+grep -Eq -- '^--- cafe/menu @1-[0-9a-f]{6}$' read
+sed '2,$s/7/8/' read | save --who ann
 says 'cafe/menu.cost is used by cafe/shop.Order, cafe/shop.say'
-sed 's/7/9/' read >late
+sed '2,$s/7/9/' read >late
 refuses "$semla" set "$db" <late
 says 'was changed in save 2 by ann, after save 1 that you read'
 says 'Ask! -> 8'
@@ -86,7 +88,7 @@ prints cafe/shop 'å 16 kr 8'
 diff read old
 
 # Other definitions can be saved from the older one. Its writer hears what has changed below it.
-"$semla" show "$db" cafe/shop.say@1 | sed 's/å/ö/' | save
+"$semla" show "$db" cafe/shop.say@1 | sed '2,$s/å/ö/' | save
 says 'cafe/shop.say uses cafe/menu.cost, which changed in save 2 by ann'
 prints cafe/shop 'ö 16 kr 8'
 
@@ -119,15 +121,15 @@ refuses "$semla" rename "$db" prices.price size
 # What others use can't disappear, or lose a choice that they name.
 refuses "$semla" remove "$db" cafe/menu.price_of
 says 'is used by cafe/shop.Order, cafe/shop.say'
-printf '%s\n' '--- cafe/menu @6' 'export Cup: { Small, Huge }' >late
+printf '%s\n' "$(top cafe/menu)" 'export Cup: { Small, Huge }' >late
 refuses "$semla" set "$db" <late
 says 'exports no `Large`'
 says '--> an import in cafe/shop'
 # Both together are fine.
-cat >both <<'EOF'
---- cafe/menu @6
+cat >both <<EOF
+$(top cafe/menu)
 export Cup: { Small, Huge }
---- cafe/shop @6
+$(top cafe/shop)
 from menu import Huge
 say = text -> Print!("{text} {menu.price_of(Huge)}")
 export main = () -> say!("{Order(.size = Huge, .count = 3).total} kr")
@@ -157,7 +159,7 @@ says '--> prices.other, line 4, column 5'
 
 "$semla" remove "$db" prices.twice >said
 says 'prices.twice removed'
-sed -n '/^--- cafe/q;p' first | sed 's/^--- prices/& @1/' >late
+"$semla" show "$db" prices@1 >late
 refuses "$semla" set "$db" <late
 says 'prices.twice was removed in save'
 
@@ -169,10 +171,10 @@ if "$semla" run "$db" wrong >said 2>&1; then exit 1; fi
 says 'each side of `+` has to be `Number`'
 
 # Many writers at once: all new definitions get in, and only one version of the same one.
-at=$("$semla" show "$db" prices.double | sed -n '1s/.*@//p')
+top=$(top prices)
 for i in 1 2 3 4 5 6; do
   printf '%s\n' '--- prices' "extra_$i = $i" "both_$i = extra_$i + $i" | "$semla" set "$db" --who "new $i" >"new.$i" 2>&1 &
-  printf '%s\n' "--- prices @$at" "double = n -> n * 2 + $i" | "$semla" set "$db" --who "same $i" >"same.$i" 2>&1 &
+  printf '%s\n' "$top" "double = n -> n * 2 + $i" | "$semla" set "$db" --who "same $i" >"same.$i" 2>&1 &
 done
 wait
 test "$(cat new.* | grep -c '^save ')" = 6 || { cat new.* >&2; exit 1; }

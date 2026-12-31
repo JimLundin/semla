@@ -33,7 +33,9 @@ for (const folder of folders) {
     sources.set(path, text);
     pieces.forEach((piece, place) => {
       const { kind, name, exported, gap } = piece, definition = next.definition();
-      rows.set(definition, { definition, module: id, place: place + 1, kind, name, exported, gap, text: piece.text, links: [] });
+      rows.set(definition, {
+        definition, module: id, place: place + 1, kind, name, exported, gap, text: piece.text, links: [],
+      });
     });
   }
 }

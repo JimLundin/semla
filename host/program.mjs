@@ -1,5 +1,6 @@
 // A program in a database. A .semla file holds definitions that point to each other, and every version they have had.
 // The compiler says where the definitions and the names stand (compiler/places.semla), and this file keeps them.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { run } from "./run.mjs";
@@ -309,10 +310,10 @@ export function readable(program, message) {
 
 // --- saving
 
-const same = (a, b) => a.length === b.length &&
+export const sameLinks = (a, b) => a.length === b.length &&
   a.every(({ kind, target }, i) => kind === b[i].kind && target === b[i].target);
 
-const sameRow = (a, b) => a && b && a.module === b.module && a.name === b.name && a.text === b.text &&
+export const sameRow = (a, b) => a && b && a.module === b.module && a.name === b.name && a.text === b.text &&
   a.gap === b.gap && a.exported === b.exported && a.kind === b.kind;
 
 // Finds a new state of the program with `plan`, and saves it if the program is still the one it was made from. The
@@ -334,7 +335,7 @@ export async function commit(db, { who, why }, plan) {
       const fresh = new Set(changed);
       for (const [id, all] of links) {
         const row = after.rows.get(id);
-        if (!fresh.has(id) && !same(row.links, all)) {
+        if (!fresh.has(id) && !sameLinks(row.links, all)) {
           refuse(`${after.title(row)} would come to mean something else, though its text stays the same`);
         }
         if (fresh.has(id)) after.rows.set(id, { ...row, links: all });
@@ -373,9 +374,9 @@ function modulesToCheck(before, after, changed, gone, relink) {
   return [...modules].filter((name) => after.has(name));
 }
 
-export function write(db, { who, why }, after, changed, gone = []) {
-  const { lastInsertRowid } = db.prepare("INSERT INTO save(at, who, why) VALUES (?, ?, ?)")
-    .run(new Date().toISOString(), who, why);
+export function write(db, about, after, changed, gone = []) {
+  const { key = randomUUID(), at = new Date().toISOString(), who, why } = about;
+  const { lastInsertRowid } = db.prepare("INSERT INTO save(key, at, who, why) VALUES (?, ?, ?, ?)").run(key, at, who, why);
   const save = Number(lastInsertRowid);
   const module = db.prepare("INSERT INTO module VALUES (?, ?) ON CONFLICT DO NOTHING");
   for (const [id, name] of after.modules) module.run(id, name);
@@ -404,14 +405,25 @@ export function numbers(db) {
 
 // --- changes
 
-// `--- prices @12` before the definitions of a module, read at save 12.
-export const header = (module, at) => `--- ${module} @${at}`;
+// `--- prices @12-3f9a01` before the definitions of a module, read at save 12. Another copy can have a save 12 of its
+// own, and `semla sync` gives saves new numbers, so the start of the key stands there too.
+const mark = (db, at) => `${at}-${db.prepare("SELECT key FROM save WHERE id = ?").get(at).key.slice(0, 6)}`;
+export const header = (db, module, at) => `--- ${module} @${mark(db, at)}`;
+
+function readAt(db, given) {
+  const at = Number(given.split("-")[0]);
+  if (at > latest(db)) refuse(`there is no save ${at} yet`);
+  if (at < 1 || mark(db, at) !== given) {
+    refuse(`save ${at} isn't the one that this text was read at, since copies were joined. Read it again.`);
+  }
+  return at;
+}
 
 export function sections(text) {
   const all = [];
   for (const line of text.split(/(?<=\n)/)) {
-    const head = /^--- (\S+?)(?: @(\d+))?\s*$/.exec(line);
-    if (head) all.push({ module: head[1], since: head[2] && Number(head[2]), text: "" });
+    const head = /^--- (\S+?)(?: @(\d+(?:-\w+)?))?\s*$/.exec(line);
+    if (head) all.push({ module: head[1], since: head[2], text: "" });
     else if (all.length) all.at(-1).text += line;
     else if (line.trim()) refuse("start with a line that names the module, `--- prices`");
   }
@@ -422,13 +434,13 @@ export function sections(text) {
   return all;
 }
 
-const importOf = (text) => {
+export const importOf = (text) => {
   const plain = text.replace(/#.*$/gm, " ").replace(/\s+/g, " ").trim();
   const some = /^from (\S+) import (.*)$/.exec(plain);
   return some ? { from: some[1], names: some[2].split(/, ?/).filter(Boolean) } : { whole: plain };
 };
 
-function importText(from, names) {
+export function importText(from, names) {
   const sorted = [...names].sort((a, b) => a.replace("!", "") < b.replace("!", "") ? -1 : 1);
   let text = `from ${from} import`, width = text.length;
   sorted.forEach((name, i) => {
@@ -469,8 +481,8 @@ export async function set(db, about, text) {
       modules.set(id, name);
       return id;
     };
-    for (const { module, since, pieces } of parts) {
-      if (since > before.at) refuse(`there is no save ${since} yet`);
+    for (const { module, since: given, pieces } of parts) {
+      const since = given && readAt(db, given);
       const id = moduleId(module);
       const now = () => [...before.with(rows, modules).of(module)];
       for (const [i, piece] of pieces.entries()) {
@@ -486,7 +498,7 @@ export async function set(db, about, text) {
         if (old) {
           if (since === undefined) {
             refuse(`${module}.${piece.name} exists already. Read it first, and keep the line ` +
-              `\`${header(module, before.at)}\` above your text.`);
+              `\`${header(db, module, before.at)}\` above your text.`);
           }
           unchangedSince(db, before, old, since);
           if (before.text(old) === body.text) continue;
@@ -567,7 +579,7 @@ const saved = (db, id) => {
 function unchangedSince(db, program, row, since) {
   if (row.save <= since) return;
   refuse(`${program.title(row)} was changed in ${saved(db, row.save)}, after save ${since} that you read. ` +
-    `Nothing is saved. This is how it reads now:\n\n${header(program.modules.get(row.module), program.at)}\n` +
+    `Nothing is saved. This is how it reads now:\n\n${header(db, program.modules.get(row.module), program.at)}\n` +
     program.text(row));
 }
 

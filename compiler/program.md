@@ -31,7 +31,7 @@ host/semla show shop.semla prices.price
 The last command prints this, with the save that it was read at.
 
 ```text
---- prices @1
+--- prices @1-3f9a01
 # in kronor
 export price = { Small -> 20, Large -> 27 }
 ```
@@ -46,6 +46,15 @@ Change the text and give it to `set` with that first line. A text can hold defin
 - A save that would give an unchanged definition another meaning is refused.
 - New imports are added to those that are there. An import that nothing uses goes away.
 - Types aren't checked by a save. `check` does that, for all programs that have changed since they last passed, and nothing runs without it.
+
+## Two copies
+
+`host/semla sync mine.semla theirs.semla` joins two copies of a program. Saves that only the other copy has are taken in, and those that only this copy has are put on top, one by one, with their time, who and why. Only this copy changes. When the other one syncs with it, they are the same.
+
+- A change to a definition and a new name for it go together, whichever copy each came from. So do imports.
+- If both changed the same definition, nothing is joined, and both versions are shown. Say which one counts with `--mine prices.price` or `--theirs prices.price`. The name is the one from before the copies parted.
+- The compiler looks at all that has changed and at what uses it. If one copy removed what the other began to use, nothing is joined. Types aren't checked, so run `check` afterwards.
+- Saves can get new numbers. That is why `@1-3f9a01` has a second part, and a text that was read before the copies were joined has to be read again.
 
 ## What is stored
 
@@ -65,7 +74,6 @@ Change the text and give it to `set` with that first line. A text can hold defin
 - The body of a definition is text with links. The [store of graphs](graph.md) keeps the body as a graph, and reuses checks between builds, but only for a part of the language and from text files. It should read its definitions from here.
 - `check` starts from the beginning for each program. The compiler takes about a minute.
 - A definition isn't put in the standard layout when it is saved. The formatter is still in OCaml.
-- Two copies of a database can't be merged.
 - The library that comes with the compiler is read from its files, unless the database has modules of its own in `library/`.
 
 ## Moving in

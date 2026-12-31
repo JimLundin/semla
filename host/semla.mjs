@@ -4,6 +4,7 @@ import {
   build, check, header, latest, open, Program, Refused, remove, rename, set, unchecked, wanted,
 } from "./program.mjs";
 import { run } from "./run.mjs";
+import { sync } from "./sync.mjs";
 
 const usage = `usage: semla new FILE                       make an empty program
        semla list FILE [MODULE]              what is in it
@@ -15,8 +16,10 @@ const usage = `usage: semla new FILE                       make an empty program
        semla history FILE [prices.price]     what was saved
        semla check FILE [MODULE]             the types, of all programs that have changed since they were checked
        semla run FILE MODULE                 run the \`main\` of a module
+       semla sync FILE OTHER                 take in what is new in another copy, and put what is new here on top
        semla build FILE MODULE OUTPUT.wasm
-\`set\`, \`rename\` and \`remove\` take \`--who NAME\` and \`--why TEXT\`.`;
+\`set\`, \`rename\` and \`remove\` take \`--who NAME\` and \`--why TEXT\`. \`sync\` takes \`--mine NAME\` and
+\`--theirs NAME\` for a definition that both copies have changed.`;
 
 const print = (text) => process.stdout.write(text.endsWith("\n") ? text : text + "\n");
 
@@ -52,10 +55,10 @@ function show(db, names) {
   };
   const parts = new Map();
   for (const name of names) {
-    const [, title, at] = /^(.*?)(?:@(\d+))?$/.exec(name);
+    const [, title, at] = /^(.*?)(?:@(\d+)(?:-\w+)?)?$/.exec(name);
     const program = read(at ? Number(at) : latest(db));
     const rows = program.has(title) ? program.of(title) : [wanted(program, title)];
-    const head = header(program.modules.get(rows[0].module), program.at);
+    const head = header(db, program.modules.get(rows[0].module), program.at);
     if (!parts.has(head)) parts.set(head, { program, rows: new Set() });
     for (const row of rows) parts.get(head).rows.add(row);
   }
@@ -96,9 +99,13 @@ function history(db, title) {
 async function main(args) {
   const [command, file, ...rest] = args;
   const about = { who: option(rest, "--who") ?? process.env.SEMLA_WHO ?? "", why: option(rest, "--why") ?? "" };
+  const choices = new Map();
+  for (const side of ["mine", "theirs"]) {
+    for (let name; (name = option(rest, `--${side}`)) !== undefined;) choices.set(name, side);
+  }
   const counts = {
     new: [0, 0], list: [0, 1], show: [1, Infinity], set: [0, 0], rename: [2, 2], remove: [1, 1], users: [1, 1],
-    history: [0, 1], check: [0, 1], run: [1, 1], build: [2, 2],
+    history: [0, 1], check: [0, 1], run: [1, 1], build: [2, 2], sync: [1, 1],
   }[command];
   if (!file || !counts || rest.length < counts[0] || rest.length > counts[1]) throw new Refused(usage);
   if (command === "new") {
@@ -106,6 +113,13 @@ async function main(args) {
     return open(file, { create: true }).close();
   }
   readFileSync(file, { flag: "r" });
+  if (command === "sync") {
+    readFileSync(rest[0]);
+    const { theirs, mine, save } = await sync(file, rest[0], choices);
+    const saves = (n) => n === 1 ? "1 save" : `${n} saves`;
+    print(!theirs ? `nothing new in ${rest[0]}` : `took in ${saves(theirs)}${mine ? `, and put ${saves(mine)} of this copy on top` : ""}`);
+    return print(`this copy is at save ${save}`);
+  }
   const db = open(file);
   try {
     switch (command) {

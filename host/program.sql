@@ -5,6 +5,8 @@
 
 CREATE TABLE save (
     id INTEGER PRIMARY KEY,
+    -- the same in every copy of the program, where the number may differ
+    key TEXT NOT NULL UNIQUE,
     at TEXT NOT NULL,
     who TEXT NOT NULL,
     why TEXT NOT NULL
