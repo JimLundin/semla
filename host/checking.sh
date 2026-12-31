@@ -321,6 +321,10 @@ use = (.value = n, .lookup = f) -> n |> f
 export main = () -> [
     sum(.first = 5, .second = 4) |> Print!
     use(.value = 3, .lookup = make(4)) |> Print!
+    product = (.lookup = make(6))
+    saved = product.lookup
+    saved(5) |> Print!
+    product.lookup(6) |> Print!
 ]
 EOF
   run "$compiler" labelled_inputs
@@ -329,6 +333,8 @@ EOF
   diff -u - result <<'EOF'
 9
 7
+11
+12
 EOF
   refuse '`sum` has no arm for `(.first -> 5)`' wrong.fri:2:21 <<'EOF'
 sum = (.first = a, .second = b) -> a + b

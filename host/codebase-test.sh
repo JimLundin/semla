@@ -613,6 +613,10 @@ use = (.value = n, .lookup = f) -> n |> f
 export main = () -> {
     sum(.first = 5, .second = 4) |> Print!
     use(.value = 3, .lookup = make(4)) |> Print!
+    product = (.lookup = make(6))
+    saved = product.lookup
+    saved(5) |> Print!
+    product.lookup(6) |> Print!
 }
 SOURCE
 codebase import labelled labelled_inputs.fri >labelled-result
@@ -631,6 +635,8 @@ for output in labelled labelled-warm labelled-clean; do
   diff -u - labelled-output <<'OUTPUT'
 9
 7
+11
+12
 OUTPUT
 done
 echo "Stored definitions, revisions and checked calls passed"

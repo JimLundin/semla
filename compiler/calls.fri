@@ -92,16 +92,23 @@ export is_seen = (here, e, type, what) ->
             )
         }
 
-        ? -> (
-            if has_place!(here, type)
-                then fault!(
-                    here
-                    e.span
-                    "a place can't be {what}"
-                    "read what is in it first, with `Load!(place)`"
-                )
-                else ()
-        )
+        ? -> if has_place!(here, type)
+            then fault!(
+                here
+                e.span
+                "a place can't be {what}"
+                "read what is in it first, with `Load!(place)`"
+            )
+            else (
+                if fit.exists!(here, type, is_function)
+                    then fault!(
+                        here
+                        e.span
+                        "a function can't be {what}"
+                        ""
+                    )
+                    else ()
+            )
     }
 
 export has_function = (here, type) -> {

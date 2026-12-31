@@ -752,6 +752,7 @@ access = (here, env, e, of) ->
             )
             name = of.name
             if calls.has_function!(here, found.type)
+                and not stored!(here, type, name.name)
                 then fault!(
                     here
                     name.span
