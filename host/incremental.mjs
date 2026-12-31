@@ -69,8 +69,14 @@ export function inference(db, graph, version, read, targetKey, identity) {
     const lines = [];
     const roots = new Set(members[slot].targets.filter(t =>
       occurrences[members[t].position].kind === "domain"));
-    function domain(id) {
+    function domain(id, allowUnion = true) {
       const { kind, value, operands } = node(id);
+      if (allowUnion && kind === "union" && operands.length > 1) {
+        // A failure can combine separate reasons. Only restore value unions.
+        if (!operands.every(part => node(part).kind === "target")) return false;
+        lines.push(kind, String(operands.length));
+        return operands.every(part => domain(part, false));
+      }
       if (operands.length) return false;
       if (kind === "target" && types.has(value)) {
         roots.add(types.get(value));
@@ -84,7 +90,7 @@ export function inference(db, graph, version, read, targetKey, identity) {
       const parts = signatureParts(node, type);
       if (parts.input === undefined) return;
       lines.push(String(target));
-      if (!domain(parts.input) || !domain(parts.result) || !domain(parts.failureId)) return;
+      if (!domain(parts.input) || !domain(parts.result) || !domain(parts.failureId, false)) return;
       lines.push(String(parts.effects.operands.length));
       for (const effect of parts.effects.operands) {
         const { kind, value } = node(effect);

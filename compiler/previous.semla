@@ -24,6 +24,12 @@ domain = () -> [
         "sum"     -> types.empty_sum
         "product" -> types.empty_product
 
+        "union" -> types.joined(
+            restore.indices(value.to_int?).change!(_ ->
+                domain!()?
+            )?
+        )
+
         "target" -> types.named(.whose = fit.outer(
             .file = "graph"
             .name = restore.type_name(value.to_int?)

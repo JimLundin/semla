@@ -119,6 +119,11 @@ no: chai is not above tea
 --- channels.semla
 40 kr, TooMany(9)
 
+--- choice_order.semla
+L12S
+2
+BLRS
+
 --- close.semla
 open shop
   ask one
