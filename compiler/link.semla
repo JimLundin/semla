@@ -2182,10 +2182,12 @@ order = (.state = state, .symbol = symbol) -> [
 
         .code = pieces.All((
             0 = pieces.wasm("get 0 call bare set 0 get 1 call bare set 1 get 0 is boxed get 1 is boxed i32.and if get 0 call unbox get 1 call unbox i64.gt get 0 call unbox get 1 call unbox i64.lt i32.sub return end")
-            1 = products
-            2 = pieces.wasm("get 0 call layout tee 2 get 1 call layout tee 3 i32.or i32 2 i32.lt_u if get 0 get 1 run order_maps call unbox to_i32 return end")
-            3 = pieces.wasm("get 2 get 3 i32.ne if get 2 get 3 i32.sub return end")
-            4 = pieces.wasm("get 2 i32 -1 i32.eq if get 0 as_words get 1 as_words text.order return end")
+
+            # Most keys are texts, and there can be many products.
+            1 = pieces.wasm("get 0 call layout tee 2 get 1 call layout tee 3 i32.and i32 -1 i32.eq if get 0 as_words get 1 as_words text.order return end")
+            2 = products
+            3 = pieces.wasm("get 2 get 3 i32.or i32 2 i32.lt_u if get 0 get 1 run order_maps call unbox to_i32 return end")
+            4 = pieces.wasm("get 2 get 3 i32.ne if get 2 get 3 i32.sub return end")
 
             5 = pieces.wasm(
                 if program.has_fractions(state.program)
