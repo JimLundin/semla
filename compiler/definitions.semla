@@ -122,12 +122,18 @@ Index: (
     .order   -> Int -> Location ?
 )
 
-key = where -> "{where.file} {where.name}"
+export key = where -> "{where.file} {where.name}"
 
-export graph = (.all = all, .file = file, .name = name) -> [
-    root = Location(.file = file, .name = name)
-    resolved!(.all = all, .order = Locations((0 = root)))?
-]
+export graph = source -> (indexed!(source)?).members
+
+export indexed =
+    (.all = all, .file = file, .name = name) -> [
+        root = Location(.file = file, .name = name)
+        resolved!(
+            .all   = all
+            .order = Locations((0 = root))
+        )?
+    ]
 
 # The graph reader already assigned member slots. In particular,
 # presenting a pipe may change which reference is visited first.
@@ -162,7 +168,7 @@ export stored_graph = all -> [
                     ... -> before
                 }
     )
-    resolved!(.all = all, .order = order)?
+    (resolved!(.all = all, .order = order)?).members
 ]
 
 resolved = (.all = all, .order = order) -> [
@@ -180,7 +186,12 @@ resolved = (.all = all, .order = order) -> [
 
         .order = order
     ))
-    read!(.all = all, .index = index, .found = Graph(()))?
+    members = read!(
+        .all   = all
+        .index = index
+        .found = Graph(())
+    )?
+    (.members = members, .numbers = Load!(index).numbers)
 ]
 
 read = (.all = all, .index = index, .found = found) -> [
@@ -602,18 +613,22 @@ term = (.scope = scope, .e = e) -> e.it |> {
             ))
         }
 
-    syntax.Function(f) -> Function(
-        .input = head!(.scope = scope, .pattern = f.takes)?
+    syntax.Function(f) -> [
+        input = ordered_input(f.takes)?
+        Function(
+            .input =
+                head!(.scope = scope, .pattern = input)?
 
-        .body = term!(
-            .scope = bind_input(
-                .scope   = scope
-                .pattern = f.takes
+            .body = term!(
+                .scope = bind_input(
+                    .scope   = scope
+                    .pattern = input
+                )?
+
+                .e = f.body
             )?
-
-            .e = f.body
-        )?
-    )
+        )
+    ]
 
     syntax.Block(steps) ->
         block!(.scope = scope, .steps = steps, .at = 0)?
@@ -680,6 +695,55 @@ term = (.scope = scope, .e = e) -> e.it |> {
     }
 
     ... -> unsupported("this expression")?
+}
+
+ordered_input = pattern -> pattern.takes |> {
+    syntax.Map_is(of) -> [
+        labels = of.slots.fold(
+            .start = ()
+
+            .step = (.so_far = all, .value = slot, ...) ->
+                slot.key |> {
+                    syntax.At_field(name) -> all.put(
+                        .key = name.name
+
+                        .value = syntax.Slot(
+                            .takes =
+                                ordered_input(slot.takes)?
+
+                            ...slot
+                        )
+                    )
+
+                    ... -> unsupported("a map pattern")?
+                }
+        )?
+        slots = labels.fold(
+            .start = ()
+
+            .step = (.so_far = all, .value = slot, ...) ->
+                all.put(.key = all.len, .value = slot)
+        )
+        syntax.Pattern(
+            .takes = syntax.Map_is(.slots = slots, ...of)
+            ...pattern
+        )
+    ]
+
+    syntax.Choice_is(of) -> of.holds |> {
+        None -> pattern
+
+        Some(held) -> syntax.Pattern(
+            .takes = syntax.Choice_is(
+                .holds = Some(ordered_input(held)?)
+                ...of
+            )
+
+            ...pattern
+        )
+    }
+
+    ... -> pattern
 }
 
 bind_input = (.scope = scope, .pattern = pattern) ->
