@@ -63,6 +63,11 @@ no: 30 is not above 35
 no: chai is not above tea
 35 kr
 
+--- choice_order.semla
+L12S
+2
+BLRS
+
 --- close.semla
 open shop
   ask one

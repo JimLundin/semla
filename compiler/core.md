@@ -118,7 +118,7 @@ Size: { Small, Medium, Large }
 sizes = (Medium = "M", Large = "L", Small = "S")
 ```
 
-`sizes.join("")` gives `"LMS"` under every ordering of the three choices in `Size`. The self-hosted compiler visits choice keys in tag name order across sums. If two sums both have a tag called `Same`, the linker distinguishes their owners using the [resolved graph](graph.md#anonymous-unions). If it cannot determine the order from the graph, linking reports the problem. Within a single choice, the map compares payloads, so `Medium(1)` precedes `Medium(2)` in a sum that gives `Medium` an integer payload. A program that needs a business order such as small to large can select the keys in that order explicitly.
+`sizes.join("")` gives `"LMS"` under every ordering of the three choices in `Size`. Both compilers and the interpreter visit choice keys in tag name order across sums, as the [runnable example](../test/wasm/choice_order.semla) shows. If two sums both have a tag called `Same`, the self-hosted linker distinguishes their owners using the [resolved graph](graph.md#anonymous-unions). If it cannot determine the order from the graph, linking reports the problem. Within a single choice, the map compares payloads, so `Medium(1)` precedes `Medium(2)` in a sum that gives `Medium` an integer payload. A program that needs a business order such as small to large can select the keys in that order explicitly.
 
 ## Where patterns enter
 

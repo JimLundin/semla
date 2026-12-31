@@ -63,7 +63,7 @@ let rec bind run env (pattern : pattern) (value : Value.t) =
   | _, Of (_, inside) -> bind env pattern inside
   | Is_number n, Number other -> only_if (Q.equal n other)
   | Is_text t, Text other -> only_if (t = other)
-  | Choice_is (path, inside), Choice { of_type; number; holds } -> (
+  | Choice_is (path, inside), Choice { of_type; number; holds; _ } -> (
       match (Program.find run.program path, inside, holds) with
       | Some (Choice { is; _ }), _, _ when is.of_type = of_type && is.number = number -> (
           match (inside, holds) with None, _ -> Some env | Some p, Some v -> bind env p v | Some _, None -> None)
@@ -367,9 +367,9 @@ and because run reason =
 (** A type or a choice with what it holds. *)
 and make run (meaning : Program.meaning option) inside : Value.t =
   match (meaning, inside) with
-  | Some (Choice { is = { of_type; number; holds }; _ }), _ ->
+  | Some (Choice { called = name; is = { of_type; number; holds }; _ }), _ ->
       let fill value = Option.fold holds ~none:value ~some:(fun holds -> held_as run holds value) in
-      Choice { of_type; number; holds = Option.map fill inside }
+      Choice { of_type; number; name; holds = Option.map fill inside }
   | Some (Type { is = { id; _ }; _ }), Some value -> convert run id value
   | _ -> Value.impossible "something made from a name without a type"
 

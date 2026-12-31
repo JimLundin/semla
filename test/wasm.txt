@@ -4,6 +4,9 @@
 --- wasm/bytes.semla
 5155 bytes, garbage collection, tail calls, exceptions, texts
 
+--- wasm/choice_order.semla
+3408 bytes, garbage collection, tail calls, texts
+
 --- wasm/compared.semla
 4631 bytes, garbage collection, tail calls, exceptions, texts
 
