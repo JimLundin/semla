@@ -501,7 +501,7 @@ const prices = db.prepare(`
 assert.equal(prices.length, 2);
 assert.equal(prices[0].body, prices[1].body);
 assert.notEqual(prices[0].definition, prices[1].definition);
-assert.match(readFileSync("message", "utf8"), new RegExp(`--> graph node ${prices[1].position + 1}$`, "m"));
+assert.match(readFileSync("message", "utf8"), new RegExp(`--> graph node ${prices[1].position + 2}$`, "m"));
 const fields = db.prepare(`
   SELECT e.value, count(*) AS copies FROM expression e
   WHERE e.kind = 'field' AND e.value IN ('Small', 'Medium', 'Large') GROUP BY e.value ORDER BY e.value

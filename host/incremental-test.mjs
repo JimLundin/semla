@@ -112,7 +112,7 @@ try {
   price("Small, Large", 21);
   compare(1);
   price("Small, Medium, Large", 21);
-  reject(/no arm takes `Medium`\n  --> graph node 13/);
+  reject(/no arm takes `Medium`\n  --> graph node 15/);
 
   for (const [type, value, reused] of [["Int", "1", 0], ["String", '"one"', 1]]) {
     edit(`Box: (.size -> Int)

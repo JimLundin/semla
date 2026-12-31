@@ -43,7 +43,7 @@ measure = box -> box |> {
     Box(.value -> Label) -> box.value.caption
 }
 
-sum = (first, second) -> first + second
+sum = (.first = first, .second = second) -> first + second
 unit = value -> value.len
 
 read = n -> [
@@ -73,11 +73,11 @@ export main = () -> [
     Small |> size_name |> Print!
     Box(.value = Large) |> measure |> Print!
     Box(.value = Label(.text = "with milk", .id = 9)) |> measure |> Print!
-    (2 + 3, 4) |> sum
+    (.first = 2 + 3, .second = 4) |> sum
         |> Print!
     (()) |> unit |> Print!
     () |> { () -> "unit" } |> Print!
-    (1 |> read!, 2 |> read!) |> (() |> choose!) |> Print!
+    (.second = 1 |> read!, .first = 2 |> read!) |> (() |> choose!) |> Print!
     0 |> recover! |> Print!
     2 |> recover! |> Print!
     0 |> fallback |> Print!
