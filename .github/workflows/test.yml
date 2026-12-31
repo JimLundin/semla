@@ -40,6 +40,7 @@ jobs:
           opam install "dune.$SEED_DUNE" "zarith.$SEED_ZARITH"
           opam exec -- host/seed.sh _build/seed/semla.wasm
       - run: host/itself.sh _build/bootstrap _build/seed/semla.wasm
+      - run: npm ci --prefix host --ignore-scripts
       - run: host/checking.sh _build/bootstrap
       - run: host/programs.sh _build/bootstrap/semla.wasm
       - run: host/programs.sh --graph _build/bootstrap/codebase.wasm

@@ -1,47 +1,16 @@
 // A program in a database. A .semla file holds definitions that point to each other, and every version they have had.
 // The compiler says where the definitions and the names stand (compiler/places.semla), and this file keeps them.
-import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { run } from "./run.mjs";
+import { spawn } from "node:child_process";
+import { hash } from "node:crypto";
+import { once } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { resolve } from "node:path";
+import { Refused, refuse } from "./refused.mjs";
 
-const schema = readFileSync(new URL("./program.sql", import.meta.url), "utf8");
-const built = process.env.SEMLA_TOOLS ?? new URL("../_build/bootstrap/", import.meta.url).pathname;
-const libraryFolder = new URL("../compiler/library/", import.meta.url);
-const tools = new Map();
-
-// What a person can do something about, told without a stack.
-export class Refused extends Error {}
-const refuse = (says) => { throw new Refused(says); };
-
-export function open(file, { create = false } = {}) {
-  const db = new DatabaseSync(file);
-  db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 60000");
-  const app = db.prepare("PRAGMA application_id").get().application_id;
-  const version = db.prepare("PRAGMA user_version").get().user_version;
-  const empty = !db.prepare("SELECT 1 FROM sqlite_schema").get();
-  if (create && empty) {
-    transaction(db, () => {
-      if (!db.prepare("SELECT 1 FROM sqlite_schema").get()) db.exec(schema);
-    });
-  } else if (app !== 0x53454D4C || version !== 100) {
-    db.close();
-    refuse(`${file} isn't a Semla program`);
-  }
-  return db;
-}
-
-export function transaction(db, act) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = act();
-    db.exec("COMMIT");
-    return result;
-  } catch (why) {
-    db.exec("ROLLBACK");
-    throw why;
-  }
-}
+const path = (name) => new URL(name, import.meta.url).pathname;
+const built = process.env.SEMLA_TOOLS ?? path("../_build/bootstrap");
+const libraryFolder = path("../compiler/library");
 
 export const latest = (db) => db.prepare("SELECT coalesce(max(id), 0) AS id FROM save").get().id;
 
@@ -129,48 +98,68 @@ export class Program {
   source(module) {
     return this.of(module).map((row) => row.gap + this.text(row)).join("");
   }
+
+  sources() {
+    return Object.fromEntries([...this.inModule.keys()].map((id) => this.modules.get(id)).map((name) => [name, this.source(name)]));
+  }
 }
 
 // --- the compiler
 
-const libraryText = (name) => readFileSync(new URL(name.slice("library/".length) + ".semla", libraryFolder), "utf8");
+const flags = ["--stack-size=30000", "--wasm-wasmfx", "--wasm-stringref"];
+const most = Math.max(1, availableParallelism() - 1), minutes = 15;
+let running = 0;
+const waiting = [];
 
-// A save supplies all its own modules, including any library it carries.
-export function readModule(program, path) {
-  const name = path.replace(/\.semla$/, "");
+// Runs one of the compiler's tools on some modules, `{ prices: "export price = .." }`.
+async function invoke(tool, modules, input) {
+  const file = resolve(built, `${tool}.wasm`);
+  if (!existsSync(file)) refuse(`${file} isn't there. Build it with host/tools.sh.`);
+  if (running >= most) await new Promise((next) => waiting.push(next));
+  else ++running;
+  try {
+    const child = spawn(process.execPath, [...flags, new URL("./tool.mjs", import.meta.url).pathname], {
+      stdio: ["pipe", "pipe", "pipe"], timeout: minutes * 60000,
+    });
+    const said = [], wrong = [];
+    child.stdout.on("data", (part) => said.push(part));
+    child.stderr.on("data", (part) => wrong.push(part));
+    child.stdin.on("error", () => {}); // it ended early, and says why below
+    child.stdin.end(JSON.stringify({ file, library: libraryFolder, modules, input }));
+    const [code, signal] = await once(child, "close");
+    if (signal === "SIGTERM") refuse(`the compiler didn't finish in ${minutes} minutes`);
+    if (code !== 0) throw Error(`the compiler broke down: ${Buffer.concat(wrong)}`);
+    return JSON.parse(Buffer.concat(said).toString());
+  } finally {
+    if (waiting.length) waiting.shift()();
+    else --running;
+  }
+}
+
+// For other tools, which ask for the files of a program one by one.
+export function readModule(program, file) {
+  const name = file.replace(/\.semla$/, "");
   if (program.has(name)) return program.source(name);
-  if (name.startsWith("library/")) return libraryText(name);
+  if (/^library\/\w+$/.test(name)) return readFileSync(`${libraryFolder}/${name.slice("library/".length)}.semla`, "utf8");
   throw Error("no such module");
 }
 
-// Runs one of the compiler's tools on a program. It sees modules where it asks for files.
-export async function invoke(tool, program, input) {
-  if (!tools.has(tool)) {
-    let bytes;
-    try {
-      bytes = readFileSync(`${built}/${tool}.wasm`);
-    } catch {
-      refuse(`${built}/${tool}.wasm isn't there. Build it with host/tools.sh.`);
-    }
-    tools.set(tool, bytes);
-  }
-  const values = [], written = new Map();
-  let cursor = 0;
-  await run(tools.get(tool), {
-    line: () => {
-      if (cursor === input.length) throw Error("there are no more lines");
-      return input[cursor++];
-    },
-    print: (value) => values.push(value),
-    read: (path) => readModule(program, path),
-    write: (name, bytes) => written.set(name, bytes),
-  });
-  return { values, written };
+// The compiler's answers with the modules it read for them. When somebody else saved first, the same question comes
+// again, and most often nothing that it read has changed.
+let answers = [];
+const print = (text) => text === undefined ? undefined : hash("sha256", text);
+async function asked(modules, input) {
+  const question = input.join("\n");
+  const old = answers.find((one) => one.question === question && [...one.read].every(([name, text]) => print(modules[name]) === text));
+  if (old) return old.values;
+  const { values, read } = await invoke("places", modules, input);
+  answers = [{ question, read: new Map(read.map((name) => [name, print(modules[name])])), values }, ...answers.slice(0, 200)];
+  return values;
 }
 
 // What compiler/places.semla says: the definitions of each module, and what its names stand for.
-async function places(program, input) {
-  const { values } = await invoke("places", program, input);
+async function places(modules, input) {
+  const values = await asked(modules, input);
   if (values[0] !== "semla-places-1") refuse(values.join("\n"));
   const files = [];
   let file = { name: input[1], items: [], links: [] }, at = 1;
@@ -214,8 +203,7 @@ function cut(text, items) {
 }
 
 export const split = async (text) => {
-  const source = { has: () => true, source: () => text };
-  const [{ items }] = await places(source, ["split", "text"]);
+  const [{ items }] = await places({ text }, ["split", "text"]);
   if (!items.length && text.trim()) refuse("there is no definition in this text, only comments");
   return cut(text, items);
 };
@@ -245,7 +233,7 @@ export async function linksIn(program, modules, others) {
     if (!wanted.has(module)) continue;
     let files;
     try {
-      files = await places(program, [many ? "links all" : "links", module]);
+      files = await places(program.sources(), [many ? "links all" : "links", module]);
     } catch (why) {
       if (why instanceof Refused) refuse(readable(program, why.message));
       throw why;
@@ -313,56 +301,46 @@ export function readable(program, message) {
 
 // --- saving
 
-export const sameLinks = (a, b) => a.length === b.length &&
+const sameLinks = (a, b) => a.length === b.length &&
   a.every(({ kind, target }, i) => kind === b[i].kind && target === b[i].target);
 
-export const sameRow = (a, b) => a && b && a.module === b.module && a.name === b.name && a.text === b.text &&
+const sameRow = (a, b) => a && b && a.module === b.module && a.name === b.name && a.text === b.text &&
   a.gap === b.gap && a.exported === b.exported && a.kind === b.kind;
 
-// Finds a new state of the program with `plan`, and saves it if the program is still the one it was made from. The
-// compiler works outside of the lock the first time, and inside of it if somebody else was faster.
-export async function commit(db, { who, why }, plan) {
-  for (let locked = false; ; locked = true) {
-    if (locked) db.exec("BEGIN IMMEDIATE");
-    try {
-      const before = Program.read(db);
-      const { after, told, relink = [] } = await plan(before);
-      const changed = [];
-      for (const [id, row] of after.rows) if (!sameRow(before.rows.get(id), row)) changed.push(id);
-      const gone = [...before.rows.keys()].filter((id) => !after.rows.has(id));
-      if (!changed.length && !gone.length) {
-        if (locked) db.exec("COMMIT");
-        return { save: before.at, changed: [], gone: [], before, after: before, told };
-      }
-      const links = await linksIn(after, modulesToCheck(before, after, changed, gone, relink));
-      const fresh = new Set(changed);
-      for (const [id, all] of links) {
-        const row = after.rows.get(id);
-        if (!fresh.has(id) && !sameLinks(row.links, all)) {
-          refuse(`${after.title(row)} would come to mean something else, though its text stays the same`);
-        }
-        if (fresh.has(id)) after.rows.set(id, { ...row, links: all });
-      }
-      if (!locked) {
-        db.exec("BEGIN IMMEDIATE");
-        if (latest(db) !== before.at) {
-          db.exec("ROLLBACK");
-          continue;
-        }
-      }
-      const save = write(db, { who, why }, after, changed, gone);
-      db.exec("COMMIT");
-      return { save, changed, gone, before, after, told };
-    } catch (problem) {
-      if (db.isTransaction) db.exec("ROLLBACK");
-      throw problem;
-    }
+// Finds a new state of the program with `plan`, and saves it if the program is still the one it was made from. If
+// somebody else was faster, it is made again from what is there now, and after that the others wait.
+export async function commit(store, about, plan) {
+  for (let i = 0; i < 2; ++i) {
+    const done = await attempt(store, about, plan);
+    if (done) return done;
   }
+  return store.alone(async (me) => await attempt(store, about, plan, me) ?? refuse("somebody else saved. Try again."));
+}
+
+async function attempt(store, about, plan, me) {
+  const before = Program.read(store.db);
+  const { after, told } = await plan(before);
+  const changed = [];
+  for (const [id, row] of after.rows) if (!sameRow(before.rows.get(id), row)) changed.push(id);
+  const gone = [...before.rows.keys()].filter((id) => !after.rows.has(id));
+  if (!changed.length && !gone.length) return { save: before.at, changed, gone, before, after: before, told };
+  const links = await linksIn(after, modulesToCheck(before, after, changed, gone));
+  const fresh = new Set(changed);
+  for (const [id, all] of links) {
+    const row = after.rows.get(id);
+    if (!fresh.has(id) && !sameLinks(row.links, all)) {
+      refuse(`${after.title(row)} would come to mean something else, though its text stays the same`);
+    }
+    if (fresh.has(id)) after.rows.set(id, { ...row, links: all });
+  }
+  await store.free(me);
+  if (!store.save(before.at, about, tablesOf(after, changed, gone))) return undefined;
+  return { save: before.at + 1, changed, gone, before, after, told };
 }
 
 // Besides the modules with changes, those that name something whose outside may be different.
-function modulesToCheck(before, after, changed, gone, relink) {
-  const modules = new Set(relink);
+function modulesToCheck(before, after, changed, gone) {
+  const modules = new Set();
   for (const id of changed) modules.add(after.modules.get(after.rows.get(id).module));
   const outside = [...gone, ...changed.filter((id) => {
     const a = before.rows.get(id), b = after.rows.get(id);
@@ -377,27 +355,18 @@ function modulesToCheck(before, after, changed, gone, relink) {
   return [...modules].filter((name) => after.has(name));
 }
 
-export function write(db, about, after, changed, gone = []) {
-  const { key = randomUUID(), at = new Date().toISOString(), who, why } = about;
-  const { lastInsertRowid } = db.prepare("INSERT INTO save(key, at, who, why) VALUES (?, ?, ?, ?)").run(key, at, who, why);
-  const save = Number(lastInsertRowid);
-  const module = db.prepare("INSERT INTO module VALUES (?, ?) ON CONFLICT DO NOTHING");
-  for (const [id, name] of after.modules) module.run(id, name);
-  const definition = db.prepare("INSERT INTO definition VALUES (?) ON CONFLICT DO NOTHING");
-  const close = db.prepare("UPDATE version SET until = ? WHERE definition = ? AND until IS NULL");
-  const version = db.prepare("INSERT INTO version VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)");
-  const link = db.prepare("INSERT INTO link VALUES (?, ?, ?, ?, ?, ?, ?)");
-  for (const id of [...gone, ...changed]) close.run(save, id);
-  for (const id of changed) definition.run(id);
-  for (const id of changed) {
-    const row = after.rows.get(id);
-    version.run(id, save, row.module, row.place, row.kind, row.name, row.exported, row.gap, row.text);
-    for (const { start, stop, kind, target } of row.links) {
-      link.run(id, save, start, stop, kind, kind === "module" ? null : target, kind === "module" ? target : null);
-    }
-  }
-  return save;
-}
+// The rows that a save adds.
+export const tablesOf = (after, changed, gone = []) => ({
+  module: [...after.modules],
+  definition: changed.map((id) => [id]),
+  ended: [...gone, ...changed],
+  version: changed.map((id) => {
+    const { module, place, kind, name, exported, gap, text } = after.rows.get(id);
+    return [id, module, place, kind, name, exported, gap, text];
+  }),
+  link: changed.flatMap((id) => after.rows.get(id).links.map(({ start, stop, kind, target }) =>
+    [id, start, stop, kind, kind === "module" ? null : target, kind === "module" ? target : null])),
+});
 
 // Numbers for new definitions and modules. Those of removed ones aren't used again.
 export function numbers(db) {
@@ -408,25 +377,15 @@ export function numbers(db) {
 
 // --- changes
 
-// `--- prices @12-3f9a01` before the definitions of a module, read at save 12. Another copy can have a save 12 of its
-// own, and `semla sync` gives saves new numbers, so the start of the key stands there too.
-const mark = (db, at) => `${at}-${db.prepare("SELECT key FROM save WHERE id = ?").get(at).key.slice(0, 6)}`;
-export const header = (db, module, at) => `--- ${module} @${mark(db, at)}`;
-
-function readAt(db, given) {
-  const at = Number(given.split("-")[0]);
-  if (at > latest(db)) refuse(`there is no save ${at} yet`);
-  if (at < 1 || mark(db, at) !== given) {
-    refuse(`save ${at} isn't the one that this text was read at, since copies were joined. Read it again.`);
-  }
-  return at;
-}
+// `--- prices @12` before the definitions of a module, read at save 12.
+export const header = (module, at) => `--- ${module} @${at}`;
 
 export function sections(text) {
   const all = [];
   for (const line of text.split(/(?<=\n)/)) {
-    const head = /^--- (\S+?)(?: @(\d+(?:-\w+)?))?\s*$/.exec(line);
-    if (head) all.push({ module: head[1], since: head[2], text: "" });
+    if (/^>>\s/.test(line)) continue; // a comment that `show` gave
+    const head = /^--- (\S+?)(?: @(\d+))?\s*$/.exec(line);
+    if (head) all.push({ module: head[1], since: head[2] && Number(head[2]), text: "" });
     else if (all.length) all.at(-1).text += line;
     else if (line.trim()) refuse("start with a line that names the module, `--- prices`");
   }
@@ -437,13 +396,13 @@ export function sections(text) {
   return all;
 }
 
-export const importOf = (text) => {
+const importOf = (text) => {
   const plain = text.replace(/#.*$/gm, " ").replace(/\s+/g, " ").trim();
   const some = /^from (\S+) import (.*)$/.exec(plain);
   return some ? { from: some[1], names: some[2].split(/, ?/).filter(Boolean) } : { whole: plain };
 };
 
-export function importText(from, names) {
+function importText(from, names) {
   const sorted = [...names].sort((a, b) => a.replace("!", "") < b.replace("!", "") ? -1 : 1);
   let text = `from ${from} import`, width = text.length;
   sorted.forEach((name, i) => {
@@ -462,7 +421,8 @@ export function importText(from, names) {
 const ended = (text) => text.trimEnd() + "\n";
 
 // Takes the text of some definitions, new ones or new versions.
-export async function set(db, about, text) {
+export async function set(store, about, text) {
+  const { db } = store;
   const parts = [];
   for (const { module, since, text: own } of sections(text)) {
     let pieces;
@@ -474,7 +434,7 @@ export async function set(db, about, text) {
     }
     parts.push({ module, since, pieces });
   }
-  return commit(db, about, (before) => {
+  return commit(store, about, (before) => {
     const modules = new Map(before.modules), rows = new Map(), next = numbers(db);
     const told = [];
     const moduleId = (name) => {
@@ -484,8 +444,8 @@ export async function set(db, about, text) {
       modules.set(id, name);
       return id;
     };
-    for (const { module, since: given, pieces } of parts) {
-      const since = given && readAt(db, given);
+    for (const { module, since, pieces } of parts) {
+      if (since > before.at) refuse(`there is no save ${since} yet`);
       const id = moduleId(module);
       const now = () => [...before.with(rows, modules).of(module)];
       for (const [i, piece] of pieces.entries()) {
@@ -501,7 +461,7 @@ export async function set(db, about, text) {
         if (old) {
           if (since === undefined) {
             refuse(`${module}.${piece.name} exists already. Read it first, and keep the line ` +
-              `\`${header(db, module, before.at)}\` above your text.`);
+              `\`${header(module, before.at)}\` above your text.`);
           }
           unchangedSince(db, before, old, since);
           if (before.text(old) === body.text) continue;
@@ -582,7 +542,7 @@ const saved = (db, id) => {
 function unchangedSince(db, program, row, since) {
   if (row.save <= since) return;
   refuse(`${program.title(row)} was changed in ${saved(db, row.save)}, after save ${since} that you read. ` +
-    `Nothing is saved. This is how it reads now:\n\n${header(db, program.modules.get(row.module), program.at)}\n` +
+    `Nothing is saved. This is how it reads now:\n\n${header(program.modules.get(row.module), program.at)}\n` +
     program.text(row));
 }
 
@@ -609,7 +569,7 @@ export const wanted = (program, title) => {
   return (at > 0 && program.find(module, name)) || refuse(`there is no ${title}`);
 };
 
-export const rename = (db, about, title, name) => commit(db, about, (before) => {
+export const rename = (store, about, title, name) => commit(store, about, (before) => {
   const row = wanted(before, title);
   const start = row.kind === "value" ? /^[a-z]\w*$/ : /^[A-Z]\w*$/;
   if (!start.test(name)) refuse(`a ${row.kind} can't be called \`${name}\``);
@@ -620,7 +580,7 @@ export const rename = (db, about, title, name) => commit(db, about, (before) => 
   return { after: before.with(new Map([[row.definition, { ...row, name, text, links: [] }]])) };
 });
 
-export const remove = (db, about, title) => commit(db, about, (before) => {
+export const remove = (store, about, title) => commit(store, about, (before) => {
   const row = wanted(before, title), all = before.users(row.definition);
   const users = all.filter(({ kind }) => kind !== "import");
   if (users.length) refuse(`${title} is used by ${users.map((user) => before.title(user)).join(", ")}`);
@@ -630,7 +590,7 @@ export const remove = (db, about, title) => commit(db, about, (before) => {
 
 // --- programs in it
 
-export const programs = (program) => [...program.inModule.keys()].map((id) => program.modules.get(id))
+const programs = (program) => [...program.inModule.keys()].map((id) => program.modules.get(id))
   .filter((module) => program.find(module, "main")).sort();
 
 // Every definition that a program can reach by its names.
@@ -655,21 +615,20 @@ export function unchecked(db, program) {
   });
 }
 
-export async function check(db, program, module) {
-  const { values } = await invoke("check", program, [module]);
+export async function check(store, program, module) {
+  const { values } = await invoke("check", program.sources(), [module]);
   const says = readable(program, values.join("\n"));
   const passed = values.length === 1 && values[0].includes(": nothing wrong, ");
   if (passed) {
-    db.prepare(`INSERT INTO checked VALUES (?, ?) ON CONFLICT(module) DO UPDATE SET save = max(save, excluded.save)`)
-      .run(program.byName.get(module), program.at);
+    store.passed(program.byName.get(module), program.at);
   }
   return { passed, says: passed ? `${module}: nothing wrong` : says };
 }
 
 export async function build(program, module) {
   if (!program.has(module)) refuse(`there is no module ${module}`);
-  const { values, written } = await invoke("semla", program, [module]);
-  const [bytes] = written.values();
+  const { values, written } = await invoke("semla", program.sources(), [module]);
+  const [bytes] = written;
   if (!bytes) refuse(readable(program, values.join("\n")));
-  return bytes;
+  return Buffer.from(bytes, "base64");
 }
