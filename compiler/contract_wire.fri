@@ -1,0 +1,99 @@
+# The contract and its bindings use the same node stream as checked domains.
+from archive import node
+import contracts
+import fit
+import inferred
+from memory import Load!, New!, Save!
+from source import No
+from terminal import Print!
+import types
+
+export send = summaries -> {
+    Print!("rostfri-contracts-1")
+    Print!(summaries.len)
+    summaries.each!((at, summary) -> {
+        contract = summary.contract
+        Print!(at)
+        node!("contract", contract.arity, 2)
+        node!("requires", "", contract.requires.len)
+        contract.requires.each!((_, one) -> path!(one, one.labels.len))
+        value!(contract.result)
+        Print!(summary.calls.len)
+        summary.calls.each!((target, _) -> Print!(target))
+    })
+}
+
+path = (one, count) -> if count == 0
+    then node!("parameter", one.input, 0)
+    else [
+        node!("stored_label", one.labels(count - 1) or "", 1)
+        path!(one, count - 1)
+    ]
+
+value = one -> one {
+    contracts.From(of) -> path!(of, of.labels.len)
+    contracts.Record(fields) -> {
+        node!("product", "", fields.len)
+        fields.each!((label, part) -> {
+            node!("field", label, 1)
+            value!(part)
+        })
+    }
+}
+
+export application = (here, owners, entry, summary) ->
+    bindings!(here, entry, summary.contract) {
+        ? -> Print!(0)
+        found -> {
+            Print!(1)
+            node!("contract_bindings", "", found.len)
+            found.each!((_, binding) -> {
+                node!("contract_binding", "", 2)
+                one = binding.path
+                path!(one, one.labels.len)
+                inferred.domain!((.here = here, .owners = owners), binding.type)
+            })
+        }
+    }
+
+Binding: (.path -> contracts.Path, .type -> types.Type)
+Bindings: (String -> Binding ?)
+
+bindings = (here, entry, summary) -> {
+    (entry.is_endless == No and entry.outcome.fails.len == 0
+        and entry.outcome.reaches.len == 0)?
+    takes = entry.work.takes
+    takes.len == summary.arity?
+    found = New!(Bindings(()))
+    read = one -> {
+        type = one.labels.fold!(takes(one.input)?, (receiver, _, label) -> {
+            labels = fit.labels_of!(here, receiver)?
+            labels(label)?
+        })?
+        stable!(here, type)?
+        key = contracts.path_key(one)
+        Save!(found, Bindings(Load!(found).put(key, Binding(.path = one, .type = type))))
+        type
+    }
+    summary.requires.each!((_, one) -> {
+        _ = read!(one)?
+        ()
+    })?
+    result = instantiate!(summary.result, read)?
+    (fit.keep_maps!(here, result)).key == entry.outcome.gives.key?
+    Load!(found)
+}
+
+instantiate = (value, read) -> value {
+    contracts.From(one) -> read!(one)?
+    contracts.Record(fields) -> {
+        labels = fields.change!((_, part) -> instantiate!(part, read)?)?
+        types.of_rows(types.Rows(.labels = labels, ...types.no_rows))
+    }
+}
+
+stable = (here, type) -> not fit.exists!(here, type, one -> one.is {
+    { types.Any, types.Rigid, types.Cell, types.Made_at, types.Functions } -> ()
+    types.Named(of) -> of.whose.file != "graph"?
+    ... -> ?
+})?

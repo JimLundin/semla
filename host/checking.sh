@@ -69,6 +69,15 @@ EOF
   run "$compiler" empty
   test -s empty.wasm
   run empty.wasm '' | grep -Fxq 43
+  cat >computed.fri <<'EOF'
+from terminal import Print!
+Box: (.count -> Int, .size = .count * 2)
+size_of = box -> box.size
+export main = () -> Box(.count = 21) |> size_of |> Print!
+EOF
+  run "$compiler" computed
+  test -s computed.wasm
+  run computed.wasm '' | grep -Fxq 42
   cat >empty_rows.fri <<'EOF'
 from terminal import Print!
 Impossible: {}

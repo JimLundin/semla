@@ -182,7 +182,7 @@ code = (context, one) -> one {
     ]
 }
 
-domain = (context, type) -> type.is {
+export domain = (context, type) -> type.is {
     types.Whole  -> node!("int", "", 0)
     types.Exact  -> node!("number", "", 0)
     types.Words  -> node!("string", "", 0)

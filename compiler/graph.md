@@ -23,7 +23,7 @@ host/codebase "$db" build demo.fib "$work/old.wasm" 1
 "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref host/run.mjs "$work/old.wasm"
 ```
 
-Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The rename in revision 2 changes only the namespace binding. `list`, `show`, `calls` and `build` accept a final revision number, defaulting to the latest. Each build needs a fresh output path. Set `ROSTFRI_CODEBASE` to use a tool built outside `_build/bootstrap/codebase.wasm`.
+Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The rename in revision 2 changes only the namespace binding. `list`, `show`, `calls`, `contracts`, `infer` and `build` accept a final revision number, defaulting to the latest. Each build needs a fresh output path. Set `ROSTFRI_CODEBASE` to use a tool built outside `_build/bootstrap/codebase.wasm`.
 
 `import` selects `main` by default. A final definition name selects a different root, even in a module without a main. The store captures that root and the definitions it references, including recursive references and imported helpers. Unrelated definitions, tests, comments and local names stay outside that snapshot. Import checks names and refuses unsupported terms before publishing a revision. A selected definition can be inspected without being executable. Building requires a zero-input root. It validates earlier answers for reachable calls and checks the rest. Append `--clean` to a build to check every call again. A type error in a stored graph points to the term's position. The [integration test](../host/codebase-test.sh) exercises this after deleting the source.
 
@@ -32,7 +32,7 @@ Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The renam
 - `expression` stores an operation and its scalar value. `operand` stores the ordered child expression IDs. The expression ID hashes the format tag, operation, value and ordered child IDs. Each reference is a placeholder in the expression and takes its target from a separate row. A definition's body is its root expression. Independent graphs can share bodies and their subexpressions.
 - `definition` identifies a body with its resolved references. To calculate the ID of any member, the store starts at that member and numbers its reachable targets in order of first mention. It hashes the format tag and the resulting list of body IDs and ordered reference targets. Each member gets a number before the traversal follows its references, so self and mutual recursion work without unrolling. The ID also records whether two references reach the same member or distinct members with equal bodies. Changing a callee can change the caller's definition ID while leaving its body ID intact. Renumbering members in the enclosing graph preserves the definition ID.
 - `graph` identifies the rooted graph in the compiler's wire format. `member` records each local slot, definition ID and starting preorder position. The selected root is slot zero. `reference` maps each member's reference placeholders in preorder to target slots in that graph. The [host](../host/codebase.mjs) reconstructs the [exporter's](archive.fri) preorder stream and checks the graph, expression and definition IDs when loading it. All three IDs hash UTF-8 JSON with SHA-256.
-- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. Schema version 4 requires a fresh database. Keep earlier databases and reimport the sources you need. Reimporting a source creates a new history.
+- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. Importing, inferring or building upgrades a version 4 database to version 5 in place. To bring data from older versions, keep those databases and reimport the sources you need.
 - `checked_call` points to a callee and a signature in the same expression store. A `call_edge` links one checked call to another. Its site is a `checked_occurrence`, which locates an expression within one member of a graph. Two uses can share an expression and still have different sites.
 - `checked_target` resolves a local target in a callee or domain to a checked occurrence. Its key depends on the resolved definition, the position within that definition and the ordinal among members with that same definition ID. This keeps two nominal declarations with identical bodies distinct in one graph. Moving unrelated members leaves the target unchanged. The ordinal has meaning only among those copies.
 
@@ -42,7 +42,7 @@ A new graph still stores all its member slots and reference targets. The store t
 
 ## Follow a type edit in SQLite
 
-The [row model](core.md) gives a product and a sum the same kind of child. In [schema version 4](../host/codebase.sql) each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands.
+The [row model](core.md) gives a product and a sum the same kind of child. Each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands. [SQLite schema](../host/codebase.sql)
 
 Use [this example](../test/selfhost/rows.fri) with the self-hosted tools. The commands create a new database and edit a disposable copy of the example.
 
@@ -128,6 +128,32 @@ Follow the nonempty `inputs` node through its first operand. The child is a `tar
 
 The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
+## Inspect a structural contract
+
+```sh
+work=$(mktemp -d)
+db="$work/definitions.db"
+printf '%s\n' 'size_of = box -> box.size' > "$work/size.fri"
+host/codebase "$db" import size_of "$work/size.fri" size_of
+host/codebase "$db" contracts size_of
+```
+
+```text
+size_of: (.size -> T) -> T
+```
+
+An input must store a `.size` field. Each application gives `T` the domain of that field and returns the same `T`. Another product can give `T` a different domain. The input can have additional fields. The printed notation describes the generated contract and introduces no source syntax.
+
+The self-hosted compiler derives these contracts from resolved bodies. An input starts with its argument position. Selecting a stored field extends its path. Local aliases preserve the path. At a direct call, the compiler substitutes the argument paths into the callee's requirements and result. For example, `outer = envelope -> size_of(envelope.box)` derives `(.box -> (.size -> T)) -> T`. A result product can carry independent domains, as in `both = (a, b) -> (.left = size_of(a), .right = size_of(b))`, where `.left` and `.right` can hold different types. A required projection still counts when its value is discarded. [Inference](contracts.fri)
+
+`general_contract` links a graph member to a shared `contract` expression. The expression contains the arity, required stored-label paths and the result. It contains no nominal owners, definition names, concrete domains or compiler work keys. The member supplies the resolved body, and `contract_dependency` links its summary to the summaries of direct callees used during inference. Equivalent direct and composed projections can share the same contract node. [Contract tables](../host/contracts.sql)
+
+After a successful concrete check, the compiler binds the contract's paths using the checked inputs and verifies the instantiated result against the checked result. `contract_application` links that call to a node containing the contract and its concrete bindings. A path explored only to reach a nested field contributes the existence of its intermediate stored labels. The terminal domain contributes a binding. A path returned as a value also contributes its domain, even when a longer path is required. An extra field can leave the general contract and application node intact while the concrete checker rechecks the changed nominal input. A different required domain changes the binding. A missing required field is still reported by the concrete checker and yields no application. [Application validation](contract_wire.fri)
+
+The pass is limited to parameters, stored projections, local bindings, certain closed product expressions and direct acyclic calls through this same subset. It stops when substitution exceeds its work limit. Coverage, effects, failure, mutable operations, indirect calls and recursion use the concrete checker. Computed labels can have effects or fail. The compiler tests stored-label requirements using the stored fields of the concrete receiver. It can omit an application when it cannot validate that requirement or the result. Contract records do not authorize reuse of a concrete check or determine Wasm layouts.
+
+`contracts` reads the stored view without the compiler or source files. Import and build derive the contract records. `host/codebase "$db" infer size_of` regenerates them from the authored graph, even when the root has no callers. Deleting the graph's `general_contract` rows with foreign keys enabled discards its summaries, dependencies and applications. A successful build regenerates the applications. Shared expression nodes remain in the store.
+
 ## The data model
 
 Suppose `double = n -> n + n` is published as `prices.double`. A second namespace could bind `twice` to the same definition. A rename changes a binding. Changing the body creates a new definition. Each caller that adopts the change gets a new version because its resolved reference changed. Other callers can keep using the previous version.
@@ -144,6 +170,7 @@ Keep the information needed to recreate a view, including names, comments and do
 | Source occurrence | A document revision and span to a definition and a position in its body | Until that document changes |
 | Entry point | A role such as `main` or a test, a definition and input types | For the requested check or build |
 | Checked call | A definition with captured and argument types to a result type, failures and effects | Shared expressions reachable from the last successful check of that graph |
+| Structural contract | Argument positions and required stored labels to a result expressed in terms of their domains | Shared expressions derived from resolved function bodies |
 | Pattern and body | A subject, a result channel, disjoint tests, bindings and a body | Part of the semantic definition, with simple patterns in the identity experiment |
 | Coverage check | A checked call and arm group, the alternatives tested and any missing case | While the patterns and the possible inputs agree |
 | Dispatch plan | Checked patterns and input types to tests, projections and targets | Derived for a particular backend |
@@ -207,7 +234,7 @@ The body of `double` requires a readable `.twice`. Its caller may add requiremen
 | `double: Price -> Int` | The computed label has signature `Price.twice: Price -> Int`. |
 | `double: Count -> Int` | Reading the stored field requires no call. |
 
-A separate, more general signature could express the requirement on `.twice` and relate the result to that label's type. Inferring one such signature for every definition is still a design question. In `measure`, the requirement on `.twice` belongs to the price arm alone. Combining all label uses into one list of requirements on the input would incorrectly require a note to have that label too.
+The [structural contract for a stored label](#inspect-a-structural-contract) describes the second call to `double`. The computed label in `Price` is resolved during concrete checking. In `measure`, the requirement on `.twice` belongs to the price arm alone. Combining all label uses into one list of requirements on the input would incorrectly require a note to have that label too.
 
 [Each entry](whole.fri) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the [checker's environment](checker.fri) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
 
@@ -278,7 +305,7 @@ ORDER BY r.site;
 
 The answer at node 5 and the subject at node 13 share the same ID. Both refer to `Size`. Adding `Medium` changes that declaration. The previous coverage check no longer applies. The diagnostic points to node 13.
 
-The [comparison tests](../host/incremental-test.mjs) build each edit with reuse and with `--clean`. They compare signatures, graph positions, edges, observations, queries, declaration dependencies and diagnostic locations. No test requires identical Wasm bytes.
+The [comparison tests](../host/incremental-test.mjs) build each edit with reuse and with `--clean`. They compare signatures, graph positions, edges, observations, queries, declaration dependencies, structural contracts, applications and diagnostic locations. The [contract tests](../host/contracts-test.mjs) also compare runtime results and follow application identity across concrete edits.
 
 ## What this establishes for language design
 
@@ -286,4 +313,4 @@ The graph distinguishes the value selected by a label, the domain consumed by an
 
 Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. A graph using memory operations gets a full check because one call can change what another call reads. Source builds and lint still run the full checker.
 
-The checker still infers answers for concrete calls. For `size_of = box -> box.size`, changing an unrelated declaration leaves the answer reusable. Adding a field to `Box` changes the concrete input and requires a new check. Inferring `size_of: (.size -> T) -> T` would let a single contract describe both inputs. That requires a representation for the relationship between a required row and the result. The current observations provide examples of that relationship, without proving it for every possible input.
+For `size_of = box -> box.size`, an unrelated declaration can leave the concrete answer reusable. Adding a field to `Box` changes the concrete input and requires a new check. The [structural contract](#inspect-a-structural-contract) describes both inputs with the same requirement and result relationship.

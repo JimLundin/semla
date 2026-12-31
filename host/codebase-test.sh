@@ -501,3 +501,4 @@ test ! -e stale.wasm
 grep -Fq 'expression identity mismatch' message
 echo "Stored definitions, revisions and checked calls passed"
 "${NODE:-node}" "$root/host/incremental-test.mjs"
+"${NODE:-node}" "$root/host/contracts-test.mjs"

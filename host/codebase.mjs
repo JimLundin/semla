@@ -4,12 +4,16 @@ import { createHash } from "node:crypto";
 import { accessSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { renderContract } from "./contracts.mjs";
 import { inference } from "./incremental.mjs";
 import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
 const format = "rostfri-graph-1";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
+const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
+const contractFormat = "rostfri-contracts-1";
+const unorderedDerived = new Set(["union", "effects", "requires", "contract_bindings"]);
 
 function number(value) {
   const n = Number(value);
@@ -34,12 +38,16 @@ function stream(data, unordered = new Set()) {
     const operands = [];
     for (let i = 0; i < arity; ++i) operands.push(read(resolve));
     const children = unordered.has(kind) ? [...new Set(operands)].sort() : operands;
-    const expression = { kind, value: scalar, operands: children };
+    return add(kind, scalar, children);
+  }
+  function add(kind, value, operands) {
+    const expression = { kind, value, operands };
     const id = expressionId(expression);
     if (!expressions.has(id)) expressions.set(id, expression);
     return id;
   }
-  return { expressions, next, read, done: () => cursor === data.length, position: () => position };
+  return { expressions, next, read, add, done: () => cursor === data.length,
+    position: () => position, cursor: () => cursor };
 }
 
 function decode(data) {
@@ -56,8 +64,13 @@ function decode(data) {
     });
     members.push({ body, position, targets });
   }
-  if (!count || !input.done()) throw Error("invalid graph boundary");
-  return { expressions: input.expressions, members };
+  if (!count) throw Error("invalid graph boundary");
+  const boundary = input.cursor();
+  const derived = stream(data.slice(boundary), unorderedDerived);
+  const contracts = readContracts(derived, members, data[boundary]);
+  if (!derived.done()) throw Error("invalid contract boundary");
+  return { data: data.slice(0, boundary), expressions: input.expressions, members,
+    contracts, derived: derived.expressions };
 }
 
 function definitionId(members, root) {
@@ -105,13 +118,12 @@ function saveExpressions(db, expressions) {
   }
 }
 
-function save(db, data) {
+function save(db, { data, expressions, members }) {
   const id = identity(data);
   if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, format).changes) {
     load(db, id);
     return id;
   }
-  const { expressions, members } = decode(data);
   saveExpressions(db, expressions);
   const definition = db.prepare("INSERT INTO definition VALUES (?, ?) ON CONFLICT(id) DO NOTHING");
   const readBody = db.prepare("SELECT body FROM definition WHERE id = ?");
@@ -209,7 +221,11 @@ function checkSchema(db, importing = false) {
   if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
     db.exec(schema);
   } else if (app !== 0x524F5354) throw Error("not a Rostfri codebase");
-  else if (version !== 4) throw Error("unsupported codebase version, reimport into a fresh database");
+  else if (version !== 4 && version !== 5) throw Error("unsupported codebase version, reimport into a fresh database");
+}
+
+function migrateContracts(db) {
+  if (db.prepare("PRAGMA user_version").get().user_version === 4) db.exec(contractSchema);
 }
 
 function publish(db, name, data, previous) {
@@ -217,6 +233,11 @@ function publish(db, name, data, previous) {
     checkSchema(db, data !== null);
     const parent = latest(db);
     const id = data ? save(db, data) : lookup(db, parent, previous);
+    if (data) {
+      migrateContracts(db);
+      saveExpressions(db, data.derived);
+      saveContracts(db, id, data.contracts);
+    }
     if (previous && previous !== name && db.prepare(
       "SELECT 1 FROM binding WHERE revision = ? AND name = ?"
     ).get(parent, name)) throw Error(`binding already exists: ${name}`);
@@ -238,8 +259,40 @@ function targetKeys(members) {
   return (member, at) => keys[member](at);
 }
 
+function readContracts(input, members, format) {
+  if (format !== contractFormat) throw Error("missing contract stream, rebuild the codebase tool");
+  const contracts = new Map(), count = number(input.next());
+  for (let i = 0; i < count; ++i) {
+    const member = number(input.next());
+    const contract = input.read((_, value) => value);
+    if (!members[member] || contracts.has(member) || input.expressions.get(contract).kind !== "contract") {
+      throw Error("invalid general contract");
+    }
+    const callees = Array.from({ length: number(input.next()) }, () => number(input.next()));
+    contracts.set(member, { contract, callees });
+  }
+  return contracts;
+}
+
+function saveContracts(db, graph, contracts) {
+  const prior = db.prepare("SELECT member, contract FROM general_contract WHERE graph = ?").all(graph);
+  const remove = db.prepare("DELETE FROM general_contract WHERE graph = ? AND member = ?");
+  for (const { member, contract } of prior) {
+    if (contracts.get(member)?.contract !== contract) remove.run(graph, member);
+  }
+  const insert = db.prepare("INSERT INTO general_contract VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
+  for (const [member, { contract }] of contracts) insert.run(graph, member, contract);
+  db.prepare("DELETE FROM contract_dependency WHERE graph = ?").run(graph);
+  const dependency = db.prepare("INSERT INTO contract_dependency VALUES (?, ?, ?)");
+  for (const [member, { callees }] of contracts) {
+    for (const callee of callees) dependency.run(graph, member, callee);
+  }
+}
+
 function recordCheck(db, id, { occurrences, members }, values, checks) {
-  const input = stream(values, new Set(["union", "effects"]));
+  migrateContracts(db);
+  const input = stream(values, unorderedDerived);
+  const contracts = readContracts(input, members, input.next());
   const key = targetKeys(members);
   const targets = new Map(), calls = new Map(), edges = [];
   const occurrence = db.prepare(`
@@ -279,22 +332,37 @@ function recordCheck(db, id, { occurrences, members }, values, checks) {
         recordPosition(site);
         reads.push([site, kind, input.read(resolve), input.read(resolve)]);
       }
-      calls.set(index, { root, callee, signature, position, reads, reused, dependencies: [] });
+      const hasApplication = number(input.next());
+      let application;
+      if (hasApplication) {
+        const member = occurrences[position]?.member;
+        const summary = contracts.get(member);
+        const bindings = input.read(resolve);
+        if (hasApplication !== 1 || !summary || members[member].position !== position ||
+            input.expressions.get(bindings).kind !== "contract_bindings") {
+          throw Error("invalid contract application");
+        }
+        application = input.add("contract_application", "", [summary.contract, bindings]);
+      }
+      calls.set(index, { root, callee, signature, position, reads, reused, application, dependencies: [] });
     } else if (tag === "edge") {
       edges.push([number(input.next()), number(input.next()), number(input.next())]);
     } else throw Error("invalid check record");
   }
   saveExpressions(db, input.expressions);
+  saveContracts(db, id, contracts);
   const target = db.prepare("INSERT INTO checked_target VALUES (?, ?, ?)");
   for (const [value, position] of targets) {
     target.run(id, expressionId({ kind: "target", value, operands: [] }), position);
   }
   const call = db.prepare("INSERT INTO checked_call VALUES (?, ?, ?, ?, ?, ?)");
   const read = db.prepare("INSERT INTO checked_read VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const apply = db.prepare("INSERT INTO contract_application VALUES (?, ?, ?, ?)");
   let reused = 0;
   for (const [index, entry] of calls) {
     call.run(id, index, entry.root, entry.callee, entry.signature, entry.reused);
     entry.reads.forEach((fact, ordinal) => read.run(id, index, ordinal, ...fact));
+    if (entry.application) apply.run(id, index, occurrences[entry.position].member, entry.application);
     reused += entry.reused;
   }
   const edge = db.prepare("INSERT INTO call_edge VALUES (?, ?, ?, ?, ?)");
@@ -307,6 +375,18 @@ function recordCheck(db, id, { occurrences, members }, values, checks) {
   }
   checks.save(id, calls);
   return { reused, checked: calls.size - reused };
+}
+
+function generalContracts(db, graph, name) {
+  if (db.prepare("PRAGMA user_version").get().user_version === 4) {
+    throw Error("no stored contracts, run infer for this definition first");
+  }
+  const read = expressionReader(db);
+  for (const { member, contract } of db.prepare(`
+    SELECT member, contract FROM general_contract WHERE graph = ? ORDER BY member
+  `).all(graph)) {
+    console.log(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract)}`);
+  }
 }
 
 function signatures(db, id, name) {
@@ -361,7 +441,7 @@ async function invoke({ bytes, library }, input) {
   });
   if (input[0] === "import") {
     if (values[0] !== format) throw Error(values.join("\n") || "no graph returned");
-    return values;
+    return decode(values);
   }
   if (input[0] === "show") {
     if (values.length !== 1 || !values[0].startsWith("rostfri-terms-v2\n") || cursor !== input.length) {
@@ -369,7 +449,13 @@ async function invoke({ bytes, library }, input) {
     }
     return values[0];
   }
-  if (!wasm || values[0] !== "rostfri-check-3" || cursor !== input.length) {
+  if (input[0] === "infer") {
+    if (values[0] !== contractFormat || cursor !== input.length) {
+      throw Error(values.join("\n") || "could not infer contracts");
+    }
+    return values;
+  }
+  if (!wasm || values[0] !== "rostfri-check-4" || cursor !== input.length) {
     throw Error(values.join("\n") || "build failed");
   }
   return { wasm, values };
@@ -380,6 +466,8 @@ const usage = `usage: codebase DB import NAME SOURCE.fri [DEFINITION]
        codebase DB list [REVISION]
        codebase DB show NAME [REVISION]
        codebase DB calls NAME [REVISION]
+       codebase DB contracts NAME [REVISION]
+       codebase DB infer NAME [REVISION]
        codebase DB build NAME OUTPUT.wasm [REVISION] [--clean]`;
 
 async function main([file, command, ...args]) {
@@ -388,6 +476,7 @@ async function main([file, command, ...args]) {
   const arities = new Map([
     ["import", [2, 3]], ["rename", [2]], ["list", [0, 1]],
     ["build", [2, 3]], ["calls", [1, 2]], ["show", [1, 2]],
+    ["contracts", [1, 2]], ["infer", [1, 2]],
   ]);
   if (!file || !arities.get(command)?.includes(args.length) || args.some(x => !x)) throw Error(usage);
   const [name, path, arg] = args;
@@ -395,12 +484,12 @@ async function main([file, command, ...args]) {
   const data = command === "import"
     ? await invoke(compiler(tool), ["import", resolve(path).replace(/\.fri$/, ""), arg ?? "main"])
     : null;
-  const readOnly = ["calls", "list", "show"].includes(command);
+  const readOnly = ["calls", "contracts", "list", "show"].includes(command);
   if (!data && !readOnly) accessSync(file);
   const db = new DatabaseSync(file, { readOnly });
   try {
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000");
-    if (readOnly || command === "build") checkSchema(db);
+    if (readOnly || command === "build" || command === "infer") checkSchema(db);
     switch (command) {
       case "import":
       case "rename": {
@@ -424,6 +513,24 @@ async function main([file, command, ...args]) {
       case "calls":
         signatures(db, lookup(db, path ? number(path) : latest(db), name), name);
         break;
+      case "contracts":
+        generalContracts(db, lookup(db, path ? number(path) : latest(db), name), name);
+        break;
+      case "infer": {
+        const id = lookup(db, path ? number(path) : latest(db), name);
+        const graph = load(db, id);
+        const values = await invoke(compiler(tool), ["infer", ...graph.data]);
+        const input = stream(values, unorderedDerived);
+        const contracts = readContracts(input, graph.members, values[0]);
+        if (!input.done()) throw Error("invalid contract boundary");
+        transaction(db, () => {
+          migrateContracts(db);
+          saveExpressions(db, input.expressions);
+          saveContracts(db, id, contracts);
+        });
+        generalContracts(db, id, name);
+        break;
+      }
       case "build": {
         const id = lookup(db, arg ? number(arg) : latest(db), name);
         const graph = load(db, id);

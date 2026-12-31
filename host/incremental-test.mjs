@@ -36,6 +36,7 @@ function snapshot(reused) {
       rows("checked_call", "graph, number, root, callee, signature"),
       rows("checked_read"), rows("call_edge"), rows("checked_query"), rows("query_type"),
       rows("checked_occurrence"), rows("checked_target"),
+      rows("general_contract"), rows("contract_dependency"), rows("contract_application"),
     ];
   } finally {
     db.close();

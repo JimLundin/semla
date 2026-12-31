@@ -35,7 +35,7 @@ The type describes the possible inputs. A pattern tests a part of that domain an
 
 The checker can derive `count: Nat -> Int` for a call with a `Nat`. It checks coverage and rejects overlapping ordinary arms. A remainder collects the complement at its own node. The backend chooses how to look up the matching body. The order in which it visits tests cannot decide which body wins.
 
-A function can also require a label from its input. For `read = box -> box.size`, a general contract would relate the result to the `.size` row of each input. Reading that row alone does not require enumerating every choice in `Size`. An exhaustive arm group on the result does. The compiler currently checks concrete calls. The store records which label a call reads and which domain an arm group covers. It still validates the full declaration of each named type the call depends on.
+A function can also require a label from its input. For `read = box -> box.size`, the compiler infers a [general contract](graph.md#inspect-a-structural-contract) that relates the result to the `.size` row of each input. Checking that the field exists requires examining the receiver's stored fields. An exhaustive arm group on the result also examines the choices in `Size`. The store records those distinct observations. Reusing a concrete call still validates the declarations of its nominal types.
 
 ## What the compiler keeps
 

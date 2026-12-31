@@ -87,6 +87,7 @@ export Head: {
 # Only the import from source needs names. Number a target
 # when first mentioned, before following any of its edges.
 Location: (.file -> String, .name -> String)
+Locations: (Int -> Location ?)
 
 Index: (
     .numbers -> String -> Int ?
@@ -97,9 +98,25 @@ key = where -> "{where.file} {where.name}"
 
 export graph = (all, file, name) -> {
     root = Location(.file = file, .name = name)
+    resolved!(all, Locations((0 = root)))?
+}
+
+# The graph reader already assigned member slots. In particular,
+# presenting a pipe may change which reference is visited first.
+export stored_graph = all -> {
+    file = all.files("graph") or program.no_file
+    order = file.items.fold(Locations(()), (before, at, item) -> item.is {
+        syntax.Value(of) -> Locations(before.put(at, Location(.file = "graph", .name = of.name.name)))
+        syntax.New_type(of) -> Locations(before.put(at, Location(.file = "graph", .name = of.name.name)))
+        ... -> before
+    })
+    resolved!(all, order)?
+}
+
+resolved = (all, order) -> {
     index = New!(Index(
-        .numbers = ().put(key(root), 0)
-        .order   = (0 = root)
+        .numbers = order.fold((), (before, at, where) -> before.put(key(where), at))
+        .order   = order
     ))
     read!(all, index, Graph(()))?
 }
