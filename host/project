@@ -21,5 +21,6 @@ case "$SEMLA_EDITOR" in
 esac
 root=$(cd "$(dirname "$0")" && pwd)
 if [ -z "${NODE:-}" ] && command -v node27 >/dev/null; then export NODE=node27; fi
+if [ "$command" = checkpoint ]; then exec "$root/checkpoint.sh" "$SEMLA_EDITOR" "$@"; fi
 if [ "$command" = view ]; then exec "$root/view.sh" "$SEMLA_EDITOR" "$@"; fi
 exec "$root/semla" "$command" "$SEMLA_EDITOR" "$@"
