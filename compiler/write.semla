@@ -109,6 +109,16 @@ function_of = arity -> pieces.Takes(
 written = (.state = state, .shape = shape) -> shape |> {
     pieces.Boxed -> octets(0 = 95, 1 = 1, 2 = 126, 3 = 0)
 
+    pieces.Fraction ->
+        octets(
+            0 = 95
+            1 = 2
+            2 = 126
+            3 = 0
+            4 = 126
+            5 = 0
+        )
+
     pieces.Holding ->
         octet(95).add(many(0 = fixed_number, 1 = fixed))
 

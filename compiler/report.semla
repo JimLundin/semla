@@ -22,19 +22,34 @@ export Problems: (Int -> Problem ?)
 
 # Keep only what the final calls reach. Earlier rounds can leave
 # entries for types that nobody asks for any more.
-export report =
-    (.all = all, .starts = starts, .entries = entries) ->
-        reported!(
-            .all     = all
-            .starts  = starts
-            .entries = entries
-        ) |> {
-            # Everything is worked out by now.
-            known.Applied! -> types.broken
-        }
+# What only the `.types` ask for is checked, and no part of the
+# program.
+export report = (
+    .all     = all
+    .starts  = starts
+    .types   = kept
+    .entries = entries
+) ->
+    reported!(
+        .all    = all
+        .needed = starts
+
+        .starts =
+            whole.and_also(.first = starts, .more = kept)
+
+        .entries = entries
+    ) |> {
+        # Everything is worked out by now.
+        known.Applied! -> types.broken
+    }
 
 reported =
-    (.all = all, .starts = starts, .entries = entries) -> [
+    (
+        .all     = all
+        .needed  = needed
+        .starts  = starts
+        .entries = entries
+    ) -> [
         here =
             known.here!(.all = all, .of = whole.no_function)
         all_ways = starts.change((.value = start, ...) ->
@@ -43,16 +58,16 @@ reported =
                 .root    = whole.key_of(start)
             )
         )
-        found = all_ways.fold(
-            .start = Ways(())
-
-            .step = (.so_far = so_far, .value = one, ...) ->
-                Ways((...so_far, ...one.found))
-        )
         reached =
-            Entries(entries.pick((.key = key, ...) ->
-                has(.map = found, .key = key)?
-            ))
+            only_on(.entries = entries, .ways = all_ways)
+        # the program itself
+        kept = only_on(
+            .entries = entries
+
+            .ways = all_ways.pick((.key = at, ...) ->
+                has(.map = needed, .key = at)?
+            )
+        )
         broken =
             all_broken(
                 .entries = reached
@@ -82,8 +97,20 @@ reported =
                     )
                 ]
             )
-        (.entries = reached, .problems = in_order(said))
+        (.entries = kept, .problems = in_order(said))
     ]
+
+only_on = (.entries = entries, .ways = ways) -> [
+    found = ways.fold(
+        .start = Ways(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            Ways((...so_far, ...one.found))
+    )
+    Entries(entries.pick((.key = key, ...) ->
+        has(.map = found, .key = key)?
+    ))
+]
 
 nothing_yet = Found(.all = Ones(()), .said = Said(()))
 no_ways = Seen(.found = Ways(()), .order = Waiting(()))

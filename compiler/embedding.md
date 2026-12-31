@@ -19,7 +19,7 @@ const total = pricing.calculate_price({ price: 100n, quantity: 3n, discount: 50n
 
 The example uses JavaScript `BigInt` to preserve all 64 bits of a Wasm `Int`. With a Semla caller, the interpreter and compiled Wasm both return `9007199254740993` for that price, quantity `1` and discount `0`. A JavaScript `Number` would round that price.
 
-Semla's inferred `Number` also allows fractions. The current Wasm backend only supports whole numbers. How should a host discover which part of an inferred interface it can actually use?
+Semla's inferred `Number` also allows fractions. In wasm, a fraction is two whole numbers inside the program, and there is no agreed form for one outside it yet. How should a host discover which part of an inferred interface it can actually use?
 
 ## Who supplies the input types?
 

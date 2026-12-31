@@ -195,7 +195,7 @@ export number = text -> types.Of_number(
         else Yes
 )
 
-Inputs: (String -> Type ?)
+export Inputs: (String -> Type ?)
 
 no_inputs = Inputs(())
 

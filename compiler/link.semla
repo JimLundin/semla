@@ -1,5 +1,6 @@
 # Puts the pieces of a program together: everything that `main`
 # leads to, each with its number.
+import data
 import emit
 import helpers
 import parser
@@ -630,17 +631,26 @@ make = (.all = all, .symbol = symbol) -> symbol |> {
     pieces.Apply(count) ->
         apply(.symbol = symbol, .count = count)
 
-    Helper(name) -> if name == "order"
-        then pieces.func(
+    Helper(name) -> name |> {
+        "data" -> data.start(
+            .symbol = symbol
+            .show   = shows(all)
+        )
+
+        "order" -> pieces.func(
             .name  = symbol
             .takes = 2
 
             .code = pieces.two(
                 .a = pieces.call(pieces.runtime("order_maps"))
-                .b = pieces.wasm("run order_bytes call which call layout call unbox call held")
+                .b = pieces.wasm("run order_bytes call which call layout call unbox call held{order_exact(all)}")
             )
         )
-        else helpers.helper(name)
+
+        ... -> if program.has_fractions(all)
+            then helpers.exact_helper(name)
+            else helpers.helper(name)
+    }
 
     pieces.Performs(of) ->
         emit.signature_in(.all = all, .of = of) |> {
@@ -805,8 +815,14 @@ fills = (.all = all, .label = label, .sent = sent) -> [
                     .all   = all
                     .found = found
                     .type  = type
-                    .name  = "{name}_{in_words(label)}"
-                    .sent  = sent
+
+                    .name = name_of(
+                        .all   = all
+                        .type  = name
+                        .label = in_words(label)
+                    )
+
+                    .sent = sent
                 )
     )
 ]
@@ -962,6 +978,20 @@ is_for = (.sent = sent, .count = count) -> sent |> {
     None -> count == 1?
     Some -> count > 1?
 }
+
+# What numbers have in a program where not all of them are whole.
+name_of = (.all = all, .type = type, .label = label) -> [
+    exact = "fractions_{label}"
+    if type == "numbers"
+        and program.has_fractions(all)
+        and value_at(
+            .all  = all
+            .file = "library/runtime"
+            .name = exact
+        )
+        then exact
+        else "{type}_{label}"
+]
 
 # The first part is what stands before the dot.
 built = (
@@ -1736,8 +1766,15 @@ order = (.state = state, .symbol = symbol) -> [
             2 = pieces.wasm("get 0 call layout tee 2 get 1 call layout tee 3 i32.or i32 2 i32.lt_u if get 0 get 1 run order_maps call unbox to_i32 return end")
             3 = pieces.wasm("get 2 get 3 i32.ne if get 2 get 3 i32.sub return end")
             4 = pieces.wasm("get 2 i32 -1 i32.eq if get 0 as_words get 1 as_words text.order return end")
-            5 = pieces.wasm("get 2 i32 -3 i32.eq if get 0 get 1 run order_bytes call unbox to_i32 return end")
-            6 = pieces.wasm("get 0 is holding if_i32 get 0 call held get 1 call held call order else i32 0 end")
+
+            5 = pieces.wasm(
+                if program.has_fractions(state.program)
+                    then "get 2 i32 -2 i32.eq if get 0 get 1 run fractions_order call unbox to_i32 return end"
+                    else ""
+            )
+
+            6 = pieces.wasm("get 2 i32 -3 i32.eq if get 0 get 1 run order_bytes call unbox to_i32 return end")
+            7 = pieces.wasm("get 0 is holding if_i32 get 0 call held get 1 call held call order else i32 0 end")
         ))
     )
 ]
@@ -1813,13 +1850,84 @@ finished = (.state = state, .symbol = symbol) -> [
 
         ... -> written
     }
-    State(
+    with_func = State(
         .funcs =
             state.funcs.put(.key = symbol, .value = func)
 
         ...state
     )
+    # It is the only one with texts that nobody has seen yet.
+    if symbol == Helper("data")
+        then noted(.state = with_func, .code = func.code)
+        else with_func
 ]
+
+shows = all -> if program.has_fractions(all)
+    then "fractions_show"
+    else "show"
+
+order_exact = all -> if program.has_fractions(all)
+    then " run fractions_order"
+    else ""
+
+products_of = state -> state.layouts.fold(
+    .start = ()
+
+    .step = (.so_far = all, .key = is, .value = one) ->
+        pieces.add(.all = all, .one = data.Product(
+            .number = one.number
+            .is     = is
+            .labels = one.labels
+        ))
+)
+
+# The names of all choices that the program names itself. There
+# can't be any others.
+choices_made = state -> state.funcs.fold(
+    .start = ()
+
+    .step = (.so_far = all, .value = func, ...) ->
+        choices_in(
+            .state = state
+            .all   = all
+            .code  = func.code
+        )
+)
+
+choices_in = (.state = state, .all = all, .code = code) ->
+    code |> {
+        { All(parts), pieces.By_tag(parts) } -> parts.fold(
+            .start = all
+
+            .step =
+                (.so_far = so_far, .value = part, ...) ->
+                    choices_in(
+                        .state = state
+                        .all   = so_far
+                        .code  = part
+                    )
+        )
+
+        pieces.Inner(func) -> choices_in(
+            .state = state
+            .all   = all
+            .code  = func.code
+        )
+
+        pieces.Choice_at(of) -> if of.file == "library/runtime"
+            then all
+            else all.put(
+                .key = state.choices(choice_key(
+                    .file = of.file
+                    .type = of.type
+                    .name = of.name
+                )) or 0
+
+                .value = of.name
+            )
+
+        ... -> all
+    }
 
 finished_helper = (
     .state   = state
@@ -1829,6 +1937,13 @@ finished_helper = (
 ) ->
     name |> {
         "order" -> order(.state = state, .symbol = symbol)
+
+        "data" -> data.finish(
+            .symbol   = symbol
+            .show     = shows(state.program)
+            .products = products_of(state)
+            .choices  = choices_made(state)
+        )
 
         "core" -> inside_of(
             .state  = state

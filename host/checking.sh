@@ -425,6 +425,33 @@ nothing
 text bun
 4
 EOF
+  run "$compiler" "$root/test/selfhost/data"
+  test -s data.wasm
+  run data.wasm '' >result
+  diff -u - result <<'EOF'
+3 -4
+"qu\"o\\te\n\ttab {{x}} å𝄞{{"
+Drink(.name = "tea", .size = Cm(4)) Small
+No(Drink(.name = "tea", .size = Cm(4))) Lost(.at = 3, .what = "x")
+("a" = 1, "b" = 2)
+()
+Shelf(.place = 4, "a" = 1, "b" = 2)
+Title("te")
+Named(...Cm(3), .name = "x")
+Bytes(104, 195, 169)
+(.a = (.b = Drink(.name = "tea", .size = Cm(4))), .c = (0 = ("a" = 1, "b" = 2), 1 = (), 2 = Title("te")))
+EOF
+  run "$compiler" "$root/test/selfhost/fractions"
+  test -s fractions.wasm
+  run fractions.wasm '' >result
+  diff -u - result <<'EOF'
+1/3 0.3 -2.5 1 1 2.5 2
+3 -4 1.5 0.5 15 -1/3
+2.5 -3 1 2 0.3 1/3
+none two and a half other other
+12.5 -0.05 "1." is not a number 7 ".5" is not a number
+(0.25 = "quarter", 0.5 = "half", 1 = "one")
+EOF
   run "$compiler" "$root/test/selfhost/this_type"
   test -s this_type.wasm
   run this_type.wasm '' >result
@@ -654,6 +681,38 @@ EOF
 7
 11
 12
+EOF
+  refuse '`.price` has to be `Int`, but this is `String`' wrong.semla:2:21 <<'EOF'
+Priced: (.price -> Int, .name -> String)
+Drink: (...Priced, .price = "ten")
+export main = () -> ()
+EOF
+  refuse '`.less` can fail, and what `Drink` takes in doesn'\''t say so' wrong.semla:2:33 <<'EOF'
+Priced: (.less -> Int -> Int)
+Drink: (...Priced, .kr -> Int, .less = n -> [n < .kr?, n])
+export main = () -> ()
+EOF
+  refuse '`.find` can have `? String`, and what `Drink` takes in doesn'\''t say so' wrong.semla:2:20 <<'EOF'
+Named: (.find -> String -> Int ?)
+Drink: (...Named, .find = name -> "no"?)
+export main = () -> ()
+EOF
+  refuse '`.first` has to be `Item`, but this is `Int`' wrong.semla:2:47 <<'EOF'
+Generic(Item): (.first -> Item)
+Kept(Item): (...Generic(Item), .size -> Int, .first = 3)
+export main = () -> ()
+EOF
+  refuse '`.price` has to be `Int`, but this is `String`' wrong.semla:3:20 <<'EOF'
+Priced: (.price -> Int)
+Sized: (...Priced, .size -> Int, .price = .size)
+Drink: (...Sized, .price = "ten")
+export main = () -> ()
+EOF
+  refuse '`.price` has to be `Int`, but this is `String`' wrong.semla:3:12 <<'EOF'
+Priced: (.price -> Int)
+Ten: (.price = "ten")
+Drink: (...Priced, ...Ten)
+export main = () -> ()
 EOF
   refuse '`sum` has no arm for `(.first -> 5)`' wrong.semla:2:21 <<'EOF'
 sum = (.first = a, .second = b) -> a + b

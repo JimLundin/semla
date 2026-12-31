@@ -8,6 +8,9 @@ from source import Maybe, Problem
 export Shape: {
     # a whole number where anything can stand
     Boxed
+    # A number that isn't whole: what stands above the line and
+    # below it, as small as they can be, and the last above 0.
+    Fraction
     # A choice that holds something: its number, and what it
     # holds. One that holds nothing is only a small number.
     Holding
@@ -261,6 +264,43 @@ export fits = shape ->
 export cast = shape ->
     two(.a = gc(22), .b = Signed_shape(shape))
 export number = n -> two(.a = large(n), .b = new(Boxed))
+
+# a number as it is written, `3` or `2.5`
+export amount = digits -> digits.to_int |> {
+    n -> number(n)
+
+    ? -> [
+        parts = digits.split(".")
+        whole_part = parts(0) or "0"
+        rest = parts(1) or "0"
+        top = "{whole_part}{rest}".to_int or 0
+        below = power(rest.len)
+        by = shared(.a = top, .b = below)
+        fraction(
+            .top   = top // by or top
+            .below = below // by or below
+        )
+    ]
+}
+
+export minus_amount = digits -> digits.to_int |> {
+    ? -> amount("-{digits}")
+    n -> number(0 - n)
+}
+
+fraction = (.top = top, .below = below) -> three(
+    .a = large(top)
+    .b = large(below)
+    .c = new(Fraction)
+)
+
+power = n -> if n > 0 then 10 * power(n - 1) else 1
+
+# what both can be divided by
+shared = (.a = a, .b = b) -> if b == 0
+    then a
+    else shared(.a = b, .b = a % b or 0)
+
 export text = words ->
     two(.a = Raw(text_start), .b = Text_at(words))
 
@@ -409,11 +449,12 @@ with_two = (.word = word, .next = next, .last = last) ->
     }
 
 shape = name -> name |> {
-    "boxed"   -> Boxed
-    "holding" -> Holding
-    "base"    -> Base
-    "octets"  -> Octets
-    ...       -> Cell
+    "boxed"    -> Boxed
+    "fraction" -> Fraction
+    "holding"  -> Holding
+    "base"     -> Base
+    "octets"   -> Octets
+    ...        -> Cell
 }
 
 by_itself = word -> word |> {

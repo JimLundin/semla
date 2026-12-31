@@ -286,10 +286,7 @@ refused = (.span = span, .says = says) -> Refused(Problem(
 # --- expressions
 
 value = (.env = env, .e = e, .miss = miss) -> e.it |> {
-    syntax.Amount(digits) -> digits.to_int |> {
-        n -> pieces.number(n)
-        ? -> refused(.span = e.span, .says = "a fraction")
-    }
+    syntax.Amount(digits) -> pieces.amount(digits)
 
     syntax.Text(all) ->
         text(.env = inner(env), .all = all, .miss = miss)
@@ -324,7 +321,13 @@ value = (.env = env, .e = e, .miss = miss) -> e.it |> {
     syntax.Call(of) ->
         called(.env = env, .e = e, .of = of, .miss = miss)
 
-    syntax.Negate -> boxed(.env = env, .e = e, .miss = miss)
+    syntax.Negate(of) -> if is_exact(.env = env, .e = e)
+        then negated(
+            .env  = inner(env)
+            .of   = of
+            .miss = miss
+        )
+        else boxed(.env = env, .e = e, .miss = miss)
 
     syntax.Calculate(of) -> if is_own(.env = env, .e = e)
         then by_label(
@@ -333,7 +336,15 @@ value = (.env = env, .e = e, .miss = miss) -> e.it |> {
             .of   = of
             .miss = miss
         )
-        else boxed(.env = env, .e = e, .miss = miss)
+        else (
+            if is_exact(.env = env, .e = e)
+                then exactly(
+                    .env  = inner(env)
+                    .of   = of
+                    .miss = miss
+                )
+                else boxed(.env = env, .e = e, .miss = miss)
+        )
 
     syntax.Compare(of) -> if is_own(.env = env, .e = e)
         then compared_by_label(
@@ -403,6 +414,60 @@ boxed = (.env = env, .e = e, .miss = miss) -> pieces.two(
 
 helper = name -> pieces.call(pieces.Helper(name))
 
+# Whether this can be about numbers that aren't whole.
+is_exact = (.env = env, .e = e) -> (
+    program.has_fractions(env.program)
+        and has(
+            .map = env.program.signs
+            .key = program.exact_key(e)
+        )
+)?
+
+negated = (.env = env, .of = of, .miss = miss) ->
+    of.it |> {
+        syntax.Amount(digits) -> pieces.minus_amount(digits)
+
+        ... -> pieces.three(
+            .a = pieces.number(0)
+            .b = value(.env = env, .e = of, .miss = miss)
+            .c = fractions("subtract")
+        )
+    }
+
+fractions = name ->
+    pieces.call(pieces.runtime("fractions_sign_{name}"))
+
+# A calculation with any numbers, which are written in Semla.
+exactly = (.env = env, .of = of, .miss = miss) ->
+    pieces.three(
+        .a = value(.env = env, .e = of.left, .miss = miss)
+        .b = value(.env = env, .e = of.right, .miss = miss)
+
+        .c = of.sign |> {
+            syntax.Add      -> fractions("add")
+            syntax.Subtract -> fractions("subtract")
+            syntax.Multiply -> fractions("multiply")
+
+            {
+                syntax.Divide
+                syntax.Rounded
+                syntax.Remainder
+            } ->
+                guarded(
+                    .env   = env
+                    .miss  = miss
+                    .takes = pieces.anythings(2)
+                    .gives = "a"
+
+                    .code = fractions(of.sign |> {
+                        syntax.Divide  -> "divide"
+                        syntax.Rounded -> "whole"
+                        ...            -> "remainder"
+                    })
+                )
+        }
+    )
+
 # As a number in wasm itself.
 whole = (.env = env, .e = e, .miss = miss) -> e.it |> {
     syntax.Amount(digits) -> digits.to_int |> {
@@ -417,6 +482,7 @@ whole = (.env = env, .e = e, .miss = miss) -> e.it |> {
     )
 
     syntax.Calculate(of) -> if is_own(.env = env, .e = e)
+        or is_exact(.env = env, .e = e)
         then pieces.two(
             .a = value(.env = env, .e = e, .miss = miss)
             .b = helper("unbox")
@@ -457,8 +523,8 @@ calculation =
             syntax.Subtract -> helper("subtract")
             syntax.Multiply -> helper("multiply")
 
-            syntax.Divide ->
-                refused(.span = e.span, .says = "`/`")
+            # It always makes an exact number.
+            syntax.Divide -> pieces.stop
 
             syntax.Rounded ->
                 dividing(
@@ -515,20 +581,17 @@ text = (.env = env, .all = all, .miss = miss) -> all(0) |> {
 piece = (.env = env, .one = one, .miss = miss) -> one |> {
     syntax.Plain(words) -> pieces.text(words)
 
-    syntax.Hole(of) -> of.as_data |> {
-        Yes ->
-            refused(.span = of.value.span, .says = "`:?`")
-
-        No -> pieces.two(
-            .a = value(
-                .env  = env
-                .e    = of.value
-                .miss = miss
-            )
-
-            .b = helper("text")
+    syntax.Hole(of) -> pieces.two(
+        .a = value(
+            .env  = env
+            .e    = of.value
+            .miss = miss
         )
-    }
+
+        .b = if of.as_data == Yes
+            then helper("data")
+            else helper("text")
+    )
 }
 
 variable = (.env = env, .e = e, .name = name) ->
@@ -644,21 +707,8 @@ asks_label = (
     Expr(.it = call, ...e)
 ]
 
-by_label = (
-    .env  = env
-    .e    = e
-    .of   = of
-    .miss = miss
-) -> if of.sign == syntax.Divide
-    and has(
-        .map = env.program.signs
-        .key = program.divided_key(e)
-    )
-    then refused(
-        .span = e.span
-        .says = "`/` between numbers"
-    )
-    else value(
+by_label =
+    (.env = env, .e = e, .of = of, .miss = miss) -> value(
         .env = env
 
         .e = asks_label(
@@ -3782,20 +3832,12 @@ bind = (
             )
         )
 
-        syntax.Is_amount(digits) -> digits.to_int |> {
-            n -> same_as(
-                .env  = env
-                .code = pieces.number(n)
-                .slot = slot
-                .miss = miss
-            )
-
-            ? -> not_bound(
-                .env     = env
-                .pattern = pattern
-                .says    = "a fraction"
-            )
-        }
+        syntax.Is_amount(digits) -> same_as(
+            .env  = env
+            .code = pieces.amount(digits)
+            .slot = slot
+            .miss = miss
+        )
 
         syntax.Is_text(words) ->
             same_as(
@@ -3806,12 +3848,23 @@ bind = (
             )
 
         syntax.Is_a(of) -> [
-            asked = is_number(
-                .env    = env
-                .number = plain_number(of.type)
-                .slot   = slot
-                .miss   = miss
-            )
+            asked = if of.type == syntax.Whole
+                and program.has_fractions(env.program)
+                then tested(
+                    .env  = env
+                    .miss = miss
+
+                    .code = pieces.two(
+                        .a = pieces.get(slot)
+                        .b = pieces.wasm("call core is boxed i32.eqz")
+                    )
+                )
+                else is_number(
+                    .env    = env
+                    .number = plain_number(of.type)
+                    .slot   = slot
+                    .miss   = miss
+                )
             of.holds |> {
                 None -> Bound(.code = asked, .env = env)
 
@@ -4153,7 +4206,7 @@ found_at =
 
             syntax.At_amount(digits) -> row_at(
                 .env  = env
-                .key  = pieces.number(digits.to_int or 0)
+                .key  = pieces.amount(digits)
                 .slot = slot
                 .miss = miss
             )
@@ -4286,7 +4339,7 @@ without_keys = (.rows = rows, .slot = slot) -> [
 
                 .b = one.key |> {
                     syntax.At_amount(digits) ->
-                        pieces.number(digits.to_int or 0)
+                        pieces.amount(digits)
 
                     syntax.At_text(words) ->
                         pieces.text(words)

@@ -632,6 +632,132 @@ digit = (.text = text, .n = n) -> if n >= 0 and n < 10
     then n
     else no_int(text)?
 
+# --- data
+
+# These are for `{x:?}`, which shows a value as it looks in a
+# program.
+quoted = text -> [
+    all = escaped(
+        .text  = text
+        .start = 0
+        .at    = 0
+        .stop  = Units!(text)
+    )
+    "\"{all}\""
+]
+
+escaped = (
+    .text  = text
+    .start = start
+    .at    = at
+    .stop  = stop
+) -> if at >= stop
+    then Part!(.text = text, .start = start, .stop = stop)
+    else escaped_one(
+        .text  = text
+        .start = start
+        .at    = at
+        .stop  = stop
+        .sign  = escape(Unit!(.text = text, .at = at))
+    )
+
+escaped_one = (
+    .text  = text
+    .start = start
+    .at    = at
+    .stop  = stop
+    .sign  = sign
+) -> if sign == ""
+    then escaped(
+        .text  = text
+        .start = start
+        .at    = at + 1
+        .stop  = stop
+    )
+    else [
+        before =
+            Part!(.text = text, .start = start, .stop = at)
+        rest = escaped(
+            .text  = text
+            .start = at + 1
+            .at    = at + 1
+            .stop  = stop
+        )
+        "{before}{sign}{rest}"
+    ]
+
+escape = unit -> unit |> {
+    9   -> "\\t"
+    10  -> "\\n"
+    34  -> "\\\""
+    92  -> "\\\\"
+    123 -> "{{{{"
+    125 -> "}}}}"
+    ... -> ""
+}
+
+maps_data = tree -> [
+    rows = rows_data(.tree = tree, .before = "")
+    "({rows})"
+]
+
+# the rows after what stands before them
+rows_data = (.tree = tree, .before = before) -> tree |> {
+    Empty -> before
+
+    Node(n) -> [
+        left = rows_data(.tree = n.left, .before = before)
+        row = "{Data!(n.key)} = {Data!(n.item)}"
+        rows_data(
+            .tree = n.right
+
+            .before = if left == ""
+                then row
+                else "{left}, {row}"
+        )
+    ]
+}
+
+# With what a value is besides its labels: the rows of a map
+# stand after them, and anything else before.
+core_data = (.core = core, .labels = labels) -> core |> {
+    {
+        Empty
+        Node
+    } -> rows_data(.tree = core, .before = labels)
+
+    ... -> "...{Data!(core)}, {labels}"
+}
+
+# What a product or a map gives has its own.
+in_brackets = x -> [
+    text = Data!(x)
+    if Unit!(.text = text, .at = 0) == 40
+        then text
+        else "({text})"
+]
+
+bytes_data = bytes -> octets_data(
+    .bytes  = bytes
+    .at     = 0
+    .before = ""
+)
+
+octets_data = (
+    .bytes  = bytes
+    .at     = at
+    .before = before
+) -> if at >= Octets_len!(bytes)
+    then "Bytes({before})"
+    else octets_data(
+        .bytes = bytes
+        .at    = at + 1
+
+        .before = if at == 0
+            then "{Octet_at!(.bytes = bytes, .at = at)}"
+            else "{before}, {Octet_at!(.bytes = bytes, .at = at)}"
+    )
+
 # --- operators
 
 # These are for a place where a value with an operator of its own
@@ -671,6 +797,194 @@ digits = n -> if n > 0 - 10
 long = (.n = n, .last = last) -> if last == 0
     then "{digits(n // 10)}0"
     else "{digits(n // 10 + 1)}{digits(last - 10)}"
+
+# --- numbers that aren't whole
+
+# Only a program that can make such a number has these. Every
+# number has a part above the line and one below it, and below a
+# whole one stands 1.
+ratio = (.above = above, .below = below) -> if below < 0
+    then lowest(.above = 0 - above, .below = 0 - below)
+    else lowest(.above = above, .below = below)
+
+lowest = (.above = above, .below = below) -> [
+    by = shared(.a = numbers_abs(above), .b = below)
+    if by == below
+        then above // by
+        else Fraction!(
+            .above = above // by
+            .below = below // by
+        )
+]
+
+# what both can be divided by
+shared = (.a = a, .b = b) -> if b == 0
+    then a
+    else shared(.a = b, .b = a % b)
+
+fractions_sign_add = (.a = a, .b = b) -> ratio(
+    .above = Above!(a) * Below!(b) + Above!(b) * Below!(a)
+    .below = Below!(a) * Below!(b)
+)
+
+fractions_sign_subtract = (.a = a, .b = b) -> ratio(
+    .above = Above!(a) * Below!(b) - Above!(b) * Below!(a)
+    .below = Below!(a) * Below!(b)
+)
+
+fractions_sign_multiply = (.a = a, .b = b) -> ratio(
+    .above = Above!(a) * Above!(b)
+    .below = Below!(a) * Below!(b)
+)
+
+fractions_sign_divide =
+    (.a = a, .b = b) -> if Above!(b) == 0
+        then ?
+        else ratio(
+            .above = Above!(a) * Below!(b)
+            .below = Below!(a) * Above!(b)
+        )
+
+fractions_sign_whole = (.a = a, .b = b) -> [
+    times = fractions_sign_divide(.a = a, .b = b)?
+    Above!(times) // Below!(times)
+]
+
+fractions_sign_remainder = (.a = a, .b = b) -> [
+    times = fractions_sign_whole(.a = a, .b = b)?
+    fractions_sign_subtract(
+        .a = a
+        .b = fractions_sign_multiply(.a = b, .b = times)
+    )
+]
+
+fractions_order = (.a = a, .b = b) -> Order!(
+    .first  = Above!(a) * Below!(b)
+    .second = Above!(b) * Below!(a)
+)
+
+fractions_abs = n -> if n < 0
+    then fractions_sign_subtract(.a = 0, .b = n)
+    else n
+
+# A half goes away from 0.
+fractions_round = n -> [
+    below = Below!(n)
+    twice = numbers_abs(Above!(n)) * 2 + below
+    size = twice // (below * 2)
+    if n < 0 then 0 - size else size
+]
+
+fractions_char = n -> if Below!(n) == 1
+    then numbers_char(n)?
+    else "no sign has the number {n}"?
+
+fractions_byte = n -> if Below!(n) == 1
+    then numbers_byte(n)?
+    else "a byte is a whole number from 0 to 255"?
+
+# `2.5`, or `1/3` if the decimals would never end
+fractions_show = n -> [
+    above = Above!(n)
+    below = Below!(n)
+    if below == 1
+        then show(above)
+        else [
+            twos = without(.n = below, .by = 2)
+            if without(.n = twos, .by = 5) == 1
+                then decimals(
+                    .above = above
+                    .below = below
+                    .ten   = 10
+                )
+                else "{show(above)}/{show(below)}"
+        ]
+]
+
+without = (.n = n, .by = by) -> if n % by == 0
+    then without(.n = n // by, .by = by)
+    else n
+
+# `.ten` is 10, 100 and so on, for as many decimals as it needs.
+decimals = (
+    .above = above
+    .below = below
+    .ten   = ten
+) -> if ten % below != 0
+    then decimals(
+        .above = above
+        .below = below
+        .ten   = ten * 10
+    )
+    else [
+        size = numbers_abs(above) * (ten // below)
+        minus = if above < 0 then "-" else ""
+        # with a 1 in front, to keep the zeros
+        rest = show(size % ten + ten)
+        after = Part!(
+            .text  = rest
+            .start = 1
+            .stop  = Units!(rest)
+        )
+        "{minus}{show(size // ten)}.{after}"
+    ]
+
+texts_to_number = text -> number_in(text)
+    or "\"{text}\" is not a number"?
+
+number_in = text -> [
+    stop = Units!(text)
+    start = if stop > 0
+        then minus(Unit!(.text = text, .at = 0))
+        else 0
+    dot = found(.text = text, .mark = ".", .at = start)
+    size = if dot < 0
+        then below_zero(
+            .text  = text
+            .at    = start
+            .stop  = stop
+            .total = 0
+        )?
+        else [
+            before = below_zero(
+                .text  = text
+                .at    = start
+                .stop  = dot
+                .total = 0
+            )?
+            all = below_zero(
+                .text  = text
+                .at    = dot + 1
+                .stop  = stop
+                .total = before
+            )?
+            ratio(
+                .above = all
+                .below = tens(stop - dot - 1)
+            )
+        ]
+    if start == 1
+        then size
+        else fractions_sign_subtract(.a = 0, .b = size)
+]
+
+# At least one digit has to stand there.
+below_zero =
+    (
+        .text  = text
+        .at    = at
+        .stop  = stop
+        .total = total
+    ) -> if at >= stop
+        then ?
+        else digits_from(
+            .text  = text
+            .at    = at
+            .stop  = stop
+            .total = total
+        )?
+
+tens = n -> if n > 0 then 10 * tens(n - 1) else 1
 
 # --- bytes
 
