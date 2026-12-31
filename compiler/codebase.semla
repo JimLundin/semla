@@ -12,7 +12,7 @@ from input import Line!
 import known
 import previous
 import program
-from source import Yes
+from source import No, Yes
 import restore
 from terminal import Print!
 import types
@@ -124,7 +124,12 @@ call = (
     Print!("call")
     Print!(id)
     Print!(root)
-    Print!(if entry.reused == Yes then 1 else 0)
+    # A check that wrote down facts for wasm is made again each time,
+    # since the facts aren't stored.
+    Print!(entry.reused |> {
+        Yes -> 1
+        No  -> if entry.signs.len == 0 then 0 else 2
+    })
     inferred.send!(
         .here   = here
         .owners = owners

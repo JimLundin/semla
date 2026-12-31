@@ -100,6 +100,9 @@ export Callee: (
     .value  -> Expr
     .title  -> String
     .around -> String -> Slot ?
+    # Whether it is a type instead, to be checked against what it
+    # takes in.
+    .is_type -> Answer = No
 )
 
 # A name inside a function. `.is_sent`: whoever calls the function

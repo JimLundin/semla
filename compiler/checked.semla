@@ -60,14 +60,19 @@ export check_with = (
             .folder = folder
             .found  = wrong
         ))?
+    kept = whole.types_of(checked)
     entries = whole.check!(
-        .all    = checked
-        .starts = starts
-        .plans  = plans
+        .all = checked
+
+        .starts =
+            whole.and_also(.first = starts, .more = kept)
+
+        .plans = plans
     )
     found = report.report!(
         .all     = checked
         .starts  = starts
+        .types   = kept
         .entries = entries
     )
     if found.problems.len > 0

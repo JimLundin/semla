@@ -37,6 +37,56 @@ asked = (.name = name, .takes = takes, .code = code) ->
         .code   = code
     )
 
+# The same in a program that can have numbers that aren't whole.
+export exact_helper = name -> name |> {
+    "layout" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "i"
+        .locals = ""
+
+        .code =
+            "get 0 is_small if_i32 get 0 as_small else get 0 is holding if_i32 get 0 as holding field holding 0 else get 0 is base if_i32 get 0 as base field base 0 else get 0 is boxed get 0 is fraction i32.or if_i32 i32 -2 else get 0 is octets if_i32 i32 -3 else i32 -1 end end end end end"
+    )
+
+    "text" -> make(
+        .name   = name
+        .takes  = "a"
+        .gives  = "t"
+        .locals = ""
+
+        .code =
+            "get 0 is boxed get 0 is fraction i32.or if_words get 0 run fractions_show as_words else get 0 as_words end"
+    )
+
+    # what stands above the line of a number, and below it
+    "Above" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 call core is fraction if_any get 0 call core as fraction field fraction 0 new boxed else get 0 call core end"
+    )
+
+    "Below" -> asked(
+        .name  = name
+        .takes = 1
+
+        .code =
+            "get 0 call core is fraction if_any get 0 call core as fraction field fraction 1 new boxed else i64 1 new boxed end"
+    )
+
+    "Fraction" -> asked(
+        .name  = name
+        .takes = 2
+
+        .code =
+            "get 0 call unbox get 1 call unbox new fraction"
+    )
+
+    ... -> helper(name)
+}
+
 export helper = name -> name |> {
     # Whole numbers are exact, so the program stops where 64 bits
     # are not enough.
@@ -140,6 +190,12 @@ export helper = name -> name |> {
         .name  = name
         .takes = 2
         .code  = "get 0 as cell get 1 save i32 0 small"
+    )
+
+    "Data" -> asked(
+        .name  = name
+        .takes = 1
+        .code  = "get 0 call data"
     )
 
     "Order" -> asked(

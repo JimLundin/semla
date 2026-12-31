@@ -380,7 +380,8 @@ function recordCheck(db, id, { occurrences, members }, values, checks) {
   while (!input.done()) {
     const tag = input.next();
     if (tag === "call") {
-      const index = number(input.next()), root = number(input.next()), reused = number(input.next());
+      const index = number(input.next()), root = number(input.next()), state = number(input.next());
+      const reused = state === 1 ? 1 : 0, noted = state === 2;
       const callee = input.read(resolve), signature = input.read(resolve);
       const closure = input.expressions.get(callee);
       if (calls.has(index) || closure.kind !== "closure" || input.expressions.get(signature).kind !== "signature") {
@@ -406,7 +407,7 @@ function recordCheck(db, id, { occurrences, members }, values, checks) {
         }
         application = input.add("contract_application", "", [summary.contract, bindings]);
       }
-      calls.set(index, { root, callee, signature, position, reads, reused, application, dependencies: [] });
+      calls.set(index, { root, callee, signature, position, reads, reused, noted, application, dependencies: [] });
     } else if (tag === "edge") {
       edges.push([number(input.next()), number(input.next()), number(input.next())]);
     } else throw Error("invalid check record");
