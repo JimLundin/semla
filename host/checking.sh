@@ -307,6 +307,29 @@ medium
 removed
 removed
 EOF
+  refuse 'no arm takes `Drink` with `Large` in it' wrong.fri:5:74 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+Box: (.order -> Order)
+remove_small = { Drink(Small) -> ?, ...other -> other }
+export main = () -> Box(.order = Drink(Medium)).order |> remove_small |> {
+    ? -> "removed"
+    Drink(Medium) -> "medium"
+    Receipt -> "receipt"
+}
+EOF
+  refuse 'no arm takes `Drink` with `Small` in it' wrong.fri:5:75 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+Box: (.order -> Order)
+restore_small = { Drink(Small) -> ?, Drink(Medium) -> Drink(Small), ...other -> other }
+export main = () -> Box(.order = Drink(Medium)).order |> restore_small |> {
+    ? -> "removed"
+    Drink(Medium) -> "medium"
+    Drink(Large) -> "large"
+    Receipt -> "receipt"
+}
+EOF
   refuse 'no arm takes `Small`' wrong.fri:4:64 <<'EOF'
 Size: { Small(Int), Medium }
 Box: (.size -> Size)

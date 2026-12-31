@@ -1421,7 +1421,7 @@ export join = (here, some) -> {
     }
 }
 
-has_payloads = type -> type.is {
+export has_payloads = type -> type.is {
     types.Some_of(of) -> of.payloads.len > 0?
     ... -> ?
 }
