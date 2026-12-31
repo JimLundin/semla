@@ -12,7 +12,8 @@ Several agents change this repository at the same time. Read this before you sta
 
 - One branch and one pull request for each piece of work. Small ones, merged early, instead of one long branch.
 - Merge `main` into your branch at least before each push. Merge with a merge commit, since `host/seed.sh` builds from commits by their id. Don't squash or rebase what has been pushed.
-- A pull request is merged when all three checks on GitHub are green. A branch without a pull request isn't tested by GitHub.
+- GitHub's minutes are few, so it doesn't test a draft. Test here first, then mark the pull request as ready. Each push after that starts the tests again, so gather small fixes into one push.
+- A pull request is merged when the checks on GitHub are green, or skipped because nothing they test has changed. It must have the newest `main` in it then, since `main` isn't tested again after the merge.
 - A change in what the language means needs a yes from Jim first. Show a short program, and what it does before and after. Mark a proposal in the documents as a proposal.
 - New syntax in the compiler's own sources needs a step in `host/seed.sh`, see the comment there.
 

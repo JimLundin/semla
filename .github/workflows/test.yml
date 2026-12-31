@@ -1,15 +1,45 @@
 name: Test
 
+# A private repository gets a fixed number of minutes a month, so nothing runs twice and nothing runs for no reason.
+# A draft isn't tested until it is marked as ready. Main isn't tested again after a merge, because the branch had main in
+# it when it was tested. Main only runs when what it caches for all branches has changed, or when somebody starts it.
 on:
   push:
     branches: [main]
+    paths: [host/seed.sh, semla.opam]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+# A new push to a branch stops the tests of the one before.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      semla: ${{ steps.changes.outputs.semla }}
+      ocaml: ${{ steps.changes.outputs.ocaml }}
+      layout: ${{ steps.changes.outputs.layout }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changes
+        run: .github/changes.sh "$GITHUB_EVENT_NAME" >>"$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.semla == 'yes'
     runs-on: ubuntu-latest
     # Building the seed takes 10 minutes or more when it isn't in the cache, and the rest about 20.
     timeout-minutes: 45
@@ -45,6 +75,8 @@ jobs:
       - run: host/programs.sh _build/bootstrap/semla.wasm
 
   ocaml:
+    needs: changes
+    if: needs.changes.outputs.ocaml == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -62,7 +94,10 @@ jobs:
       - run: opam exec -- dune test
 
   # The linters read what a compiler writes down about the code, and only know released compilers.
+  # Without a change to the OCaml code, all that is left of it is the layout of the compiler's sources.
   lint:
+    needs: changes
+    if: needs.changes.outputs.ocaml == 'yes' || needs.changes.outputs.layout == 'yes'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -71,10 +106,14 @@ jobs:
         with:
           ocaml-compiler: "5.5"
       - run: opam install . --deps-only
-      - run: opam install ocamlformat.0.30.0 zanuda dead_code_analyzer
-      - run: opam exec -- dune build @fmt
-      - run: opam exec -- ./lint.sh
+      - if: needs.changes.outputs.ocaml == 'yes'
+        run: opam install ocamlformat.0.30.0 zanuda dead_code_analyzer
+      - if: needs.changes.outputs.ocaml == 'yes'
+        run: opam exec -- dune build @fmt
+      - if: needs.changes.outputs.ocaml == 'yes'
+        run: opam exec -- ./lint.sh
       # What it can do has to work with a released compiler too.
       - run: opam exec -- dune build
-      - run: opam exec -- dune test
+      - if: needs.changes.outputs.ocaml == 'yes'
+        run: opam exec -- dune test
       - run: opam exec -- dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
