@@ -6,6 +6,8 @@ import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
+import { transaction } from "./codebase.mjs";
+import { addEdit, editGraph, saveEdit } from "./graph-edit.mjs";
 import { Refused, refuse } from "./refused.mjs";
 
 const path = (name) => new URL(name, import.meta.url).pathname;
@@ -25,16 +27,22 @@ export class Program {
     this.arrange();
   }
 
-  static read(db, at = latest(db)) {
+  // Checks and builds need the namespace and module dependencies only.
+  static index(db, at = latest(db)) {
+    return Program.read(db, at, false);
+  }
+
+  static read(db, at = latest(db), presentation = true) {
     const modules = new Map(db.prepare("SELECT id, name FROM module").all().map(({ id, name }) => [id, name]));
     const rows = new Map();
     const when = "v.save <= ? AND (v.until IS NULL OR v.until > ?)";
-    for (const row of db.prepare(`SELECT * FROM version v WHERE ${when}`).all(at, at)) {
+    const columns = presentation ? "*" : "definition, save, module, kind, name, place";
+    for (const row of db.prepare(`SELECT ${columns} FROM version v WHERE ${when}`).all(at, at)) {
       rows.set(row.definition, { ...row, links: [] });
     }
     for (const { definition, start, stop, kind, target, module } of db.prepare(`
       SELECT l.* FROM link l JOIN version v ON v.definition = l.definition AND v.save = l.save
-      WHERE ${when} ORDER BY l.start, l.stop, l.target`).all(at, at)) {
+      WHERE ${when} ${presentation ? "ORDER BY l.start, l.stop, l.target" : "AND l.kind = 'module'"}`).all(at, at)) {
       rows.get(definition).links.push({ start, stop, kind, target: target ?? module });
     }
     return new Program(modules, rows, at);
@@ -112,8 +120,9 @@ let running = 0;
 const waiting = [];
 
 // Runs one of the compiler's tools on some modules, `{ prices: "export price = .." }`.
-async function invoke(tool, modules, input) {
-  const file = resolve(built, `${tool}.wasm`);
+export const graphTool = process.env.SEMLA_CODEBASE ?? resolve(built, "codebase.wasm");
+
+export async function invoke(tool, modules, input, file = resolve(built, `${tool}.wasm`)) {
   if (!existsSync(file)) refuse(`${file} isn't there. Build it with host/tools.sh.`);
   if (running >= most) await new Promise((next) => waiting.push(next));
   else ++running;
@@ -152,13 +161,15 @@ async function asked(modules, input) {
   const question = input.join("\n");
   const old = answers.find((one) => one.question === question && [...one.read].every(([name, text]) => print(modules[name]) === text));
   if (old) return old.values;
-  const { values, read } = await invoke("places", modules, input);
-  answers = [{ question, read: new Map(read.map((name) => [name, print(modules[name])])), values }, ...answers.slice(0, 200)];
+  const { values, read } = input[0] === "edit"
+    ? await invoke("codebase", modules, input, graphTool)
+    : await invoke("places", modules, input);
+  answers = [{ question, read: new Map(read.map((name) => [name, print(modules[name])])), values }, ...answers.slice(0, input[0] === "edit" ? 3 : 200)];
   return values;
 }
 
 // What compiler/places.semla says: the definitions of each module, and what its names stand for.
-async function places(modules, input) {
+async function places(modules, input, edit) {
   const values = await asked(modules, input);
   if (values[0] !== "semla-places-1") refuse(values.join("\n"));
   const files = [];
@@ -167,7 +178,10 @@ async function places(modules, input) {
   if (input[0] === "split") files.push(file);
   while (at < values.length) {
     const tag = next();
-    if (tag === "file") {
+    if (tag === "semla-edit-1" && edit) {
+      addEdit(edit, values, at);
+      return files;
+    } else if (tag === "file") {
       file = { name: next(), items: [], links: [] };
       files.push(file);
     } else if (tag === "item") {
@@ -180,6 +194,7 @@ async function places(modules, input) {
       file.links.push({ kind: tag, start: count(), stop: count(), module: next(), name: next() });
     } else throw Error(`unknown answer ${tag}`);
   }
+  if (edit) throw Error("missing resolved definitions");
   return files;
 }
 
@@ -209,7 +224,7 @@ export const split = async (text) => {
 };
 
 // All modules that a module needs, itself included.
-function imports(program, module) {
+export function imports(program, module) {
   const seen = new Set([program.byName.get(module)]);
   for (const id of seen) {
     for (const { links } of program.inModule.get(id) ?? []) {
@@ -224,7 +239,7 @@ const full = (module, name) => name.startsWith("library/") ? name : folderOf(mod
 
 // The links of all definitions in some modules, worked out by the compiler from their text. With `others`, a set of
 // modules that are done, also those in all modules that they import.
-export async function linksIn(program, modules, others) {
+export async function linksIn(program, modules, others, edit) {
   const found = new Map(), wanted = new Set(modules);
   const many = others || wanted.size > 1;
   // One look at a program tells about all modules that it imports, so begin with those that import the most.
@@ -233,7 +248,7 @@ export async function linksIn(program, modules, others) {
     if (!wanted.has(module)) continue;
     let files;
     try {
-      files = await places(program.sources(), [many ? "links all" : "links", module]);
+      files = await places(program.sources(), [edit ? "edit" : many ? "links all" : "links", module], edit);
     } catch (why) {
       if (why instanceof Refused) refuse(readable(program, why.message));
       throw why;
@@ -264,6 +279,11 @@ export async function linksIn(program, modules, others) {
       pieces.forEach(({ from, to, kind, name, nameStart }, i) => {
         const row = rows[i];
         if (row.kind !== kind || row.name !== name) throw Error(`${here}: ${name} is stored as ${row.name}`);
+        if (edit && kind === "import") {
+          edit.uses.set(row.definition, new Set(links.filter(link =>
+            link.start >= from && link.start < to && !link.name && link.module.startsWith("library/"))
+            .map(link => link.module)));
+        }
         const own = all.filter(({ start }) => start >= from && start < to);
         if (name) {
           const stop = nameStart + Buffer.byteLength(name);
@@ -301,6 +321,22 @@ export function readable(program, message) {
 
 // --- saving
 
+// An old save had no graph. Resolve it once, preserving its number and every
+// version interval. A missing graph on a new save is corruption, never a cue
+// to compile the presentation.
+export async function ensureGraph({ db }, program) {
+  const at = program.at;
+  if (!at || !db.prepare("SELECT 1 FROM legacy_save WHERE save = ?").get(at)) return;
+  program = Program.read(db, at);
+  const edit = editGraph(program);
+  await linksIn(program, [...program.inModule.keys()].map(id => program.modules.get(id)), undefined, edit);
+  transaction(db, () => {
+    if (db.prepare("DELETE FROM legacy_save WHERE save = ?").run(at).changes) {
+      saveEdit(db, at, edit, [...program.rows.keys()]);
+    }
+  });
+}
+
 const sameLinks = (a, b) => a.length === b.length &&
   a.every(({ kind, target }, i) => kind === b[i].kind && target === b[i].target);
 
@@ -324,7 +360,9 @@ async function attempt(store, about, plan, me) {
   for (const [id, row] of after.rows) if (!sameRow(before.rows.get(id), row)) changed.push(id);
   const gone = [...before.rows.keys()].filter((id) => !after.rows.has(id));
   if (!changed.length && !gone.length) return { save: before.at, changed, gone, before, after: before, told };
-  const links = await linksIn(after, modulesToCheck(before, after, changed, gone));
+  await ensureGraph(store, before);
+  const edit = editGraph(after);
+  const links = await linksIn(after, modulesToCheck(before, after, changed, gone), undefined, edit);
   const fresh = new Set(changed);
   for (const [id, all] of links) {
     const row = after.rows.get(id);
@@ -334,7 +372,7 @@ async function attempt(store, about, plan, me) {
     if (fresh.has(id)) after.rows.set(id, { ...row, links: all });
   }
   await store.free(me);
-  if (!store.save(before.at, about, tablesOf(after, changed, gone))) return undefined;
+  if (!store.save(before.at, about, tablesOf(after, changed, gone), edit)) return undefined;
   return { save: before.at + 1, changed, gone, before, after, told };
 }
 
@@ -370,7 +408,7 @@ export const tablesOf = (after, changed, gone = []) => ({
 
 // Numbers for new definitions and modules. Those of removed ones aren't used again.
 export function numbers(db) {
-  let definition = db.prepare("SELECT coalesce(max(id), 0) AS id FROM definition").get().id;
+  let definition = db.prepare("SELECT coalesce(max(id), 0) AS id FROM handle").get().id;
   let module = db.prepare("SELECT coalesce(max(id), 0) AS id FROM module").get().id;
   return { definition: () => ++definition, module: () => ++module };
 }
@@ -593,42 +631,17 @@ export const remove = (store, about, title) => commit(store, about, (before) => 
 const programs = (program) => [...program.inModule.keys()].map((id) => program.modules.get(id))
   .filter((module) => program.find(module, "main")).sort();
 
-// Every definition that a program can reach by its names.
-function reached(program, module) {
-  const seen = new Set(program.of(module).map(({ definition }) => definition));
-  for (const id of seen) {
-    for (const { kind, target } of program.rows.get(id).links) if (kind !== "module") seen.add(target);
-  }
-  return seen;
-}
-
-// Programs that have changed since they last passed the type checker. A map's `.fold` is a label without a link, so a
-// change in the library counts for all of them.
+// A test or a type with defaults can be checked even without a call from
+// main. Include removals and library changes when deciding what to revisit.
 export function unchecked(db, program) {
   const passed = new Map(db.prepare("SELECT module, save FROM checked").all().map(({ module, save }) => [module, save]));
-  const library = Math.max(0, ...[...program.rows.values()]
-    .filter(({ module }) => program.modules.get(module).startsWith("library/")).map(({ save }) => save));
-  return programs(program).filter((module) => {
+  const changed = new Map(db.prepare("SELECT module, max(coalesce(until, save)) AS at FROM version GROUP BY module")
+    .all().map(({ module, at }) => [module, at]));
+  const manifest = db.prepare("SELECT manifest FROM graph_save WHERE save = ?");
+  const current = manifest.get(program.at)?.manifest;
+  return programs(program).filter(module => {
     const at = passed.get(program.byName.get(module));
-    return at === undefined || library > at ||
-      [...reached(program, module)].some((id) => program.rows.get(id).save > at);
+    return at === undefined || current !== manifest.get(at)?.manifest ||
+      [...imports(program, module)].some(id => changed.get(id) > at);
   });
-}
-
-export async function check(store, program, module) {
-  const { values } = await invoke("check", program.sources(), [module]);
-  const says = readable(program, values.join("\n"));
-  const passed = values.length === 1 && values[0].includes(": nothing wrong, ");
-  if (passed) {
-    store.passed(program.byName.get(module), program.at);
-  }
-  return { passed, says: passed ? `${module}: nothing wrong` : says };
-}
-
-export async function build(program, module) {
-  if (!program.has(module)) refuse(`there is no module ${module}`);
-  const { values, written } = await invoke("semla", program.sources(), [module]);
-  const [bytes] = written;
-  if (!bytes) refuse(readable(program, values.join("\n")));
-  return Buffer.from(bytes, "base64");
 }

@@ -135,11 +135,25 @@ export read = () -> [
     tag = if version == "semla-library-1"
         then Line!()?
         else version
-    if tag != "semla-graph-3" then "unknown graph version"?
+    # Extra entry points are checked with main but never executed.
+    tests = if tag == "semla-tests-1"
+        then indices((Line!()?).to_int?).fold!(
+            .start = ()
+
+            .step = (.so_far = before, ...) -> [
+                at = (Line!()?).to_int?
+                before.put(.key = at, .value = "test_{at}")
+            ]
+        )?
+        else ()
+    if (
+        if tag == "semla-tests-1" then Line!()? else tag
+    ) != "semla-graph-3"
+        then "unknown graph version"?
     read_module!(
         .known  = known
         .module = "graph"
-        .abi    = ()
+        .abi    = tests
         .count  = (Line!()?).to_int?
     )?
 ]

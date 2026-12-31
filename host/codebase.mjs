@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { accessSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { renderContract } from "./contracts.mjs";
 import { inference } from "./incremental.mjs";
@@ -13,6 +14,7 @@ const format = "semla-graph-3";
 const libraryFormat = "semla-library-1";
 const pinnedFormat = "semla-graph-4";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
+const namespace = readFileSync(new URL("./namespace.sql", import.meta.url), "utf8");
 const librarySchema = readFileSync(new URL("./library.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
 const contractFormat = "semla-contracts-1";
@@ -72,12 +74,11 @@ function decodeGraph(data, start) {
   return { data: data.slice(start, input.cursor()), expressions: input.expressions, members };
 }
 
-function decode(data) {
+function decodeLibrary(data, start = 0) {
   const library = new Map();
-  let start = 0;
-  if (data[0] === libraryFormat) {
-    const count = number(data[1]);
-    start = 2;
+  if (data[start] === libraryFormat) {
+    const count = number(data[start + 1]);
+    start += 2;
     for (let i = 0; i < count; ++i) {
       const name = data[start++];
       if (!/^library\/[a-z]+$/.test(name) || library.has(name)) throw Error("invalid library module");
@@ -87,6 +88,11 @@ function decode(data) {
     }
     if (!count) throw Error("missing library");
   }
+  return { library, start };
+}
+
+function decode(data) {
+  const { library, start } = decodeLibrary(data);
   const graph = decodeGraph(data, start);
   const boundary = start + graph.data.length;
   const derived = stream(data.slice(boundary), unorderedDerived);
@@ -147,9 +153,8 @@ function graphId(data, manifest) {
   return manifest.length ? identity([pinnedFormat, manifest, data]) : identity(data);
 }
 
-function save(db, { data, expressions, members, library }) {
-  const manifest = [...(library ?? [])].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-    .map(([name, module]) => [name, save(db, module)]);
+function save(db, { data, expressions, members, library, manifest }) {
+  manifest ??= [...(library ?? [])].map(([name, module]) => [name, save(db, module)]).sort(byName);
   const id = graphId(data, manifest);
   const version = manifest.length ? pinnedFormat : format;
   if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, version).changes) {
@@ -232,6 +237,12 @@ function load(db, id, module = false) {
   });
   if (graphId(data, manifest) !== id) throw Error("graph identity mismatch");
   if (!pinned) return { data, occurrences, members };
+  return { data: libraryInput(db, manifest).concat(data), occurrences, members, manifest };
+}
+
+const byName = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
+
+function libraryInput(db, manifest) {
   const input = [libraryFormat, String(manifest.length)];
   for (const [name, target] of manifest) {
     const library = load(db, target, true);
@@ -243,7 +254,7 @@ function load(db, id, module = false) {
     }
     for (const token of library.data.slice(2)) input.push(token);
   }
-  return { data: input.concat(data), occurrences, members, manifest };
+  return input;
 }
 
 function transaction(db, change) {
@@ -253,7 +264,9 @@ function transaction(db, change) {
     db.exec("COMMIT");
     return result;
   } catch (err) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch {} // A failed COMMIT may have ended the transaction.
     throw err;
   }
 }
@@ -272,7 +285,7 @@ function checkSchema(db, importing = false) {
   const app = db.prepare("PRAGMA application_id").get().application_id;
   const version = db.prepare("PRAGMA user_version").get().user_version;
   if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
-    db.exec(schema);
+    db.exec(schema + namespace);
   } else if (app !== 0x53454D4C) throw Error("not a Semla codebase");
   else if (version !== 4 && version !== 5) throw Error("unsupported codebase version, reimport into a fresh database");
 }
@@ -440,7 +453,7 @@ function recordCheck(db, id, { occurrences, members }, values, checks) {
   return { reused, checked: calls.size - reused };
 }
 
-function generalContracts(db, graph, name) {
+function generalContracts(db, graph, name, print = console.log) {
   if (db.prepare("PRAGMA user_version").get().user_version === 4) {
     throw Error("no stored contracts, run infer for this definition first");
   }
@@ -451,11 +464,11 @@ function generalContracts(db, graph, name) {
   for (const { member, contract } of db.prepare(`
     SELECT member, contract FROM general_contract WHERE graph = ? ORDER BY member
   `).all(graph)) {
-    console.log(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract, owner => names.get(owner) ?? "?")}`);
+    print(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract, owner => names.get(owner) ?? "?")}`);
   }
 }
 
-function signatures(db, id, name) {
+function signatures(db, id, name, print = console.log) {
   const rows = db.prepare("SELECT * FROM checked_call WHERE graph = ? ORDER BY number").all(id);
   if (!rows.length) throw Error("no checked calls available, build this definition first");
   const members = db.prepare("SELECT definition, position FROM member WHERE graph = ? ORDER BY slot").all(id);
@@ -471,7 +484,7 @@ function signatures(db, id, name) {
   }
   const render = renderSignature(expressionReader(db), targets);
   for (const { root, callee, signature } of rows) {
-    console.log(render(callee, signature, root ? name : undefined));
+    print(render(callee, signature, root ? name : undefined));
   }
 }
 
@@ -486,7 +499,7 @@ function compiler(tool, manifest) {
   return { bytes, library, version };
 }
 
-async function invoke({ bytes, library, readModule }, input) {
+async function invoke({ bytes, library }, input) {
   let cursor = 0, wasm;
   const values = [];
   await run(bytes, {
@@ -496,7 +509,6 @@ async function invoke({ bytes, library, readModule }, input) {
     },
     print: value => values.push(value),
     read(name) {
-      if (readModule) return readModule(name);
       if (library.has(name)) return library.get(name);
       if (input[0] !== "import") throw Error("unexpected source read");
       return readFileSync(name, "utf8");
@@ -528,38 +540,17 @@ async function invoke({ bytes, library, readModule }, input) {
   return { wasm, values };
 }
 
-// The editor's local SQLite formats use the same definitions and links.
-// Take one read snapshot, then release it before the compiler starts.
-function savedProgram(file, save, { Program, latest }) {
-  const db = new DatabaseSync(file, { readOnly: true });
-  try {
-    db.exec("PRAGMA busy_timeout = 5000; BEGIN");
-    const legacy = db.prepare("PRAGMA application_id").get().application_id === 0x53454D4C &&
-      db.prepare("PRAGMA user_version").get().user_version === 100;
-    if (!legacy && !(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='semla'").get() &&
-        db.prepare("SELECT format FROM semla").get()?.format === 1)) {
-      throw Error(`${file} isn't a Semla program`);
-    }
-    const [number, stamp] = save?.split("-") ?? [];
-    const at = number === undefined ? latest(db) : Number(number);
-    const row = Number.isSafeInteger(at) && db.prepare("SELECT key FROM save WHERE id = ?").get(at);
-    if (!row) throw Error(`there is no save ${number ?? at}`);
-    if (stamp && stamp !== row.key.slice(0, 6)) throw Error(`save ${at} has a different key`);
-    return Program.read(db, at);
-  } finally {
-    db.close();
-  }
-}
-
+// An explicit export into a standalone snapshot. Read the same resolved
+// definitions and pinned libraries as the editor, even for historical saves.
 async function importProgram(tool, file, entry) {
-  const parts = /^([^@.]+)(?:\.([A-Za-z]\w*))?(?:@(\d+(?:-\w+)?))?$/.exec(entry);
-  if (!parts) throw Error(usage);
-  const [, module, name = "main", save] = parts;
-  const editor = await import("./program.mjs");
-  const program = savedProgram(file, save, editor);
-  if (!program.has(module)) throw Error(`there is no module ${module}`);
-  return invoke({ bytes: readFileSync(tool), readModule: path => editor.readModule(program, path) },
-    ["import", module, name]);
+  const { Store } = await import("./store.mjs");
+  const { exportRoot } = await import("./graph-program.mjs");
+  const store = new Store(file);
+  try {
+    return await exportRoot(store, entry, tool instanceof URL ? fileURLToPath(tool) : tool);
+  } finally {
+    store.close();
+  }
 }
 
 const usage = `usage: codebase DB import NAME SOURCE.semla [DEFINITION]
@@ -655,7 +646,12 @@ async function main([file, command, ...args]) {
   }
 }
 
-main(process.argv.slice(2)).catch(err => {
+export const graphSchema = schema + librarySchema + contractSchema;
+export { byName, compiler, decode, decodeGraph, decodeLibrary, expressionReader, format,
+  generalContracts, identity, libraryInput, load, number, recordCheck, save, saveContracts,
+  saveExpressions, signatures, targetKeys, transaction };
+
+if (import.meta.main) main(process.argv.slice(2)).catch(err => {
   console.error(err.message);
   process.exitCode = 1;
 });

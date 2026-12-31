@@ -4,6 +4,7 @@ The normal build runs in Node 27. CI uses `27.0.0-alpha.0.5.0`. This version pro
 
 ```sh
 host/itself.sh _build/bootstrap /path/to/semla.wasm
+npm ci --prefix host --ignore-scripts
 host/checking.sh _build/bootstrap
 host/programs.sh _build/bootstrap/semla.wasm
 host/programs.sh --graph _build/bootstrap/codebase.wasm

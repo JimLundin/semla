@@ -6,6 +6,7 @@
 // A file becomes the module with its path, `test/wasm/fib`, and lib/library becomes `library`.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { editGraph } from "./graph-edit.mjs";
 import { linksIn, numbers, Program, split, tablesOf } from "./program.mjs";
 import { Refused } from "./refused.mjs";
 import { create, Store } from "./store.mjs";
@@ -49,11 +50,11 @@ for (const name of names) if (program.source(name) !== sources.get(name)) throw 
 const imported = new Set([...rows.values()].filter(({ kind }) => kind === "import")
   .map(({ module, text }) => modules.get(module).replace(/[^/]*$/, "") + /(?:import|from) (\S+)/.exec(text)[1]));
 const waiting = [...names.filter((name) => !imported.has(name)), ...names.filter((name) => imported.has(name))];
-const links = new Map(), told = new Set();
+const links = new Map(), told = new Set(), edit = editGraph(program);
 for (const name of waiting) {
   if (told.has(name)) continue;
   try {
-    for (const [id, all] of await linksIn(program, [name], told)) links.set(id, all);
+    for (const [id, all] of await linksIn(program, [name], told, edit)) links.set(id, all);
   } catch (why) {
     if (!(why instanceof Refused)) throw why;
     left.set(name, why.message);
@@ -66,7 +67,7 @@ for (const [id, row] of rows) {
 program = new Program(modules, rows, 0);
 for (const [id, name] of modules) if (!program.has(name)) modules.delete(id);
 const about = { who: "", why: "moved in from text files" };
-if (!store.save(0, about, tablesOf(program, [...rows.keys()]))) throw Error("somebody else saved first");
+if (!store.save(0, about, tablesOf(program, [...rows.keys()]), edit)) throw Error("somebody else saved first");
 store.close();
 for (const [name, why] of left) console.log(`left out: ${name}\n${why}\n`);
 console.log(`${modules.size} modules with ${[...rows.values()].filter(({ name }) => name).length} definitions`);

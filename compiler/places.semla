@@ -63,17 +63,27 @@ links = (.path = path, .others = others) -> [
         .all    = all
         .folder = from_here.folder
     )?
-    Print!("semla-places-1")
-    all.order.each!((.value = name, ...) -> if (
-        name == from_here.name
-    ) or (others == Yes)
-        then all.files(name) |> {
-            file -> in_file!(.all = all, .file = file)
-            ?    -> ()
-        }
-        else ()
+    describe!(
+        .all    = all
+        .name   = from_here.name
+        .others = others
     )
 ]
+
+# The editor records these links and the resolved bodies from one read.
+export describe =
+    (.all = all, .name = root, .others = others) -> [
+        Print!("semla-places-1")
+        all.order.each!((.value = name, ...) -> if (
+            name == root
+        ) or (others == Yes)
+            then all.files(name) |> {
+                file -> in_file!(.all = all, .file = file)
+                ?    -> ()
+            }
+            else ()
+        )
+    ]
 
 fail = why -> why?
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Works on a program in a database, with the tools in DIRECTORY: places.wasm, check.wasm and semla.wasm.
+# Works on a program in a database, with the tools in DIRECTORY: places.wasm, check.wasm and codebase.wasm.
 #
 #     NODE=node host/program-test.sh DIRECTORY
 #
@@ -219,6 +219,9 @@ says 'is open in another process'
 "$semla" show shop.semla prices >/dev/null 2>&1 && exit 1
 db=$address
 prints cafe/shop '24 kr 8'
+prints cafe/shop@1 'å 14 kr 7'
+"$semla" graph "$db" cafe/shop@1 | grep -F 'cafe/shop.main@1 ' >/dev/null
+"$semla" calls "$db" cafe/shop@1 | grep -F 'main: () ->' >/dev/null
 refuses "$semla" set "$db" <late
 says 'prices.twice was removed in save'
 "$semla" copy "$db" safe.semla

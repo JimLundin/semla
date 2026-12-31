@@ -12,10 +12,10 @@ trap 'rm -rf "$work"' EXIT
 cp compiler/*.semla "$work"
 cp -RL compiler/library "$work/library"
 cd "$work"
-for tool in places check; do
+for tool in places check codebase; do
   echo "$tool" |
     "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$out/semla.wasm" &
 done
 wait
-for tool in places check; do test -s "$tool.wasm"; done
-mv places.wasm check.wasm "$out/"
+for tool in places check codebase; do test -s "$tool.wasm"; done
+mv places.wasm check.wasm codebase.wasm "$out/"

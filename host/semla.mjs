@@ -18,9 +18,12 @@ const usage = `usage: semla new FILE                       make an empty program
        semla remove FILE prices.price        remove a definition that nothing uses
        semla users FILE prices.price         what names it
        semla history FILE [prices.price]     what was saved
-       semla check FILE [MODULE]             the types, of all programs that have changed since they were checked
-       semla run FILE MODULE                 run the \`main\` of a module
-       semla build FILE MODULE OUTPUT.wasm
+       semla graph FILE MODULE[.NAME][@SAVE]  resolved definition and its graph ID
+       semla contracts FILE MODULE[.NAME][@SAVE]  inferred contracts
+       semla calls FILE MODULE[@SAVE]        calls after a check or build
+       semla check FILE [MODULE[@SAVE]]      check a module or all changed programs
+       semla run FILE MODULE[@SAVE]                 run the \`main\` of a module
+       semla build FILE MODULE[@SAVE] OUTPUT.wasm
        semla comment FILE prices.price TEXT  say something about a definition
        semla comments FILE                   the comments that aren't settled. \`show\` gives those on a definition
        semla answer FILE NUMBER TEXT [--settled]
@@ -46,6 +49,7 @@ async function main(args) {
   const counts = {
     new: [0, 0], serve: [0, 0], copy: [1, 1], list: [0, 1], show: [1, Infinity], set: [0, 0], rename: [2, 2],
     remove: [1, 1], users: [1, 1], history: [0, 1], check: [0, 1], run: [1, 1], build: [2, 2],
+    graph: [1, 1], contracts: [1, 1], calls: [1, 1],
     comment: [2, 2], comments: [0, 0], answer: [settled ? 1 : 2, 2],
   }[command];
   if (!file || !counts || rest.length < counts[0] || rest.length > counts[1]) refuse(usage);

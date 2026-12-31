@@ -41,18 +41,6 @@ CREATE TABLE reference (
     FOREIGN KEY (graph, target) REFERENCES member(graph, slot)
 ) STRICT;
 
-CREATE TABLE revision (
-    id INTEGER PRIMARY KEY,
-    parent INTEGER REFERENCES revision(id)
-) STRICT;
-
-CREATE TABLE binding (
-    revision INTEGER NOT NULL REFERENCES revision(id),
-    name TEXT NOT NULL,
-    graph TEXT NOT NULL REFERENCES graph(id),
-    PRIMARY KEY (revision, name)
-) STRICT;
-
 CREATE TABLE checked_occurrence (
     graph TEXT NOT NULL,
     position INTEGER NOT NULL CHECK (position >= 0),
@@ -126,6 +114,3 @@ CREATE TABLE query_type (
     FOREIGN KEY (graph, number) REFERENCES checked_query(graph, number) ON DELETE CASCADE,
     FOREIGN KEY (graph, member) REFERENCES member(graph, slot)
 ) STRICT;
-
-PRAGMA application_id = 0x53454D4C;
-PRAGMA user_version = 4;

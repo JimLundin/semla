@@ -221,11 +221,19 @@ export stored_graph = all -> [
 # The native interface calls library entries by their public ABI
 # names. Keep those names in the manifest, outside the body.
 export module_graph = (.all = all, .file = file) -> [
-    order = file.items.fold(
-        .start = Locations(())
+    order = entries(.file = file, .before = Locations(()))
+    graph = resolved!(.all = all, .order = order)?
+    if graph.members.len != order.len
+        then "unexpected reference outside a library module"?
+    (.members = graph.members, .order = order)
+]
+
+entries = (.file = file, .before = start) ->
+    file.items.fold(
+        .start = start
 
         .step =
-            (.so_far = before, .key = at, .value = item) ->
+            (.so_far = before, .value = item, ...) ->
                 item.is |> {
                     {
                         syntax.Value(of)
@@ -233,7 +241,7 @@ export module_graph = (.all = all, .file = file) -> [
                         syntax.New_effect(of)
                     } ->
                         Locations(before.put(
-                            .key = at
+                            .key = before.len
 
                             .value = Location(
                                 .file = file.name
@@ -244,13 +252,31 @@ export module_graph = (.all = all, .file = file) -> [
                     ... -> before
                 }
     )
-    graph = resolved!(.all = all, .order = order)?
-    if graph.members.len != order.len
-        then "unexpected reference outside a library module"?
-    (.members = graph.members, .order = order)
+
+# Keep the editor's stable targets separate from the slots chosen
+# when a particular definition becomes an entry point.
+export authored = all -> [
+    order = all.order.fold(
+        .start = Locations(())
+
+        .step = (
+            .so_far = before
+            .value  = path
+            ...
+        ) -> if path.contains("library/")
+            then before
+            else entries(
+                .file   = all.files(path) or program.no_file
+                .before = before
+            )
+    )
+    found = collect!(.all = all, .order = order)?
+    if found.members.len != order.len
+        then "unexpected reference outside the program"?
+    (.members = found.members, .order = order)
 ]
 
-resolved = (.all = all, .order = order) -> [
+collect = (.all = all, .order = order) -> [
     index = New!(Index(
         .numbers = order.fold(
             .start = ()
@@ -271,6 +297,13 @@ resolved = (.all = all, .order = order) -> [
         .found = Graph(())
     )?
     ready = Load!(index)
+    (.members = members, .index = ready)
+]
+
+resolved = (.all = all, .order = order) -> [
+    found = collect!(.all = all, .order = order)?
+    ready = found.index
+    members = found.members
     (
         .members =
             with_scopes(.members = members, .index = ready)

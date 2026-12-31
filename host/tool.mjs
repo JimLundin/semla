@@ -5,13 +5,15 @@ import { run } from "./run.mjs";
 
 const { file, library, modules, input } = JSON.parse(readFileSync(0, "utf8"));
 const values = [], written = [], read = [];
+let cursor = 0;
 await run(readFileSync(file), {
   line: () => {
-    if (!input.length) throw Error("there are no more lines");
-    return input.shift();
+    if (cursor >= input.length) throw Error("there are no more lines");
+    return input[cursor++];
   },
   print: (value) => values.push(value),
   read: (path) => {
+    if (!modules) throw Error("unexpected source read");
     const name = path.replace(/\.semla$/, "");
     read.push(name);
     if (Object.hasOwn(modules, name)) return modules[name];
@@ -20,4 +22,5 @@ await run(readFileSync(file), {
   },
   write: (_, bytes) => written.push(Buffer.from(bytes).toString("base64")),
 });
+if (!modules && written.length && cursor !== input.length) throw Error("unconsumed graph input");
 process.stdout.write(JSON.stringify({ values, written, read }));

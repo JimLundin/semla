@@ -2,16 +2,19 @@
 // work on it they go through host/serve.mjs.
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { Database } from "@tursodatabase/database/compat";
+import { graphSchema, transaction } from "./codebase.mjs";
+import { saveEdit } from "./graph-edit.mjs";
 import { latest, Program } from "./program.mjs";
 import { refuse } from "./refused.mjs";
 
 const schema = readFileSync(new URL("./program.sql", import.meta.url), "utf8");
-const format = 1;
+const authored = graphSchema + readFileSync(new URL("./authored.sql", import.meta.url), "utf8");
+const format = 2;
 
 export function create(name) {
   writeFileSync(name, "", { flag: "wx" });
   const db = connect(name);
-  transaction(db, () => db.exec(schema));
+  transaction(db, () => db.exec(schema + authored));
   close(db);
 }
 
@@ -39,19 +42,6 @@ function connect(name) {
   }
 }
 
-function transaction(db, act) {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    act();
-    db.exec("COMMIT");
-  } catch (why) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {} // a failed COMMIT may have ended it already
-    throw why;
-  }
-}
-
 const cells = (columns) => columns.map((_, i) => `value ->> ${i}`).join(", ");
 
 export class Store {
@@ -65,14 +55,20 @@ export class Store {
     try {
       found = this.db.prepare("SELECT format FROM semla").get()?.format;
     } catch {}
-    if (found !== format) {
+    if (found === 1) {
+      transaction(this.db, () => {
+        this.db.exec("ALTER TABLE definition RENAME TO handle");
+        this.db.exec(authored);
+        this.db.exec("INSERT INTO legacy_save SELECT id FROM save; DELETE FROM checked; UPDATE semla SET format = 2");
+      });
+    } else if (found !== format) {
       this.db.close();
       refuse(`${name} isn't a Semla program`);
     }
   }
 
   // Adds a save after `before`, all or nothing. False if somebody else has saved since then.
-  save(before, { who, why }, { module, definition, ended, version, link }) {
+  save(before, { who, why }, { module, definition, ended, version, link }, edit) {
     const { db } = this, save = before + 1;
     let first = true;
     transaction(db, () => {
@@ -83,12 +79,13 @@ export class Store {
       ).run(JSON.stringify(rows));
       db.prepare("INSERT INTO save(id, at, who, why) VALUES (?, ?, ?, ?)").run(save, new Date().toISOString(), who, why);
       insert("module", ["id", "name"], module, "ON CONFLICT DO NOTHING");
-      insert("definition", ["id"], definition, "ON CONFLICT DO NOTHING");
+      insert("handle", ["id"], definition, "ON CONFLICT DO NOTHING");
       const end = db.prepare("UPDATE version SET until = ? WHERE until IS NULL AND definition = ?");
       for (const id of ended) end.run(save, id);
       insert("version", ["save", "definition", "module", "place", "kind", "name", "exported", "gap", "text"],
         version.map((row) => [save, ...row]));
       insert("link", ["save", "definition", "start", "stop", "kind", "target", "module"], link.map((row) => [save, ...row]));
+      saveEdit(db, save, edit, version.map(([id]) => id), before);
     });
     return first;
   }
