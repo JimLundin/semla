@@ -107,6 +107,10 @@ show = term -> term {
         receiver = show(of.receiver)
         of.selector {
             definitions.Label(label) -> "(apply .{label} {receiver})"
+            definitions.Input(input) -> {
+                mode = definitions.application_mode(input.order, input.reaches)
+                "(apply {mode} {receiver} {show(input.value)})"
+            }
             definitions.Inputs(inputs) -> {
                 args = inputs.args.fold("", (s, _, arg) -> "{s} {show(arg)}")
                 mode = definitions.application_mode(inputs.order, inputs.reaches)

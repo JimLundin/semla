@@ -196,7 +196,7 @@ The first line selects a source to import. The second selects a definition, defa
 
 ```text
 rostfri-terms-v3
-@0 = (fn 1 (if (< $0 2) $0 (+ (apply receiver @0 (- $0 1)) (apply receiver @0 (- $0 2)))))
+@0 = (fn $ (if (< $0 2) $0 (+ (apply receiver @0 (- $0 1)) (apply receiver @0 (- $0 2)))))
 ```
 
 - `$0` is the first binding in scope. Renaming `n` leaves it alone. Changing which variable a closure captures can change the binding number.
@@ -207,11 +207,11 @@ rostfri-terms-v3
 
 ### Applications
 
-The [single-input design](core.md#one-input-per-function) removes arity from functions, value applications, signatures and contracts. In that design `f()` and `f(())` have the same input node. Selecting `clock.now` and applying `clock.now()` remain distinct. The latter also supplies the empty product to the selected value.
+The [single-input design](core.md#one-input-per-function) removes arity from functions, value applications, signatures and contracts. `f()` and `f(())` have the same input node. Selecting `clock.now` and applying `clock.now()` remain distinct. The latter also supplies the empty product to the selected value.
 
-The current graph format still records arity for positional function heads. A labelled product head records a pattern with labelled operands and a function body. Its local references follow the bindings in pattern traversal order. The contract checker can derive field requirements from these bindings.
+The current graph format still records arity for positional function heads. A single-input function records its input pattern and body. A labelled product pattern has labelled operands. Its local references follow the bindings in pattern traversal order. The contract checker can derive field requirements from these bindings.
 
-The graph uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. A value application has an ordered list of input operands after the receiver. The list length distinguishes `f()` from `f(())`. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
+The graph uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. A single-input application records its input expression after the receiver. Legacy positional calls and external effect requests record their operands in order. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
 
 The scalar `receiver` evaluates the receiver before the inputs and requires successful operands. The scalar `inputs` evaluates the inputs before the receiver and forwards operand failures, short-circuiting when there is no value to apply. A pipe can use `receiver` when its receiver is a known function, an external effect or an already bound value, and its inputs are provably simple and total. The proof is conservative. It excludes label reads, computed calls and potentially failing arithmetic. The wire order always puts the receiver in slot zero for traversal and occurrence numbering. The scalar determines evaluation order.
 

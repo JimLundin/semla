@@ -150,8 +150,10 @@ evaluate = (state, locals, term) -> {
         definitions.Apply(of) -> of.selector {
             definitions.Label(label) ->
                 select!(state, evaluate!(state, locals, of.receiver)?, label)?
+            definitions.Input(input) ->
+                apply!(state, locals, of.receiver, (0 = input.value), input.reaches)?
             definitions.Inputs(inputs) ->
-                apply!(state, locals, of.receiver, inputs)?
+                apply!(state, locals, of.receiver, inputs.args, inputs.reaches)?
         }
 
         definitions.Bind(of) -> {
@@ -176,10 +178,10 @@ evaluate = (state, locals, term) -> {
     }
 }
 
-apply = (state, locals, receiver, inputs) -> receiver {
+apply = (state, locals, receiver, inputs, reaches) -> receiver {
     definitions.Reference(at) -> {
-        inputs.reaches == No?
-        args = Values(inputs.args.change!((_, arg) -> evaluate!(state, locals, arg)?)?)
+        reaches == No?
+        args = Values(inputs.change!((_, arg) -> evaluate!(state, locals, arg)?)?)
         callee = (infer_at!(state.scope, at)?).contract
         callee.arity == args.len?
         Save!(state.calls, Members(Load!(state.calls).put(at, ())))

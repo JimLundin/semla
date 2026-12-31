@@ -57,8 +57,8 @@ test "$(cut -d' ' -f3 initial)" != "$(cut -d' ' -f3 changed)"
 rm first.fri second.fri maths.fri
 codebase show demo 1 >view
 codebase show alias | diff -u view -
-grep -Fq '@1 = (fn 1 (+ $0 1))' view
-codebase show answer | grep -Fq '@1 = (fn 1 (+ $0 2))'
+grep -Fq '@1 = (fn $ (+ $0 1))' view
+codebase show answer | grep -Fq '@1 = (fn $ (+ $0 2))'
 codebase build demo original.wasm 1
 codebase build alias alias.wasm
 codebase build answer changed.wasm
@@ -186,7 +186,7 @@ test "$(run rebuilt.wasm)" = 6765
 echo 'triple = n -> n * 3' >library_value.fri
 codebase import maths.triple library_value.fri triple
 rm library_value.fri
-codebase show maths.triple | grep -Fq '@0 = (fn 1 (* $0 3))'
+codebase show maths.triple | grep -Fq '@0 = (fn $ (* $0 3))'
 if codebase build maths.triple triple.wasm >message 2>&1; then exit 1; fi
 test ! -e triple.wasm
 grep -Fq 'has to be a function that takes no input' message
@@ -559,23 +559,25 @@ const binding = db.prepare(`
 const identity = name => binding.get(latest, name);
 assert.deepEqual(identity("equivalent"), identity("equivalent_pipe"));
 assert.deepEqual(identity("literal"), identity("literal_pipe"));
+assert.deepEqual(identity("zero"), identity("unit"));
 for (const [left, right] of [
-  ["size_of", "keyed"], ["direct", "piped"], ["zero", "unit"],
+  ["size_of", "keyed"], ["direct", "piped"],
   ["zero", "marked"], ["computed", "inputs_first"],
 ]) {
   assert.notEqual(identity(left).definition, identity(right).definition);
 }
 const application = db.prepare(`
   SELECT e.kind, e.value, count(child.slot) AS operands
-  FROM definition d JOIN operand body ON body.expression = d.body AND body.slot = 0
+  FROM definition d JOIN expression fn ON fn.id = d.body
+  JOIN operand body ON body.expression = fn.id AND body.slot = CASE fn.value WHEN 'input' THEN 1 ELSE 0 END
   JOIN expression e ON e.id = body.child
   LEFT JOIN operand child ON child.expression = e.id
   WHERE d.id = ? GROUP BY e.id
 `);
 for (const [name, value, operands] of [
   ["size_of", "label:size", 1], ["keyed", "receiver", 2],
-  ["zero", "receiver", 1], ["unit", "receiver", 2],
-  ["marked", "receiver!", 1], ["inputs_first", "inputs", 2],
+  ["zero", "receiver", 2], ["unit", "receiver", 2],
+  ["marked", "receiver!", 2], ["inputs_first", "inputs", 2],
 ]) {
   assert.deepEqual({ ...application.get(identity(name).definition) }, { kind: "apply", value, operands });
 }

@@ -27,6 +27,7 @@ export Constructor: (.owner -> Int, .choice -> Maybe(String))
 export Application: (.receiver -> Term, .selector -> Selector)
 export Selector: {
     Label(String)
+    Input(.value -> Term, .order -> Evaluation, .reaches -> Answer)
     Inputs(.args -> Int -> Term ?, .order -> Evaluation, .reaches -> Answer)
 }
 export Evaluation: { Receiver_first, Inputs_first }
@@ -416,7 +417,7 @@ term = (scope, e) -> e.it {
 
     syntax.Function(f) -> {
         first = f.takes(0) or syntax.Pattern(.takes = syntax.Any, .span = e.span)
-        if f.takes.len == 1 and is_product(first)
+        if f.takes.len == 1
             then Input_function(
                 .input = head!(scope, first)?
                 .body = term!(bind_input(scope, first)?, f.body)?
@@ -445,11 +446,7 @@ term = (scope, e) -> e.it {
         )?
         Apply(Application(
             .receiver = f
-            .selector = Inputs(
-                .args    = args
-                .order   = evaluation!(scope, call.piped, f, args)
-                .reaches = call.reaches
-            )
+            .selector = input_selector!(scope, f, args, call)
         ))
     }
 
@@ -480,16 +477,22 @@ term = (scope, e) -> e.it {
     ... -> unsupported("this expression")?
 }
 
+input_selector = (scope, f, args, call) -> {
+    order = evaluation!(scope, call.piped, f, args)
+    args(0) {
+        one -> if args.len == 1
+            then Input(.value = one, .order = order, .reaches = call.reaches)
+            else Inputs(.args = args, .order = order, .reaches = call.reaches)
+
+        ? -> Inputs(.args = args, .order = order, .reaches = call.reaches)
+    }
+}
+
 legacy_function = (scope, f) -> {
     inside = f.takes.fold(scope, (before, _, one) ->
         bind(before, one)?
     )?
     Function(.arity = f.takes.len, .body = term!(inside, f.body)?)
-}
-
-is_product = pattern -> pattern.takes {
-    syntax.Map_is -> ()
-    ... -> ?
 }
 
 bind_input = (scope, pattern) -> pattern.takes {

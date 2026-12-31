@@ -100,6 +100,8 @@ term = body -> body {
     definitions.Apply(of) -> {
         of.selector {
             definitions.Label(label) -> node!("apply", "label:{label}", 1)
+            definitions.Input(input) ->
+                node!("apply", definitions.application_mode(input.order, input.reaches), 2)
             definitions.Inputs(inputs) -> {
                 mode = definitions.application_mode(inputs.order, inputs.reaches)
                 node!("apply", mode, inputs.args.len + 1)
@@ -108,6 +110,7 @@ term = body -> body {
         term!(of.receiver)
         of.selector {
             definitions.Label -> ()
+            definitions.Input(input) -> term!(input.value)
             definitions.Inputs(inputs) -> inputs.args.each!((_, arg) -> term!(arg))
         }
     }
