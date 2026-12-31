@@ -61,7 +61,7 @@ For `remove_x(.x = 3)`, the remaining product has no fields. The call succeeds w
 The inferred contract for `p -> p.x` is `(.x -> T, ...) -> T`. The dots allow the caller to supply more fields. The closed pattern in `(.x = x) -> x` gives `(.x -> T) -> T`. To accept `(.x = 3, .y = 4)` with that pattern, write `(.x = x, ...) -> x`.
 
 For an input with domain `Size`, the success domain of `remove_small` is the
-`{ Medium, Large }` subset of `Size`. A caller can handle that result with
+`{ Large, Medium }` subset of `Size`. A caller can handle that result with
 just those two value arms and a failure arm. The checked call records the
 subset and its owner, including when a returned product carries the
 refined value. A payload pattern excludes a choice only if it covers all
@@ -80,7 +80,7 @@ describe = order -> order |> remove_small_drinks |> {
 }
 ```
 
-For an `Order` input, the checker infers `remove_small_drinks: Order -> { Drink{ Medium, Large }, Receipt } ?`. The remainder keeps the two possible sizes inside `Drink` and the separate `Receipt` choice. The [stored graph](graph.md) gives `Drink{ Medium, Large }` and `Drink({ Medium, Large })` the same pattern identity. A value carries one size, as in `Drink(Medium)`.
+For an `Order` input, the checker infers `remove_small_drinks: Order -> { Drink{ Large, Medium }, Receipt } ?`. The remainder keeps the two possible sizes inside `Drink` and the separate `Receipt` choice. The [stored graph](graph.md) gives `Drink{ Medium, Large }` and `Drink({ Medium, Large })` the same pattern identity. A value carries one size, as in `Drink(Medium)`.
 
 In a declaration, braces after a choice describe a union of existing types. The [runnable example](../test/selfhost/choice_payloads.semla) declares `Special{ Tea, Coffee }` using two product types. It uses `Drink(Size)` because `Small`, `Medium` and `Large` are choices of `Size`. The [SQLite store](graph.md#anonymous-unions) keeps separate references to `Tea` and `Coffee` even though both declare just one field, `.price -> Int`.
 
@@ -103,11 +103,22 @@ The store infers these contracts for product patterns and for functions that fai
 Nat: { Zero, Succ(Nat) }
 ```
 
-The declaration has two rows. The domain of `Zero` is the empty product. A value of that domain carries no information, so the source omits the payload. The domain of `Succ` is a reference to the same definition. Starting at that definition, the [graph reader](identity.semla) prints `@0: { Zero, Succ(@0) }`. A value such as `Succ(Succ(Zero))` has two successor steps. No built-in integer is needed to describe those values.
+The declaration has two rows. The domain of `Zero` is the empty product. A value of that domain carries no information, so the source omits the payload. The domain of `Succ` is a reference to the same definition. Starting at that definition, the [graph reader](identity.semla) prints `@0: { Succ(@0), Zero }`. A value such as `Succ(Succ(Zero))` has two successor steps. No built-in integer is needed to describe those values.
 
 The [stored model](definitions.semla) has one row type shared by products and sums. A constructor use records the owning definition and, for a choice, its tag. Two types with a choice called `Same` can share storage for the row. Uses of that choice still identify the correct owner through the graph's member slots.
 
-Closed product declarations sort by label before the compiler assigns slots to referenced definitions. Constructing a value evaluates expressions in written order. A field expression can perform an effect. The compiler also preserves choice order because the runtime exposes it when a program iterates over a map keyed by those choices.
+## Which order matters
+
+The graph orders product declarations and labelled input patterns by label, and sum declarations by tag. Swapping the rows of a pattern also moves its bindings. For example, `(.x = a, .y = b) -> a - b` and `(.y = b, .x = a) -> a - b` identify the same function. Changing the body to `b - a` changes the function.
+
+Constructing a value evaluates its expressions in written order. The expressions can print, fail or ask for an effect. The graph keeps that order, along with the order of steps in a block and the evaluation order of an application.
+
+```text
+Size: { Small, Medium, Large }
+sizes = (Medium = "M", Large = "L", Small = "S")
+```
+
+`sizes.join("")` gives `"LMS"` under every ordering of the three choices in `Size`. Both compilers and the interpreter visit choice keys in tag name order across sums, as the [runnable example](../test/wasm/choice_order.semla) shows. If two sums both have a tag called `Same`, the self-hosted linker distinguishes their owners using the [resolved graph](graph.md#anonymous-unions). For source programs outside the stored subset it uses qualified owner names to break ties. Within a single choice, the map compares payloads, so `Medium(1)` precedes `Medium(2)` in a sum that gives `Medium` an integer payload. A program that needs a business order such as small to large can select the keys in that order explicitly.
 
 ## Where patterns enter
 

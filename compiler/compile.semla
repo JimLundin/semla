@@ -35,7 +35,7 @@ export build = (
     .folder  = folder
     .name    = name
 ) -> [
-    state = link(checked)
+    state = link!(checked)
     if state.problems.len > 0
         then fail(shown(
             .all    = checked.known.program

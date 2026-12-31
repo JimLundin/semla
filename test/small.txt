@@ -701,7 +701,7 @@ Rost has 2
 Cafe(.name = "Rost", "nut" = 1, "tea" = 5) Stock("pie" = 1, "tea" = 5)
 6 ("pie" = 1) Stock("tea" = 5) 2
 Rost 5 Rost (.name = "x", "a" = 1)
-1 Paint(.name = "p", Red = 1, Blue = 2)
+1 Paint(.name = "p", Blue = 2, Red = 1)
 x 1 ()
 (.name = "y", "a" = 1, "c" = 4)
 one

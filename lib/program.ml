@@ -256,8 +256,15 @@ let add_top program (name : name) meaning =
       add (Several_choices (others @ [ choice ]))
   | Some _, _ -> taken program name
 
+(** The order in which the choices of a type are written means nothing, so they are kept by name. *)
+let by_name (definition : ty) =
+  let compare (a : Syntax.choice) (b : Syntax.choice) = String.compare a.name.name b.name.name in
+  match definition.is with
+  | Choices all -> { definition with is = Choices (List.stable_sort compare all) }
+  | _ -> definition
+
 let new_type program ?(is_hidden = false) ~exported ~inputs called at definition =
-  let id = Dynarray.length program.types in
+  let id = Dynarray.length program.types and definition = by_name definition in
   let is = { id; inputs; is_hidden; definition; fills = []; unfilled = []; promises = [] } in
   let made = { called; at; exported; is } in
   Dynarray.add_last program.types made;
@@ -287,7 +294,7 @@ let add_type program ~exported (name : name) inputs holds fills =
           ~help:(Printf.sprintf "make a type of your own, `Title: (...%s, .loud = ..)`" name.name);
       let inputs = List.map (fun (name : name) -> name.name) inputs in
       let made = new_type program ~exported ~inputs name.name name.at holds in
-      Hashtbl.replace program.raw made.is.id (holds, fills);
+      Hashtbl.replace program.raw made.is.id (by_name holds, fills);
       add_top program name (Type made)
 
 let add_choices program (type_ : type_ named) =

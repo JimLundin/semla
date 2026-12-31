@@ -3,7 +3,8 @@
 # compiler puts these functions into each program that uses
 # maps. They only know that keys and items are something.
 
-# `Empty` is also `()`.
+# `Empty` is also `()`. Choices are numbered by name, and
+# those of `Tree` have to come before those of `Something`.
 Tree: {
     Empty
     Node(
@@ -15,7 +16,7 @@ Tree: {
     )
 }
 
-Something: { One(Int), Else }
+Something: { One(Int), Other }
 
 # less than 0, 0 or more than 0
 Order!: (.first -> Something, .second -> Something) -> Int
@@ -354,8 +355,8 @@ first = (
 take = tree -> tree |> {
     Empty -> first(
         .left  = Empty
-        .key   = Else
-        .item  = Else
+        .key   = Other
+        .item  = Other
         .right = Empty
     )
 
@@ -389,10 +390,10 @@ export main = () -> uses!() |> {
 }
 
 uses = () -> [
-    all = put!(.tree = Empty, .key = Else, .item = Else)
+    all = put!(.tree = Empty, .key = Other, .item = Other)
     row = take(all)
-    _ = find!(.tree = row.rest, .key = Else)
-    _ = remove!(.tree = all, .key = Else)
+    _ = find!(.tree = row.rest, .key = Other)
+    _ = remove!(.tree = all, .key = Other)
     _ = join!(.tree = all, .more = all)
     ()
 ]

@@ -104,12 +104,38 @@ ordinary = fee -> {
     { 0, 1 } -> fee
     x -> x + fee
 }
+reordered = fee -> {
+    { 1, 0 } -> fee
+    ...x -> x + fee
+}
+inc = n -> n + 1
+dec = n -> n - 1
+both = n -> n |> { 1 -> inc(n), 2 -> dec(n), 3? -> 7, 4? -> 8 }
+swapped = n -> n |> { 4? -> 8, 2 -> dec(n), 3? -> 7, 1 -> inc(n) }
+moved = n -> n |> { 4? -> 8, 2 -> inc(n), 3? -> 7, 1 -> dec(n) }
+other_channel = n -> n |> { 1 -> inc(n), 2 -> dec(n), 3 -> 7, 4? -> 8 }
+duplicate = { 0 -> 1, 0 -> 1 }
+single = { 0 -> 1 }
 EOF_ARMS
 base=$(identity arms base)
 pipe=$(identity arms pipe)
 test "$base" = "$pipe"
 test "$base" != "$(identity arms capture)"
 test "$base" != "$(identity arms ordinary)"
+test "$base" = "$(identity arms reordered)"
+both=$(identity arms both)
+test "$both" = "$(identity arms swapped)"
+test "$both" != "$(identity arms moved)"
+test "$both" != "$(identity arms other_channel)"
+test "$(identity arms duplicate)" != "$(identity arms single)"
+
+cat >fields.semla <<'EOF_FIELDS'
+left = (.a = x, .b = y, ...rest) -> x - y
+renamed = (.b = b, .a = a, ...other) -> a - b
+right = (.b = b, .a = a, ...other) -> b - a
+EOF_FIELDS
+test "$(identity fields left)" = "$(identity fields renamed)"
+test "$(identity fields left)" != "$(identity fields right)"
 
 cat >order.semla <<'EOF_ORDER'
 subtract = (.a = a, .b = b) -> a - b
@@ -169,10 +195,14 @@ identity domains Void | grep -Fxq '@0: {}'
 identity domains Unit | grep -Fxq '@0: ()'
 identity domains Blocked | grep -Fxq '@0: (.value -> {})'
 identity domains Order | grep -Fxq '@0: { Drink{}, Receipt }'
-identity domains Menu | grep -Fxq '@0: { Special{ @1, @2 }, Regular }'
-identity domains Box | grep -Fxq '@0: (.value -> { Int, { String, () }, (.drink -> { @1, @2 }) })'
+identity domains Menu | grep -Fxq '@0: { Regular, Special{ @1, @2 } }'
+box=$(identity domains Box)
+sed -i 's/{ Int, { String, () }, (.drink -> { Nat, Unit }) }/{ (.drink -> { Unit, Nat }), Int, { (), String } }/' domains.semla
+test "$box" = "$(identity domains Box)"
+sed -i 's/(), String/(), Bytes/' domains.semla
+test "$box" != "$(identity domains Box)"
 inspect domains Unsupported | grep -Fq 'no definition identity yet for a function type'
-identity domains Nat | grep -Fxq '@0: { Zero, Succ(@0) }'
+identity domains Nat | grep -Fxq '@0: { Succ(@0), Zero }'
 pair=$(identity domains Pair)
 test "$pair" != "$(identity domains Changed)"
 cat >renamed.semla <<'EOF_DOMAINS'
@@ -182,7 +212,27 @@ Both: (.left -> Natural, .right -> One)
 EOF_DOMAINS
 test "$pair" = "$(identity renamed Both)"
 sed -i 's/Zero, Succ(Natural)/Succ(Natural), Zero/' renamed.semla
+test "$pair" = "$(identity renamed Both)"
+sed -i 's/Succ(Natural)/Succ(One)/' renamed.semla
 test "$pair" != "$(identity renamed Both)"
+cat >union.semla <<'EOF_UNION'
+Tea: (.price -> Int)
+Coffee: (.price -> Int)
+Juice: (.fruit -> String)
+Item: (.drink -> { Coffee, Tea, Juice }, .special -> Tea)
+Same: (.special -> Tea, .drink -> { Juice, Tea, Coffee })
+Shared: (.special -> Tea, .drink -> { Juice, Tea, Tea })
+First: (.next -> { Second, Third })
+Second: (.next -> { First, Third })
+Third: (.next -> { Second, First })
+EOF_UNION
+item=$(identity union Item)
+test "$item" = "$(identity union Same)"
+test "$item" != "$(identity union Shared)"
+cycle=$(identity union First)
+sed -i 's/Second, Third/Third, Second/;s/First, Third/Third, First/;s/Second, First/First, Second/;s/Tea/Zebra/g;s/Juice/Apple/g' union.semla
+test "$cycle" = "$(identity union First)"
+test "$item" = "$(identity union Item)"
 inspect domains Default >message
 grep -Fq 'no definition identity yet for a default value' message
 if grep -q '^@' message; then exit 1; fi
