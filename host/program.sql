@@ -2,16 +2,12 @@
 --
 -- A definition keeps its number for as long as it exists, whatever it is called. Each save writes new versions of the
 -- definitions that it changes, and closes the ones before. Nothing is ever overwritten.
---
--- The same tables are in a file and in a database at Turso.
 
 CREATE TABLE semla (format INTEGER NOT NULL) STRICT;
 INSERT INTO semla VALUES (1);
 
 CREATE TABLE save (
     id INTEGER PRIMARY KEY,
-    -- tells whether a save went in when the answer got lost
-    key TEXT NOT NULL UNIQUE,
     at TEXT NOT NULL,
     who TEXT NOT NULL,
     why TEXT NOT NULL

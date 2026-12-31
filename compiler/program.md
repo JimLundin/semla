@@ -1,12 +1,12 @@
 # A program is a database
 
-A `.semla` file is a SQLite database with a whole program. The same tables can be in one database at [Turso](https://turso.tech), which is SQLite far away, so that everybody works on the same program. It holds definitions that point to each other, with every version they have had. Text is how you read and write a definition. It isn't kept in files.
+A `.semla` file is a [Turso](https://github.com/tursodatabase/turso) database with a whole program. Turso is SQLite written anew, runs inside `host/semla` and needs no account. The database holds definitions that point to each other, with every version they have had. Text is how you read and write a definition. It isn't kept in files.
 
 Until the sources in this repository have moved, `.semla` is also the ending of the text files that they are in.
 
 ## Work on a program
 
-[Build the compiler](bootstrap.md), then its tools with `host/tools.sh`. Set `NODE` to Node 27.
+[Build the compiler](bootstrap.md), then its tools with `host/tools.sh`. Set `NODE` to Node 27. `npm ci --prefix host --ignore-scripts` gets Turso.
 
 ```sh
 host/semla new shop.semla
@@ -59,21 +59,22 @@ host/semla answer shop.semla 1 'Yes, since the last save.' --who ben --settled
 
 ## One program that everybody works on
 
-Write the address of a database at Turso where the file's name would be, and put a token for it in `SEMLA_TOKEN`. `SEMLA_WHO` can hold the name to save with.
+Only one process can have the file open. For several to work on it at once, start one that lets them:
 
 ```sh
-export SEMLA_TOKEN=...
-host/semla new libsql://shop-ann.turso.io
-host/semla show libsql://shop-ann.turso.io prices.price
+host/semla serve shop.semla --copies ~/copies
+# prints http://localhost:4040
+host/semla show http://localhost:4040 prices.price
 ```
 
-- There is only one program, and no copies to join. Each command first fetches what was saved since the last one, into a copy for reading in `~/.cache/semla`. It can be thrown away.
-- A save is worked out here and goes in only if nobody saved in between, all or nothing. If somebody did, it is worked out again from what is there now. That goes by itself, unless they changed the same definition.
-- If the answer to a save gets lost, the command looks whether it went in, so nothing is saved twice.
-- `host/semla copy libsql://shop-ann.turso.io safe.semla` keeps the whole program with its history in a file, and `copy safe.semla libsql://..` puts it in an empty database. Turso itself only goes back one day on its free plan, so make a copy regularly.
-- The token is never printed or stored. It is only sent over HTTPS.
+- The address goes where the file's name would be, and all commands work the same.
+- Open the address in a browser to read the program and comment on it. Tap a name to go to what it stands for.
+- A save is worked out while others read and save. It goes in only if nobody saved in between, all or nothing. If somebody did, it is worked out again from what is there now. That goes by itself, unless they changed the same definition.
+- The compiler runs in processes of its own, and `run` runs the program where the command was given.
+- With `--copies` it keeps copies of the whole program in a folder: at most one every ten minutes, when something is new. It keeps the newest 50, and the last of each day. Turso isn't at version 1.0 yet, so have them on another disk.
+- It can only be reached from the same machine. To let others in, start it with a `SEMLA_TOKEN` of 20 characters or more. They need the same token, and it isn't encrypted on the way, so use it inside a private network only.
 
-`host/turso-test.sh` tries this with a stand-in for Turso on this machine.
+`host/semla copy` puts all of it with its history in a new file, also from an address. Use that and not `cp` while somebody works on it, since what is newest is in a second file next to it, `shop.semla-wal`. A copy is a program like any other. To go back to one, give it a name that isn't used yet.
 
 ## What is stored
 

@@ -8,14 +8,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { linksIn, numbers, Program, split, tablesOf } from "./program.mjs";
 import { Refused } from "./refused.mjs";
-import { create, open } from "./store.mjs";
+import { create, Store } from "./store.mjs";
 
 const [file, ...given] = process.argv.slice(2);
 const folders = given.length ? given : [
   "compiler/library", "compiler", "examples", "test/document", "test/programs", "test/selfhost", "test/wasm",
 ];
-await create(file);
-const store = await open(file);
+create(file);
+const store = new Store(file);
 
 const next = numbers(store.db), modules = new Map(), rows = new Map(), left = new Map(), sources = new Map();
 for (const folder of folders) {
@@ -66,7 +66,7 @@ for (const [id, row] of rows) {
 program = new Program(modules, rows, 0);
 for (const [id, name] of modules) if (!program.has(name)) modules.delete(id);
 const about = { who: "", why: "moved in from text files" };
-if (!await store.save(0, about, tablesOf(program, [...rows.keys()]))) throw Error("somebody else saved first");
+if (!store.save(0, about, tablesOf(program, [...rows.keys()]))) throw Error("somebody else saved first");
 store.close();
 for (const [name, why] of left) console.log(`left out: ${name}\n${why}\n`);
 console.log(`${modules.size} modules with ${[...rows.values()].filter(({ name }) => name).length} definitions`);
