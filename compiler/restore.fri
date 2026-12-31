@@ -221,7 +221,7 @@ binding = (span, at) -> syntax.Pattern(
 )
 
 selection = (reader, depth, one, label) -> {
-    one.count == 1?
+    if one.count != 1 then "invalid label application"?
     syntax.Access(
         .value = expr!(reader, depth)?
         .name  = name(one.span, label)
@@ -229,7 +229,7 @@ selection = (reader, depth, one, label) -> {
 }
 
 application = (reader, depth, one, piped, reaches) -> {
-    one.count >= 1?
+    if one.count < 1 then "invalid value application"?
     f = expr!(reader, depth)?
     args = indices(one.count - 1).change!((_, _) -> expr!(reader, depth)?)?
     syntax.Call(.f = f, .args = args, .reaches = reaches, .piped = piped)
@@ -274,8 +274,8 @@ inside = (reader, depth, one) -> one.tag {
         "inputs" -> application!(reader, depth, one, Yes, No)?
         "inputs!" -> application!(reader, depth, one, Yes, Yes)?
         ... -> {
-            parts = one.value.cut(":")?
-            parts.before == "label"?
+            parts = one.value.cut(":") or "unknown application mode"?
+            if parts.before != "label" then "unknown application mode"?
             selection!(reader, depth, one, parts.after)?
         }
     }
