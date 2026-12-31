@@ -11,7 +11,7 @@ host/programs.sh --graph _build/bootstrap/codebase.wasm
 
 Run `host/itself.sh _build/bootstrap` again to use the compiler in that directory as its own seed. An explicit seed takes precedence. The seed builds the compiler, which then builds itself. Both new compilers must produce a program that prints `6765` for `fib(20)` and refuse a type error without writing Wasm. The first of the two becomes `_build/bootstrap/semla.wasm` after both pass. A failed rebuild leaves the previous compiler in place.
 
-`host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. With `--graph` it imports each program into SQLite and runs the same checks on a build from the stored nodes. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
+`host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. With `--graph` it imports each program into SQLite and runs the same checks on a build from the stored nodes. [CI](../.github/workflows/test.yml) runs both paths. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
 
 ## Rebuild from the graph
 

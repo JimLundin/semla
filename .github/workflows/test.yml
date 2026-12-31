@@ -42,6 +42,7 @@ jobs:
       - run: host/itself.sh _build/bootstrap _build/seed/semla.wasm
       - run: host/checking.sh _build/bootstrap
       - run: host/programs.sh _build/bootstrap/semla.wasm
+      - run: host/programs.sh --graph _build/bootstrap/codebase.wasm
 
   ocaml:
     runs-on: ubuntu-latest

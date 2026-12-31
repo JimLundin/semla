@@ -9,6 +9,12 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 mkdir -p "$1"
 out=$(realpath "$1")
+for file in graph-bootstrap.db graph-codebase.wasm graph-semla.wasm; do
+  if [ -e "$out/$file" ] || [ -L "$out/$file" ]; then
+    echo "Choose a fresh output directory. $out/$file already exists." >&2
+    exit 1
+  fi
+done
 seed=$(realpath -e "${2:-$out/codebase.wasm}")
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -56,7 +62,7 @@ echo 'export main = () -> "tea" + 1' >wrong.semla
 echo wrong | run semla.wasm >message
 test ! -e wrong.wasm
 grep -q '^error:' message
-mv reader.wasm "$out/graph-codebase.wasm"
-mv semla.wasm "$out/graph-semla.wasm"
-mv semla.db "$out/graph-bootstrap.db"
+ln reader.wasm "$out/graph-codebase.wasm"
+ln semla.wasm "$out/graph-semla.wasm"
+ln semla.db "$out/graph-bootstrap.db"
 echo "SQLite rebuilt the reader and compiler. Both paths ran fib and rejected a type error."
