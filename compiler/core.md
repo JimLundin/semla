@@ -52,6 +52,13 @@ For `remove_x(.x = 3)`, the remaining product has no fields. The call succeeds w
 
 An open product requirement such as `(.x -> T, ...)` permits more fields. A closed pattern such as `(.x = x)` accounts for the whole product. The current contract display prints `(.x -> T) -> T` for both `p -> p.x` and `(.x = x) -> x`. Only the first accepts `(.x = 3, .y = 4)`. The second needs `...` in the pattern to accept that input.
 
+For an input with domain `Size`, the success domain of `remove_small` is the
+`{ Medium, Large }` subset of `Size`. A caller can handle that result with
+just those two value arms and a failure arm. The checked call records the
+subset and its owner, including when a returned product carries the
+refined value. A payload pattern excludes a choice only if it covers all
+the payloads of that choice.
+
 ### Proposal for open sums
 
 In a type, `{ Small, ...R }` would allow a row of other alternatives named `R`. Each value still chooses one alternative. The name `other` in the pattern binds that one value. The name `R` in the signature tracks which alternatives it can have.
@@ -61,7 +68,10 @@ remove_x: (.x -> T, ...R) -> (...R)
 remove_small: { Small, ...R } -> { ...R } ?
 ```
 
-For the `Size` above, the proposed success domain is `{ Medium, Large }`. The current checker widens the returned value back to `Size`, so a caller still needs to cover `Small`. Inferring a row variable would preserve the relationship across calls. A spread of an existing sum in a declaration, such as `{ ...Size, ExtraLarge }`, already lists a known set of choices.
+These signatures would describe the relationship for any input row. The
+checker currently records the refined domains for concrete calls. A
+spread of an existing sum in a declaration, such as
+`{ ...Size, ExtraLarge }`, already lists a known set of choices.
 
 ## Recursion needs a reference
 

@@ -126,6 +126,12 @@ ORDER BY c.root DESC, row.slot;
 
 For `main`, the `input` and `result` rows share the empty product. The empty sum in `failures` means no failure can escape. For `price`, the `input` row points to a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
 
+A narrowed choice domain is stored as a `subset` with a reference to its
+owner and the selected tags. The same domain can appear inside a checked
+product field. These domains belong to checked signatures and observations.
+Reuse currently checks them afresh under the same rules as other richer
+domains.
+
 The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
 ## Inspect a structural contract

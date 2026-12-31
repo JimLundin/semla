@@ -842,13 +842,31 @@ export key_literals = (here, type) -> type.is {
 # --- with nothing written out inside
 
 # The general type, also inside maps, products and so on.
-export deep = (here, type) -> deeper!(here, type, deepest)
+export deep = (here, type) -> deeper!(here, type, deepest, No)
 
-deeper = (here, type, steps) -> if steps == 0
+deeper = (here, type, steps, keep_choices) -> if steps == 0
     then types.any
-    else inside!(here, settled!(here, type), one ->
-        deeper!(here, one, steps - 1)
+    else inside!(
+        here
+        starting_type!(here, type, keep_choices)
+        one -> deeper!(here, one, steps - 1, keep_choices)
     )
+
+starting_type = (here, type, keep_choices) -> keep_choices == Yes {
+    ? -> settled!(here, type)
+
+    -> type.is {
+        types.Some_of -> type
+
+        types.Several(all) -> joined(all.change!((_, one) -> one.is {
+            types.Only    -> settled!(here, one)
+            types.Made_at -> settled!(here, one)
+            ...           -> one
+        }))
+
+        ... -> settled!(here, type)
+    }
+}
 
 # The same type, with something done to each type in it.
 inside = (here, type, step) -> type.is {
@@ -871,6 +889,12 @@ inside = (here, type, step) -> type.is {
             input_inside!(one, step)
         )
     ))
+
+    types.Some_of(of) -> types.some_of(
+        of.whose
+        Types(of.inputs.change!((_, one) -> input_inside!(one, step)))
+        of.choices
+    )
 
     types.Cell(held_type) ->
         types.cell(input_inside!(held_type, step))
@@ -924,7 +948,7 @@ export keep = (here, type) -> type.is {
     types.Several(all) -> if all_are(all, is_literal)
         or some_is(all, is_some_of)
         then type
-        else deep!(here, type)
+        else deeper!(here, type, deepest, Yes)
 
     types.Product(rows) -> types.of_rows(
         in_rows!(rows, one -> keep!(here, one))
@@ -934,11 +958,9 @@ export keep = (here, type) -> type.is {
         in_items!(rows, one -> keep!(here, one))
     )
 
-    ... -> deep!(here, type)
+    ... -> deeper!(here, type, deepest, Yes)
 }
 
-# As `deep`, but maps that are written out stay. A function gives
-# this.
 export keep_maps = (here, type) -> type.is {
     types.Written -> keep!(here, type)
 
@@ -946,7 +968,7 @@ export keep_maps = (here, type) -> type.is {
         in_rows!(rows, one -> keep_maps!(here, one))
     )
 
-    ... -> deep!(here, type)
+    ... -> deeper!(here, type, deepest, Yes)
 }
 
 # --- what fits where

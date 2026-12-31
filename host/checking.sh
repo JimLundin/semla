@@ -292,6 +292,30 @@ keep this
 EOF
   rm remainder.wasm
 
+  run "$compiler" "$root/test/selfhost/refined_returns"
+  test -s refined_returns.wasm
+  run refined_returns.wasm '' >result
+  diff -u - result <<'EOF'
+medium
+removed
+EOF
+  refuse 'no arm takes `Small`' wrong.fri:4:64 <<'EOF'
+Size: { Small(Int), Medium }
+Box: (.size -> Size)
+remove_zero = { Small(0) -> ?, ...other -> other }
+export main = () -> Box(.size = Medium).size |> remove_zero |> { ? -> "removed", Medium -> "medium" }
+EOF
+  refuse 'no arm takes `Small`' wrong.fri:8:66 <<'EOF'
+Size: { Small, Medium, Large }
+Box: (.size -> Size)
+restore_small = size -> size |> {
+    Small -> ?
+    Medium -> Small
+    ...other -> other
+}
+export main = () -> Box(.size = Medium).size |> restore_small |> { ? -> "removed", Large -> "large" }
+EOF
+
   # A request can recur before either terminal outcome.
   run "$compiler" "$root/test/selfhost/outcomes"
   test -s outcomes.wasm
