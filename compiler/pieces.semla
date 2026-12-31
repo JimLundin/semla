@@ -490,6 +490,7 @@ Codes: (String -> Bytes ?)
 codes = Codes((
     "stop"     = one(0)
     "loop"     = octets(0 = 3, 1 = 64)
+    "block"    = octets(0 = 2, 1 = 64)
     "if"       = octets(0 = 4, 1 = 64)
     "if_i32"   = octets(0 = 4, 1 = 127)
     "if_i64"   = octets(0 = 4, 1 = 126)

@@ -2104,6 +2104,53 @@ one_of = (.numbers = numbers, .slot = slot) ->
                 )
     )
 
+# Goes on if the number is one of these, and otherwise after the
+# next `end`. This is asked for nearly every value, so many
+# numbers are looked up in a table instead of one by one.
+when_one_of = (.numbers = numbers, .slot = slot) -> [
+    all = ranges(numbers)
+    first = all(0) or Range(.first = 0, .last = 0)
+    last = all(all.len - 1) or first
+    if all.len < 5
+        then pieces.two(
+            .a = one_of(.numbers = numbers, .slot = slot)
+            .b = pieces.wasm("if")
+        )
+        else [
+            wanted = numbers.fold(
+                .start = ()
+
+                .step =
+                    (.so_far = so_far, .value = n, ...) ->
+                        so_far.put(.key = n, .value = ())
+            )
+            pieces.All((
+                0 = pieces.wasm("block block")
+                1 = slot
+                2 = pieces.small(first.first)
+                3 = pieces.wasm("i32.sub")
+
+                4 = pieces.Raw(pieces.branch_table(
+                    .depths = pieces
+                        .times(
+                            .n = last.last - first.first + 1
+                            .one = 0
+                        )
+                        .change((.key = at, ...) ->
+                            wanted(first.first + at) |> {
+                                -> 0
+                                ? -> 1
+                            }
+                        )
+
+                    .absent = 1
+                ))
+
+                5 = pieces.end
+            ))
+        ]
+]
+
 in_range = (
     .range = range
     .slot  = slot
@@ -2182,10 +2229,12 @@ order = (.state = state, .symbol = symbol) -> [
 
         .code = pieces.All((
             0 = pieces.wasm("get 0 call bare set 0 get 1 call bare set 1 get 0 is boxed get 1 is boxed i32.and if get 0 call unbox get 1 call unbox i64.gt get 0 call unbox get 1 call unbox i64.lt i32.sub return end")
-            1 = products
-            2 = pieces.wasm("get 0 call layout tee 2 get 1 call layout tee 3 i32.or i32 2 i32.lt_u if get 0 get 1 run order_maps call unbox to_i32 return end")
-            3 = pieces.wasm("get 2 get 3 i32.ne if get 2 get 3 i32.sub return end")
-            4 = pieces.wasm("get 2 i32 -1 i32.eq if get 0 as_words get 1 as_words text.order return end")
+
+            # Most keys are texts, and there can be many products.
+            1 = pieces.wasm("get 0 call layout tee 2 get 1 call layout tee 3 i32.and i32 -1 i32.eq if get 0 as_words get 1 as_words text.order return end")
+            2 = products
+            3 = pieces.wasm("get 2 get 3 i32.or i32 2 i32.lt_u if get 0 get 1 run order_maps call unbox to_i32 return end")
+            4 = pieces.wasm("get 2 get 3 i32.ne if get 2 get 3 i32.sub return end")
 
             5 = pieces.wasm(
                 if program.has_fractions(state.program)
@@ -2463,12 +2512,12 @@ inside_of = (
             pieces.All((
                 0 = so_far
 
-                1 = one_of(
+                1 = when_one_of(
                     .numbers = numbers
                     .slot    = pieces.get(1)
                 )
 
-                2 = pieces.wasm("if get 0")
+                2 = pieces.get(0)
                 3 = pieces.cast(pieces.Fields(size))
 
                 4 = pieces.field(
