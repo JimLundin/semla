@@ -2,6 +2,7 @@
 import fit
 from fit import all_are, meaning_at, some_is
 from known import Here
+import maps
 import program
 import shown
 from source import Answer, Maybe, No, None, Some, Yes
@@ -2212,7 +2213,10 @@ left_of = (.here = here, .lines = lines, .type = type) ->
                         .lines = lines
                         .type  = one
                     )
-                    Union((...so_far, ...more))
+                    Union(maps.with_all(
+                        .all  = so_far
+                        .more = more
+                    ))
                 ]
             )
             else parts_left!(
@@ -2357,7 +2361,10 @@ parts_left =
                         .lines = lines
                         .one   = one
                     ))
-                    Union((...so_far, ...more))
+                    Union(maps.with_all(
+                        .all  = so_far
+                        .more = more
+                    ))
                 ]
         )
     ]

@@ -1,4 +1,5 @@
 # What the checker keeps while it works.
+import maps
 from memory import Load!, New!, Place, Save!
 import program
 from program import Made, Program
@@ -336,7 +337,11 @@ export reaching = (.here = here, .reaches = reaches) -> [
     before = Load!(here.reaches)
     Save!(
         .place = here.reaches
-        .value = Reaches((...before, ...reaches))
+
+        .value = Reaches(maps.with_all(
+            .all  = before
+            .more = reaches
+        ))
     )
 ]
 

@@ -419,6 +419,7 @@ of_expr = (.here = here, .env = env, .e = e) -> [
 
         syntax.Record(parts) -> good(making.record!(
             .here = here
+            .e    = e
 
             .parts = given_parts!(
                 .here  = here

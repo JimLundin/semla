@@ -351,18 +351,27 @@ first = (
         ]
     }
 
-# Rows of `more` win.
-join = (.tree = tree, .more = more) -> more |> {
+# Two maps with the same key can't be put together.
+join = (.tree = tree, .more = more) -> tree |> {
+    Empty -> more
+    Node  -> joined(.tree = tree, .more = more)
+}
+
+joined = (.tree = tree, .more = more) -> more |> {
     Empty -> tree
 
     Node(m) -> [
-        before = join(.tree = tree, .more = m.left)
+        before = joined(.tree = tree, .more = m.left)
+        assert(find(.tree = before, .key = m.key) |> {
+            Empty -> ()
+            Node  -> ?
+        })
         now = put(
             .tree = before
             .key  = m.key
             .item = m.item
         )
-        join(.tree = now, .more = m.right)
+        joined(.tree = now, .more = m.right)
     ]
 }
 

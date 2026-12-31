@@ -5,6 +5,7 @@ import fit
 from fit import Fill, any_of, is_any, is_made, some_is
 import known
 from known import Here, fault, needless, work_out
+import maps
 import patterns
 import program
 import shown
@@ -898,7 +899,10 @@ together = (.here = here, .all = all) -> Outcome(
             .start = types.no_reaches
 
             .step = (.so_far = so_far, .value = one, ...) ->
-                types.Reaches((...so_far, ...one.reaches))
+                types.Reaches(maps.with_all(
+                    .all  = so_far
+                    .more = one.reaches
+                ))
         )
 )
 

@@ -27,14 +27,15 @@ run() {
 }
 work=$(mktemp -d)
 cp test/wasm/*.semla examples/priced.semla examples/*.txt "$work"
-for name in bills calc crosses funcs lits loops main narrowing ors patterns points reasons sides solve sticks stock tasks words; do
+for name in bills calc crosses drawing funcs lists lits loops main narrowing order ors patterns points reasons sides solve sticks stock tasks words; do
   cp "test/programs/$name.semla" "$work"
 done
-for name in andor any_fields any_loud any_nested any_pick any_shelf boxes c_change c_effect c_map c_order c_type cell change channels close codes data div fail \
-  func kingdom kiosk lay load loud meth mix passed queue ranked remember same product replaced sell shape small sold total tree ways; do
+for name in andor any_fields any_loud any_nested any_pick any_shelf boxes c_change c_effect c_map c_order c_type cell change channels close codes data div fail fold \
+  func kingdom kiosk lay load loud meth mix passed people queue ranked remember same product replaced sell shape small sold total tree ways; do
   cp "test/document/$name.semla" "$work"
 done
 cp examples/cafe.semla "$work"
+cp test/document/order.semla "$work/paid.semla"
 cp test/wasm/lexer.semla "$work/source.txt"
 ln -s "$root/compiler/library" "$work/library"
 cd "$work" || exit 1

@@ -12,7 +12,9 @@ Several agents change this repository at the same time. Read this before you sta
 
 - One branch and one pull request for each piece of work. Small ones, merged early, instead of one long branch.
 - Merge `main` into your branch at least before each push. Merge with a merge commit, since `host/seed.sh` builds from commits by their id. Don't squash or rebase what has been pushed.
-- A pull request is merged when all three checks on GitHub are green. A branch without a pull request isn't tested by GitHub.
+- GitHub's minutes are few, so it doesn't test a draft. Test here first, then mark the pull request as ready. Each push after that starts the tests again, so gather small fixes into one push.
+- A pull request is merged when the checks on GitHub are green, or skipped because nothing they test has changed. It must have the newest `main` in it then, since `main` isn't tested again after the merge.
+- Since 31 December 2026 GitHub starts no tests, because this month's minutes are used up. Until that is fixed, Jim lets us merge when all of the tests below pass on our own machine. Say in the pull request which ones ran.
 - A change in what the language means needs a yes from Jim first. Show a short program, and what it does before and after. Mark a proposal in the documents as a proposal.
 - New syntax in the compiler's own sources needs a step in `host/seed.sh`, see the comment there.
 
@@ -30,6 +32,7 @@ dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
 
 - Every function takes one input, the library's too.
 - The order in which choices, members of a union, labels and arms are written means nothing. Patterns don't overlap. Steps, `|>`, `or`, `and` and expressions with effects still run in the order they are written.
+- Two `...` in one value or type can't share a label. Two maps that are spread into one can't share a key.
 - Replaced forms are removed. Nothing is kept for old code, and longer example code is no argument against a rule.
 - A `.semla` file is to be the database that holds the program. Text is a way to read and write a definition. The `.semla` text files in this repository are there until they have moved in.
 - Agents write the code, and Jim reads it and comments on it. The goal is one database, SQLite or Turso, that every agent works against.
@@ -37,12 +40,10 @@ dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
 
 ## Who works where
 
-As of 31 December 2026. Whoever merges a pull request updates its row.
+As of 31 December 2026. Whoever merges a pull request updates its row. A file that isn't here is free: open a draft pull request that names it.
 
 | Work | Where | Files |
 | --- | --- | --- |
-| `{x:?}`, fractions, promises, then `...` without a type | #17 and the one after it | `emit`, `link`, `making`, `checker`, `fit`, `types`, `whole`, `write`, `promises`, `data`, `maps`, `library/runtime` |
-| The database you edit a program in | #18 | `host/semla*`, `host/program*`, `host/store.mjs`, `host/move-in.mjs`, `compiler/places.semla`, `compiler/program.md` |
-| The resolved graph, and building from it | `t3/graph-bootstrap` | `host/codebase*`, `host/graph-*`, `definitions`, `restore`, `archive`, `canonical`, `identity`, `contracts`, `compiler/graph.md` |
+| The resolved graph, stored with the saves of a program, and building from it | #20, `t3/graph-bootstrap` | `host/*` except `host/seed.sh`, `definitions`, `restore`, `archive`, `canonical`, `identity`, `contracts`, `codebase`, `places`, `compiler/graph.md`, `compiler/program.md` |
 
 Need a file from another row? Say so in a comment on that pull request, and keep the change small.

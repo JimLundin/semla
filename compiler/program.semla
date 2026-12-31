@@ -1,5 +1,6 @@
 # The files of a program, and what each name in them stands for.
 from file import Read!
+import maps
 import parser
 from source import Answer, Maybe, No, None, Problem, Some,
     Span, Yes
@@ -75,6 +76,24 @@ export Program: (
 
 # An expression with an operator, in the whole program.
 export sign_key = e -> "{e.span.file} {e.id}"
+
+# Which products `...` gets, by their labels: those that are put
+# into others with these labels, and those that come second when
+# two are joined.
+export placed_key = (.names = names, .onto = onto) ->
+    "placed {names} onto {onto}"
+
+export joined_key = names -> "joined with {names}"
+
+# A value of only `...` that has labels.
+export product_key = e -> "{sign_key(e)} product"
+
+export names_of = map -> map.fold(
+    .start = ""
+
+    .step = (.so_far = so_far, .key = name, ...) ->
+        "{so_far} {name}"
+)
 
 # A calculation where a side doesn't have to be whole, and
 # whether the program can make such a number at all.
@@ -868,12 +887,15 @@ taking_in = (
                 .path    = named.path
             ) |> {
                 other -> Made(
-                    .labels = Labels((
-                        ...other.labels
-                        ...made.labels
+                    .labels = Labels(maps.with_all(
+                        .all  = other.labels
+                        .more = made.labels
                     ))
 
-                    .fills = (...other.fills, ...made.fills)
+                    .fills = maps.with_all(
+                        .all  = other.fills
+                        .more = made.fills
+                    )
 
                     .has_core = if other.has_core == Yes
                         or other.is_choice == Yes
