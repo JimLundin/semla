@@ -164,17 +164,19 @@ plain = n -> f(n) |> { x -> x, ? -> 4 }
 EOF_WRAP
 test "$(identity wrap handle)" = "$(identity wrap plain)"
 
-# Library effects have a resolved external identity. User-defined
-# effects still require their declaration in the graph.
+# Local effect names can change. Their signatures are dependencies.
 echo 'from terminal import Print!
 log = n -> Print!(n)' >log.semla
 identity log log | grep -Fq '(external terminal Print)'
 echo 'Tell!: Int -> ()
 log = n -> Tell!(n)
 show = n -> log!(n)' >outside.semla
-inspect outside show >message
-grep -Fq 'no definition identity yet' message
-if grep -q '^@' message; then exit 1; fi
+outside=$(identity outside show)
+grep -Fq '@2!: Int -> ()' result
+sed -i 's/Tell/Report/g' outside.semla
+test "$outside" = "$(identity outside show)"
+sed -i 's/Int/String/' outside.semla
+test "$outside" != "$(identity outside show)"
 echo 'Tag: { Small, Large }
 choose = { Small -> 1, Large -> 2 }' >nominal.semla
 identity nominal choose | grep -Fq '(make @1.Small)'
@@ -188,7 +190,7 @@ Blocked: (.value -> {})
 Order: { Drink{}, Receipt }
 Menu: { Special{ Nat, Unit }, Regular }
 Box: (.value -> { Int, { String, () }, (.drink -> { Nat, Unit }) })
-Unsupported: (.value -> { Int, String -> Int })
+Callable: (.value -> { Int, String -> Int })
 Default: (.value -> Int = 1)
 EOF_DOMAINS
 identity domains Void | grep -Fxq '@0: {}'
@@ -201,7 +203,7 @@ sed -i 's/{ Int, { String, () }, (.drink -> { Nat, Unit }) }/{ (.drink -> { Unit
 test "$box" = "$(identity domains Box)"
 sed -i 's/(), String/(), Bytes/' domains.semla
 test "$box" != "$(identity domains Box)"
-inspect domains Unsupported | grep -Fq 'no definition identity yet for a function type'
+identity domains Callable | grep -Fq 'String -> Int'
 identity domains Nat | grep -Fxq '@0: { Succ(@0), Zero }'
 pair=$(identity domains Pair)
 test "$pair" != "$(identity domains Changed)"
@@ -233,7 +235,15 @@ cycle=$(identity union First)
 sed -i 's/Second, Third/Third, Second/;s/First, Third/Third, First/;s/Second, First/First, Second/;s/Tea/Zebra/g;s/Juice/Apple/g' union.semla
 test "$cycle" = "$(identity union First)"
 test "$item" = "$(identity union Item)"
-inspect domains Default >message
-grep -Fq 'no definition identity yet for a default value' message
-if grep -q '^@' message; then exit 1; fi
+identity domains Default | grep -Fxq '@0: (.value -> Int = 1)'
+cat >generic.semla <<'EOF'
+Box(Item): (.value -> Item, .read = .value)
+wrap = x -> Box(.value = x)
+display = v -> "value {wrap(v).read}"
+EOF
+view=$(identity generic display)
+sed -i 's/Item/Element/g;s/Box/Wrapper/g;s/wrap/pack/g' generic.semla
+test "$view" = "$(identity generic display)"
+sed -i 's/value {/result {/' generic.semla
+test "$view" != "$(identity generic display)"
 echo "Definition identity follows references, bindings, rows and recursion"

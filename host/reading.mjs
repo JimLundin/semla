@@ -43,7 +43,7 @@ export const readings = {
     const first = answers && store.db.prepare("SELECT definition, answers FROM comment WHERE id = ?").get(number(answers));
     if (answers && first?.answers !== null) refuse(`there is no comment ${answers}`);
     if (answers && first.definition !== definition) refuse("that comment is about something else");
-    if (!store.db.prepare("SELECT 1 FROM definition WHERE id = ?").get(number(definition))) refuse("there is no such definition");
+    if (!store.db.prepare("SELECT 1 FROM handle WHERE id = ?").get(number(definition))) refuse("there is no such definition");
     if (number(save) > last(store).save || save < 1) refuse(`there is no save ${save}`);
     if (!text(said).trim() && !(answers && settles)) refuse("a comment says something");
     store.say({ definition, save, answers: answers || null, settles: answers && settles ? 1 : 0, who: text(who).trim(), text: said.trim() });

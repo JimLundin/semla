@@ -44,10 +44,12 @@ export Declared_effect: (
 )
 
 export File: (
-    .name    -> String
-    .number  -> Int
-    .text    -> String
-    .stored  -> Answer = No
+    .name   -> String
+    .number -> Int
+    .text   -> String
+    .stored -> Answer = No
+    # A member with access to private labels refers to its scope witness.
+    .access  -> String -> String ? = ()
     .names   -> String -> Meaning ?
     .values  -> String -> Expr ?
     .types   -> String -> Declared ?
@@ -148,15 +150,16 @@ export load = (.folder = folder, .name = name) -> [
     )?
 ]
 
+export empty = Program(
+    .files   = ()
+    .order   = ()
+    .numbers = ()
+    .signs   = ()
+)
+
 export library = () -> [
-    start = Program(
-        .files   = ()
-        .order   = ()
-        .numbers = ()
-        .signs   = ()
-    )
     always.fold!(
-        .start = start
+        .start = empty
 
         .step = (.so_far = so_far, .value = one, ...) ->
             file!(
@@ -636,7 +639,7 @@ By_tag: (String -> syntax.Choice ?)
 
 # Assign choice numbers in tag order. Leave a repeated tag in
 # place so name checking can point to both declarations.
-by_tag = choices -> [
+export by_tag = choices -> [
     sorted = choices.fold(
         .start = By_tag(())
 

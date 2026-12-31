@@ -24,6 +24,7 @@ compiled = () -> [
         .name   = name
     )?
     build!(
+        .display = ()
         .checked = checked
         .folder  = from_here.folder
         .name    = name
@@ -31,11 +32,12 @@ compiled = () -> [
 ]
 
 export build = (
+    .display = display
     .checked = checked
     .folder  = folder
     .name    = name
 ) -> [
-    state = link!(checked)
+    state = link!(.checked = checked, .display = display)?
     if state.problems.len > 0
         then fail(shown(
             .all    = checked.known.program

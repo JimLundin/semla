@@ -1,16 +1,79 @@
 # Bootstrapping Semla
 
-The normal build runs in Node 27. CI uses `27.0.0-alpha.0.5.0`. This version provides the Wasm stack switching and stringref flags used by the compiler. Set `NODE` if the executable is named something other than `node`. Run these commands from the project root.
+The compiler runs in Node 27. CI uses `27.0.0-alpha.0.5.0`. This version provides the Wasm stack switching and stringref flags used by the compiler. Set `NODE` if the executable is named something other than `node`. Run these commands from the project root.
+
+## Start from the initial save
+
+To join an existing program, use [its address](program.md#one-program-that-everybody-works-on). To recover later saves, use a backup of that program. The [initial checkpoint](../host/initial/CHECKSUMS) is a fixed starting point made from the public Semla sources at migration.
+
+```sh
+export NODE=node27
+npm ci --prefix host --ignore-scripts
+host/start.sh "$HOME/semla-initial"
+export SEMLA_TOOLS="$HOME/semla-initial/tools"
+db="$HOME/semla-initial/program.semla"
+host/semla show "$db" compiler/compile.main
+host/semla run "$db" test/wasm/fib
+```
+
+On Linux with `xz` and `sha256sum`, this verifies the compressed database and the Wasm reader, then restores a new program. The reader builds its successor from the graph. That successor builds the compiler, checker, linter, graph, identity, places, tree and token tools. They all use the same save, including its pinned libraries. Each build checks the complete projection with no cached answers before linking. The file `tools/save` appears only after every tool builds. The last command prints `6765`. This path works without a Semla source tree, Git history or OCaml.
+
+## Back up and recover a shared program
+
+From a working installation, choose a new directory. The backup command prints the SHA-256 digest of its manifest. Record that digest separately and keep an independent copy of the backup on another disk.
+
+```sh
+host/backup.sh http://127.0.0.1:4040 "$SEMLA_TOOLS/codebase.wasm" backup
+```
+
+A closed database path works in place of the address. The directory contains the database with every save, the matching reader seed, the host, Node and its native database binding. Use a machine with a compatible OS and architecture. Keep the entire directory private. To recover from a trusted backup, set `digest` to the recorded value and run
+
+```sh
+backup/host/recover.sh "$digest" restored
+export NODE="$PWD/backup/node"
+export SEMLA_TOOLS="$PWD/restored/tools"
+backup/host/semla run restored/program.semla test/wasm/fib
+```
+
+Supply an earlier save as the final argument to `recover.sh` if the latest compiler is broken. Recovery appends a [restore](program.md#restore-an-earlier-save) in the new copy. The original backup remains intact. Use the restored tools only after the command succeeds.
+
+To test a project backup on Linux, install Bubblewrap and run
+
+```sh
+host/rehearse.sh backup "$digest" scratch
+```
+
+The host sees only the read-only backup, system binaries and libraries, and scratch space. It has no network, checkout, installed Semla library or home directory. After recovery it edits the compiler in a disposable copy, builds it, runs Fibonacci with both compiler versions, tests that each refuses a type error without writing Wasm, and restores the original body while preserving both earlier saves. It also builds and runs every program in the saved runtime suite and compares the results with the saved output. The edit probe depends on the current entry point in `compiler/compile.main`.
+
+## Test the document frontend
+
+The document build still exercises parsing and the historical seed chain. It also supplies the initial Wasm reader when preparing a new checkpoint.
 
 ```sh
 host/itself.sh _build/bootstrap /path/to/semla.wasm
+npm ci --prefix host --ignore-scripts
 host/checking.sh _build/bootstrap
 host/programs.sh _build/bootstrap/semla.wasm
+host/programs.sh --graph _build/bootstrap/codebase.wasm
 ```
 
 Run `host/itself.sh _build/bootstrap` again to use the compiler in that directory as its own seed. An explicit seed takes precedence. The seed builds the compiler, which then builds itself. Both new compilers must produce a program that prints `6765` for `fib(20)` and refuse a type error without writing Wasm. The first of the two becomes `_build/bootstrap/semla.wasm` after both pass. A failed rebuild leaves the previous compiler in place.
 
-`host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
+`host/checking.sh` tests diagnostics and builds and exercises the checker, graph viewer, linter, definition identity tool and [SQLite codebase tool](graph.md#try-a-stored-definition). Add new syntax cases to this suite. `host/programs.sh` runs the Wasm programs and checks what they print. With `--graph` it imports each program into SQLite and runs the same checks on a build from the stored nodes. [CI](../.github/workflows/test.yml) runs both paths. When the agreed runtime behavior changes, update [the expected output](../test/wasm-output.txt).
+
+## Rebuild from the graph
+
+After `host/checking.sh` has produced `codebase.wasm`, run the following from the project root. Use a fresh output directory for the generated database and tools.
+
+```sh
+out=$(mktemp -d "$PWD/_build/graph.XXXXXX")
+host/graph-bootstrap.sh "$out" _build/bootstrap/codebase.wasm
+SEMLA_CODEBASE="$out/graph-codebase.wasm" host/codebase "$out/graph-bootstrap.db" list
+```
+
+The [script](../host/graph-bootstrap.sh) copies the documents to a temporary directory and imports the compiler, the graph reader, Fibonacci and an ill-typed program. It deletes those copies, including the runtime and standard library. The seed reader builds a new reader from SQLite. That reader checks and builds revision 1 of the compiler and builds Fibonacci. The test checks the result and the location of the type error. It then exercises the resulting compiler's document frontend separately.
+
+Keep `graph-bootstrap.db` and `graph-codebase.wasm` together to rebuild without the documents. A compatible Node host is still required. This standalone export tests one graph at a time. Use the shared program backup above to preserve editor history and the whole project.
 
 ## Recover a seed
 
@@ -57,4 +120,4 @@ rm -rf "$work"
 - The OCaml Wasm command, its snapshots and `host/check.sh` cover the legacy backend. Keep them while the published CLI uses that backend. A self-hosted replacement needs a CLI contract for output files and diagnostics, with runtime checks for the supported targets.
 - The page builds both native-effects and CPS workers with `wasm_of_ocaml`. The workers provide diagnostics, highlighting, formatting, interactive input and virtual files. Replace them when those behaviors and the supported browser range have a working replacement. The web build also needs a replacement for the example packer in `web/pack.ml`.
 - The standard library sources in `lib/library/` are shared with the self-hosted compiler through links in `compiler/library/`. Keep the sources available when removing the OCaml library.
-- A cache miss still needs the pinned OCaml recovery toolchain. Retire that toolchain from the build once CI can bootstrap an empty checkout from a versioned, verified seed without it.
+- CI still tests the historical seed chain on a cache miss. The initial graph checkpoint provides independent recovery without OCaml. Keep the historical toolchain until CI has switched its bootstrap and tested recovery there.

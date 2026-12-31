@@ -16,7 +16,10 @@ export owners = all -> [
 
         .step = (.so_far = found, .value = item, ...) ->
             item.is |> {
-                syntax.New_type(of) ->
+                {
+                    syntax.New_type(of)
+                    syntax.New_effect(of)
+                } ->
                     Owners(found.put(
                         .key   = of.name.name
                         .value = item.span.start
@@ -125,11 +128,17 @@ signature = (
     )
     result.reaches.each!((.value = reach, ...) ->
         reach.on |> {
-            None -> effect!(reach.effect)
+            None -> effect!(
+                .context = context
+                .of      = reach.effect
+            )
 
             Some(place) -> [
                 node!(.tag = "on", .value = "", .count = 2)
-                effect!(reach.effect)
+                effect!(
+                    .context = context
+                    .of      = reach.effect
+                )
                 site!(.context = context, .place = place)
             ]
         }
@@ -162,14 +171,21 @@ input = (.context = context, .takes = takes) ->
         ]
     }
 
-effect = of -> [
-    module = program.at_path(of.file).name
-    node!(
-        .tag   = "external"
-        .value = "{module}.{of.name}"
-        .count = 0
-    )
-]
+effect =
+    (.context = context, .of = of) -> if of.file == "graph"
+        then node!(
+            .tag   = "target"
+            .value = context.owners(of.name) or -1
+            .count = 0
+        )
+        else [
+            module = program.at_path(of.file).name
+            node!(
+                .tag   = "external"
+                .value = "{module}.{of.name}"
+                .count = 0
+            )
+        ]
 
 site = (.context = context, .place = place) -> [
     node!(.tag = "site", .value = "", .count = 2)
@@ -300,7 +316,8 @@ code = (.context = context, .one = one) -> one |> {
         domain!(.context = context, .type = f.about)
     ]
 
-    types.Outside(of) -> effect!(of)
+    types.Outside(of) ->
+        effect!(.context = context, .of = of)
 
     types.By_type(of) -> [
         here = context.here

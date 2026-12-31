@@ -34,6 +34,8 @@ export tag_key = (.file = file, .name = name) ->
 export State: (
     .program -> Program
     .main    -> String
+    # Presentation names used only by the data printer.
+    .display -> String -> String ?
     # every function in the order that it was found in
     .order   -> Int -> Symbol ?
     .numbers -> Symbol -> Int ?
@@ -54,13 +56,14 @@ export State: (
 
 # --- what is needed
 
-export link = checked -> [
+export link = (.checked = checked, .display = display) -> [
     all = Program(
         .signs = checked.signs
         ...checked.known.program
     )
     main = checked.main.work.of.file
     start = State(
+        .display = display
         .program = all
         .main    = main
         .order   = ()
@@ -70,7 +73,7 @@ export link = checked -> [
         .layouts = ()
 
         .choices =
-            numbered_choices!(.all = all, .main = main)
+            numbered_choices!(.all = all, .main = main)?
 
         .shapes   = ()
         .texts    = ()
@@ -315,16 +318,39 @@ numbered_choices = (.all = all, .main = main) -> [
     )
     ties =
         tags.pick((.value = bucket, ...) -> bucket.len > 1?)
-    # Some source programs use features outside the stored graph.
-    # In that case the bucket already orders owners by qualified
-    # name, independently of declaration and import order.
+    # Only reachable owners participate in the order of observable
+    # keys. The rest of the declarations can share the unused rank.
+    # Never switch to ordering reachable keys by document name.
     ranks = if ties.len == 0
         then ()
         else canonical.ranks!(
             .all  = all
             .file = main
             .name = "main"
-        ) or ()
+
+            .wanted = ties.fold(
+                .start = ()
+
+                .step = (
+                    .so_far = so_far
+                    .value  = bucket
+                    ...
+                ) ->
+                    bucket.fold(
+                        .start = so_far
+
+                        .step = (
+                            .so_far = more
+                            .value  = owner
+                            ...
+                        ) ->
+                            more.put(
+                                .key   = owner
+                                .value = ()
+                            )
+                    )
+            )
+        )?
     tags.fold(
         .start = ()
 
@@ -2279,7 +2305,20 @@ products_of = state -> state.layouts.fold(
     .step = (.so_far = all, .key = is, .value = one) ->
         pieces.add(.all = all, .one = data.Product(
             .number = one.number
-            .is     = is
+
+            .is = is |> {
+                Of_type(of) -> if of.file == state.main
+                    then Of_type(
+                        .file = of.file
+
+                        .name = state.display(of.name)
+                            or of.name
+                    )
+                    else is
+
+                ... -> is
+            }
+
             .labels = one.labels
         ))
 )

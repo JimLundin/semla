@@ -2785,10 +2785,14 @@ is_private = (.here = here, .part = part, .name = name) ->
                 .whose = of.whose
             )?
             made.labels(name) |> {
-                kept -> (
-                    kept.home != here.of.file
-                        and kept.label.is_private == Yes
-                )?
+                kept -> [
+                    (kept.label.is_private == Yes)?
+                    outside(
+                        .here = here
+                        .home = kept.home
+                        .name = kept.label.name
+                    )?
+                ]
 
                 ? -> [
                     owner = made.fills(name)?
@@ -2797,9 +2801,11 @@ is_private = (.here = here, .part = part, .name = name) ->
                         .owner = owner
                         .name  = name
                     )?
-                    (
-                        owner.file != here.of.file
-                            and row.is_private == Yes
+                    (row.is_private == Yes)?
+                    outside(
+                        .here = here
+                        .home = owner.file
+                        .name = row.name
                     )?
                 ]
             }
@@ -2807,6 +2813,15 @@ is_private = (.here = here, .part = part, .name = name) ->
 
         ... -> ?
     }
+
+outside = (
+    .here = here
+    .home = home
+    .name = name
+) -> if home == here.of.file
+    and name.span.scope == here.of.value.span.scope
+    then ?
+    else ()
 
 # Works out what fills in a label for a value of this type.
 export filled =

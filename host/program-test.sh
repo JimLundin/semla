@@ -1,5 +1,5 @@
 #!/bin/sh
-# Works on a program in a database, with the tools in DIRECTORY: places.wasm, check.wasm and semla.wasm.
+# Works on a program in a database, with the tools in DIRECTORY: places.wasm, check.wasm and codebase.wasm.
 #
 #     NODE=node host/program-test.sh DIRECTORY
 #
@@ -219,6 +219,9 @@ says 'is open in another process'
 "$semla" show shop.semla prices >/dev/null 2>&1 && exit 1
 db=$address
 prints cafe/shop '24 kr 8'
+prints cafe/shop@1 'å 14 kr 7'
+"$semla" graph "$db" cafe/shop@1 | grep -F 'cafe/shop.main@1 ' >/dev/null
+"$semla" calls "$db" cafe/shop@1 | grep -F 'main: () ->' >/dev/null
 refuses "$semla" set "$db" <late
 says 'prices.twice was removed in save'
 "$semla" copy "$db" safe.semla
@@ -261,6 +264,20 @@ for i in 1 2 3 4 5 6; do
     test "$(grep -c ' a_' names)" = "$(grep -c ' b_' names)"
   fi
 done
+
+# Undo a whole save through the shared writer. A stale client cannot undo
+# someone else's intervening work, and both old versions are still runnable.
+current=$("$semla" history "$db" | awk 'NR == 1 {print $1}')
+"$semla" restore "$db" 1 "$current" --who ann >said
+says "save $((current + 1)): restored save 1"
+prints cafe/shop 'å 14 kr 7'
+prints "cafe/shop@$current" '24 kr 8'
+refuses "$semla" restore "$db" 1 "$current"
+says "changed since you read it"
+"$semla" restore "$db" "$current" "$((current + 1))"
+prints cafe/shop '24 kr 8'
+"$semla" comments "$db" >said
+says 'cafe/menu.price_of'
 
 # It makes a copy when it stops.
 kill "$server"

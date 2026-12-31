@@ -72,9 +72,9 @@ grep -Fx '@1: 41 -> Int' calls
 # A failed update cannot replace a binding or create a revision.
 codebase list >before
 if codebase rename answer alias >message 2>&1; then exit 1; fi
-echo 'export main = () -> (...(.value = 1))' >unsupported.semla
-if codebase import answer unsupported.semla >message 2>&1; then exit 1; fi
-grep -Fq 'no definition identity yet' message
+echo 'export main = () -> missing()' >invalid.semla
+if codebase import answer invalid.semla >message 2>&1; then exit 1; fi
+grep -Fq 'there is nothing called `missing`' message
 codebase list | diff -u before -
 
 # A graph can be named before it type checks. It must still go
@@ -151,7 +151,7 @@ assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
 assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
 const count = table => db.prepare("SELECT count(*) AS n FROM " + table).get().n;
 assert.equal(count("revision"), 7);
-assert.equal(count("graph"), 5);
+assert.equal(count("graph WHERE format = 'semla-graph-4'"), 5);
 assert.ok(count("call_edge WHERE caller = callee"));
 assert.ok(count("reference WHERE member = target"));
 assert.ok(count(`checked_call c
@@ -709,6 +709,128 @@ for output in labelled labelled-warm labelled-clean; do
 12
 OUTPUT
 done
+# User effect requests refer to graph members, including in checked signatures.
+cp "$root/test/wasm/effects.semla" effects.semla
+codebase import effects effects.semla
+rm effects.semla
+codebase build effects effects.wasm
+codebase calls effects | grep -Eq '^@[0-9]+: .* ! @[0-9]+, @[0-9]+$'
+test "$(run effects.wasm)" = "$(printf 'got 10\ngot 20\n30\ngot 20\ngot 1000\n1020\n73')"
+
+# A computed label can refer to its receiver and make a value of that same type.
+# The host receives the path before the bytes even though "bytes" sorts first.
+cat >receipt.semla <<'SOURCE'
+from file import Write_bytes!
+from terminal import Print!
+Box(Item): (
+    .value -> Item
+    .changed = v -> This(...this, .value = v)
+)
+export main = () -> [
+    box = Box(.value = "before").changed("ok")
+    Write_bytes!(.path = "proof.bin", .bytes = box.value.bytes) |> {
+        -> Print!("wrote {box.value}")
+        why? -> Print!(why)
+    }
+]
+SOURCE
+codebase import receipt receipt.semla
+rm receipt.semla
+codebase build receipt receipt.wasm
+test "$(run receipt.wasm)" = "wrote ok"
+test "$(cat proof.bin)" = ok
+
+# Two alternatives bind the same names at different field positions.
+# Reordering alternatives and renaming the locals preserve the graph.
+cat >cross.semla <<'SOURCE'
+from terminal import Print!
+One: (.a -> Int, .b -> Int)
+Two: (.a -> Int, .b -> Int)
+diff = fee -> {
+    { One(.a = x, .b = y), Two(.a = y, .b = x) } -> n -> x - y + fee + n
+}
+export main = () -> [
+    Print!(diff(2)(One(.a = 9, .b = 2))(3))
+    Print!(diff(2)(Two(.a = 9, .b = 2))(3))
+]
+SOURCE
+sed 's/{ One(.a = x, .b = y), Two(.a = y, .b = x) }/{ Two(.a = y, .b = x), One(.a = x, .b = y) }/;s/\bx\b/debit/g;s/\by\b/paid/g' cross.semla >flipped.semla
+sed 's/Two(.a = y, .b = x)/Two(.a = x, .b = y)/' cross.semla >parallel.semla
+for name in cross flipped parallel; do
+  codebase import "$name" "$name.semla" >"$name.id"
+  rm "$name.semla"
+  codebase build "$name" "$name.wasm"
+done
+test "$(cut -d' ' -f3 cross.id)" = "$(cut -d' ' -f3 flipped.id)"
+test "$(cut -d' ' -f3 cross.id)" != "$(cut -d' ' -f3 parallel.id)"
+test "$(run cross.wasm)" = "$(printf '12\n-2')"
+test "$(run flipped.wasm)" = "$(run cross.wasm)"
+test "$(run parallel.wasm)" = "$(printf '12\n12')"
+
+# Local code can see both stored and computed private labels. A definition
+# from another scope cannot acquire that access through a stored graph.
+cat >items.semla <<'SOURCE'
+export Item: (
+    private .secret -> Int
+    private .hidden = .secret + 1
+    .open = .hidden
+)
+export item = Item(.secret = 40)
+export read = value -> value.hidden
+SOURCE
+cat >shop.semla <<'SOURCE'
+import items
+from terminal import Print!
+export main = () -> [
+    Print!(items.read(items.item))
+    Print!(items.item.open)
+]
+SOURCE
+codebase import local_access shop.semla >original_scope
+mv items.semla renamed.semla
+sed -i 's/items/renamed/g' shop.semla
+codebase import moved_access shop.semla >renamed_scope
+test "$(cut -d' ' -f3 original_scope)" = "$(cut -d' ' -f3 renamed_scope)"
+cat >forbidden.semla <<'SOURCE'
+import renamed
+from terminal import Print!
+Other: (private .secret -> Int, .open = .secret)
+export main = () -> [
+    Print!(Other(.secret = 9).open)
+    Print!(renamed.item.secret)
+    Print!(renamed.item.hidden)
+]
+SOURCE
+codebase import forbidden forbidden.semla
+rm renamed.semla shop.semla forbidden.semla
+codebase show local_access >local_scope
+grep -Fq 'private .secret' local_scope
+grep -Fq 'private .hidden' local_scope
+# The first edge of the scoped root points to its scope marker. Walking
+# the body before the marker used to give it a different number in show.
+codebase show forbidden >private_view
+scope=$("${NODE:-node}" --input-type=module <<'JS'
+import { DatabaseSync } from "node:sqlite";
+const db = new DatabaseSync("store.db", { readOnly: true });
+const row = db.prepare(`
+  SELECT r.target FROM binding b JOIN reference r ON r.graph = b.graph
+  WHERE b.name = 'forbidden' AND r.member = 0 AND r.ordinal = 0
+  ORDER BY b.revision DESC LIMIT 1
+`).get();
+console.log(row.target);
+db.close();
+JS
+)
+grep '^@0 ' private_view | grep -Fq "(scope @$scope)"
+grep -Fxq "@$scope: {}" private_view
+codebase build local_access local.wasm
+test "$(run local.wasm)" = "$(printf '41\n41')"
+if codebase build forbidden rejected.wasm >message 2>&1; then exit 1; fi
+test ! -e rejected.wasm
+grep -Fq '`secret` is private' message
+grep -Fq '`hidden` is private' message
+grep -Fq -- '--> graph node' message
+
 # An edited row cannot silently change a program under its original ID.
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";

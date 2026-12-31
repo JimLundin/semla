@@ -1,27 +1,54 @@
 #!/bin/sh
 set -eu
-if [ "$#" -ne 1 ]; then
-  echo "usage: $0 COMPILER.wasm" >&2
+expected=1
+if [ "${1:-}" = --graph ]; then expected=2; fi
+if [ "$#" -ne "$expected" ]; then
+  echo "usage: $0 COMPILER.wasm | --graph CODEBASE.wasm | --list" >&2
   exit 2
 fi
 export LC_ALL=C
-compiler=$(realpath -e "$1")
+# The same module names and aliases go into the recovery checks.
+files() {
+  for file in test/wasm/*.semla; do
+    name=${file##*/}
+    echo "${name%.semla} ${file%.semla}"
+  done
+  for name in bills calc crosses drawing funcs lists lits loops main narrowing order ors patterns points reasons sides solve sticks stock tasks words; do
+    echo "$name test/programs/$name"
+  done
+  for name in andor any_fields any_loud any_nested any_pick any_shelf boxes c_change c_effect c_map c_order c_type cell change channels close codes data div fail fold \
+    func kingdom kiosk lay load loud meth mix passed people queue ranked remember same product replaced sell shape small sold total tree ways; do
+    echo "$name test/document/$name"
+  done
+  echo "priced examples/priced"
+  echo "cafe examples/cafe"
+  echo "paid test/document/order"
+}
+if [ "$1" = --list ]; then cd "$(dirname "$0")/.."; files; exit; fi
+
+if [ "$1" = --graph ]; then
+  SEMLA_CODEBASE=$(realpath -e "$2")
+  export SEMLA_CODEBASE
+  compile() {
+    "$root/host/codebase" programs.db import "$1" "$1.semla" &&
+      "$root/host/codebase" programs.db build "$1" "$1.wasm"
+  }
+else
+  compiler=$(realpath -e "$1")
+  compile() {
+    printf '%s\n' "$1" | run "$compiler"
+  }
+fi
 cd "$(dirname "$0")/.."
 root=$PWD
 run() {
   timeout 60 "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1"
 }
 work=$(mktemp -d)
-cp test/wasm/*.semla examples/priced.semla examples/*.txt "$work"
-for name in bills calc crosses drawing funcs lists lits loops main narrowing order ors patterns points reasons sides solve sticks stock tasks words; do
-  cp "test/programs/$name.semla" "$work"
+files | while read -r name module; do
+  cp "$module.semla" "$work/$name.semla"
 done
-for name in andor any_fields any_loud any_nested any_pick any_shelf boxes c_change c_effect c_map c_order c_type cell change channels close codes data div fail fold \
-  func kingdom kiosk lay load loud meth mix passed people queue ranked remember same product replaced sell shape small sold total tree ways; do
-  cp "test/document/$name.semla" "$work"
-done
-cp examples/cafe.semla "$work"
-cp test/document/order.semla "$work/paid.semla"
+cp examples/*.txt "$work"
 cp test/wasm/lexer.semla "$work/source.txt"
 ln -s "$root/compiler/library" "$work/library"
 cd "$work" || exit 1
@@ -30,7 +57,7 @@ wrong=0
 for file in *.semla; do
   grep -q "^export main" "$file" || continue
   name=${file%.semla}
-  if printf '%s\n' "$name" | run "$compiler" >"$name.made" 2>&1 &&
+  if compile "$name" >"$name.made" 2>&1 &&
     test -s "$name.wasm" &&
     run "$name.wasm" </dev/null >"$name.got" 2>&1; then
     if [ "$right" -gt 0 ]; then printf '\n'; fi

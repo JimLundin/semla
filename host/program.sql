@@ -4,7 +4,7 @@
 -- definitions that it changes, and closes the ones before. Nothing is ever overwritten.
 
 CREATE TABLE semla (format INTEGER NOT NULL) STRICT;
-INSERT INTO semla VALUES (1);
+INSERT INTO semla VALUES (2);
 
 CREATE TABLE save (
     id INTEGER PRIMARY KEY,
@@ -18,10 +18,10 @@ CREATE TABLE module (
     name TEXT NOT NULL UNIQUE
 ) STRICT;
 
-CREATE TABLE definition (id INTEGER PRIMARY KEY) STRICT;
+CREATE TABLE handle (id INTEGER PRIMARY KEY) STRICT;
 
 CREATE TABLE version (
-    definition INTEGER NOT NULL REFERENCES definition(id),
+    definition INTEGER NOT NULL REFERENCES handle(id),
     save INTEGER NOT NULL REFERENCES save(id),
     -- the save that replaced or removed it, or nothing while it counts
     until INTEGER REFERENCES save(id),
@@ -49,7 +49,7 @@ CREATE TABLE link (
     stop INTEGER NOT NULL,
     -- `definition` is the target's own name, `choice` a choice of the target, and `module` a module
     kind TEXT NOT NULL CHECK (kind IN ('definition', 'choice', 'module')),
-    target INTEGER REFERENCES definition(id),
+    target INTEGER REFERENCES handle(id),
     module INTEGER REFERENCES module(id),
     FOREIGN KEY (definition, save) REFERENCES version(definition, save),
     CHECK ((kind = 'module') = (target IS NULL)),
@@ -70,7 +70,7 @@ CREATE TABLE checked (
 -- What somebody has to say about a definition. An answer has the comment that began it, and can settle it.
 CREATE TABLE comment (
     id INTEGER PRIMARY KEY,
-    definition INTEGER NOT NULL REFERENCES definition(id),
+    definition INTEGER NOT NULL REFERENCES handle(id),
     -- the save that was read
     save INTEGER NOT NULL REFERENCES save(id),
     answers INTEGER REFERENCES comment(id),

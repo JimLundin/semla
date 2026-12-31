@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { accessSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { renderContract } from "./contracts.mjs";
 import { inference } from "./incremental.mjs";
@@ -10,7 +11,12 @@ import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
 const format = "semla-graph-3";
+const libraryFormat = "semla-library-1";
+const pinnedFormat = "semla-graph-4";
 const schema = readFileSync(new URL("./codebase.sql", import.meta.url), "utf8");
+const namespace = readFileSync(new URL("./namespace.sql", import.meta.url), "utf8");
+const bindingType = readFileSync(new URL("./binding-type.sql", import.meta.url), "utf8");
+const librarySchema = readFileSync(new URL("./library.sql", import.meta.url), "utf8");
 const contractSchema = readFileSync(new URL("./contracts.sql", import.meta.url), "utf8");
 const contractFormat = "semla-contracts-1";
 const unorderedDerived = new Set(["union", "effects", "requires", "contract_bindings", "product_shapes"]);
@@ -24,9 +30,9 @@ function number(value) {
 const identity = data => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const expressionId = ({ kind, value, operands }) => identity(["semla-expression-1", kind, value, operands]);
 
-function stream(data, unordered = new Set()) {
+function stream(data, unordered = new Set(), cursor = 1) {
   const expressions = new Map();
-  let cursor = 1, position = 0;
+  let position = 0;
   function next() {
     if (cursor >= data.length) throw Error("truncated graph");
     return data[cursor++];
@@ -50,8 +56,9 @@ function stream(data, unordered = new Set()) {
     position: () => position, cursor: () => cursor };
 }
 
-function decode(data) {
-  const input = stream(data);
+function decodeGraph(data, start) {
+  if (data[start] !== format) throw Error("missing graph header");
+  const input = stream(data, new Set(), start + 1);
   const count = number(input.next()), members = [];
   for (let i = 0; i < count; ++i) {
     const targets = [], position = input.position();
@@ -65,12 +72,47 @@ function decode(data) {
     members.push({ body, position, targets });
   }
   if (!count) throw Error("invalid graph boundary");
-  const boundary = input.cursor();
+  return { data: data.slice(start, input.cursor()), expressions: input.expressions, members };
+}
+
+function decodeLibrary(data, start = 0) {
+  const library = new Map();
+  if (data[start] === libraryFormat) {
+    const count = number(data[start + 1]);
+    start += 2;
+    for (let i = 0; i < count; ++i) {
+      const name = data[start++];
+      if (!/^library\/[a-z]+$/.test(name) || library.has(name)) throw Error("invalid library module");
+      const module = decodeGraph(data, start);
+      library.set(name, module);
+      start += module.data.length;
+    }
+    if (!count) throw Error("missing library");
+  }
+  return { library, start };
+}
+
+function decode(data) {
+  const { library, start } = decodeLibrary(data);
+  const graph = decodeGraph(data, start);
+  let boundary = start + graph.data.length;
+  if (data[boundary++] !== "semla-names-1") throw Error("missing type names, rebuild the codebase tool");
+  const count = number(data[boundary++]), names = new Map();
+  for (let i = 0; i < count; ++i) {
+    const slot = number(data[boundary++]), name = data[boundary++];
+    if (!graph.members[slot] || names.has(slot) || !name) throw Error("invalid type name");
+    names.set(slot, name);
+  }
   const derived = stream(data.slice(boundary), unorderedDerived);
-  const contracts = readContracts(derived, members, data[boundary]);
+  const contracts = readContracts(derived, graph.members, data[boundary]);
   if (!derived.done()) throw Error("invalid contract boundary");
-  return { data: data.slice(0, boundary), expressions: input.expressions, members,
-    contracts, derived: derived.expressions };
+  return { ...graph, library, names, contracts, derived: derived.expressions };
+}
+
+export function nameInput(names) {
+  const input = [String(names.size)];
+  for (const [slot, name] of names) input.push(String(slot), name);
+  return input;
 }
 
 function definitionId(members, root) {
@@ -118,11 +160,25 @@ function saveExpressions(db, expressions) {
   }
 }
 
-function save(db, { data, expressions, members }) {
-  const id = identity(data);
-  if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, format).changes) {
+// The program and the standard library have separate member spaces.
+// Include the manifest in the snapshot ID, keeping user definition IDs
+// independent of the installed toolchain and its library version.
+function graphId(data, manifest) {
+  return manifest.length ? identity([pinnedFormat, manifest, data]) : identity(data);
+}
+
+function save(db, { data, expressions, members, library, manifest }) {
+  manifest ??= [...(library ?? [])].map(([name, module]) => [name, save(db, module)]).sort(byName);
+  const id = graphId(data, manifest);
+  const version = manifest.length ? pinnedFormat : format;
+  if (!db.prepare("INSERT INTO graph VALUES (?, ?) ON CONFLICT(id) DO NOTHING").run(id, version).changes) {
     load(db, id);
     return id;
+  }
+  if (manifest.length) {
+    db.exec(librarySchema);
+    const insert = db.prepare("INSERT INTO graph_library(graph, module, target) VALUES (?, ?, ?)");
+    for (const [name, target] of manifest) insert.run(id, name, target);
   }
   saveExpressions(db, expressions);
   const definition = db.prepare("INSERT INTO definition VALUES (?, ?) ON CONFLICT(id) DO NOTHING");
@@ -142,9 +198,13 @@ function save(db, { data, expressions, members }) {
   return id;
 }
 
-function load(db, id) {
+function load(db, id, module = false) {
   const graph = db.prepare("SELECT format FROM graph WHERE id = ?").get(id);
-  if (graph?.format !== format) throw Error("unsupported graph format, import this definition again");
+  const pinned = graph?.format === pinnedFormat;
+  if (graph?.format !== format && (!pinned || module)) throw Error("unsupported graph format, import this definition again");
+  const manifest = pinned ? db.prepare("SELECT module, target FROM graph_library WHERE graph = ? ORDER BY module")
+    .all(id).map(row => [row.module, row.target]) : [];
+  if (pinned && !manifest.length) throw Error("missing library manifest");
   const members = db.prepare(`
     SELECT m.slot, m.definition, m.position, d.body
     FROM member m LEFT JOIN definition d ON d.id = m.definition
@@ -164,7 +224,7 @@ function load(db, id) {
     targets.push(target);
   }
 
-  const data = [graph.format, String(members.length)];
+  const data = [format, String(members.length)];
   const readExpression = expressionReader(db);
   const expressions = new Map(), occurrences = [];
   members.forEach(({ body, position, targets, definition }, member) => {
@@ -189,8 +249,26 @@ function load(db, id) {
     if (ordinal !== targets.length) throw Error("unused reference");
     if (definitionId(members, member) !== definition) throw Error("definition identity mismatch");
   });
-  if (identity(data) !== id) throw Error("graph identity mismatch");
-  return { data, occurrences, members };
+  if (graphId(data, manifest) !== id) throw Error("graph identity mismatch");
+  if (!pinned) return { data, occurrences, members };
+  return { data: libraryInput(db, manifest).concat(data), occurrences, members, manifest };
+}
+
+const byName = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
+
+function libraryInput(db, manifest) {
+  const input = [libraryFormat, String(manifest.length)];
+  for (const [name, target] of manifest) {
+    const library = load(db, target, true);
+    input.push(name, String(library.members.length));
+    for (const { position } of library.members) {
+      const entry = library.occurrences[position];
+      if (entry.kind !== "export" && entry.kind !== "internal") throw Error("invalid library entry");
+      input.push(entry.value);
+    }
+    for (const token of library.data.slice(2)) input.push(token);
+  }
+  return input;
 }
 
 function transaction(db, change) {
@@ -200,7 +278,9 @@ function transaction(db, change) {
     db.exec("COMMIT");
     return result;
   } catch (err) {
-    db.exec("ROLLBACK");
+    try {
+      db.exec("ROLLBACK");
+    } catch {} // A failed COMMIT may have ended the transaction.
     throw err;
   }
 }
@@ -219,7 +299,7 @@ function checkSchema(db, importing = false) {
   const app = db.prepare("PRAGMA application_id").get().application_id;
   const version = db.prepare("PRAGMA user_version").get().user_version;
   if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
-    db.exec(schema);
+    db.exec(schema + namespace);
   } else if (app !== 0x53454D4C) throw Error("not a Semla codebase");
   else if (version !== 4 && version !== 5) throw Error("unsupported codebase version, reimport into a fresh database");
 }
@@ -245,6 +325,14 @@ function publish(db, name, data, previous) {
     db.prepare(`INSERT INTO binding SELECT ?, name, graph FROM binding
                 WHERE revision = ? AND name <> ?`).run(revision, parent, previous ?? name);
     db.prepare("INSERT INTO binding VALUES (?, ?, ?)").run(revision, name, id);
+    db.exec(bindingType);
+    db.prepare(`INSERT INTO binding_type
+      SELECT ?, CASE WHEN name = ? THEN ? ELSE name END, slot, spelling
+      FROM binding_type WHERE revision = ? AND name IS NOT ?`).run(revision, previous ?? null, name, parent, data ? name : null);
+    if (data) {
+      const insert = db.prepare("INSERT INTO binding_type VALUES (?, ?, ?, ?)");
+      for (const [slot, spelling] of data.names) insert.run(revision, name, slot, spelling);
+    }
     return { revision, name, id };
   });
 }
@@ -387,7 +475,7 @@ function recordCheck(db, id, { occurrences, members }, values, checks) {
   return { reused, checked: calls.size - reused };
 }
 
-function generalContracts(db, graph, name) {
+function generalContracts(db, graph, name, print = console.log) {
   if (db.prepare("PRAGMA user_version").get().user_version === 4) {
     throw Error("no stored contracts, run infer for this definition first");
   }
@@ -398,11 +486,11 @@ function generalContracts(db, graph, name) {
   for (const { member, contract } of db.prepare(`
     SELECT member, contract FROM general_contract WHERE graph = ? ORDER BY member
   `).all(graph)) {
-    console.log(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract, owner => names.get(owner) ?? "?")}`);
+    print(`${member === 0 ? name : "@" + member}: ${renderContract(read, contract, owner => names.get(owner) ?? "?")}`);
   }
 }
 
-function signatures(db, id, name) {
+function signatures(db, id, name, print = console.log) {
   const rows = db.prepare("SELECT * FROM checked_call WHERE graph = ? ORDER BY number").all(id);
   if (!rows.length) throw Error("no checked calls available, build this definition first");
   const members = db.prepare("SELECT definition, position FROM member WHERE graph = ? ORDER BY slot").all(id);
@@ -418,18 +506,18 @@ function signatures(db, id, name) {
   }
   const render = renderSignature(expressionReader(db), targets);
   for (const { root, callee, signature } of rows) {
-    console.log(render(callee, signature, root ? name : undefined));
+    print(render(callee, signature, root ? name : undefined));
   }
 }
 
-function compiler(tool) {
+function compiler(tool, manifest) {
   const bytes = readFileSync(tool);
   const directory = new URL("../compiler/library/", import.meta.url);
   const library = new Map();
-  for (const name of readdirSync(directory).sort()) {
+  for (const name of manifest ? [] : readdirSync(directory).sort()) {
     if (name.endsWith(".semla")) library.set("library/" + name, readFileSync(new URL(name, directory), "utf8"));
   }
-  const version = identity([createHash("sha256").update(bytes).digest("hex"), [...library]]);
+  const version = identity([createHash("sha256").update(bytes).digest("hex"), manifest ?? [...library]]);
   return { bytes, library, version };
 }
 
@@ -453,7 +541,7 @@ async function invoke({ bytes, library }, input) {
     },
   });
   if (input[0] === "import") {
-    if (values[0] !== format) throw Error(values.join("\n") || "no graph returned");
+    if (values[0] !== format && values[0] !== libraryFormat) throw Error(values.join("\n") || "no graph returned");
     return decode(values);
   }
   if (input[0] === "show") {
@@ -474,7 +562,21 @@ async function invoke({ bytes, library }, input) {
   return { wasm, values };
 }
 
+// An explicit export into a standalone snapshot. Read the same resolved
+// definitions and pinned libraries as the editor, even for historical saves.
+async function importProgram(tool, file, entry) {
+  const { Store } = await import("./store.mjs");
+  const { exportRoot } = await import("./graph-program.mjs");
+  const store = new Store(file);
+  try {
+    return await exportRoot(store, entry, tool instanceof URL ? fileURLToPath(tool) : tool);
+  } finally {
+    store.close();
+  }
+}
+
 const usage = `usage: codebase DB import NAME SOURCE.semla [DEFINITION]
+       codebase DB import-program NAME PROGRAM.semla MODULE[.DEFINITION][@SAVE]
        codebase DB rename NAME NEW_NAME
        codebase DB list [REVISION]
        codebase DB show NAME [REVISION]
@@ -487,16 +589,19 @@ async function main([file, command, ...args]) {
   const clean = command === "build" && args.at(-1) === "--clean";
   if (clean) args.pop();
   const arities = new Map([
-    ["import", [2, 3]], ["rename", [2]], ["list", [0, 1]],
+    ["import", [2, 3]], ["import-program", [3]], ["rename", [2]], ["list", [0, 1]],
     ["build", [2, 3]], ["calls", [1, 2]], ["show", [1, 2]],
     ["contracts", [1, 2]], ["infer", [1, 2]],
   ]);
   if (!file || !arities.get(command)?.includes(args.length) || args.some(x => !x)) throw Error(usage);
   const [name, path, arg] = args;
   const tool = process.env.SEMLA_CODEBASE ?? new URL("../_build/bootstrap/codebase.wasm", import.meta.url);
-  const data = command === "import"
-    ? await invoke(compiler(tool), ["import", resolve(path).replace(/\.semla$/, ""), arg ?? "main"])
-    : null;
+  let data;
+  if (command === "import") {
+    data = await invoke(compiler(tool), ["import", resolve(path).replace(/\.semla$/, ""), arg ?? "main"]);
+  } else if (command === "import-program") {
+    data = await importProgram(tool, path, arg);
+  }
   const readOnly = ["calls", "contracts", "list", "show"].includes(command);
   if (!data && !readOnly) accessSync(file);
   const db = new DatabaseSync(file, { readOnly });
@@ -505,6 +610,7 @@ async function main([file, command, ...args]) {
     if (readOnly || command === "build" || command === "infer") checkSchema(db);
     switch (command) {
       case "import":
+      case "import-program":
       case "rename": {
         const result = data ? publish(db, name, data) : publish(db, path, null, name);
         console.log(result.revision, result.name, result.id);
@@ -519,8 +625,8 @@ async function main([file, command, ...args]) {
       }
       case "show": {
         const id = lookup(db, path ? number(path) : latest(db), name);
-        const { data } = load(db, id);
-        console.log(await invoke(compiler(tool), ["show", ...data]));
+        const graph = load(db, id);
+        console.log(await invoke(compiler(tool, graph.manifest), ["show", ...graph.data]));
         break;
       }
       case "calls":
@@ -532,7 +638,7 @@ async function main([file, command, ...args]) {
       case "infer": {
         const id = lookup(db, path ? number(path) : latest(db), name);
         const graph = load(db, id);
-        const values = await invoke(compiler(tool), ["infer", ...graph.data]);
+        const values = await invoke(compiler(tool, graph.manifest), ["infer", ...graph.data]);
         const input = stream(values, unorderedDerived);
         const contracts = readContracts(input, graph.members, values[0]);
         if (!input.done()) throw Error("invalid contract boundary");
@@ -545,12 +651,18 @@ async function main([file, command, ...args]) {
         break;
       }
       case "build": {
-        const id = lookup(db, arg ? number(arg) : latest(db), name);
+        const revision = arg ? number(arg) : latest(db);
+        const id = lookup(db, revision, name);
         const graph = load(db, id);
-        const current = compiler(tool);
+        const names = new Map();
+        if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'binding_type'").get()) {
+          const rows = db.prepare("SELECT slot, spelling FROM binding_type WHERE revision = ? AND name = ?");
+          for (const { slot, spelling } of rows.all(revision, name)) names.set(slot, spelling);
+        }
+        const current = compiler(tool, graph.manifest);
         const checks = inference(db, graph, current.version, expressionReader(db), targetKeys(graph.members), identity);
         const plans = clean ? ["0"] : checks.previous(id);
-        const { wasm: bytes, values } = await invoke(current, ["build", ...graph.data, ...plans]);
+        const { wasm: bytes, values } = await invoke(current, ["build", ...graph.data, ...plans, ...nameInput(names)]);
         const stats = transaction(db, () => recordCheck(db, id, graph, values, checks));
         writeFileSync(path, bytes, { flag: "wx" });
         console.log(`${path}: ${bytes.length} bytes`);
@@ -562,7 +674,12 @@ async function main([file, command, ...args]) {
   }
 }
 
-main(process.argv.slice(2)).catch(err => {
+export const graphSchema = schema + librarySchema + contractSchema;
+export { byName, compiler, decode, decodeGraph, decodeLibrary, expressionReader, format,
+  generalContracts, identity, libraryInput, load, number, recordCheck, save, saveContracts,
+  saveExpressions, signatures, targetKeys, transaction };
+
+if (import.meta.main) main(process.argv.slice(2)).catch(err => {
   console.error(err.message);
   process.exitCode = 1;
 });

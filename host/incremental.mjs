@@ -7,7 +7,12 @@ const scalar = new Set(["int", "number", "string", "bytes", "text", "amount", "p
 function analyze({ members, occurrences }, version, targetKey, identity) {
   const types = new Map(), contexts = new Map(), direct = new Map();
   const roots = members.map(m => occurrences[m.position]);
-  if (occurrences.some(node => node.kind === "external" && node.value.startsWith("memory."))) {
+  // Methods may add implicit calls, including overloaded arithmetic.
+  // Their dispatch and user effect handlers need their own dependencies
+  // before this direct-call cache can replay them.
+  if (occurrences.some(node => node.kind === "method" || node.kind === "method_this" ||
+      node.kind === "handler" || node.kind === "request" || node.kind === "scoped" ||
+      (node.kind === "external" && node.value.startsWith("memory.")))) {
     return { types, contexts, direct };
   }
   const owners = members.map(m => targetKey(m.slot, m.position));

@@ -107,6 +107,8 @@ from terminal import Print!
 import color
 import size
 export main = () -> [
+    n = 7
+    Print!("{n}")
     ()
         .put(.key = size.Medium, .value = "M")
         .put(.key = color.Large, .value = "L")
@@ -1052,4 +1054,6 @@ for tool in $tools; do passed "$tool"; done
 SEMLA_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
 mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm places.wasm "$out/"
 "$root/host/program-test.sh" "$out"
+"$root/host/graph-program-test.sh" "$out"
+"$root/host/migration-test.sh" "$out"
 echo "Diagnostics, runtime, call graph, lint and definition identity passed"

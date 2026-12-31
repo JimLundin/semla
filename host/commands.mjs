@@ -1,5 +1,6 @@
 // What `host/semla` can do with a program, in the process that has its database open.
-import { build, check, header, latest, Program, remove, rename, set, unchecked, wanted } from "./program.mjs";
+import { check, runGraph, selection } from "./graph-program.mjs";
+import { header, latest, Program, remove, rename, set, unchecked, wanted } from "./program.mjs";
 import { refuse } from "./refused.mjs";
 
 function report(print, { save, changed, gone, before, after, told }) {
@@ -122,6 +123,13 @@ export async function act(store, { command, rest, who = "", why = "", settled = 
     case "set": return report(print, await set(store, about, input));
     case "rename": return report(print, await rename(store, about, rest[0], rest[1]));
     case "remove": return report(print, await remove(store, about, rest[0]));
+    case "restore": {
+      if (rest.length !== 2 || !rest.every(n => /^[1-9]\d*$/.test(n))) refuse("expected EARLIER CURRENT");
+      const [at, before] = rest.map(Number);
+      const save = await store.alone(() => store.restore(at, before, { who, why: why || "restore save " + at }));
+      print("save " + save + ": restored save " + at);
+      return;
+    }
     case "comments": return openComments(print, db);
     case "comment": return comment(store, who, rest[0], rest[1]);
     case "answer": return answer(store, who, rest[0], rest[1] ?? "", settled);
@@ -131,11 +139,13 @@ export async function act(store, { command, rest, who = "", why = "", settled = 
       return;
     }
     case "check": {
-      const program = Program.read(db), all = rest.length ? rest : unchecked(db, program);
+      const program = rest.length ? undefined : Program.index(db), all = rest.length ? rest : unchecked(db, program);
       if (!all.length) print("no program has changed since it was checked");
       let wrong = 0;
       for (const module of all) {
-        const { passed, says } = await check(store, program, module);
+        const at = rest.length ? selection(db, module) : { program, module };
+        if (at.name && at.name !== "main") refuse("check expects a module");
+        const { passed, says } = await check(store, at.program, at.module);
         print(says);
         if (!passed) ++wrong;
       }
@@ -143,7 +153,14 @@ export async function act(store, { command, rest, who = "", why = "", settled = 
       return;
     }
     case "run":
-    case "build": return await build(Program.read(db), rest[0]);
+    case "build":
+    case "graph":
+    case "contracts":
+    case "calls": {
+      const { program, module, name } = selection(db, rest[0]);
+      if ((command === "build" || command === "run") && name !== "main") refuse("expected a module");
+      return runGraph(store, program, module, command, name, print);
+    }
     default: refuse(`there is no command ${command}`);
   }
 }

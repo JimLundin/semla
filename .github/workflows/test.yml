@@ -71,6 +71,7 @@ jobs:
       - run: npm ci --prefix host --ignore-scripts
       - run: host/checking.sh _build/bootstrap
       - run: host/programs.sh _build/bootstrap/semla.wasm
+      - run: host/programs.sh --graph _build/bootstrap/codebase.wasm
 
   ocaml:
     needs: changes

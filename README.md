@@ -1,6 +1,6 @@
 # Semla
 
-Semla is short for semantic language, and was called Rostfri until December 2026. It has a [self-hosted compiler](#the-compiler-in-semla) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
+Semla is short for semantic language, and was called Rostfri until December 2026. It has a [self-hosted compiler](#the-compiler-in-semla) that turns programs into WebAssembly. The [initial graph checkpoint](compiler/bootstrap.md#start-from-the-initial-save) can build the compiler without OCaml. The OCaml tools still provide document formatting, checking and interpretation and the historical bootstrap.
 
 In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
 
@@ -52,7 +52,14 @@ semla wasm FILE               make a wasm file of a program, and say what is in 
 
 ## A program in a database
 
-A `.semla` file is going to be a database with the whole program, and no longer a text file. `host/semla` works on such a program: it shows, changes, renames, checks and runs definitions, and keeps comments on them. `semla serve` lets many work on it at once, and has a page to read and comment on it. See [a program is a database](compiler/program.md).
+The [project database](compiler/program.md) holds the compiler, libraries, examples and tests as a graph of definitions. The shared editor keeps their names, editable text, comments and history in the same database. To work on a running editor with Node 27 and the [host dependencies](compiler/bootstrap.md#start-from-the-initial-save), use its address.
+
+```sh
+host/semla show http://127.0.0.1:4040 compiler/compile.main
+host/semla run http://127.0.0.1:4040 test/wasm/fib
+```
+
+A [recovery backup](compiler/bootstrap.md#back-up-and-recover-a-shared-program) includes all saves. The checkout contains an immutable first save and retains text views for the document tools. [Generate those views](compiler/program.md#generate-a-document-view) from any save.
 
 ## Testing a stored field
 
@@ -138,7 +145,7 @@ Money: (
 )
 ```
 
-`This(...this, .kr = 5)` makes a value of that type. These examples run in [operators](test/selfhost/operators.semla), [this_type](test/selfhost/this_type.semla) and [plain_patterns](test/selfhost/plain_patterns.semla). The formatter, the interpreter and the definition store don't take these forms yet. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
+`This(...this, .kr = 5)` makes a value of that type. These examples run in [operators](test/selfhost/operators.semla), [this_type](test/selfhost/this_type.semla) and [plain_patterns](test/selfhost/plain_patterns.semla). The definition store supports these forms. The formatter and interpreter still lack them. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
 
 ## Answering an effect
 
@@ -225,9 +232,9 @@ Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, a
 
 ### The compiler in Semla
 
-The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [SQLite prototype](compiler/graph.md#try-a-stored-definition) can import a supported definition and compile it by name or revision without its original documents. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.semla) currently covers a subset of the language.
+The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [editor](compiler/program.md#build-a-saved-graph) checks and builds any save directly from its graph in Turso. The [standalone SQLite store](compiler/graph.md#try-a-stored-definition) can import a document or export a snapshot from an editor save. It can [rebuild the compiler and graph reader](compiler/bootstrap.md#rebuild-from-the-graph) from resolved definitions and pinned library graphs after the original documents have been removed. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.semla) currently covers a subset of the language.
 
-1. [Load](compiler/program.semla) parses the source, resolves imports and builds name tables. [Check](compiler/checked.semla) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
+1. [Load](compiler/program.semla) parses the source, resolves imports and builds name tables. [Check](compiler/checked.semla) validates names and type declarations, then requires `main` and each `test_` entry point to take the empty product.
 2. [Type checking](compiler/whole.semla) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
 3. [Link](compiler/link.semla) starts from the checked `main`. [Emit](compiler/emit.semla) produces symbolic pieces one definition at a time. The linker assigns numbers and [the writer](compiler/write.semla) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
 
