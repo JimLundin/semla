@@ -241,6 +241,23 @@ codebase import parity.even cycles.semla even
 codebase import repeat cycles.semla repeat
 codebase import split cycles.semla split
 rm cycles.semla
+
+# A definition has the same identity alone and under another root.
+# Reaching a lookalike first must not reorder the inner union.
+cat >nested.semla <<'SOURCE'
+Tea: ()
+Coffee: ()
+Recipe: (.ingredient -> { Tea, Recipe })
+Menu: (.recipe -> Recipe)
+Item: (.drink -> { Tea, Coffee }, .special -> Tea)
+With_tea: (.a -> Tea, .item -> Item)
+With_coffee: (.a -> Coffee, .item -> Item)
+SOURCE
+for name in Recipe Menu Item With_tea With_coffee; do
+  codebase import "$name" nested.semla "$name"
+done
+rm nested.semla
+
 codebase build first first.wasm
 codebase build second second.wasm
 codebase build repeat repeat.wasm
@@ -262,6 +279,13 @@ const members = db.prepare(`
   SELECT m.definition, d.body
   FROM member m JOIN definition d ON d.id = m.definition WHERE m.graph = ? ORDER BY m.slot
 `);
+assert.deepEqual(members.all(graph("Menu"))[1], members.all(graph("Recipe"))[0]);
+const item = members.all(graph("Item"))[0];
+for (const name of ["With_tea", "With_coffee"]) {
+  assert.deepEqual(members.all(graph(name))[2], item);
+}
+assert.notEqual(graph("With_tea"), graph("With_coffee"));
+
 const [first, even, odd] = members.all(graph("first"));
 const [second, oddAgain, evenAgain] = members.all(graph("second"));
 assert.deepEqual(even, evenAgain);

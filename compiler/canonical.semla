@@ -44,52 +44,116 @@ rank = original -> [
         or "missing graph member"?
 ]
 
-# With alternatives in order, number members on first use for
-# the wire format. Sorting again with these new numbers would
-# change the order we chose.
+# Give indistinguishable targets a consistent initial order.
+# Break ties within each member using only its dependencies.
+# A separate reference from a caller must not reorder a union
+# inside a callee.
 export graph = original -> [
     sorted = (rank(original)?).members
-    slots = New!(Slots((0 = 0)))
-    order = New!(Slots((0 = 0)))
-    sorted.fold!(
+    members = sorted.change(
+        (.key = at, .value = body) -> if at == 0
+            or not needs_order(body)
+            then body
+            else local_order(.graph = sorted, .root = at)?
+    ) or "missing local member"?
+    ordered = visit(.graph = members, .root = 0)?
+    if ordered.members.len != original.len
+        then "unreachable graph member"?
+    ordered.members
+]
+
+needs_order = body -> [
+    found = New!(No)
+    _ = rewrite!(body) |> {
+        Sorting! -> [
+            Save!(.place = found, .value = Yes)
+            No
+        ]
+
+        Slot!(at) -> at
+    }
+    Load!(found) == Yes?
+]
+
+local_order = (.graph = sorted, .root = root) -> [
+    local = visit(.graph = sorted, .root = root)?
+    ranks = rank(local.members)?
+    first = ranks.members(0)?
+    back = ranks.slots.fold(
+        .start = Slots(())
+
+        .step = (.so_far = all, .key = at, .value = id) ->
+            Slots(all.put(
+                .key   = id
+                .value = local.order(at)?
+            ))
+    )?
+    rewrite!(first) |> {
+        Sorting!      -> No
+        Slot!(target) -> back(target) or -1
+    }
+]
+
+# Number members on first reference, without sorting by their
+# new numbers. The inverse map takes local slots back to owners.
+visit = (.graph = sorted, .root = root) -> [
+    slots = New!(Slots(()).put(.key = root, .value = 0))
+    order = New!(Slots((0 = root)))
+    members = sorted.fold!(
         .start = Graph(())
 
-        .step = (.so_far = result, .key = next, ...) -> [
-            at = Load!(order)(next)
-                or "unreachable graph member"?
-            body = sorted(at) or "missing graph member"?
-            member = rewrite!(body) |> {
-                Sorting! -> No
+        .step = (.so_far = result, .key = next, ...) ->
+            Load!(order)(next) |> {
+                ? -> result
 
-                Slot!(target) -> Load!(slots)(target) |> {
-                    known -> known
+                at -> [
+                    body = sorted(at)
+                        or "missing graph member"?
+                    member = rewrite!(body) |> {
+                        Sorting! -> No
 
-                    ? -> [
-                        id = Load!(slots).len
-                        Save!(
-                            .place = slots
-
-                            .value = Slots(Load!(slots).put(
-                                .key   = target
-                                .value = id
-                            ))
+                        Slot!(target) -> remember!(
+                            .target = target
+                            .slots  = slots
+                            .order  = order
                         )
-                        Save!(
-                            .place = order
-
-                            .value = Slots(Load!(order).put(
-                                .key   = id
-                                .value = target
-                            ))
-                        )
-                        id
-                    ]
-                }
+                    }
+                    Graph(result.put(
+                        .key   = next
+                        .value = member
+                    ))
+                ]
             }
-            Graph(result.put(.key = next, .value = member))
-        ]
     )?
+    (.members = members, .order = Load!(order))
 ]
+
+remember =
+    (.target = target, .slots = slots, .order = order) ->
+        Load!(slots)(target) |> {
+            known -> known
+
+            ? -> [
+                id = Load!(slots).len
+                Save!(
+                    .place = slots
+
+                    .value = Slots(Load!(slots).put(
+                        .key   = target
+                        .value = id
+                    ))
+                )
+                Save!(
+                    .place = order
+
+                    .value = Slots(Load!(order).put(
+                        .key   = id
+                        .value = target
+                    ))
+                )
+                id
+            ]
+        }
 
 project = (.graph = original, .slots = slots) ->
     Graph(
