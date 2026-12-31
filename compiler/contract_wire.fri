@@ -97,10 +97,13 @@ Bindings: (String -> Binding ?)
 bindings = (here, entry, summary) -> {
     (entry.is_endless == No and entry.outcome.reaches.len == 0)?
     summary.result {
-        contracts.Sum_tail -> entry.outcome.fails.each((_, reason) -> reason {
-            types.Plain -> ()
-            ... -> ?
-        })?
+        contracts.Sum_tail -> {
+            entry.outcome.fails.each((_, reason) -> reason {
+                types.Plain -> ()
+                ... -> ?
+            })?
+            ()
+        }
         ... -> {
             entry.outcome.fails.len == 0?
             ()
@@ -133,7 +136,7 @@ bindings = (here, entry, summary) -> {
         _ = read!(one)?
         ()
     })?
-    result = instantiate!(here, summary.result, read)?
+    result = instantiate!(here, entry.work.of.value.span, summary.result, read)?
     (fit.keep_maps!(here, result)).key == entry.outcome.gives.key?
     Load!(found)
 }
@@ -148,7 +151,7 @@ rows_for = (here, read, shape) -> {
     rows
 }
 
-instantiate = (here, value, read) -> value {
+instantiate = (here, span, value, read) -> value {
     contracts.From(one) -> read!(one)?
     contracts.Product_tail(shape) -> {
         rows = rows_for!(here, read, shape)?
@@ -160,7 +163,6 @@ instantiate = (here, value, read) -> value {
     contracts.Sum_tail(of) -> {
         source = read!(of.path)?
         lines = cover.Lines(of.excluded.change((_, choice) -> {
-            span = here.of.value.span
             tag = choice.choice { Some(name) -> name, None -> "" }
             pattern = syntax.Pattern(
                 .span = span
@@ -177,7 +179,7 @@ instantiate = (here, value, read) -> value {
         cover.left!(here, lines, source)
     }
     contracts.Record(fields) -> {
-        labels = fields.change!((_, part) -> instantiate!(here, part, read)?)?
+        labels = fields.change!((_, part) -> instantiate!(here, span, part, read)?)?
         types.of_rows(types.Rows(.labels = labels, ...types.no_rows))
     }
 }

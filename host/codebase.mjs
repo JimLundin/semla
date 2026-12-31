@@ -262,9 +262,7 @@ function targetKeys(members) {
 }
 
 function readContracts(input, members, format) {
-  const ownerKeys = targetKeys(members.map((member, slot) => ({
-    ...member, definition: member.definition ?? definitionId(members, slot),
-  })));
+  let ownerKeys;
   if (format !== contractFormat) throw Error("missing contract stream, rebuild the codebase tool");
   const contracts = new Map(), count = number(input.next());
   for (let i = 0; i < count; ++i) {
@@ -273,6 +271,9 @@ function readContracts(input, members, format) {
       if (kind !== "contract_owner") return value;
       const slot = number(value);
       if (!members[slot] || arity !== 0) throw Error("invalid contract owner");
+      ownerKeys ??= targetKeys(members.map((member, at) => ({
+        ...member, definition: member.definition ?? definitionId(members, at),
+      })));
       return ownerKeys(slot, members[slot].position);
     });
     if (!members[member] || contracts.has(member) || input.expressions.get(contract).kind !== "contract") {

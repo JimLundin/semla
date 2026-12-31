@@ -68,8 +68,9 @@ remove_x: (.x -> T, ...R) -> (...R)
 remove_small: { Small, ...R } -> { ...R } ?
 ```
 
-These signatures would describe the relationship for any input row. The
-checker currently records the refined domains for concrete calls. A
+These contracts describe the relationship for any input row. The store
+derives them from eligible product patterns and choice remainders, and
+records refined domains for concrete calls. A
 spread of an existing sum in a declaration, such as
 `{ ...Size, ExtraLarge }`, already lists a known set of choices.
 

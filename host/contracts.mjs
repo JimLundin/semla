@@ -73,7 +73,7 @@ export function renderContract(read, id, ownerName) {
     const rendered = fields.map(([label, child]) =>
       "." + label + " -> " + input(child, [...path, label]));
     const row = shared.get(key);
-    if (shapeAt.get(key) === "open_product") {
+    if (shapeAt.get(key) !== "closed_product") {
       rendered.push(row ? "..." + row : "...");
     }
     return prefix + product(rendered);

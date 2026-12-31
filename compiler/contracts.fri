@@ -137,6 +137,20 @@ constrain = (state, shape) -> {
             Product_shape(.labels = labels, .open = open, ...shape)
         }
     }
+    combined.open == No {
+        -> {
+            reads = Load!(state.reads)
+            extra = reads.pick((_, path) -> {
+                prefix = Path(.labels = path.labels.keep(combined.path.labels.len), ...path)
+                path_key(prefix) == key?
+                label = path.labels(combined.path.labels.len)?
+                not combined.labels(label)?
+            })
+            extra.len == 0?
+            ()
+        }
+        ? -> ()
+    }
     Save!(state.products, Products(all.put(key, combined)))
 }
 
@@ -174,8 +188,16 @@ select = (state, value, label) -> {
     step!(state)?
     value {
         Record(fields) -> fields(label)?
-        { Product_tail, Sum_tail } -> ?
+        Product_tail(shape) -> {
+            not shape.labels(label)?
+            select!(state, From(shape.path), label)?
+        }
+        Sum_tail -> ?
         From(path) -> {
+            Load!(state.products)(path_key(path)) {
+                ? -> ()
+                shape -> if shape.open == Yes then () else shape.labels(label)?
+            }
             labels = path.labels
             field = Path(.labels = labels.put(labels.len, label), ...path)
             Save!(state.reads, Paths(Load!(state.reads).put(path_key(field), field)))
