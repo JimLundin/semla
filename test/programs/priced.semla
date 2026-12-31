@@ -1,8 +1,0 @@
-# Anything that can be sold.
-
-# each thing has a label that says what it costs, in kronor
-export total = things -> [
-    prices =
-        things.change((.value = thing, ...) -> thing.price)
-    prices.sum
-]

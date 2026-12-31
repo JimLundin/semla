@@ -1,9 +1,0 @@
-export Read!: String -> String ? String
-export Write!: (
-    .path -> String
-    .text -> String
-) -> () ? String
-export Write_bytes!: (
-    .path  -> String
-    .bytes -> Bytes
-) -> () ? String

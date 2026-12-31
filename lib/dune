@@ -54,3 +54,17 @@
      (echo "let map_in_wasm = {semla|")
      (cat in_wasm/map.semla)
      (echo "|semla}\n"))))))
+
+; A disposable checkout can supply its own selected save.
+
+(subdir
+ library
+ (copy_files
+  (mode fallback)
+  (files ../../host/documents/lib/library/*.semla)))
+
+(subdir
+ in_wasm
+ (copy_files
+  (mode fallback)
+  (files ../../host/documents/lib/in_wasm/*.semla)))

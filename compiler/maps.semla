@@ -1,9 +1,0 @@
-# Two maps as one. A key that both have gets the value from
-# `.more`, which `(...all, ...more)` would refuse.
-export with_all = (.all = all, .more = more) -> more.fold(
-    .start = all
-
-    .step =
-        (.so_far = so_far, .key = key, .value = value) ->
-            so_far.put(.key = key, .value = value)
-)

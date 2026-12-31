@@ -1,0 +1,25 @@
+#!/bin/sh
+# Always address a server. Losing the connection must never fork the program.
+set -eu
+umask 077
+if [ "$#" -eq 0 ]; then
+  echo "usage: host/project COMMAND [ARGUMENTS...] | view NEW_DIRECTORY [SAVE]" >&2
+  exit 2
+fi
+command=$1
+shift
+case "$command" in
+  new|serve) echo "The shared editor owns the program. Use host/project history to check the connection." >&2; exit 2 ;;
+esac
+if [ -z "${SEMLA_EDITOR:-}" ]; then
+  SEMLA_EDITOR=http://127.0.0.1:4040
+  unset SEMLA_TOKEN
+fi
+case "$SEMLA_EDITOR" in
+  http://*|https://*) ;;
+  *) echo "SEMLA_EDITOR must be the address of the shared editor" >&2; exit 2 ;;
+esac
+root=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${NODE:-}" ] && command -v node27 >/dev/null; then export NODE=node27; fi
+if [ "$command" = view ]; then exec "$root/view.sh" "$SEMLA_EDITOR" "$@"; fi
+exec "$root/semla" "$command" "$SEMLA_EDITOR" "$@"
