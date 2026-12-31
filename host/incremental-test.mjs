@@ -100,6 +100,21 @@ try {
   chain('x + "no"');
   reject(/each side of `\+`/);
 
+  // A labelled head is one input, and its caller can be reused too.
+  for (const [body, reused] of [["a + b", 0], ["a * b", 2]]) {
+    edit(`Pair: (.left -> Int, .right -> Int)
+join = (.left = a, .right = b) -> ${body}
+both = pair -> join(pair)
+export main = () -> Pair(.left = 3, .right = 4) |> both |> Print!`);
+    compare(reused);
+  }
+  compare(3);
+  edit(`Pair: (.left -> Int, .right -> String)
+join = (.left = a, .right = b) -> a * b
+both = pair -> join(pair)
+export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
+  reject(/each side of `\*`/);
+
   price("Small, Large", 20);
   const [, reads] = compare(0);
   assert.deepEqual(reads.map(r => r.kind).sort(), ["coverage", "label"]);

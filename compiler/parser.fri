@@ -2016,10 +2016,14 @@ more_pipes = (p, start, left) -> goes_on!(p, lexer.Pipe) {
     }
 }
 
+# The fallback ends before the next pipe, just as it does after a
+# call. Both `n |> f or 5 |> g` and `f(n) or 5 |> g` send the
+# answer or the 5 to `g`.
 pipe_fallback = (p, start, left) -> {
     skip!(p)
-    right = expression!(p)?
-    make!(p, start, syntax.Or(.left = left, .right = right))
+    right = steps!(p)?
+    value = make!(p, start, syntax.Or(.left = left, .right = right))
+    more_pipes!(p, start, value)?
 }
 
 call_inputs = (p, start, f, args) ->

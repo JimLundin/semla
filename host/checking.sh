@@ -355,6 +355,29 @@ EOF
 sum = (.first = a, .second = b) -> a + b
 export main = () -> sum(.first = 5)
 EOF
+  # A call and a pipe give the same answer with a fallback and another pipe after them.
+  cat >fallbacks.fri <<'EOF'
+from terminal import Print!
+double = n -> n * 2
+risky = n -> if n == 0 then "zero"? else n
+export main = () -> [
+    4 |> risky or 5 |> double |> Print!
+    risky(4) or 5 |> double |> Print!
+    0 |> risky or 5 |> double |> Print!
+    0 |> risky or (5 |> double) |> Print!
+    0 |> risky or 5 |> { 5 -> "five", ... -> "other" } |> Print!
+]
+EOF
+  run "$compiler" fallbacks
+  test -s fallbacks.wasm
+  run fallbacks.wasm '' >result
+  diff -u - result <<'EOF'
+8
+8
+10
+10
+five
+EOF
   # The same narrowed field can be sent to a map or a function.
   run "$compiler" "$root/test/selfhost/subunion"
   test -s subunion.wasm

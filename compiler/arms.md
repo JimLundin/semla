@@ -25,6 +25,7 @@ example = () -> "green tea" |> register! |> {
 
 - A receiver selects its method with a dot. Keep `text.split(" ").join("-")`. The form `text |> .split(" ")` would duplicate that operation.
 - A pipe applies a function or a group of arms. The [stored graph](graph.md#applications) can give `text |> normalize` and `normalize(text)` the same identity when the order of evaluation and failure behavior agree.
+- An `or` after a pipe gives a fallback for everything on its left, and a later pipe receives the answer. Both `n |> risky or 5 |> double` and `risky(n) or 5 |> double` send the answer or the `5` to `double`. Write `n |> risky or (5 |> double)` to double only the fallback.
 - Parentheses enclose a value or describe a product. Construction and patterns retain the same outer shape, as in the two uses of `Label` above. A constructor identifies the value being built.
 - Braces group alternatives. An arrow binds an input to a body. If that body is itself a group of arms, the outer function returns a function. A pipe supplies its input explicitly.
 - Square brackets enclose a sequence in a function or arm. The last step supplies the result. A single expression may wrap across lines without becoming a sequence.
