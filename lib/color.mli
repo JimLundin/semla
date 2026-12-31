@@ -1,4 +1,4 @@
-(** Which colors a program has in the terminal. They follow the VS Code extension for Rostfri.
+(** Which colors a program has in the terminal. They follow the VS Code extension for Semla.
 
     The colors are given as places in the file, so that whoever shows a program can put its own text between the
     words. *)
@@ -14,7 +14,7 @@ type t =
 (** Whether to write colors: only to a terminal, and never if [NO_COLOR] is set. *)
 val wanted : is_terminal:bool -> bool
 
-(** The colored pieces of a whole file, in order. Names and marks without a color are left out. What isn't Rostfri
+(** The colored pieces of a whole file, in order. Names and marks without a color are left out. What isn't Semla
     has no colors. *)
 val all : string -> (Source.place * t) list
 

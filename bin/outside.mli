@@ -1,6 +1,6 @@
 (** The real world: the terminal, files and the network. *)
 
-open Rostfri
+open Semla
 
 (** What went wrong, without the name of the file, which the program knows. *)
 val reason_of : string -> string -> string

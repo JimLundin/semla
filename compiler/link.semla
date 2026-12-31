@@ -862,7 +862,7 @@ filled = (
     }
 ]
 
-# The names in `library/runtime.fri` for what is built in.
+# The names in `library/runtime.semla` for what is built in.
 built_in = (
     "Bytes"  = "bytes"
     "Map"    = "maps"

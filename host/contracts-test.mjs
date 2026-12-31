@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-const directory = mkdtempSync(join(tmpdir(), "rostfri-contracts."));
+const directory = mkdtempSync(join(tmpdir(), "semla-contracts."));
 const tool = fileURLToPath(new URL("codebase", import.meta.url));
 const store = join(directory, "contracts.db");
 
@@ -17,7 +17,7 @@ function run(args, status = 0, env = process.env) {
 }
 
 function publish(name, source, root) {
-  const path = join(directory, "example.fri");
+  const path = join(directory, "example.semla");
   writeFileSync(path, source);
   const line = run(["import", name, path, ...(root ? [root] : [])]);
   rmSync(path);
@@ -73,7 +73,7 @@ const size = "size_of = box -> box.size\n";
 try {
   const alone = publish("size_of", size, "size_of");
   const view = "size_of: (.size -> T, ...) -> T\n";
-  assert.equal(run(["contracts", "size_of"], 0, { ...process.env, ROSTFRI_CODEBASE: "/absent" }), view);
+  assert.equal(run(["contracts", "size_of"], 0, { ...process.env, SEMLA_CODEBASE: "/absent" }), view);
   const original = snapshot(alone);
   assert.equal(original.signatures.length, 0);
   assert.equal(original.contracts.length, 1);
@@ -173,14 +173,14 @@ from terminal import Print!
 Box: (.size = 2, .count -> Int)
 export main = () -> Box(.count = 1) |> size_of |> Print!
 `;
-  const computedPath = join(directory, "computed.fri");
+  const computedPath = join(directory, "computed.semla");
   writeFileSync(computedPath, computed);
   assert.match(run(["import", "computed", computedPath], 1), /no definition identity yet for a computed label/);
 
   publish("remove_x", "remove_x = (.x = x, ...rest) -> rest\n", "remove_x");
   publish("ignore_extra", "ignore_extra = (.x = x, ...) -> x\n", "ignore_extra");
   publish("exact_x", "exact_x = (.x = x) -> x\n", "exact_x");
-  const offline = { ...process.env, ROSTFRI_CODEBASE: "/absent" };
+  const offline = { ...process.env, SEMLA_CODEBASE: "/absent" };
   assert.equal(run(["contracts", "remove_x"], 0, offline), "remove_x: (.x -> T, ...R) -> (...R)\n");
   assert.equal(run(["contracts", "ignore_extra"], 0, offline), "ignore_extra: (.x -> T, ...) -> T\n");
   assert.equal(run(["contracts", "exact_x"], 0, offline), "exact_x: (.x -> T) -> T\n");

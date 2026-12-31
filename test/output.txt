@@ -1,4 +1,4 @@
---- programs/adventure.fri
+--- programs/adventure.semla
 A cold hall. You see lamp. You can go north and east.
 Sorry, there is no key here.
 Sorry, you can't go up.
@@ -22,7 +22,7 @@ library=book>
 Saved.
 false
 
---- programs/bills.fri
+--- programs/bills.semla
 Ann: 2201/60 or 36.68 kr
 Bo: -41/12 or -3.42 kr
 Cia: -499/15 or -33.27 kr
@@ -33,7 +33,7 @@ ten is not an amount
 nobody shares Ann;10;
 a line needs payer;amount;sharers: Ann;10
 
---- programs/board.fri
+--- programs/board.semla
 x../.../...
 x../.o./...
 xx./.o./...
@@ -45,7 +45,7 @@ xxo/oox/xo.
 xxo/oox/xox
 681 games, won 498, lost 0
 
---- programs/cafe.fri
+--- programs/cafe.semla
 tea: 40.00 kr
 coffee: 27.50 kr
 to pay: 62.50 kr
@@ -54,29 +54,29 @@ only 2 coffee left
 can't read this: two tea
 there is no dan.txt
 
---- programs/calc.fri
+--- programs/calc.semla
 2 * (3 + 4) - 5 = 9
 10 - 3 - 2 = 5
 2 * (3 + 4: a ) is missing
 7 +: something is missing at the end
 2 3: did not expect number
 
---- programs/crosses.fri
+--- programs/crosses.semla
 (0 = Cross, 1 = Cross, 2 = Cross, 3 = Nought, 4 = Nought, 5 = Free, 6 = Free, 7 = Free, 8 = Free)
 
---- programs/div.fri
+--- programs/div.semla
 6 7 "b" "nothing"
 
---- programs/drawing.fri
+--- programs/drawing.semla
 sky: 12.56636 Circle(.center = Point(.x = 5, .y = 5), .radius = 2, .style = Style(.border = (.color = Color(.blue = 0, .green = 0, .red = 0), .width = 3), .fill = Color(.blue = 0, .green = 0, .red = 0)))
 ground: 12 Group(0 = Box(.corner = Point(.x = 0, .y = 0), .height = 3, .style = Style(.border = (.color = Color(.blue = 0, .green = 0, .red = 0), .width = 1), .fill = Color(.blue = 0, .green = 0, .red = 255)), .width = 4), 1 = Label(.at = Point(.x = 1, .y = 1), .color = Color(.blue = 0, .green = 0, .red = 255), .says = "home"))
 
---- programs/edge.fri
+--- programs/edge.semla
 <a.txt: hi>
 saved
 nothing to save
 
---- programs/expenses2.fri
+--- programs/expenses2.semla
 <january-report.txt: food: 202 kr
 travel: 100 kr
 total: 302 kr>
@@ -93,13 +93,13 @@ no rate for XXX
 == may
 can't find may.txt
 
---- programs/fetch.fri
+--- programs/fetch.semla
 <cache.txt: page a>
 page a
 b.com: no answer
 done
 
---- programs/funcs.fri
+--- programs/funcs.semla
 11 15
 hello Jim
 read 7
@@ -111,7 +111,7 @@ trying
 trying
 error 404
 
---- programs/json.fri
+--- programs/json.semla
 {"name": "bolt", "note": null, "sizes": [1, 2, -30], "stock": {"left": 4, "ok": true}}
 ["a \"quoted\" word", [], {}]
 problem: expected , or ] but found the end
@@ -119,12 +119,12 @@ problem: expected : but found 1
 problem: expected true
 problem: there is something after the end
 
---- programs/kingdom.fri
+--- programs/kingdom.semla
 World(.players = ("Ann" = Player(.cities = ("Lund" = City(.people = 40, .stores = ("grain" = 12), .work = Building(.crew = 3, .left = 2, .what = "wall")), "Ystad" = City(.people = 12, .stores = (), .work = Idle)), .gold = 10), "Bo" = Player(.cities = (), .gold = 3)), .turn = 2)
 Ann has no city Malmo
 there is no player Cia
 
---- programs/kiosk.fri
+--- programs/kiosk.semla
 orders: ("Ann" = ("cake" = 1, "tea" = 2), "Bo" = ("coffee" = 1, "tea" = 1))
 Ann pays 70 kr
 Bo pays 45 kr
@@ -134,7 +134,7 @@ tea: Item(.count = 2, .price = 20)
 only 1 coffee left
 only 2 tea left
 
---- programs/lists.fri
+--- programs/lists.semla
 3 2 0
 3 2 1
 0 1 2 3 3
@@ -145,7 +145,7 @@ failed: empty line
 1 items
 bolt 5 2
 
---- programs/lits.fri
+--- programs/lits.semla
 small 1
 large 3
 odd 2
@@ -158,25 +158,25 @@ the key
 lamp
 yes
 
---- programs/loops.fri
+--- programs/loops.semla
 hello from up
 x: down
 (0 = 1, 1 = 2)
 "two" is not a whole number
 12 ((.a = 2, .b = 3) = (.a = 2, .b = 3), (.a = 3, .b = 3) = (.a = 3, .b = 3)) (0 = 0, 1 = 1, 2 = 4, 3 = 9, 4 = 16, 5 = 25, 6 = 36, 7 = 49) 6 (0 = 1, 1 = 0, 2 = 3, 3 = 0) (1 = "\"two\" is not a whole number", 3 = "\"four\" is not a whole number")
 
---- programs/main.fri
+--- programs/main.semla
 stock is now worth 15
 only 3 left
 there is no gear
 
---- programs/maptest.fri
+--- programs/maptest.semla
 bolt: 10
 gear: 7
 nut: 3
 all map checks passed
 
---- programs/narrowing.fri
+--- programs/narrowing.semla
 20 20 27
 7
 77
@@ -200,7 +200,7 @@ other other
 tea now 1
 unchanged 1
 
---- programs/notes.fri
+--- programs/notes.semla
 GET /notes 200 
 <notes.txt: 1 milk>
 POST /notes 201 1
@@ -223,13 +223,13 @@ DELETE /notes 405 DELETE doesn't work here
 GET /x 404 there is no such page
 GET /notes 200 2. ham
 
---- programs/order.fri
+--- programs/order.semla
 lamp comes with Post in 5 days
 chair came back: too low
 22222, 91 to pay
 invoice 31, due in 30 days
 
---- programs/ors.fri
+--- programs/ors.semla
 try later
 try later
 broken
@@ -238,37 +238,37 @@ weekend
 weekday
 true false
 
---- programs/patterns.fri
+--- programs/patterns.semla
 (0 = 0, 1 = 1, 2 = 9, 3 = 9) (0 = 1, 1 = 1, 2 = 500, 3 = "Text(\"bad\")") (0 = 5, 1 = 1, 2 = 7, 3 = 7)
 (0 = -1, 1 = 1, 2 = 1, 3 = -1) (0 = Status(1), 1 = 1) (0 = 2, 1 = 2, 2 = 4, 3 = 4)
 a2 [abc has no two parts] y nothing (0 = 3, 1 = 0, 2 = 0) 5
 (0 = "starts red", 1 = "ends green", 2 = "not found", 3 = "down", 4 = "else") (Red = 3) (1 = 6) 0 10
 
---- programs/points.fri
+--- programs/points.semla
 3 6 15
 
---- programs/priced.fri
+--- programs/priced.semla
 
---- programs/reasons.fri
+--- programs/reasons.semla
 ("1" = 1, "x" = 0) ("1" = "1", "x" = "\"x\" is not a whole number") (0 = -1, 1 = 1, 2 = 500)
 Wrapped(Down)
 ((.n = 0, .row = 0) = 2, (.n = 0, .row = 1) = 3, (.n = 1, .row = 0) = 2) 7 1 Status(500)
 1000 2 yes no Down none b Status(500)
 
---- programs/several.fri
+--- programs/several.semla
 <a.txt: page a>
 page a
 file: no name
 the server said 404
 stopped: Empty
 
---- programs/sides.fri
+--- programs/sides.semla
 problem: nothing there
 bad code
 text: some text
 the code means Unknown
 
---- programs/site.fri
+--- programs/site.semla
 <index.html: <title>All notes</title>
 <h1>All notes</h1>
 <ul>
@@ -310,15 +310,15 @@ cake must start with a title
 >
 shopping links to milk, which is missing
 
---- programs/solve.fri
+--- programs/solve.semla
 
---- programs/sticks.fri
+--- programs/sticks.semla
 7 sticks: leave 4, score 1
 8 sticks: leave 7, score -1
 
---- programs/stock.fri
+--- programs/stock.semla
 
---- programs/tasks.fri
+--- programs/tasks.semla
 there is no task 9
 "x" is not a whole number
 I don't know fly
@@ -326,47 +326,47 @@ add needs a title
 [x] 1 buy milk
 [ ] 2 call Ann
 
---- programs/words.fri
+--- programs/words.semla
 the: 3
 and: 2
 
---- document/andor.fri
+--- document/andor.semla
 odd 3, odd 3, 12
 
---- document/any_fields.fri
+--- document/any_fields.semla
 2.5
 Wood(.oak = Leaf)
 Wood(.oak = Node(.item = 3, .left = Leaf, .right = Leaf))
 
---- document/any_loud.fri
+--- document/any_loud.semla
 tea! THEN chai!
 tea! THEN chai! THEN tea! THEN chai!
 
---- document/any_nested.fri
+--- document/any_nested.semla
 9
 3
 
---- document/any_pick.fri
+--- document/any_pick.semla
 soup for 95
 ? nobody could choose
 
---- document/any_sent2.fri
+--- document/any_sent2.semla
 1 tea
 5 pie
 
---- document/any_shelf.fri
+--- document/any_shelf.semla
 30
 green
 ? "no milk"
 
---- document/boxes.fri
+--- document/boxes.semla
 3 boxes and 2 left
 no boxes
 22.5 0
 dear, not dear
 22.5 -3 2
 
---- document/bytes.fri
+--- document/bytes.semla
 11 bytes, the first is 116
 tea, 20 €
 no: these bytes are no text
@@ -375,48 +375,48 @@ no: a byte is a whole number from 0 to 255
 8
 same
 
---- document/c_change.fri
+--- document/c_change.semla
 Change(.after = 30, .before = 35)
 Change(.after = "tea", .before = "chai")
 
---- document/c_effect.fri
+--- document/c_effect.semla
 120
 108
 
---- document/c_fail.fri
+--- document/c_fail.semla
 4 left
 sold out
 no cola here
 0
 
---- document/c_map.fri
+--- document/c_map.semla
 20 15
 ("cola" = 30, "tea" = 40)
 3 things cost 80 kr
 
---- document/c_order.fri
+--- document/c_order.semla
 1: card 42
 2: cash
 Card(42)
 
---- document/c_type.fri
+--- document/c_type.semla
 20 27.5 24.75
 Drink(.name = "tea", .size = Large)
 
---- document/cell.fri
+--- document/cell.semla
 2
 word: chai
 
---- document/change.fri
+--- document/change.semla
 35
 no: 30 is not above 35
 no: chai is not above tea
 35 kr
 
---- document/channels.fri
+--- document/channels.semla
 40 kr, TooMany(9)
 
---- document/close.fri
+--- document/close.semla
 open shop
   ask one
 close shop
@@ -430,7 +430,7 @@ open shop
 close shop
 ? the query failed
 
---- document/codes.fri
+--- document/codes.semla
 1010
 khb crh!
 hey zoe!
@@ -441,12 +441,12 @@ no: an empty text has no first sign
 å
 no: no sign has the number 55296
 
---- document/data.fri
+--- document/data.semla
 Item(.count = 3, .name = "nut") Item(.count = 2, .name = "nut") Status(200)
 Prices("coffee" = 25, "tea" = 20) World(.players = ("ann" = Player(.name = "Ann")), .turn = 1) Object("a" = Whole(5), "b" = Text("x"), "c" = Null)
 Invoice(.days = 30, .number = 7) nut 20 0
 
---- document/disk.fri
+--- document/disk.semla
 <next.txt: 2>
 <next.txt: 3>
 Ann has number 1, Bo has number 2
@@ -456,7 +456,7 @@ Ann has number 3, Bo has number 4
 No numbers today: no such file
 No numbers today: "tea" is not a whole number
 
---- document/div.fri
+--- document/div.semla
 15 -1
 1.5 0
 2.5 0
@@ -464,38 +464,38 @@ No numbers today: "tea" is not a whole number
 not dear 3 -1
 3.5 3
 
---- document/drinks.fri
+--- document/drinks.semla
 {"ann": "small", "bo": "large"}
 {"tea": 20}
 "small"
 
---- document/early.fri
+--- document/early.semla
 looking at bun
 looking at pie
 pie
 looking at tea
 none
 
---- document/fail.fri
+--- document/fail.semla
 got 2
 nothing sorry: Status(1) Bad(.name = "bb", .why = Status(2)) the server said 2 a costs b Shape("a") ("ann" = "Lund") not sent yet
 
---- document/fold.fri
+--- document/fold.semla
 115 0 ("Ann" = 70, "Bo" = 45) (.cheap = 1, .dear = 2) () no latte
 
---- document/func.fri
+--- document/func.semla
 not found, status 5, due in 30 days, &lt;, 3 tea left
 longer, 2 of tea, 2
 
---- document/json.fri
+--- document/json.semla
 
---- document/kingdom.fri
+--- document/kingdom.semla
 World(.turn = 2, "Ann" = Player(.gold = 10, "Lund" = City(.people = 40, .work = Building(.crew = 3, .left = 2, .what = "wall"), "grain" = 12), "Ystad" = City(.people = 12, .work = Idle)), "Bo" = Player(.gold = 3))
 Ann has no city Malmo
 there is no player Cia
 2 players, turn 1
 
---- document/kiosk.fri
+--- document/kiosk.semla
 orders: ("Ann" = ("cake" = 1, "tea" = 2), "Bo" = ("coffee" = 1, "tea" = 1))
 Ann pays 70 kr
 Bo pays 45 kr
@@ -505,24 +505,24 @@ tea: Item(.count = 2, .price = 20)
 only 1 coffee left
 only 2 tea left
 
---- document/lay.fri
+--- document/lay.semla
 ("a" = 3, "b" = 4) nut, bolt
 a: nut
 b: bolt
 
---- document/left.fri
+--- document/left.semla
 
---- document/load.fri
+--- document/load.semla
 tea, 30
 the file is locked
 there is no tea.txt
 no answer in 30 seconds
 
---- document/loud.fri
+--- document/loud.semla
 hi! hi!
 2 cups! 2 cups!
 
---- document/maps.fri
+--- document/maps.semla
 ("tea" = 20)
 ("coffee" = 60, "tea" = 40)
 ("tea" = 40)
@@ -531,19 +531,19 @@ hi! hi!
 ("mon" = Task(.name = "wash", .state = Done))
 coffee
 
---- document/meth.fri
+--- document/meth.semla
 Point(.x = 3, .y = 6) 15 x
 
---- document/mix.fri
+--- document/mix.semla
 ("a" = 2, "b" = 8)
 
---- document/mixed.fri
+--- document/mixed.semla
 Rost 6 2
 Cafe(.name = "Rost", "cola" = 2, "pie" = 3, "tea" = 5)
 Cafe(.name = "Rost", "pie" = 6, "tea" = 10)
 Cafe(.name = "Rost", "pie" = 3)
 
---- document/order.fri
+--- document/order.semla
 1: card 42
 3: card 42
 Order(...Card(42), .number = 1, .total = 60)
@@ -555,37 +555,37 @@ Receipt(.paid = Cash)
 2: swish 070
 2 is free, a fee
 
---- document/passed.fri
+--- document/passed.semla
 0 kr, "no cake", 0 kr, ()
 
---- document/people.fri
+--- document/people.semla
 Bo, cook, 36
 Team(.boss = Person(.born = 1990, .name = "Bo"))
 Person(.born = 1990, .name = "Cia")
 Cia, cook, 36
 
---- document/priced.fri
+--- document/priced.semla
 
---- document/product.fri
+--- document/product.semla
 20 55
 
---- document/queue.fri
+--- document/queue.semla
 Ann has number 7, Bo has number 7
 Ann has number 1, Bo has number 2
 Ann has number 1, Bo has number 2
 
---- document/ranked.fri
+--- document/ranked.semla
 more
 older
 
---- document/remember.fri
+--- document/remember.semla
 1 0 3
 
---- document/replaced.fri
+--- document/replaced.semla
 30 kr, today 27 kr
 90 kr, today 90 kr
 
---- document/same.fri
+--- document/same.semla
 failed: second 1 | failed: second 1
 30 | 30
 2 | 2
@@ -596,27 +596,27 @@ went well | went well
 failed | failed
 no yes | no yes
 
---- document/sell.fri
+--- document/sell.semla
 no sale, 1 left, only 3 left, no such thing
 
---- document/shape.fri
+--- document/shape.semla
 mine is a circle, 6 wide
 yours is a dot
 the text hi
 
---- document/small.fri
+--- document/small.semla
 20 0 1/3
 
---- document/sold.fri
+--- document/sold.semla
 27.5 kr, today 24.75 kr
 90 kr, today 90 kr
 117.5
 Drink(.size = Large) Book(.price = 90, .title = "Emma")
 
---- document/tests.fri
+--- document/tests.semla
 45 1 20 gone here
 
---- document/three.fri
+--- document/three.semla
 Ann has number 7, Bo has number 7
 <next.txt: 2>
 <next.txt: 3>
@@ -627,20 +627,20 @@ Ann has number 3, Bo has number 4
 Ann has number 1, Bo has number 2
 Ann has number 1, Bo has number 2
 
---- document/total.fri
+--- document/total.semla
 0 10 4 3
 
---- document/tree.fri
+--- document/tree.semla
 3
 milk
 3 is there twice
 the tree is empty
 
---- document/ways.fri
+--- document/ways.semla
 told 1
 20 201 1 1
 
---- document/why.fri
+--- document/why.semla
 first second 3
 failed went well
 

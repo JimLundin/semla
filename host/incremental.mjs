@@ -46,7 +46,7 @@ function analyze({ members, occurrences }, version, targetKey, identity) {
         roles.push(["call"]);
       }
     }
-    contexts.set(slot, identity(["rostfri-query-1", version, body, roles]));
+    contexts.set(slot, identity(["semla-query-1", version, body, roles]));
     return true;
   }
   members.forEach(m => eligible(m.slot));

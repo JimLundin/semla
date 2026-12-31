@@ -1866,12 +1866,12 @@ let start_with (c : State.checker) starts ~for_maps ~is_for_maps ~next_choice =
 let starts_of (c : State.checker) (value : expr) =
   Hashtbl.fold (fun (key : State.key) _ all -> if key.code.id = value.id then key :: all else all) c.finished []
 
-(** The functions for maps. They are written in the language, in [in_wasm/map.fri]. *)
+(** The functions for maps. They are written in the language, in [in_wasm/map.semla]. *)
 let for_maps =
   lazy
     (let read _ = Ok Library.map_in_wasm in
      let program =
-       match Program.read ~read "map.fri" with
+       match Program.read ~read "map.semla" with
        | _, Ok program -> program
        | _, Error _ -> Must.broken "the file for maps has mistakes"
      in

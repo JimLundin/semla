@@ -98,7 +98,7 @@ export indices = count -> if count <= 0
 
 export read = () -> [
     version = Line!()?
-    if version != "rostfri-graph-3"
+    if version != "semla-graph-3"
         then "unknown graph version"?
     count = (Line!()?).to_int?
     known = program.library!()?

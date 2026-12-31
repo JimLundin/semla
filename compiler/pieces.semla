@@ -314,7 +314,7 @@ export func =
 #     get 0 get 1 i64.add
 #
 # A name after `call` is a helper, and after `run` a function in
-# `library/runtime.fri`.
+# `library/runtime.semla`.
 export wasm = words ->
     read(.words = words.split(" "), .at = 0, .made = ())
 

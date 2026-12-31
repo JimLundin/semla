@@ -27,8 +27,8 @@ jobs:
       - id: seed
         uses: actions/cache@v5
         with:
-          path: _build/seed/rostfri.wasm
-          key: rostfri-seed-${{ runner.os }}-${{ runner.arch }}-${{ env.SEED_OCAML }}-${{ env.SEED_DUNE }}-${{ env.SEED_ZARITH }}-${{ hashFiles('host/seed.sh') }}
+          path: _build/seed/semla.wasm
+          key: semla-seed-${{ runner.os }}-${{ runner.arch }}-${{ env.SEED_OCAML }}-${{ env.SEED_DUNE }}-${{ env.SEED_ZARITH }}-${{ hashFiles('host/seed.sh') }}
       - if: steps.seed.outputs.cache-hit != 'true'
         uses: ocaml/setup-ocaml@v3
         with:
@@ -37,10 +37,10 @@ jobs:
       - if: steps.seed.outputs.cache-hit != 'true'
         run: |
           opam install "dune.$SEED_DUNE" "zarith.$SEED_ZARITH"
-          opam exec -- host/seed.sh _build/seed/rostfri.wasm
-      - run: host/itself.sh _build/bootstrap _build/seed/rostfri.wasm
+          opam exec -- host/seed.sh _build/seed/semla.wasm
+      - run: host/itself.sh _build/bootstrap _build/seed/semla.wasm
       - run: host/checking.sh _build/bootstrap
-      - run: host/programs.sh _build/bootstrap/rostfri.wasm
+      - run: host/programs.sh _build/bootstrap/semla.wasm
 
   ocaml:
     runs-on: ubuntu-latest
@@ -75,4 +75,4 @@ jobs:
       # What it can do has to work with a released compiler too.
       - run: opam exec -- dune build
       - run: opam exec -- dune test
-      - run: opam exec -- dune exec rostfri -- format --check compiler/*.fri compiler/library/*.fri
+      - run: opam exec -- dune exec semla -- format --check compiler/*.semla compiler/library/*.semla

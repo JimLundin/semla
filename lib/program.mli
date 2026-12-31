@@ -6,7 +6,7 @@ open Syntax
 module Names : Map.S with type key = string
 module Name_set : Set.S with type elt = string
 
-(** Functions that can't be written in Rostfri itself. *)
+(** Functions that can't be written in Semla itself. *)
 type built_in =
   | Take
   | Put

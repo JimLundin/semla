@@ -24,7 +24,7 @@ identity() {
 }
 
 # The root, its dependency and their bindings all move and change names.
-cat >first.fri <<'EOF_FIRST'
+cat >first.semla <<'EOF_FIRST'
 add = x -> x + 1
 total = n -> [
     cost = add(n)
@@ -32,8 +32,8 @@ total = n -> [
 ]
 EOF_FIRST
 original=$(identity first total)
-echo 'export bump = (value) -> value+1' >prices.fri
-cat >moved.fri <<'EOF_MOVED'
+echo 'export bump = (value) -> value+1' >prices.semla
+cat >moved.semla <<'EOF_MOVED'
 import prices
 # Outside the selected graph
 unused = 10
@@ -44,14 +44,14 @@ export price = amount -> [
 EOF_MOVED
 moved=$(identity moved price)
 test "$original" = "$moved"
-sed -i 's/import prices/from prices import bump/;s/prices.bump/bump/' moved.fri
+sed -i 's/import prices/from prices import bump/;s/prices.bump/bump/' moved.semla
 direct=$(identity moved price)
 test "$original" = "$direct"
-sed -i 's/value+1/value-1/' prices.fri
+sed -i 's/value+1/value-1/' prices.semla
 edited=$(identity moved price)
 test "$original" != "$edited"
 
-cat >units.fri <<'EOF_UNITS'
+cat >units.semla <<'EOF_UNITS'
 identity = x -> x
 bare = () -> identity()
 explicit = () -> identity(())
@@ -65,29 +65,29 @@ done
 
 # The position a name refers to matters, including inside a closure.
 echo 'a = x -> y -> x
-b = x -> y -> y' >captures.fri
+b = x -> y -> y' >captures.semla
 outer=$(identity captures a)
 inner=$(identity captures b)
 test "$outer" != "$inner"
 
 # Follow both members of a cycle once, regardless of declaration order.
-cat >cycle.fri <<'EOF_CYCLE'
+cat >cycle.semla <<'EOF_CYCLE'
 even = x -> if x == 0 then 1 else odd(x - 1)
 odd = x -> if x == 0 then 0 else even(x - 1)
 EOF_CYCLE
 cycle=$(identity cycle even)
 test "$(grep -c '^@' result)" = 2
-cat >other.fri <<'EOF_OTHER'
+cat >other.semla <<'EOF_OTHER'
 b = n -> if n == 0 then 0 else a(n - 1)
 a = n -> if n == 0 then 1 else n - 1 |> b
 EOF_OTHER
 renamed=$(identity other a)
 test "$cycle" = "$renamed"
-sed -i '1s/then 0/then 2/' other.fri
+sed -i '1s/then 0/then 2/' other.semla
 changed=$(identity other a)
 test "$cycle" != "$changed"
 
-cat >arms.fri <<'EOF_ARMS'
+cat >arms.semla <<'EOF_ARMS'
 base = fee -> n -> n |> {
     { 0, 1 } -> fee
     ...x -> x + fee
@@ -111,7 +111,7 @@ test "$base" = "$pipe"
 test "$base" != "$(identity arms capture)"
 test "$base" != "$(identity arms ordinary)"
 
-cat >order.fri <<'EOF_ORDER'
+cat >order.semla <<'EOF_ORDER'
 subtract = (.a = a, .b = b) -> a - b
 first = n -> [
     a = n + 1
@@ -131,7 +131,7 @@ test "$(identity order first)" != "$(identity order reversed)"
 test "$(identity order legacy)" != "$(identity order piped)"
 grep -Fq '(apply inputs ' result
 
-cat >wrap.fri <<'EOF_WRAP'
+cat >wrap.semla <<'EOF_WRAP'
 f = n -> if n == 0 then "empty"? else n
 handle = n -> n |> f |> { x -> x, ? -> 4 }
 plain = n -> f(n) |> { x -> x, ? -> 4 }
@@ -141,18 +141,18 @@ test "$(identity wrap handle)" = "$(identity wrap plain)"
 # Library effects have a resolved external identity. User-defined
 # effects still require their declaration in the graph.
 echo 'from terminal import Print!
-log = n -> Print!(n)' >log.fri
+log = n -> Print!(n)' >log.semla
 identity log log | grep -Fq '(external terminal Print)'
 echo 'Tell!: Int -> ()
 log = n -> Tell!(n)
-show = n -> log!(n)' >outside.fri
+show = n -> log!(n)' >outside.semla
 inspect outside show >message
 grep -Fq 'no definition identity yet' message
 if grep -q '^@' message; then exit 1; fi
 echo 'Tag: { Small, Large }
-choose = { Small -> 1, Large -> 2 }' >nominal.fri
+choose = { Small -> 1, Large -> 2 }' >nominal.semla
 identity nominal choose | grep -Fq '(make @1.Small)'
-cat >domains.fri <<'EOF_DOMAINS'
+cat >domains.semla <<'EOF_DOMAINS'
 Void: {}
 Unit: ()
 Nat: { Zero, Succ(Nat) }
@@ -169,13 +169,13 @@ identity domains Order | grep -Fxq '@0: { Drink{}, Receipt }'
 identity domains Nat | grep -Fxq '@0: { Zero, Succ(@0) }'
 pair=$(identity domains Pair)
 test "$pair" != "$(identity domains Changed)"
-cat >renamed.fri <<'EOF_DOMAINS'
+cat >renamed.semla <<'EOF_DOMAINS'
 One: ()
 Natural: { Zero, Succ(Natural) }
 Both: (.left -> Natural, .right -> One)
 EOF_DOMAINS
 test "$pair" = "$(identity renamed Both)"
-sed -i 's/Zero, Succ(Natural)/Succ(Natural), Zero/' renamed.fri
+sed -i 's/Zero, Succ(Natural)/Succ(Natural), Zero/' renamed.semla
 test "$pair" != "$(identity renamed Both)"
 inspect domains Default >message
 grep -Fq 'no definition identity yet for a default value' message

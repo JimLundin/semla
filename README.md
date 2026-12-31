@@ -1,12 +1,12 @@
-# Rostfri
+# Semla
 
-Rostfri has a [self-hosted compiler](#the-compiler-in-rostfri) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
+Semla is short for semantic language, and was called Rostfri until December 2026. It has a [self-hosted compiler](#the-compiler-in-semla) that turns programs into WebAssembly. The OCaml tools provide the initial compiler, a formatter, a checker and an interpreter.
 
 In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
 
 The self-hosted compiler and the OCaml tools read the same language, except that only the self-hosted compiler takes [alternatives inside a choice](compiler/core.md#nested-alternatives), as in `Drink{ Medium, Large }`. See [its syntax](compiler/arms.md#agreed-syntax-direction) and [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
 
-This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Rostfri, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
+This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Semla, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
 
 ```text
 from terminal import Print!
@@ -38,16 +38,16 @@ five = sum(.first = 2, .second = 3)
 total = prices.fold(.start = 0, .step = (.so_far = so_far, .value = price, ...) -> so_far + price)
 ```
 
-More are in `examples/`. Start with `rostfri run cafe.fri` in that folder, since it reads the text files there.
+More are in `examples/`. Start with `semla run cafe.semla` in that folder, since it reads the text files there.
 
 ```text
-rostfri run FILE                run a program
-rostfri test FILES              run the functions whose name starts with `test_`
-rostfri check FILES             say what is wrong, without running anything
-rostfri types FILES             show a file with all types that were worked out
-rostfri format [--check] FILES  put files in the standard layout, or only name those that aren't
-rostfri tree FILES              show how a file is read
-rostfri wasm FILE               make a wasm file of a program, and say what is in it
+semla run FILE                run a program
+semla test FILES              run the functions whose name starts with `test_`
+semla check FILES             say what is wrong, without running anything
+semla types FILES             show a file with all types that were worked out
+semla format [--check] FILES  put files in the standard layout, or only name those that aren't
+semla tree FILES              show how a file is read
+semla wasm FILE               make a wasm file of a program, and say what is in it
 ```
 
 ## Testing a stored field
@@ -67,7 +67,7 @@ measure = item -> item |> {
 
 The first arm keeps the whole `Item` and knows that `item.value` is a `Price`. Its computed label `.twice` is available there. The second arm can read `.text`. In a construction, `Item(.value = v)` puts `v` into the item. In a pattern it binds the stored value to `v`. The formatter writes a named field test with `->`, including when it reads the older `.value = Price` spelling.
 
-For a single field, `item.value |> { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the [runnable program](test/programs/narrowing.fri).
+For a single field, `item.value |> { Price -> item.value.twice, Note -> item.value.text.len }` is shorter. Field type tests currently accept declared types and choices. Primitive names such as `Int` are unavailable as patterns. For several fields, a product pattern states all the requirements together. See [examples and limitations](compiler/arms.md) and the [runnable program](test/programs/narrowing.semla).
 
 Braces group alternatives, as in `{ Small, Medium } -> 20` or `{ Down, Full }? -> 0`. Parentheses put requirements together. Every ordinary pattern must be disjoint, including alternatives sharing a body. Swapping arms preserves the result. A bare `->` accepts any answer and ignores it. A bare constructor such as `Price` ignores its payload.
 
@@ -86,7 +86,7 @@ For `"say tea now".split(" ")`, the first pattern takes key `0`. It collects key
 
 A remainder arm covers the complement of all ordinary value patterns, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
 
-The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.fri).
+The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.semla).
 
 ## Answering an effect
 
@@ -109,14 +109,14 @@ run = () -> work!() |> {
 It is written with the development version of OCaml, 5.7, and also works with 5.5. It needs [opam](https://opam.ocaml.org), and GMP for the exact numbers:
 
 ```text
-opam switch create rostfri ocaml-variants.5.7.0+trunk
+opam switch create semla ocaml-variants.5.7.0+trunk
 opam install . --deps-only
 dune build
 dune test
-dune exec rostfri -- run FILE
+dune exec semla -- run FILE
 ```
 
-`dune install` puts `rostfri` where opam keeps its programs. A program that uses `net.Get!` also needs `curl`. A server that a program starts can only be reached from the same computer.
+`dune install` puts `semla` where opam keeps its programs. A program that uses `net.Get!` also needs `curl`. A server that a program starts can only be reached from the same computer.
 
 ## The page
 
@@ -142,23 +142,23 @@ A page has no network, no server and only the files that it shows. A call that o
 
 ## Programs as wasm
 
-`rostfri wasm FILE` turns a program into a wasm file that holds nothing but the program. It leaves as much as it can to wasm:
+`semla wasm FILE` turns a program into a wasm file that holds nothing but the program. It leaves as much as it can to wasm:
 
-| In Rostfri | In wasm |
+| In Semla | In wasm |
 | --- | --- |
 | a failure that leaves a function | an exception. Inside a function it is only a jump |
 | an expression with effect arms | the call runs on a stack of its own, and waits there for each answer |
 | an effect that the program doesn't answer | an import, such as `Print` from `terminal` |
 | a call on the last line | a tail call, so it takes no room |
 | choices and products | structs, which the garbage collector of the engine takes care of |
-| maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Rostfri, in `lib/in_wasm/map.fri`, and a program gets those that it uses |
+| maps | a balanced tree of structs, one for each row. `put`, `remove` and the like are written in Semla, in `lib/in_wasm/map.semla`, and a program gets those that it uses |
 | texts | the engine's own texts, `stringref`, with its instructions for them |
 | what a type fills in | a function that gets the value first. One that several types take in is made once for each of them |
 | a place from `New!` | a struct with one field that can change |
 | `Bytes` | an array of bytes. A program that gives them to an effect also exports `bytes.len` and `bytes.at`, to read them |
 | `Int` | 64 bits. Where that isn't enough the program stops, it never goes on with a wrong number |
 
-Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the [narrowing program](test/programs/narrowing.fri).
+Not yet, and said with its place in the program: numbers that aren't whole, larger numbers, `/`, `to_number`, `{x:?}`, comparing maps, labels and keys in one value, a label of something deeper in a change, one label of values that have different types, and an effect as a function. In the OCaml Wasm backend, a call handled by both effect and failure arms cannot contain a `?` that leaves the enclosing function. This backend also has limits on testing nominal unions and collecting the remaining fields of a product. The self-hosted compiler supports both in the [narrowing program](test/programs/narrowing.semla).
 
 What a program needs is said when it is made. Two parts are still experiments:
 
@@ -167,22 +167,22 @@ What a program needs is said when it is made. Two parts are still experiments:
 
 Chrome 159 runs everything with `--js-flags="--wasm-wasmfx --wasm-stringref"`, and so do the first versions of Node 27 with both settings. Node 26 calls the first one `--experimental-wasm-stringref`, but stops with an error of its own when a program switches stacks.
 
-`host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `rostfri run` prints.
+`host/run.mjs` runs such a file in Node, and shows all that a program needs from outside. `host/check.sh` runs the programs in `test/wasm/`, the café (with whole prices) and others in Chrome, and compares what they print with what `semla run` prints.
 
-### The compiler in Rostfri
+### The compiler in Semla
 
-The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [SQLite prototype](compiler/graph.md#try-a-stored-definition) can import a supported definition and compile it by name or revision without its original documents. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.fri) currently covers a subset of the language.
+The self-hosted compiler is where new language behavior and diagnostics are developed. The [codebase design](compiler/graph.md) gives the database ownership of definitions and revision history, with source text as an editable view. The [SQLite prototype](compiler/graph.md#try-a-stored-definition) can import a supported definition and compile it by name or revision without its original documents. Stored builds [reuse checked calls](compiler/graph.md#reusing-a-checked-call) when their dependencies still agree. Append `--clean` to a stored build to force a fresh check. The source and stored paths share two kinds of edges. The checker asks which calls are valid for the given inputs. The linker asks which symbols an executable needs. The [definition reader](compiler/definitions.semla) currently covers a subset of the language.
 
-1. [Load](compiler/program.fri) parses the source, resolves imports and builds name tables. [Check](compiler/checked.fri) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
-2. [Type checking](compiler/whole.fri) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
-3. [Link](compiler/link.fri) starts from the checked `main`. [Emit](compiler/emit.fri) produces symbolic pieces one definition at a time. The linker assigns numbers and [the writer](compiler/write.fri) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
+1. [Load](compiler/program.semla) parses the source, resolves imports and builds name tables. [Check](compiler/checked.semla) validates names and type declarations, then requires `main` and each `test_` entry point to take no inputs.
+2. [Type checking](compiler/whole.semla) starts from those roots and works out result types, failures and effects. The same definition can be checked many times for different inputs. A type error stops compilation before any Wasm is written.
+3. [Link](compiler/link.semla) starts from the checked `main`. [Emit](compiler/emit.semla) produces symbolic pieces one definition at a time. The linker assigns numbers and [the writer](compiler/write.semla) produces the Wasm module. Values share a representation, so a whole number is boxed in a struct.
 
 #### Bootstrapping
 
 A seed is a working version of the compiler. With one available, the following builds and checks the current compiler using Node 27 alone. Set `NODE` if the executable has a different name. CI uses `27.0.0-alpha.0.5.0`.
 
 ```sh
-host/itself.sh _build/bootstrap /path/to/rostfri.wasm
+host/itself.sh _build/bootstrap /path/to/semla.wasm
 host/checking.sh _build/bootstrap
 ```
 
@@ -190,19 +190,19 @@ For later builds, `host/itself.sh _build/bootstrap` reuses the working compiler 
 
 For an empty directory without a seed, follow the [recovery guide](compiler/bootstrap.md#recover-a-seed). Local recovery and [CI](.github/workflows/test.yml) build the seed from the same pinned revisions. The resulting Wasm compiler reads today's sources.
 
-The seed builds `rostfri.wasm`, which compiles the compiler again. Both new generations must produce a program that computes `fib(20) = 6765` and reject a type error without writing Wasm. The compiler can change instruction selection, layout and metadata freely. A failed rebuild leaves the previous compiler in place.
+The seed builds `semla.wasm`, which compiles the compiler again. Both new generations must produce a program that computes `fib(20) = 6765` and reject a type error without writing Wasm. The compiler can change instruction selection, layout and metadata freely. A failed rebuild leaves the previous compiler in place.
 
-`host/checking.sh` exercises the error cases and builds the checker, graph viewer, linter, identity tool and codebase tool with the new compiler. `host/programs.sh _build/bootstrap/rostfri.wasm` runs the programs in Node and compares their output with [the recorded expectations](test/wasm-output.txt).
+`host/checking.sh` exercises the error cases and builds the checker, graph viewer, linter, identity tool and codebase tool with the new compiler. `host/programs.sh _build/bootstrap/semla.wasm` runs the programs in Node and compares their output with [the recorded expectations](test/wasm-output.txt).
 
-#### Formatting and linting Rostfri
+#### Formatting and linting Semla
 
 - The OCaml formatter normalizes field tests, ignored payloads, spare parentheses around labels and effect arms that ignore their input. CI checks the compiler sources with it. A self-hosted formatter is still needed.
-- [The self-hosted linter](compiler/lint.fri) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
-- The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `rostfri check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
+- [The self-hosted linter](compiler/lint.semla) checks for unnecessary `!`, `?`, fallbacks, tests and arms. It reports a rule once per occurrence, only if no checked use needs that code. The bootstrap suite runs it for the compiler and each tool. Lint findings fail that suite and leave the language's type rules unchanged.
+- The self-hosted checker follows reachable calls from the selected entry points. Lint skips library internals. OCaml's `semla check` also tries to infer functions without a caller, which can produce different diagnostics. Its `wasm` command checks from `main`.
 
 #### Inspecting the checked calls
 
-Run the tools from `compiler/` so they can read `library/`. Give the path without `.fri` on one line. Only the last command needs Graphviz.
+Run the tools from `compiler/` so they can read `library/`. Give the path without `.semla` on one line. Only the last command needs Graphviz.
 
 ```sh
 cd compiler
@@ -219,7 +219,7 @@ dot -Tsvg "$out/effects.dot" -o "$out/effects.svg"
 
 Boxes mark the entry points. Each arrow is a call the checker followed. In this example, `deep(3)` leads to `deep(Int)`, which calls itself. Each node shows what comes back, how it can fail and which effects still need answers.
 
-An open research question is [how a host could call exported Rostfri functions with typed arguments](compiler/embedding.md) while keeping `main()` as the standalone default.
+An open research question is [how a host could call exported Semla functions with typed arguments](compiler/embedding.md) while keeping `main()` as the standalone default.
 
 [Functions with several arms](compiler/arms.md) explains the current syntax and compares it with the experiments in standalone arm functions and reverse application.
 
@@ -238,7 +238,7 @@ The OCaml implementation in `lib/` has these parts.
 | `interpreter.ml` | runs the program |
 | `to_wasm.ml` | turns a program into a wasm module instead |
 | `wasm_text.ml` | everything about texts in wasm, the only file to change for an engine with other texts |
-| `wasm_parts.ml`, `in_wasm/map.fri` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
+| `wasm_parts.ml`, `in_wasm/map.semla` | what wasm has no instruction for, such as `put` for a map. Only what a program uses gets in |
 | `wasm.ml` | writes such a module as bytes |
 
 | Beside them | |
@@ -250,7 +250,7 @@ The OCaml implementation in `lib/` has these parts.
 | `report.ml`, `origin.ml` | which errors are shown and where, and where a value of the wrong type was made |
 | `show.ml`, `shown.ml` | types as text, and the types inside a program |
 | `value.ml`, `number.ml` | what a program works with, and exact numbers of any size |
-| `built_in.ml`, `library/*.fri` | the functions that come with the language, in OCaml and in Rostfri |
+| `built_in.ml`, `library/*.semla` | the functions that come with the language, in OCaml and in Semla |
 | `world.ml`, `http.ml` | all that a program can reach with `!`. `bin/outside.ml` is the real terminal, files and network |
 | `must.ml` | values that are always there, and the reason |
 | `diagnostic.ml`, `color.ml` | errors as they are shown, and the colors in a terminal, the same as in VS Code |
@@ -288,7 +288,7 @@ GitHub checks all of these on every push. The first three also stop `dune build`
 `dune fmt` puts everything in the right layout. The linters don't know the development version of OCaml yet, so they and `ocamlformat` get a compiler of their own:
 
 ```text
-opam switch create rostfri-lint 5.5.2
+opam switch create semla-lint 5.5.2
 opam install . --deps-only
 opam install ocamlformat.0.30.0 zanuda dead_code_analyzer
 opam exec -- dune fmt
@@ -299,7 +299,7 @@ The compiler on GitHub is built from OCaml's newest code once a day. So a check 
 
 ## How types are shown
 
-`rostfri types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
+`semla types FILE` shows the file with a type after each name, call and field. In a terminal the program has colors and the types are dim, and elsewhere they stand in `«»`. Under each function is its whole type, worked out without looking at who calls it:
 
 ```text
 Item: (.price -> Number)
@@ -332,7 +332,7 @@ Only when the program runs: an `assert` that isn't so, the same key twice in a m
 | Answer | Where |
 | --- | --- |
 | An expression has at most one value remainder arm, named or bare | `checker.ml` |
-| At most 4,096 combinations from independent unions within one product or effect pattern | `parser.ml`, `parser.fri` |
+| At most 4,096 combinations from independent unions within one product or effect pattern | `parser.ml`, `parser.semla` |
 | When a function that is worked out alone calls itself with other unknown types, up to 4 of those are followed | `different_open_calls` in `checker.ml` |
 | Calls that wait for each other end with an error when they fill 80 MB. A call on the last line takes no memory | `start` in `interpreter.ml` |
 | `{x:?}` writes the fields in alphabetical order | `write` in `value.ml` |

@@ -15,46 +15,46 @@ run() {
   "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$root/host/run.mjs" "$1" </dev/null
 }
 
-echo 'export add = x -> x + 1' >maths.fri
+echo 'export add = x -> x + 1' >maths.semla
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("unrelated.db");
 db.exec("PRAGMA user_version = 3");
 db.close();
 const old = new DatabaseSync("version-3.db");
-old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 3");
+old.exec("PRAGMA application_id = 0x53454D4C; PRAGMA user_version = 3");
 old.close();
 JS
-if "$root/host/codebase" unrelated.db import maths maths.fri add >message 2>&1; then exit 1; fi
-grep -Fq 'not a Rostfri codebase' message
-if "$root/host/codebase" version-3.db import maths maths.fri add >message 2>&1; then exit 1; fi
+if "$root/host/codebase" unrelated.db import maths maths.semla add >message 2>&1; then exit 1; fi
+grep -Fq 'not a Semla codebase' message
+if "$root/host/codebase" version-3.db import maths maths.semla add >message 2>&1; then exit 1; fi
 grep -Fq 'unsupported codebase version' message
 
-cat >first.fri <<'SOURCE'
+cat >first.semla <<'SOURCE'
 from terminal import Print!
 from maths import add
 export main = () -> 41 |> add |> Print!
 SOURCE
-codebase import demo first.fri >initial
+codebase import demo first.semla >initial
 codebase rename demo answer >renamed
 codebase list 1 | diff -u initial -
 codebase list | diff -u renamed -
 test "$(cut -d' ' -f3 initial)" = "$(cut -d' ' -f3 renamed)"
 
 # Module names, unused definitions, comments and local names can change.
-cat >second.fri <<'SOURCE'
+cat >second.semla <<'SOURCE'
 import terminal
 unused = 100
 # A new view
 increment = number -> number + 1
 export main = () -> increment(41) |> terminal.Print!
 SOURCE
-codebase import alias second.fri >alias
+codebase import alias second.semla >alias
 test "$(cut -d' ' -f3 initial)" = "$(cut -d' ' -f3 alias)"
-sed -i 's/+ 1/+ 2/' maths.fri
-codebase import answer first.fri >changed
+sed -i 's/+ 1/+ 2/' maths.semla
+codebase import answer first.semla >changed
 test "$(cut -d' ' -f3 initial)" != "$(cut -d' ' -f3 changed)"
-rm first.fri second.fri maths.fri
+rm first.semla second.semla maths.semla
 codebase show demo 1 >view
 codebase show alias | diff -u view -
 grep -Fq '@1 = (fn $ (+ $0 1))' view
@@ -72,23 +72,23 @@ grep -Fx '@1: 41 -> Int' calls
 # A failed update cannot replace a binding or create a revision.
 codebase list >before
 if codebase rename answer alias >message 2>&1; then exit 1; fi
-echo 'export main = () -> (...(.value = 1))' >unsupported.fri
-if codebase import answer unsupported.fri >message 2>&1; then exit 1; fi
+echo 'export main = () -> (...(.value = 1))' >unsupported.semla
+if codebase import answer unsupported.semla >message 2>&1; then exit 1; fi
 grep -Fq 'no definition identity yet' message
 codebase list | diff -u before -
 
 # A graph can be named before it type checks. It must still go
 # through the normal checker before any output is written.
-echo 'export main = () -> "tea" + 1' >wrong.fri
-codebase import broken wrong.fri
-rm wrong.fri
+echo 'export main = () -> "tea" + 1' >wrong.semla
+codebase import broken wrong.semla
+rm wrong.semla
 if codebase build broken wrong.wasm >message 2>&1; then exit 1; fi
 test ! -e wrong.wasm
 grep -Fq 'each side of `+` has to be `Number`' message
 grep -Fq -- '--> graph node ' message
 
 # A function, its closure, a finite map and two outcome channels.
-cat >values.fri <<'SOURCE'
+cat >values.semla <<'SOURCE'
 from terminal import Print!
 names = (200 = "ok", 201 = "créé\n世界")
 describe = { 200 -> "ok", 201 -> "créé\n世界" }
@@ -117,8 +117,8 @@ export main = () -> [
     2 |> divide |> Print!
 ]
 SOURCE
-codebase import values values.fri
-rm values.fri
+codebase import values values.semla
+rm values.semla
 codebase build values values.wasm
 run values.wasm >actual
 diff -u - actual <<'EXPECTED'
@@ -138,9 +138,9 @@ grep -Fq '? String' calls
 grep -Fq ': ({ 200, 201 } -> String) -> String' calls
 
 # Cycles are member references. No unrolling is needed.
-cp "$root/test/wasm/fib.fri" fib.fri
-codebase import fib fib.fri
-rm fib.fri
+cp "$root/test/wasm/fib.semla" fib.semla
+codebase import fib fib.semla
+rm fib.semla
 codebase build fib fib.wasm
 test "$(run fib.wasm)" = 6765
 "${NODE:-node}" --input-type=module <<'JS'
@@ -183,15 +183,15 @@ JS
 codebase build fib rebuilt.wasm
 test "$(run rebuilt.wasm)" = 6765
 # Graph inspection works even for a definition with inputs and no main.
-echo 'triple = n -> n * 3' >library_value.fri
-codebase import maths.triple library_value.fri triple
-rm library_value.fri
+echo 'triple = n -> n * 3' >library_value.semla
+codebase import maths.triple library_value.semla triple
+rm library_value.semla
 codebase show maths.triple | grep -Fq '@0 = (fn $ (* $0 3))'
 if codebase build maths.triple triple.wasm >message 2>&1; then exit 1; fi
 test ! -e triple.wasm
 grep -Fq 'has to be a function that takes no input' message
 
-cat >unit_calls.fri <<'SOURCE'
+cat >unit_calls.semla <<'SOURCE'
 from terminal import Print!
 identity = x -> x
 constant = () -> 42
@@ -205,14 +205,14 @@ export explicit = () -> [
     Print!(invoke((.get = constant).get))
 ]
 SOURCE
-codebase import unit.direct unit_calls.fri direct >unit.direct
-codebase import unit.explicit unit_calls.fri explicit >unit.explicit
+codebase import unit.direct unit_calls.semla direct >unit.direct
+codebase import unit.explicit unit_calls.semla explicit >unit.explicit
 test "$(cut -d' ' -f3 unit.direct)" = "$(cut -d' ' -f3 unit.explicit)"
-rm unit_calls.fri
+rm unit_calls.semla
 codebase build unit.direct unit.wasm
 test "$(run unit.wasm)" = 42
 
-cat >cycles.fri <<'SOURCE'
+cat >cycles.semla <<'SOURCE'
 from terminal import Print!
 even = n -> if n == 0 then 1 else odd(n - 1)
 odd = n -> if n == 0 then 0 else even(n - 1)
@@ -235,12 +235,12 @@ export split = () -> [
     Print!(copy(4))
 ]
 SOURCE
-codebase import first cycles.fri first
-codebase import second cycles.fri second
-codebase import parity.even cycles.fri even
-codebase import repeat cycles.fri repeat
-codebase import split cycles.fri split
-rm cycles.fri
+codebase import first cycles.semla first
+codebase import second cycles.semla second
+codebase import parity.even cycles.semla even
+codebase import repeat cycles.semla repeat
+codebase import split cycles.semla split
+rm cycles.semla
 codebase build first first.wasm
 codebase build second second.wasm
 codebase build repeat repeat.wasm
@@ -317,7 +317,7 @@ for bad in wrong-reference.db wrong-definition.db; do
   grep -Fq 'definition identity mismatch' message
 done
 
-cat >functions.fri <<'SOURCE'
+cat >functions.semla <<'SOURCE'
 from terminal import Print!
 make = fee -> n -> fee + n
 inc = x -> x + 1
@@ -342,27 +342,27 @@ export second = () -> [
     add |> apply |> Print!
 ]
 SOURCE
-codebase import functions functions.fri first
-codebase import reordered functions.fri second
-rm functions.fri
+codebase import functions functions.semla first
+codebase import reordered functions.semla second
+rm functions.semla
 codebase build functions functions.wasm
 codebase build reordered reordered.wasm
-ROSTFRI_CODEBASE=/absent codebase calls functions >calls
+SEMLA_CODEBASE=/absent codebase calls functions >calls
 grep -Fxq '@1: @2 -> Int' calls
 grep -Fxq '@1: @3 -> Int' calls
 grep -Eq '^@1: term[0-9]+\(\$0 = 5\) -> Int$' calls
 grep -Eq '^@1: term[0-9]+\(\$0 = 6\) -> Int$' calls
 
-cat >domains.fri <<'SOURCE'
+cat >domains.semla <<'SOURCE'
 Unit: ()
 Impossible: {}
 Blocked: (.value -> {})
 export main = () -> Blocked(.value = ())
 SOURCE
-codebase import empty.product domains.fri Unit
-codebase import empty.sum domains.fri Impossible
-codebase import blocked domains.fri
-rm domains.fri
+codebase import empty.product domains.semla Unit
+codebase import empty.sum domains.semla Impossible
+codebase import blocked domains.semla
+rm domains.semla
 codebase show empty.product | grep -Fxq '@0: ()'
 codebase show empty.sum | grep -Fxq '@0: {}'
 if codebase build empty.sum empty.wasm >message 2>&1; then exit 1; fi
@@ -373,7 +373,7 @@ test ! -e blocked.wasm
 grep -Fq '`value` has to be `{}`, but this is `()`' message
 grep -Fq -- '--> graph node ' message
 
-cat >nat.fri <<'SOURCE'
+cat >nat.semla <<'SOURCE'
 from terminal import Print!
 Nat: { Zero, Succ(Nat) }
 Point: (.x -> Nat, .y -> Int)
@@ -383,15 +383,15 @@ export main = () -> [
     count(value.x) + value.y |> Print!
 ]
 SOURCE
-codebase import natural nat.fri Nat
-codebase import count nat.fri
-rm nat.fri
+codebase import natural nat.semla Nat
+codebase import count nat.semla
+rm nat.semla
 codebase show natural | grep -Fxq '@0: { Zero, Succ(@0) }'
 codebase show count | grep -Fxq '@2: { Zero, Succ(@2) }'
 codebase build count count.wasm
 test "$(run count.wasm)" = 42
 
-cat >product.fri <<'SOURCE'
+cat >product.semla <<'SOURCE'
 from terminal import Print!
 Point: (.z -> Int, .a -> Int)
 number = n -> [
@@ -403,15 +403,15 @@ export main = () -> [
     value.z + value.a |> Print!
 ]
 SOURCE
-codebase import point product.fri
-rm product.fri
+codebase import point product.semla
+rm product.semla
 codebase show point | grep -Fxq '@1: (.a -> Int, .z -> Int)'
 codebase build point point.wasm
 test "$(run point.wasm)" = "$(printf '40\n2\n42')"
 
-echo 'export Color: { Same }' >color.fri
-echo 'export Size: { Same }' >size.fri
-cat >tags.fri <<'SOURCE'
+echo 'export Color: { Same }' >color.semla
+echo 'export Size: { Same }' >size.semla
+cat >tags.semla <<'SOURCE'
 from terminal import Print!
 import color
 import size
@@ -421,17 +421,17 @@ export main = () -> [
     size.Same |> pick |> Print!
 ]
 SOURCE
-codebase import tags tags.fri
-rm color.fri size.fri tags.fri
+codebase import tags tags.semla
+rm color.semla size.semla tags.semla
 codebase build tags tags.wasm
 test "$(run tags.wasm)" = "$(printf '1\n2')"
 
-cp "$root/test/selfhost/rows.fri" price.fri
-codebase import price price.fri >original
+cp "$root/test/selfhost/rows.semla" price.semla
+codebase import price price.semla >original
 previous=$(cut -d' ' -f1 original)
-sed -i 's/Small, Large/Small, Medium, Large/' price.fri
-codebase import price price.fri
-rm price.fri
+sed -i 's/Small, Large/Small, Medium, Large/' price.semla
+codebase import price price.semla
+rm price.semla
 codebase build price old.wasm "$previous"
 test "$(run old.wasm)" = 20
 if codebase build price new.wasm >message 2>&1; then exit 1; fi
@@ -509,7 +509,7 @@ assert.deepEqual(fields.map(f => [f.value, f.copies]), [["Large", 1], ["Medium",
 db.close();
 JS
 
-cat >applications.fri <<'SOURCE'
+cat >applications.semla <<'SOURCE'
 from terminal import Print!
 Size: { Small, Large }
 Box: (.size -> Size)
@@ -534,10 +534,10 @@ export main = () -> [
 ]
 SOURCE
 for definition in size_of keyed equivalent equivalent_pipe literal literal_pipe direct piped zero unit marked computed inputs_first; do
-  codebase import "$definition" applications.fri "$definition"
+  codebase import "$definition" applications.semla "$definition"
 done
-codebase import applications applications.fri
-rm applications.fri
+codebase import applications applications.semla
+rm applications.semla
 codebase build applications applications.wasm
 codebase build applications applications-warm.wasm
 codebase build applications applications-clean.wasm --clean
@@ -583,7 +583,7 @@ for (const [name, value, operands] of [
 db.close();
 JS
 
-cat >evaluation.fri <<'SOURCE'
+cat >evaluation.semla <<'SOURCE'
 from terminal import Print!
 receiver = () -> [
     Print!("receiver")
@@ -602,8 +602,8 @@ export main = () -> [
     }
 ]
 SOURCE
-codebase import evaluation evaluation.fri
-rm evaluation.fri
+codebase import evaluation evaluation.semla
+rm evaluation.semla
 codebase build evaluation evaluation.wasm
 run evaluation.wasm >actual
 diff -u - actual <<'EXPECTED'
@@ -616,7 +616,7 @@ receiver
 tea
 EXPECTED
 
-cat >labelled_inputs.fri <<'SOURCE'
+cat >labelled_inputs.semla <<'SOURCE'
 from terminal import Print!
 sum = (.first = a, .second = b) -> a + b
 first = (.value = value) -> value
@@ -631,13 +631,13 @@ export main = () -> [
     product.lookup(6) |> Print!
 ]
 SOURCE
-codebase import labelled labelled_inputs.fri >labelled-result
-codebase import first_input labelled_inputs.fri first
+codebase import labelled labelled_inputs.semla >labelled-result
+codebase import first_input labelled_inputs.semla first
 sed 's/first = a, .second = b) -> a + b/first = left, .second = right) -> left + right/' \
-  labelled_inputs.fri >renamed_inputs.fri
-codebase import renamed_inputs renamed_inputs.fri >renamed-inputs-result
+  labelled_inputs.semla >renamed_inputs.semla
+codebase import renamed_inputs renamed_inputs.semla >renamed-inputs-result
 test "$(cut -d' ' -f3 labelled-result)" = "$(cut -d' ' -f3 renamed-inputs-result)"
-rm labelled_inputs.fri renamed_inputs.fri
+rm labelled_inputs.semla renamed_inputs.semla
 codebase infer first_input | grep -Fx 'first_input: (.value -> T) -> T'
 codebase build labelled labelled.wasm
 codebase build labelled labelled-warm.wasm

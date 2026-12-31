@@ -168,7 +168,7 @@ let load ~(read : string -> (string, string) result) path =
   in
   List.iter
     (fun (name, text) ->
-      let shown = name ^ ".fri (comes with the language)" in
+      let shown = name ^ ".semla (comes with the language)" in
       Hashtbl.replace by_path name (add ~is_library:true ~name ~shown text (fun imports _ -> imports)))
     library;
   let wrong place message ~help = errors := !errors @ [ Diagnostic.make ?help place message ] in
@@ -178,7 +178,7 @@ let load ~(read : string -> (string, string) result) path =
       | (Import name | Import_from (name, _)) when Names.mem name.name imports -> imports
       | Import name | Import_from (name, _) -> (
           let folder = Filename.dirname path in
-          let beside = name.name ^ ".fri" in
+          let beside = name.name ^ ".semla" in
           let beside = if folder = Filename.current_dir_name then beside else Filename.concat folder beside in
           let known = if Hashtbl.mem by_path name.name then name.name else beside in
           let found =

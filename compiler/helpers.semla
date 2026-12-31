@@ -27,7 +27,7 @@ on_numbers = (.name = name, .code = code) -> make(
     .code   = code
 )
 
-# what `library/runtime.fri` asks: anything in, anything out
+# what `library/runtime.semla` asks: anything in, anything out
 asked = (.name = name, .takes = takes, .code = code) ->
     make(
         .name   = name

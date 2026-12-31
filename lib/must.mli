@@ -1,7 +1,7 @@
 (** Values that are always there, for a reason that the types can't tell. [why] is that reason, and it is shown if it
     turns out to be wrong. *)
 
-(** A mistake in Rostfri itself, never in the program that it reads. *)
+(** A mistake in Semla itself, never in the program that it reads. *)
 exception Broken of string
 
 val broken : string -> 'a

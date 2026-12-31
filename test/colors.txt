@@ -68,7 +68,7 @@ name = "hej {namn} då" # slut
 <com # å>
 name = <txt "hej >{namn}<txt  då"> <com # slut>
 
---- a file that is not Rostfri has no colors
+--- a file that is not Semla has no colors
 a = "never closed
 >>>
 a = "never closed
