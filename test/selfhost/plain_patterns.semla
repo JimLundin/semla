@@ -1,0 +1,52 @@
+from terminal import Print!
+
+Title: (...String, .loud = "{this}!")
+Mixed: { Nothing, Held(Number), Word(String) }
+
+kind = {
+    0         -> "zero"
+    1         -> "one"
+    String(s) -> "text {s}"
+    ...       -> "other"
+}
+
+sort_of = {
+    Int(n)    -> "number {n + 1}"
+    String(s) -> "text {s}"
+    Bytes(b)  -> "bytes {b.len}"
+}
+
+plain = {
+    Int    -> "a number"
+    String -> "a text"
+}
+
+halves = x -> x |> {
+    Int(n) -> "whole {n}"
+    ...    -> "no"
+}
+
+all_of = x -> x |> {
+    Held(Number(n)) -> "held {n}"
+    Word(String(w)) -> "word {w}"
+    Nothing         -> "nothing"
+}
+
+add = (.a -> Int, .b = b) -> b + 1
+
+export main = () -> [
+    Print!(kind(0))
+    Print!(kind("tea"))
+    Print!(kind(7))
+    Print!(sort_of(4))
+    Print!(sort_of("cake"))
+    Print!(sort_of("abc".bytes))
+    Print!(plain(4))
+    Print!(plain("x"))
+    Print!(halves(4))
+    Print!(all_of(Held(3)))
+    Print!(all_of(Word("w")))
+    Print!(all_of(Nothing))
+    Print!(sort_of(Title("bun")))
+    Print!("{add(.a = 1, .b = 3)}")
+]

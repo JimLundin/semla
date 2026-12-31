@@ -802,6 +802,7 @@ head = (.scope = scope, .pattern = pattern) ->
         syntax.Named_as     -> Bound
         syntax.Is_amount(n) -> Is_amount(n)
         syntax.Is_text(s)   -> Is_text(s)
+        syntax.Is_a         -> unsupported("`Int(n)`")?
 
         syntax.Map_is(of) -> [
             fields =

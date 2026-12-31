@@ -421,12 +421,10 @@ of_expr = (.here = here, .env = env, .e = e) -> [
                 .env  = env
                 .e    = value
             )
-            want!(
-                .here   = here
-                .e      = value
-                .type   = found.type
-                .wanted = types.exact
-                .what   = "what stands after `-`"
+            negated!(
+                .here = here
+                .e    = value
+                .type = found.type
             )
             Found(
                 .type =
@@ -440,7 +438,12 @@ of_expr = (.here = here, .env = env, .e = e) -> [
         ]
 
         syntax.Calculate(of) ->
-            calculate!(.here = here, .env = env, .of = of)
+            calculate!(
+                .here = here
+                .env  = env
+                .e    = e
+                .of   = of
+            )
 
         syntax.Compare(of) -> compare!(
             .here = here
@@ -601,7 +604,8 @@ inner = (.here = here, .env = env, .e = e) -> [
     used = names_in(.e = e, .found = Names(()))
     around =
         env.pick((.key = name, ...) ->
-            has(.map = used, .key = root_name(name))?
+            has(.map = used, .key = root_name(name))
+                or (name == syntax.this_type)?
         )
     own = here.of.value
     is_whole = own.it |> {
@@ -671,25 +675,229 @@ is_amount = e -> e.it |> {
     ... -> ?
 }
 
-calculate = (.here = here, .env = env, .of = of) -> [
-    a = operand!(.here = here, .env = env, .e = of.left)
-    b = operand!(.here = here, .env = env, .e = of.right)
+# `-tea` is no way to ask for an operator of `tea`.
+negated = (.here = here, .e = e, .type = type) -> [
+    minus =
+        by_sign!(.here = here, .type = type, .sign = "-")
+    times =
+        by_sign!(.here = here, .type = type, .sign = "*")
+    if minus.own.len + times.own.len > 0
+        then fault!(
+            .here = here
+            .span = e.span
+            .says = "only numbers can have `-` in front"
+            .help = "write `x * -1`, for a type with a `.*`"
+        )
+        else want!(
+            .here   = here
+            .e      = e
+            .type   = type
+            .wanted = types.exact
+            .what   = "what stands after `-`"
+        )
+]
+
+# --- operators of a type's own
+
+By_sign: (.own -> Types, .others -> Types)
+
+# Which parts of a type have an operator of their own.
+by_sign = (
+    .here = here
+    .type = type
+    .sign = sign
+) -> if (type.key == types.whole.key)
+    or (type.key == types.exact.key)
+    then By_sign(
+        .own    = Types(())
+        .others = Types((0 = type))
+    )
+    else [
+        all = fit.parts!(.here = here, .type = type)
+        own = all.pick!((.value = part, ...) ->
+            calls.has_it!(
+                .here  = here
+                .whole = part
+                .name  = sign
+            )?
+        )
+        others = all.pick((.key = key, ...) ->
+            not has(.map = own, .key = key)?
+        )
+        By_sign(
+            .own    = in_row(own)
+            .others = in_row(others)
+        )
+    ]
+
+in_row = all -> Types(all.fold(
+    .start = ()
+
+    .step = (.so_far = so_far, .value = one, ...) ->
+        so_far.put(.key = so_far.len, .value = one)
+))
+
+# Asks the first value for its `.+`, and gives it the second one.
+by_label = (
+    .here  = here
+    .e     = e
+    .sign  = sign
+    .first = first
+    .own   = own
+    .sent  = sent
+    .type  = type
+) -> [
+    before = call_now!(here)
+    f = calls.label!(
+        .here  = here
+        .e     = e
+        .value = first
+        .type  = fit.join!(.here = here, .some = own)
+        .name  = Name(.name = sign, .span = e.span)
+    )
+    calling!(.here = here, .at = e, .sent = (0 = sent))
+    found = calls.apply!(
+        .here = here
+        .f    = f.gives
+        .args = Types((0 = type))
+    )
+    calling!(
+        .here = here
+        .at   = before.at
+        .sent = before.sent
+    )
+    calls.no_arms!(
+        .here    = here
+        .span    = e.span
+        .title   = "`.{sign}`"
+        .reasons = found.fails
+        .help    = ""
+    )
+    if found.reaches.len > 0
+        then fault!(
+            .here = here
+            .span = e.span
+
+            .says =
+                "`.{sign}` has `! {shown.show_reaches(found.reaches)}`, but an operator can't reach outside the program"
+
+            .help = "give it a name instead of a sign"
+        )
+        else ()
+    known.signed!(.here = here, .key = program.sign_key(e))
+    Found(
+        .type = found.gives
+
+        .fails = types.both(
+            .some = f.fails
+            .more = calls.without_arms(found.fails)
+        )
+    )
+]
+
+calculate =
+    (.here = here, .env = env, .e = e, .of = of) -> [
+        a = operand!(.here = here, .env = env, .e = of.left)
+        b = operand!(
+            .here = here
+            .env  = env
+            .e    = of.right
+        )
+        fails = types.both(.some = a.fails, .more = b.fails)
+        first = by_sign!(
+            .here = here
+            .type = a.type
+            .sign = sign(of.sign)
+        )
+        if first.own.len == 0
+            then on_numbers!(
+                .here  = here
+                .e     = e
+                .of    = of
+                .a     = a.type
+                .b     = b.type
+                .fails = fails
+            )
+            else [
+                own = by_label!(
+                    .here  = here
+                    .e     = e
+                    .sign  = sign(of.sign)
+                    .first = of.left
+                    .own   = first.own
+                    .sent  = of.right
+                    .type  = b.type
+                )
+                with_own =
+                    types.both(
+                        .some = fails
+                        .more = own.fails
+                    )
+                if first.others.len == 0
+                    then Found(
+                        .type  = own.type
+                        .fails = with_own
+                    )
+                    else [
+                        other = on_numbers!(
+                            .here = here
+                            .e    = e
+                            .of   = of
+
+                            .a = fit.join!(
+                                .here = here
+                                .some = first.others
+                            )
+
+                            .b     = b.type
+                            .fails = with_own
+                        )
+                        Found(
+                            .type = fit.join!(
+                                .here = here
+
+                                .some =
+                                    (
+                                        0 = own.type
+                                        1 = other.type
+                                    )
+                            )
+
+                            .fails = other.fails
+                        )
+                    ]
+            ]
+    ]
+
+on_numbers = (
+    .here  = here
+    .e     = e
+    .of    = of
+    .a     = a
+    .b     = b
+    .fails = fails
+) -> [
     what = "each side of `{sign(of.sign)}`"
     want!(
         .here   = here
         .e      = of.left
-        .type   = a.type
+        .type   = a
         .wanted = types.exact
         .what   = what
     )
     want!(
         .here   = here
         .e      = of.right
-        .type   = b.type
+        .type   = b
         .wanted = types.exact
         .what   = what
     )
-    fails = types.both(.some = a.fails, .more = b.fails)
+    if of.sign == syntax.Divide
+        then known.signed!(
+            .here = here
+            .key  = program.divided_key(e)
+        )
+        else ()
     Found(
         .type = of.sign |> {
             syntax.Divide  -> types.exact
@@ -697,7 +905,7 @@ calculate = (.here = here, .env = env, .of = of) -> [
 
             ... -> calls.number_of!(
                 .here = here
-                .all  = (0 = a.type, 1 = b.type)
+                .all  = (0 = a, 1 = b)
             )
         }
 
@@ -715,24 +923,29 @@ compare = (.here = here, .env = env, .e = e, .of = of) -> [
     # Its own failure and that of a division in it are the same.
     a = operand!(.here = here, .env = env, .e = of.left)
     b = operand!(.here = here, .env = env, .e = of.right)
-    calls.is_seen!(
-        .here = here
-        .e    = of.left
-        .type = a.type
-        .what = "compared"
+    turned = Turned(
+        .first = of.left
+        .a     = a.type
+        .sent  = of.right
+        .b     = b.type
     )
-    calls.is_seen!(
-        .here = here
-        .e    = of.right
-        .type = b.type
-        .what = "compared"
-    )
-    if calls.has_rigid!(.here = here, .type = a.type)
-        or calls.has_rigid!(.here = here, .type = b.type)
-        or calls.has_place!(.here = here, .type = a.type)
-        or calls.has_place!(.here = here, .type = b.type)
+    asked = of.sign |> {
+        { syntax.Same, syntax.Different } -> No
+
+        { syntax.Below, syntax.At_least } ->
+            by_order!(.here = here, .e = e, .of = turned)
+
+        { syntax.Above, syntax.At_most } ->
+            by_order!(.here = here, .e = e, .of = Turned(
+                .first = of.right
+                .a     = b.type
+                .sent  = of.left
+                .b     = a.type
+            ))
+    }
+    if asked == Yes
         then ()
-        else compared!(
+        else in_general!(
             .here = here
             .e    = e
             .of   = of
@@ -741,6 +954,117 @@ compare = (.here = here, .env = env, .e = e, .of = of) -> [
         )
     can_fail(.type = a.type, .reason = types.Plain)
 ]
+
+# `a > b` is `b < a`, so `.first` is the value whose `.<` is asked.
+Turned: (
+    .first -> Expr
+    .a     -> Type
+    .sent  -> Expr
+    .b     -> Type
+)
+
+# Says whether some value has a `.<` of its own here.
+by_order = (.here = here, .e = e, .of = of) -> [
+    first =
+        by_sign!(.here = here, .type = of.a, .sign = "<")
+    if first.own.len == 0
+        then No
+        else [
+            found = by_label!(
+                .here  = here
+                .e     = e
+                .sign  = "<"
+                .first = of.first
+                .own   = first.own
+                .sent  = of.sent
+                .type  = of.b
+            )
+            only_yes_or_no!(
+                .here  = here
+                .e     = e
+                .found = found
+            )
+            if first.others.len == 0
+                then ()
+                else in_order!(
+                    .here = here
+                    .e    = e
+
+                    .of = (
+                        .sign  = syntax.Below
+                        .left  = of.first
+                        .right = of.sent
+                    )
+
+                    .a = fit.join!(
+                        .here = here
+                        .some = first.others
+                    )
+
+                    .b = of.b
+                )
+            Yes
+        ]
+]
+
+only_yes_or_no = (.here = here, .e = e, .found = found) -> [
+    reasons =
+        found.fails.pick((.value = one, ...) -> one |> {
+            types.Because -> ()
+            ...           -> ?
+        })
+    if found.fails.len == 0 and not is_empty_sum(found.type)
+        then fault!(
+            .here = here
+            .span = e.span
+
+            .says =
+                "`.<` never fails here, so it compares nothing"
+
+            .help =
+                "it says no by failing, as in `.< = other -> .kr < other.kr?`"
+        )
+        else ()
+    if reasons.len > 0
+        then fault!(
+            .here = here
+            .span = e.span
+
+            .says =
+                "`.<` fails with a reason, `{shown.show_fails!(.here = here, .reasons = Reasons(reasons))}`, but a comparison only succeeds or fails"
+
+            .help = "leave the reason out"
+        )
+        else ()
+]
+
+in_general =
+    (.here = here, .e = e, .of = of, .a = a, .b = b) -> [
+        calls.is_seen!(
+            .here = here
+            .e    = of.left
+            .type = a
+            .what = "compared"
+        )
+        calls.is_seen!(
+            .here = here
+            .e    = of.right
+            .type = b
+            .what = "compared"
+        )
+        if calls.has_rigid!(.here = here, .type = a)
+            or calls.has_rigid!(.here = here, .type = b)
+            or calls.has_place!(.here = here, .type = a)
+            or calls.has_place!(.here = here, .type = b)
+            then ()
+            else compared!(
+                .here = here
+                .e    = e
+                .of   = of
+                .a    = a
+                .b    = b
+            )
+    ]
 
 compared =
     (.here = here, .e = e, .of = of, .a = a, .b = b) ->

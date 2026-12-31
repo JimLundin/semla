@@ -81,6 +81,7 @@ export Here: (
     .faults  -> Place(Faults)
     .notes   -> Place(Notes)
     .reads   -> Place(Reads)
+    .signs   -> Place(Signs)
     # what it calls, and where
     .calls -> Place(Calls)
     # the call that is being worked out
@@ -90,6 +91,18 @@ export Here: (
     # Whether places hold what is wanted from now on.
     .is_settling -> Answer
 )
+
+# The calculations and comparisons that go to a type's own `.+`,
+# by `program.sign_key`. The others stay what they are in wasm.
+export Signs: (String -> () ?)
+
+export signed = (.here = here, .key = key) -> [
+    before = Load!(here.signs)
+    Save!(
+        .place = here.signs
+        .value = Signs(before.put(.key = key, .value = ()))
+    )
+]
 
 export Call: (.at -> Expr, .sent -> Int -> Expr ?)
 
@@ -179,6 +192,7 @@ export here = (.all = all, .of = of) -> Here(
     .faults      = New!(Faults(()))
     .notes       = New!(Notes(()))
     .reads       = New!(Reads(()))
+    .signs       = New!(Signs(()))
     .calls       = New!(Calls(()))
     .call        = New!(Call(.at = of.value, .sent = ()))
     .deep        = 0

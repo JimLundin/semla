@@ -19,6 +19,8 @@ export Checked: (
     .main    -> whole.Entry
     .entries -> whole.Entries
     .roots   -> String -> () ?
+    # where a type's own operators are used
+    .signs -> known.Signs
 )
 
 # Fails with all that is wrong, ready to be shown.
@@ -90,6 +92,18 @@ export check_with = (
                     .key   = whole.key_of(one)
                     .value = ()
                 )
+        )
+
+        .signs = found.entries.fold(
+            .start = known.Signs(())
+
+            .step = (
+                .so_far = so_far
+                .value  = one
+                ...
+            ) -> if one.signs.len == 0
+                then so_far
+                else known.Signs((...so_far, ...one.signs))
         )
     )
 ]
