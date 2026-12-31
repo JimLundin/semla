@@ -22,697 +22,1116 @@ export Bound: (.env -> Slots, .fits -> Answer)
 
 Patterns: (Int -> Pattern ?)
 
-export slot = (type, is_sent) ->
+export slot = (.type = type, .is_sent = is_sent) ->
     Slot(.type = type, .is_sent = is_sent)
 
 # The keys and the values of all maps that a type can be.
-export items = (here, type) -> {
-    all = fit.parts!(here, type)
+export items = (.here = here, .type = type) -> [
+    all = fit.parts!(.here = here, .type = type)
     found = all.fold!(
-        Pairs(())
-        (so_far, key, part) -> if is_any(part)
+        .start = Pairs(())
+
+        .step = (
+            .so_far = so_far
+            .key    = key
+            .value  = part
+        ) -> if is_any(part)
             then Pairs(so_far.put(
-                key
-                Pair(.key = types.any, .item = types.any)
+                .key = key
+
+                .value = Pair(
+                    .key  = types.any
+                    .item = types.any
+                )
             ))
-            else fit.map_of!(here, part) {
-                pair -> Pairs(so_far.put(key, pair))
-                ?    -> so_far
+            else fit.map_of!(
+                .here = here
+                .type = part
+            ) |> {
+                pair -> Pairs(so_far.put(
+                    .key   = key
+                    .value = pair
+                ))
+
+                ? -> so_far
             }
     )
     Pair(
         .key =
             fit.join!(
-                here
-                found.change((_, one) -> one.key)
+                .here = here
+
+                .some = found.change((.value = one, ...) ->
+                    one.key
+                )
             )
 
         .item =
             fit.join!(
-                here
-                found.change((_, one) -> one.item)
+                .here = here
+
+                .some = found.change((.value = one, ...) ->
+                    one.item
+                )
             )
     )
-}
+]
 
 Pairs: (String -> Pair ?)
 
 # What stands for the inputs of a type in the parts of another
 # one that are of that type.
-inputs_in = (here, whose, type) -> {
-    all = fit.parts!(here, type)
-    found = all.fold!(Inputs(()), (so_far, key, part) ->
-        of_whose!(here, whose, part) {
-            inputs -> Inputs(so_far.put(key, Types(inputs)))
-            ?      -> so_far
-        }
-    )
-    found.len > 0 {
-        -> fit.join_inputs!(here, found)
+inputs_in =
+    (.here = here, .whose = whose, .type = type) -> [
+        all = fit.parts!(.here = here, .type = type)
+        found = all.fold!(
+            .start = Inputs(())
 
-        ? -> {
-            plain = fit.settled!(here, type)
-            input = if is_empty_sum(plain)
-                then types.empty_sum
-                else types.any
-            whole = fit.with_all(here, whose, input)
-            whole.is {
-                types.Named(of) -> of.inputs
-                ...             -> Types(())
-            }
+            .step = (
+                .so_far = so_far
+                .key    = key
+                .value  = part
+            ) ->
+                of_whose!(
+                    .here  = here
+                    .whose = whose
+                    .part  = part
+                ) |> {
+                    inputs -> Inputs(so_far.put(
+                        .key   = key
+                        .value = Types(inputs)
+                    ))
+
+                    ? -> so_far
+                }
+        )
+        found.len > 0 |> {
+            -> fit.join_inputs!(.here = here, .all = found)
+
+            ? -> [
+                plain =
+                    fit.settled!(.here = here, .type = type)
+                input = if is_empty_sum(plain)
+                    then types.empty_sum
+                    else types.any
+                whole = fit.with_all(
+                    .here  = here
+                    .whose = whose
+                    .input = input
+                )
+                whole.is |> {
+                    types.Named(of) -> of.inputs
+                    ...             -> Types(())
+                }
+            ]
         }
-    }
-}
+    ]
 
 Inputs: (String -> Types ?)
 
-of_whose = (here, whose, part) -> part.is {
-    types.Named(of) -> if types.whose_key(of.whose)
-        == types.whose_key(whose)
-        then of.inputs
-        else base_whose!(here, whose, part)?
-
-    ... -> base_whose!(here, whose, part)?
-}
-
-base_whose = (here, whose, part) -> {
-    base = fit.base!(here, part)
-    base.is {
+of_whose = (.here = here, .whose = whose, .part = part) ->
+    part.is |> {
         types.Named(of) -> if types.whose_key(of.whose)
             == types.whose_key(whose)
             then of.inputs
-            else ?
+            else base_whose!(
+                .here  = here
+                .whose = whose
+                .part  = part
+            )?
 
-        ... -> ?
+        ... -> base_whose!(
+            .here  = here
+            .whose = whose
+            .part  = part
+        )?
     }
-}
+
+base_whose =
+    (.here = here, .whose = whose, .part = part) -> [
+        base = fit.base!(.here = here, .type = part)
+        base.is |> {
+            types.Named(of) -> if types.whose_key(of.whose)
+                == types.whose_key(whose)
+                then of.inputs
+                else ?
+
+            ... -> ?
+        }
+    ]
 
 # Whether an arm with this pattern can be for a part of a type.
-is_for = (here, part, plain) -> {
-    pattern = cover.on_core!(here, part, plain)
-    pattern.takes {
+is_for = (.here = here, .part = part, .plain = plain) -> [
+    pattern = cover.on_core!(
+        .here    = here
+        .part    = part
+        .pattern = plain
+    )
+    pattern.takes |> {
         syntax.Map_is ->
-            cover.has_fields(pattern) {
-                -> {
-                    fit.labels_of!(here, part)?
+            cover.has_fields(pattern) |> {
+                -> [
+                    fit.labels_of!(
+                        .here = here
+                        .type = part
+                    )?
                     ()
-                }
+                ]
 
-                ? -> {
-                    fit.map_of!(here, part)?
+                ? -> [
+                    fit.map_of!(.here = here, .type = part)?
                     ()
-                }
+                ]
             }
 
-        ... -> cover.type_of_pattern(here, pattern) {
-            ?      -> ()
-            wanted -> type_is_for!(here, part, wanted)?
+        ... -> cover.type_of_pattern(
+            .here    = here
+            .pattern = pattern
+        ) |> {
+            ? -> ()
+
+            wanted -> type_is_for!(
+                .here   = here
+                .part   = part
+                .wanted = wanted
+            )?
         }
     }
-}
+]
 
-type_is_for = (here, part, wanted) ->
-    fit.fits!(here, part, wanted) {
-        -> ()
+type_is_for =
+    (.here = here, .part = part, .wanted = wanted) ->
+        fit.fits!(.here = here, .a = part, .b = wanted) |> {
+            -> ()
 
-        ? -> {
-            all = fit.parts!(here, wanted)
-            program.has(all, part.key)?
+            ? -> [
+                all =
+                    fit.parts!(.here = here, .type = wanted)
+                program.has(.map = all, .key = part.key)?
+            ]
         }
-    }
 
 # Says which parts of a type no pattern is for, and gives them.
-export look_at = (here, patterns, type, look) -> {
-    typed = Patterns(patterns.pick((_, one) ->
+export look_at = (
+    .here     = here
+    .patterns = patterns
+    .type     = type
+    .look     = look
+) -> [
+    typed = Patterns(patterns.pick((.value = one, ...) ->
         not cover.takes_all(one)?
     ))
-    typed.first {
+    typed.first |> {
         ? -> Union(())
 
-        first -> {
-            all = fit.parts!(here, type)
+        first -> [
+            all = fit.parts!(.here = here, .type = type)
             others =
-                all.pick!((_, part) -> is_any(part) {
-                    -> ?
+                all.pick!((.value = part, ...) ->
+                    is_any(part) |> {
+                        -> ?
 
-                    ? -> {
-                        fitting = typed.pick!((_, one) ->
-                            is_for!(here, part, one)?
-                        )
-                        fitting.len == 0?
+                        ? -> [
+                            fitting = typed.pick!(
+                                (.value = one, ...) ->
+                                    is_for!(
+                                        .here  = here
+                                        .part  = part
+                                        .plain = one
+                                    )?
+                            )
+                            fitting.len == 0?
+                        ]
                     }
-                })
+                )
             if is_told(
-                here
-                look
-                typed
-                others.len
-                all.len
+                .here   = here
+                .look   = look
+                .typed  = typed
+                .others = others.len
+                .all    = all.len
             )
-                then told!(here, first.span, others)
+                then told!(
+                    .here   = here
+                    .span   = first.span
+                    .others = others
+                )
                 else Union(())
-        }
+        ]
     }
-}
+]
 
-is_told = (here, look, typed, others, all) -> look {
-    Failures  -> ?
-    Only_some -> others == all?
-    All       -> ()
+is_told = (
+    .here   = here
+    .look   = look
+    .typed  = typed
+    .others = others
+    .all    = all
+) ->
+    look |> {
+        Failures  -> ?
+        Only_some -> others == all?
+        All       -> ()
 
-    All_but_rest ->
-        not all_are(typed, one ->
-            can_test(here, one)?
-        )?
-}
+        All_but_rest ->
+            not all_are(.all = typed, .test = one ->
+                can_test(.here = here, .pattern = one)?)?
+    }
 
 # Test the tag before inspecting a payload. A bare record or map
 # pattern still needs that shape.
-can_test = (here, pattern) -> pattern.takes {
-    { syntax.Is_amount, syntax.Is_text } -> ()
+can_test = (.here = here, .pattern = pattern) ->
+    pattern.takes |> {
+        { syntax.Is_amount, syntax.Is_text } -> ()
 
-    syntax.Choice_is(choice) ->
-        fit.meaning_at(here, choice.path)? {
-            { program.A_choice, program.A_type } -> ()
-            ...                                  -> ?
-        }
+        syntax.Choice_is(choice) ->
+            (
+                fit.meaning_at(
+                    .here = here
+                    .path = choice.path
+                )?
+            ) |> {
+                { program.A_choice, program.A_type } -> ()
+                ...                                  -> ?
+            }
 
-    ... -> ?
-}
+        ... -> ?
+    }
 
-told = (here, span, others) -> {
-    others.each!((_, part) -> {
-        text = shown.quoted!(here, part)
+told = (.here = here, .span = span, .others = others) -> [
+    others.each!((.value = part, ...) -> [
+        text = shown.quoted!(.here = here, .type = part)
         known.fault!(
-            here
-            span
-            "no pattern here is for {text}"
-            ""
+            .here = here
+            .span = span
+            .says = "no pattern here is for {text}"
+            .help = ""
         )
-    })
+    ])
     others
-}
+]
 
 # Gives the names in a pattern their types.
-export bind = (here, env, pattern, type, is_sent) ->
-    bind_about!(here, env, pattern, type, is_sent, None)
+export bind = (
+    .here    = here
+    .env     = env
+    .pattern = pattern
+    .type    = type
+    .is_sent = is_sent
+) ->
+    bind_about!(
+        .here    = here
+        .env     = env
+        .pattern = pattern
+        .type    = type
+        .is_sent = is_sent
+        .about   = None
+    )
 
-bound = (env, fits) -> Bound(.env = env, .fits = fits)
+bound = (.env = env, .fits = fits) ->
+    Bound(.env = env, .fits = fits)
 
-answer = test -> test!() {
+answer = test -> test!() |> {
     -> Yes
     ? -> No
 }
 
 # `.about` is the type with a name that a pattern is for, as in
 # `Drink(.size = size, ...)`.
-bind_about = (here, env, pattern, type, is_sent, about) ->
-    core_pattern!(here, pattern, type) {
-        syntax.Any -> bound(env, Yes)
+bind_about = (
+    .here    = here
+    .env     = env
+    .pattern = pattern
+    .type    = type
+    .is_sent = is_sent
+    .about   = about
+) ->
+    core_pattern!(
+        .here    = here
+        .pattern = pattern
+        .type    = type
+    ) |> {
+        syntax.Any -> bound(.env = env, .fits = Yes)
 
         syntax.Named_as(name) -> bound(
-            Slots(env.put(name.name, slot(type, is_sent)))
-            Yes
+            .env = Slots(env.put(
+                .key = name.name
+
+                .value =
+                    slot(.type = type, .is_sent = is_sent)
+            ))
+
+            .fits = Yes
         )
 
-        syntax.Is_amount -> bound(env, answer!(() ->
-            fit.meets!(here, type, types.exact)?
-        ))
+        syntax.Is_amount ->
+            bound(.env = env, .fits = answer!(() ->
+                fit.meets!(
+                    .here = here
+                    .a    = type
+                    .b    = types.exact
+                )?
+            ))
 
-        syntax.Is_text -> bound(env, answer!(() ->
-            fit.meets!(here, type, types.words)?
-        ))
+        syntax.Is_text ->
+            bound(.env = env, .fits = answer!(() ->
+                fit.meets!(
+                    .here = here
+                    .a    = type
+                    .b    = types.words
+                )?
+            ))
 
         syntax.Choice_is(choice) ->
-            fit.meaning_at(here, choice.path) {
-                ? -> bound(env, Yes)
+            fit.meaning_at(
+                .here = here
+                .path = choice.path
+            ) |> {
+                ? -> bound(.env = env, .fits = Yes)
 
-                meaning -> meaning {
+                meaning -> meaning |> {
                     program.A_choice(of) -> bind_choice!(
-                        here
-                        env
-                        choice.holds
-                        type
-                        fit.type_of_choice(here, of)
-                        of.name
+                        .here  = here
+                        .env   = env
+                        .holds = choice.holds
+                        .type  = type
+
+                        .whose = fit.type_of_choice(
+                            .here   = here
+                            .choice = of
+                        )
+
+                        .name = of.name
                     )
 
                     program.A_type(of) -> bind_type!(
-                        here
-                        env
-                        choice.holds
-                        type
-                        fit.outer(of)
+                        .here  = here
+                        .env   = env
+                        .holds = choice.holds
+                        .type  = type
+                        .whose = fit.outer(of)
                     )
 
-                    ... -> bound(env, Yes)
+                    ... -> bound(.env = env, .fits = Yes)
                 }
             }
 
         syntax.Map_is(of) ->
             bind_map!(
-                here
-                env
-                pattern
-                type
-                of
-                about
-                is_sent
+                .here    = here
+                .env     = env
+                .pattern = pattern
+                .type    = type
+                .of      = of
+                .about   = about
+                .is_sent = is_sent
             )
     }
 
 # A pattern for what a type is besides its labels means a product.
-core_pattern = (here, pattern, type) ->
-    is_plain(pattern.takes) {
-        -> pattern.takes
+core_pattern =
+    (.here = here, .pattern = pattern, .type = type) ->
+        is_plain(pattern.takes) |> {
+            -> pattern.takes
 
-        ? -> {
-            all = fit.parts!(here, type)
-            cores = all.fold!(
-                Patterns(())
-                (so_far, _, part) -> {
-                    one =
-                        cover.on_core!(here, part, pattern)
-                    one.takes {
-                        syntax.Map_is ->
-                            Patterns(so_far.put(so_far.len, one))
+            ? -> [
+                all = fit.parts!(.here = here, .type = type)
+                cores = all.fold!(
+                    .start = Patterns(())
 
-                        ... -> so_far
-                    }
+                    .step = (
+                        .so_far = so_far
+                        .value  = part
+                        ...
+                    ) -> [
+                        one =
+                            cover.on_core!(
+                                .here    = here
+                                .part    = part
+                                .pattern = pattern
+                            )
+                        one.takes |> {
+                            syntax.Map_is ->
+                                Patterns(so_far.put(
+                                    .key   = so_far.len
+                                    .value = one
+                                ))
+
+                            ... -> so_far
+                        }
+                    ]
+                )
+                cores(0) |> {
+                    one -> one.takes
+                    ?   -> pattern.takes
                 }
-            )
-            cores(0) {
-                one -> one.takes
-                ?   -> pattern.takes
-            }
+            ]
         }
-    }
 
-is_plain = takes -> takes {
+is_plain = takes -> takes |> {
     syntax.Any      -> ()
     syntax.Named_as -> ()
     syntax.Map_is   -> ()
     ...             -> ?
 }
 
-bind_choice = (here, env, holds, type, whose, name) -> {
+bind_choice = (
+    .here  = here
+    .env   = env
+    .holds = holds
+    .type  = type
+    .whose = whose
+    .name  = name
+) -> [
     fits = answer!(() ->
-        fit.meets!(here, type, fit.any_of(here, whose))?
+        fit.meets!(
+            .here = here
+            .a    = type
+            .b    = fit.any_of(.here = here, .whose = whose)
+        )?
     )
-    holds {
-        None -> bound(env, fits)
+    holds |> {
+        None -> bound(.env = env, .fits = fits)
 
-        Some(inside) -> held_by(here, whose, name) {
-            ? -> bound(env, fits)
+        Some(inside) -> held_by(
+            .here  = here
+            .whose = whose
+            .name  = name
+        ) |> {
+            ? -> bound(.env = env, .fits = fits)
 
-            type_held -> {
-                inputs = inputs_in!(here, whose, type)
+            type_held -> [
+                inputs = inputs_in!(
+                    .here  = here
+                    .whose = whose
+                    .type  = type
+                )
                 held =
                     fit.held_with(
-                        here
-                        whose
-                        inputs
-                        type_held
+                        .here  = here
+                        .whose = whose
+                        .all   = inputs
+                        .type  = type_held
                     )
                 look_at!(
-                    here
-                    (0 = inside)
-                    held
-                    Only_some
+                    .here     = here
+                    .patterns = (0 = inside)
+                    .type     = held
+                    .look     = Only_some
                 )
-                    .each((_, _) -> ())
-                more = bind!(here, env, inside, held, No)
-                bound(more.env, fits)
-            }
+                    .each(_ -> ())
+                more = bind!(
+                    .here    = here
+                    .env     = env
+                    .pattern = inside
+                    .type    = held
+                    .is_sent = No
+                )
+                bound(.env = more.env, .fits = fits)
+            ]
         }
     }
-}
+]
 
-held_by = (here, whose, name) -> {
-    found = cover.choice_named(here, whose, name)?
-    found.value.holds {
+held_by = (.here = here, .whose = whose, .name = name) -> [
+    found = cover.choice_named(
+        .here  = here
+        .whose = whose
+        .name  = name
+    )?
+    found.value.holds |> {
         Some(type) -> type
         None       -> ?
     }
-}
+]
 
-bind_type = (here, env, holds, type, whose) -> holds {
-    None -> bound(env, answer!(() ->
-        fit.meets!(here, type, fit.any_of(here, whose))?
-    ))
+bind_type = (
+    .here  = here
+    .env   = env
+    .holds = holds
+    .type  = type
+    .whose = whose
+) ->
+    holds |> {
+        None -> bound(.env = env, .fits = answer!(() ->
+            fit.meets!(
+                .here = here
+                .a    = type
 
-    Some(inside) -> {
-        inputs = inputs_in!(here, whose, type)
-        made = fit.shape!(here, whose, inputs)
-        look_at!(here, (0 = inside), made, Only_some)
-            .each((_, _) -> ())
-        more = bind_about!(
-            here
-            env
-            inside
-            made
-            No
-            Some(types.named(whose, inputs))
-        )
-        bound(more.env, answer!(() ->
-            fit.meets!(here, type, fit.any_of(here, whose))?
+                .b =
+                    fit.any_of(.here = here, .whose = whose)
+            )?
         ))
+
+        Some(inside) -> [
+            inputs = inputs_in!(
+                .here  = here
+                .whose = whose
+                .type  = type
+            )
+            made = fit.shape!(
+                .here   = here
+                .whose  = whose
+                .inputs = inputs
+            )
+            look_at!(
+                .here     = here
+                .patterns = (0 = inside)
+                .type     = made
+                .look     = Only_some
+            )
+                .each(_ -> ())
+            more = bind_about!(
+                .here    = here
+                .env     = env
+                .pattern = inside
+                .type    = made
+                .is_sent = No
+
+                .about = Some(types.named(
+                    .whose  = whose
+                    .inputs = inputs
+                ))
+            )
+            bound(.env = more.env, .fits = answer!(() ->
+                fit.meets!(
+                    .here = here
+                    .a    = type
+
+                    .b = fit.any_of(
+                        .here  = here
+                        .whose = whose
+                    )
+                )?
+            ))
+        ]
     }
-}
 
 bind_map = (
-    here
-    env
-    pattern
-    type
-    of
-    about
-    is_sent
-) -> {
-    all = fit.parts!(here, type)
-    mine = all.pick!((_, part) -> if is_any(part)
+    .here    = here
+    .env     = env
+    .pattern = pattern
+    .type    = type
+    .of      = of
+    .about   = about
+    .is_sent = is_sent
+) -> [
+    all = fit.parts!(.here = here, .type = type)
+    mine = all.pick!((.value = part, ...) -> if is_any(part)
         then ()
-        else is_for!(here, part, pattern)?
+        else is_for!(
+            .here  = here
+            .part  = part
+            .plain = pattern
+        )?
     )
-    plain = fit.settled!(here, type)
+    plain = fit.settled!(.here = here, .type = type)
     fits = if mine.len > 0 or is_empty_sum(plain)
         then Yes
         else No
-    mixed = all.pick!((_, part) ->
-        fit.is_mixed(fit.base!(here, part))?
+    mixed = all.pick!((.value = part, ...) ->
+        fit.is_mixed(fit.base!(.here = here, .type = part))?
     )
     if mixed.len > 0 or cover.has_fields(pattern)
         then bound(
-            bind_fields!(
-                here
-                env
-                pattern
-                type
-                of
-                about
-                is_sent
+            .env = bind_fields!(
+                .here    = here
+                .env     = env
+                .pattern = pattern
+                .type    = type
+                .of      = of
+                .about   = about
+                .is_sent = is_sent
             )
-            fits
+
+            .fits = fits
         )
         else bound(
-            bind_keys!(here, env, pattern, mine, of, fits)
-            fits
-        )
-}
-
-bind_keys = (here, env, pattern, mine, of, fits) -> {
-    pair = items!(here, types.joined(mine))
-    with_slots = of.slots.fold!(env, (so_far, _, one) -> {
-        wanted = one.key {
-            syntax.At_amount -> types.exact
-            ...              -> types.words
-        }
-        if fits == No
-            or is_empty_sum(pair.key)
-            or fit.meets!(here, pair.key, wanted)
-            then ()
-            else known.fault!(
-                here
-                pattern.span
-                "the keys here are {shown.quoted!(here, pair.key)}"
-                ""
+            .env = bind_keys!(
+                .here    = here
+                .env     = env
+                .pattern = pattern
+                .mine    = mine
+                .of      = of
+                .fits    = fits
             )
-        if fits == Yes
-            then look_at!(
-                here
-                (0 = one.takes)
-                pair.item
-                Only_some
-            ).each((_, _) -> ())
-            else ()
-        more = bind!(here, so_far, one.takes, pair.item, No)
-        more.env
-    })
+
+            .fits = fits
+        )
+]
+
+bind_keys = (
+    .here    = here
+    .env     = env
+    .pattern = pattern
+    .mine    = mine
+    .of      = of
+    .fits    = fits
+) -> [
+    pair = items!(.here = here, .type = types.joined(mine))
+    with_slots = of.slots.fold!(
+        .start = env
+
+        .step = (.so_far = so_far, .value = one, ...) -> [
+            wanted = one.key |> {
+                syntax.At_amount -> types.exact
+                ...              -> types.words
+            }
+            if fits == No
+                or is_empty_sum(pair.key)
+                or fit.meets!(
+                    .here = here
+                    .a    = pair.key
+                    .b    = wanted
+                )
+                then ()
+                else known.fault!(
+                    .here = here
+                    .span = pattern.span
+
+                    .says =
+                        "the keys here are {shown.quoted!(.here = here, .type = pair.key)}"
+
+                    .help = ""
+                )
+            if fits == Yes
+                then look_at!(
+                    .here     = here
+                    .patterns = (0 = one.takes)
+                    .type     = pair.item
+                    .look     = Only_some
+                ).each(_ -> ())
+                else ()
+            more = bind!(
+                .here    = here
+                .env     = so_far
+                .pattern = one.takes
+                .type    = pair.item
+                .is_sent = No
+            )
+            more.env
+        ]
+    )
     rest = if of.slots.len == 0
-        then fit.join!(here, mine)
-        else types.mapping(pair.key, pair.item)
-    keep(with_slots, of.others, rest)
-}
+        then fit.join!(.here = here, .some = mine)
+        else types.mapping(
+            .key  = pair.key
+            .item = pair.item
+        )
+    keep(
+        .env    = with_slots
+        .others = of.others
+        .rest   = rest
+    )
+]
 
-keep = (env, others, rest) -> others {
-    syntax.Kept(name) ->
-        Slots(env.put(name.name, slot(rest, No)))
+keep = (.env = env, .others = others, .rest = rest) ->
+    others |> {
+        syntax.Kept(name) ->
+            Slots(env.put(
+                .key   = name.name
+                .value = slot(.type = rest, .is_sent = No)
+            ))
 
-    ... -> env
-}
+        ... -> env
+    }
 
 # `(.count = n, "tea" = tea, ...rest)`, for what has labels or
 # keys that are always there.
 bind_fields = (
-    here
-    env
-    pattern
-    type
-    of
-    about
-    is_sent
-) -> {
-    all = fit.parts!(here, type)
-    with_slots = of.slots.fold!(env, (so_far, _, one) -> {
-        found = all.fold!(Union(()), (some, key, part) ->
-            slot_type!(
-                here
-                pattern
-                one
-                part
-                about
-            ) {
-                held -> Union(some.put(key, held))
-                ?    -> some
-            }
-        )
-        held = fit.join!(here, found)
-        look_at!(here, (0 = one.takes), held, Only_some)
-            .each((_, _) -> ())
-        more = bind!(here, so_far, one.takes, held, is_sent)
-        more.env
-    })
-    of.others {
-        syntax.None_left -> {
-            nothing_left!(here, pattern, type, of.slots)
-            with_slots
-        }
+    .here    = here
+    .env     = env
+    .pattern = pattern
+    .type    = type
+    .of      = of
+    .about   = about
+    .is_sent = is_sent
+) -> [
+    all = fit.parts!(.here = here, .type = type)
+    with_slots = of.slots.fold!(
+        .start = env
 
-        syntax.Kept -> {
-            rest = all.fold!(Union(()), (some, key, part) ->
-                rest_of!(here, part, of.slots) {
-                    left -> Union(some.put(key, left))
-                    ?    -> some
-                }
+        .step = (.so_far = so_far, .value = one, ...) -> [
+            found = all.fold!(
+                .start = Union(())
+
+                .step = (
+                    .so_far = some
+                    .key    = key
+                    .value  = part
+                ) ->
+                    slot_type!(
+                        .here    = here
+                        .pattern = pattern
+                        .one     = one
+                        .part    = part
+                        .about   = about
+                    ) |> {
+                        held -> Union(some.put(
+                            .key   = key
+                            .value = held
+                        ))
+
+                        ? -> some
+                    }
+            )
+            held = fit.join!(.here = here, .some = found)
+            look_at!(
+                .here     = here
+                .patterns = (0 = one.takes)
+                .type     = held
+                .look     = Only_some
+            )
+                .each(_ -> ())
+            more = bind!(
+                .here    = here
+                .env     = so_far
+                .pattern = one.takes
+                .type    = held
+                .is_sent = is_sent
+            )
+            more.env
+        ]
+    )
+    of.others |> {
+        syntax.None_left -> [
+            nothing_left!(
+                .here    = here
+                .pattern = pattern
+                .type    = type
+                .slots   = of.slots
+            )
+            with_slots
+        ]
+
+        syntax.Kept -> [
+            rest = all.fold!(
+                .start = Union(())
+
+                .step = (
+                    .so_far = some
+                    .key    = key
+                    .value  = part
+                ) ->
+                    rest_of!(
+                        .here  = here
+                        .part  = part
+                        .slots = of.slots
+                    ) |> {
+                        left -> Union(some.put(
+                            .key   = key
+                            .value = left
+                        ))
+
+                        ? -> some
+                    }
             )
             keep(
-                with_slots
-                of.others
-                fit.join!(here, rest)
+                .env    = with_slots
+                .others = of.others
+
+                .rest =
+                    fit.join!(.here = here, .some = rest)
             )
-        }
+        ]
 
         ... -> with_slots
     }
-}
+]
 
 # Every label has to be named, unless some product has no more.
-nothing_left = (here, pattern, type, slots) -> {
-    all = fit.parts!(here, type)
-    lefts = all.fold!(Lefts(()), (so_far, key, part) ->
-        fit.labels_of!(here, part) {
-            labels -> Lefts(so_far.put(
-                key
-                Union(labels.pick((name, _) ->
-                    not is_named(slots, name)?
-                ))
-            ))
+nothing_left = (
+    .here    = here
+    .pattern = pattern
+    .type    = type
+    .slots   = slots
+) -> [
+    all = fit.parts!(.here = here, .type = type)
+    lefts = all.fold!(
+        .start = Lefts(())
 
-            ? -> so_far
-        }
+        .step =
+            (.so_far = so_far, .key = key, .value = part) ->
+                fit.labels_of!(
+                    .here = here
+                    .type = part
+                ) |> {
+                    labels -> Lefts(so_far.put(
+                        .key = key
+
+                        .value =
+                            Union(labels.pick(
+                                (.key = name, ...) ->
+                                    not is_named(
+                                        .slots = slots
+                                        .name  = name
+                                    )?
+                            ))
+                    ))
+
+                    ? -> so_far
+                }
     )
-    complete = lefts.pick((_, one) -> one.len == 0?)
-    lefts.first {
+    complete =
+        lefts.pick((.value = one, ...) -> one.len == 0?)
+    lefts.first |> {
         ? -> ()
 
-        first -> complete.len > 0 {
+        first -> complete.len > 0 |> {
             -> ()
 
-            ? -> {
-                row = first.change((name, _) -> name)
+            ? -> [
+                row =
+                    first.change((.key = name, ...) -> name)
                 name = row.first or ""
                 what = if name == ""
                     then "which one it is"
                     else "`{name}`"
                 known.fault!(
-                    here
-                    pattern.span
-                    "this says nothing about {what}"
-                    "name every label, or end with `...` for the others"
+                    .here = here
+                    .span = pattern.span
+                    .says = "this says nothing about {what}"
+
+                    .help =
+                        "name every label, or end with `...` for the others"
                 )
-            }
+            ]
         }
     }
-}
+]
 
 Lefts: (String -> Union ?)
 
-is_named = (slots, name) ->
-    some_is(slots, one -> (label_of(one)?) == name?)?
+is_named = (.slots = slots, .name = name) ->
+    some_is(
+        .all  = slots
+        .test = one -> (label_of(one)?) == name?
+    )?
 
 slot_type =
-    (here, pattern, one, part, about) -> if is_any(part)
+    (
+        .here    = here
+        .pattern = pattern
+        .one     = one
+        .part    = part
+        .about   = about
+    ) -> if is_any(part)
         then types.any
-        else label_of(one) {
+        else label_of(one) |> {
             name ->
                 label_type!(
-                    here
-                    pattern
-                    one
-                    name
-                    part
-                    about
+                    .here    = here
+                    .pattern = pattern
+                    .one     = one
+                    .name    = name
+                    .part    = part
+                    .about   = about
                 )?
 
-            ? -> key_type!(here, pattern, one, part)?
+            ? -> key_type!(
+                .here    = here
+                .pattern = pattern
+                .one     = one
+                .part    = part
+            )?
         }
 
-label_type = (here, pattern, one, name, part, about) -> {
-    labels = fit.labels_of!(here, part)?
-    labels(name) {
+label_type = (
+    .here    = here
+    .pattern = pattern
+    .one     = one
+    .name    = name
+    .part    = part
+    .about   = about
+) -> [
+    labels = fit.labels_of!(.here = here, .type = part)?
+    labels(name) |> {
         held -> held
 
-        ? -> {
-            whole = about {
+        ? -> [
+            whole = about |> {
                 Some(type) -> type
                 None       -> part
             }
             told_label!(
-                here
-                pattern
-                one
-                name
-                part
-                whole
+                .here    = here
+                .pattern = pattern
+                .one     = one
+                .name    = name
+                .part    = part
+                .whole   = whole
             )
             ?
-        }
+        ]
     }
-}
+]
 
-told_label = (here, pattern, one, name, part, whole) ->
-    one.key {
-        syntax.At_field(at) -> {
-            text = shown.quoted!(here, whole)
-            fit.fill_of!(here, whole, name) {
+told_label = (
+    .here    = here
+    .pattern = pattern
+    .one     = one
+    .name    = name
+    .part    = part
+    .whole   = whole
+) ->
+    one.key |> {
+        syntax.At_field(at) -> [
+            text =
+                shown.quoted!(.here = here, .type = whole)
+            fit.fill_of!(
+                .here = here
+                .type = whole
+                .name = name
+            ) |> {
                 -> known.fault!(
-                    here
-                    at.span
-                    "{text} fills in `.{name}`, so it is no part of a value"
-                    "take the value, and ask it for the label"
+                    .here = here
+                    .span = at.span
+
+                    .says =
+                        "{text} fills in `.{name}`, so it is no part of a value"
+
+                    .help =
+                        "take the value, and ask it for the label"
                 )
 
                 ? -> known.fault!(
-                    here
-                    at.span
-                    "{text} has no label `{name}`"
-                    ""
+                    .here = here
+                    .span = at.span
+                    .says = "{text} has no label `{name}`"
+                    .help = ""
                 )
             }
-        }
+        ]
 
-        ... -> {
-            text = shown.quoted!(here, part)
+        ... -> [
+            text = shown.quoted!(.here = here, .type = part)
             known.fault!(
-                here
-                pattern.span
-                "{text} is nothing else than its labels"
-                ""
+                .here = here
+                .span = pattern.span
+
+                .says =
+                    "{text} is nothing else than its labels"
+
+                .help = ""
             )
-        }
+        ]
     }
 
-key_type = (here, pattern, one, part) -> {
-    rows = fit.rows_of!(here, part)?
+key_type = (
+    .here    = here
+    .pattern = pattern
+    .one     = one
+    .part    = part
+) -> [
+    rows = fit.rows_of!(.here = here, .type = part)?
     key = cover.key_of(one)?
-    rows.keys(key) {
+    rows.keys(key) |> {
         found -> found.type
 
-        ? -> other_type!(here, rows, one) {
+        ? -> other_type!(
+            .here = here
+            .rows = rows
+            .one  = one
+        ) |> {
             type -> type
 
-            ? -> {
-                rows.labels.len + rows.keys.len > 0 {
-                    -> {
-                        text = shown.quoted!(here, part)
-                        known.fault!(
-                            here
-                            pattern.span
-                            "{text} has no such key"
-                            ""
+            ? -> [
+                rows.labels.len + rows.keys.len > 0 |> {
+                    -> [
+                        text = shown.quoted!(
+                            .here = here
+                            .type = part
                         )
-                    }
+                        known.fault!(
+                            .here = here
+                            .span = pattern.span
+                            .says = "{text} has no such key"
+                            .help = ""
+                        )
+                    ]
 
                     ? -> ()
                 }
                 ?
+            ]
+        }
+    }
+]
+
+other_type = (.here = here, .rows = rows, .one = one) ->
+    rows.others |> {
+        None -> ?
+
+        Some(pair) -> [
+            wanted = one.key |> {
+                syntax.At_amount -> types.exact
+                ...              -> types.words
             }
-        }
-    }
-}
-
-other_type = (here, rows, one) -> rows.others {
-    None -> ?
-
-    Some(pair) -> {
-        wanted = one.key {
-            syntax.At_amount -> types.exact
-            ...              -> types.words
-        }
-        fit.meets!(here, pair.key, wanted)?
-        pair.item
-    }
-}
-
-rest_of = (here, part, slots) -> is_any(part) {
-    -> types.any
-
-    ? -> {
-        rows = fit.rows_of!(here, part)?
-        labels = Union(rows.labels.pick((name, _) ->
-            not is_named(slots, name)?
-        ))
-        keys = types.Items(rows.keys.pick((key, _) ->
-            not some_is(
-                slots
-                one -> (cover.key_of(one)?) == key?
+            fit.meets!(
+                .here = here
+                .a    = pair.key
+                .b    = wanted
             )?
-        ))
-        is_closed = rows.others {
-            None -> Yes
-            Some -> No
-        }
-        if labels.len == 0
-            and is_closed == Yes
-            and keys.len > 0
-            then types.written(keys)
-            else types.of_rows(Rows(
-                .labels = labels
-                .keys   = keys
-                .others = rows.others
-            ))
+            pair.item
+        ]
     }
-}
+
+rest_of = (.here = here, .part = part, .slots = slots) ->
+    is_any(part) |> {
+        -> types.any
+
+        ? -> [
+            rows = fit.rows_of!(.here = here, .type = part)?
+            labels =
+                Union(rows.labels.pick((.key = name, ...) ->
+                    not is_named(
+                        .slots = slots
+                        .name  = name
+                    )?
+                ))
+            keys =
+                types.Items(rows.keys.pick(
+                    (.key = key, ...) ->
+                        not some_is(
+                            .all = slots
+
+                            .test = one ->
+                                (cover.key_of(one)?) == key?
+                        )?
+                ))
+            is_closed = rows.others |> {
+                None -> Yes
+                Some -> No
+            }
+            if labels.len == 0
+                and is_closed == Yes
+                and keys.len > 0
+                then types.written(keys)
+                else types.of_rows(Rows(
+                    .labels = labels
+                    .keys   = keys
+                    .others = rows.others
+                ))
+        ]
+    }
 
 # Whether a value may not fit the pattern.
 export misfits =
-    (here, pattern, type) -> if cover.takes_all(pattern)
+    (
+        .here    = here
+        .pattern = pattern
+        .type    = type
+    ) -> if cover.takes_all(pattern)
         then types.no_reasons
         else (
-            if fit.has_any!(here, type)
+            if fit.has_any!(.here = here, .type = type)
                 then types.one_reason(types.Open)
                 else (
-                    if cover.always_fits!(here, pattern, type)
+                    if cover.always_fits!(
+                        .here    = here
+                        .pattern = pattern
+                        .type    = type
+                    )
                         then types.no_reasons
                         else types.one_reason(types.Plain)
                 )

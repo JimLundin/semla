@@ -43,20 +43,25 @@ State: (
     .top         -> Frame
     .line_column -> Int
 
-    .with = (shape, span, token) -> {
-        piece = Piece(
-            .shape = shape
-            .span  = span
-            .token = token
-        )
-        State(
-            .pieces = .pieces.put(.pieces.len, piece)
-            ...this
-        )
-    }
+    .with =
+        (.shape = shape, .span = span, .token = token) -> [
+            piece = Piece(
+                .shape = shape
+                .span  = span
+                .token = token
+            )
+            State(
+                .pieces = .pieces.put(
+                    .key   = .pieces.len
+                    .value = piece
+                )
+
+                ...this
+            )
+        ]
 )
 
-export arrange = (source, lexed) -> {
+export arrange = (.source = source, .lexed = lexed) -> [
     file = Frame(
         .bracket = None
         .column  = Some(0)
@@ -69,22 +74,35 @@ export arrange = (source, lexed) -> {
         .top         = file
         .line_column = 0
     )
-    last = lexed.tokens.fold(start, (so_far, at, _) ->
-        token(source, lexed, so_far, at)?
+    last = lexed.tokens.fold(
+        .start = start
+
+        .step = (.so_far = so_far, .key = at, ...) ->
+            token(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
     )?
-    last.top.bracket {
+    last.top.bracket |> {
         Some(opener) -> Problem(
             .span = lexed.token(opener).span
 
             .says =
-                "this `{written(source, lexed, opener)}` is never closed"
+                "this `{written(.source = source, .lexed = lexed, .at = opener)}` is never closed"
         )?
 
         None -> ()
     }
     end = Piece(
         .shape = End
-        .span  = source.span(source.stop, source.stop)
+
+        .span = source.span(
+            .start = source.stop
+            .stop  = source.stop
+        )
+
         .token = lexed.tokens.len
     )
     Layout(
@@ -92,33 +110,54 @@ export arrange = (source, lexed) -> {
         .partners = last.partners
         .last     = end
     )
-}
+]
 
-written = (source, lexed, at) -> {
+written = (.source = source, .lexed = lexed, .at = at) -> [
     span = lexed.token(at).span
-    source.slice(span.start, span.stop)
-}
+    source.slice(.start = span.start, .stop = span.stop)
+]
 
-line_of = (source, lexed, at) ->
+line_of = (.source = source, .lexed = lexed, .at = at) ->
     source.line(lexed.token(at).span.start)
 
-token = (source, lexed, so_far, at) -> {
+token = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     now = lexed.token(at)
     lined = if now.first == Yes
         then State(
             .line_column = now.column
-            ...line(source, lexed, so_far, at)?
+            ...line(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
         )
         else so_far
     closed = if closes(now.kind)
-        then close(source, lexed, lined, at)?
+        then close(
+            .source = source
+            .lexed  = lexed
+            .so_far = lined
+            .at     = at
+        )?
         else lined
     shape = if now.kind == Comma then Next else Of(now.kind)
-    all = closed.with(shape, now.span, at)
-    if opens(now.kind) then open(all, at) else all
-}
+    all = closed.with(
+        .shape = shape
+        .span  = now.span
+        .token = at
+    )
+    if opens(now.kind)
+        then open(.so_far = all, .at = at)
+        else all
+]
 
-open = (so_far, at) -> State(
+open = (.so_far = so_far, .at = at) -> State(
     .top = Frame(
         .bracket = Some(at)
         .column  = None
@@ -130,9 +169,14 @@ open = (so_far, at) -> State(
 )
 
 # Looks at the first token of a line.
-line = (source, lexed, so_far, at) -> {
+line = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     now = lexed.token(at)
-    at {
+    at |> {
         0 -> if now.column > 0
             then Problem(
                 .span = now.span
@@ -142,92 +186,149 @@ line = (source, lexed, so_far, at) -> {
 
         ... -> if goes_on(now.kind)
             then so_far
-            else later_line(source, lexed, so_far, at)?
+            else later_line(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
     }
-}
+]
 
-goes_on = kind -> kind {
+goes_on = kind -> kind |> {
     { Then, Else, Pipe } -> ()
     ...                  -> closes(kind)?
 }
 
-later_line = (source, lexed, so_far, at) -> {
+later_line = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     now = lexed.token(at)
     top = so_far.top
     if opens(lexed.token(at - 1).kind)
-        then if_deeper(source, lexed, so_far, at)?
-        else top.column {
+        then if_deeper(
+            .source = source
+            .lexed  = lexed
+            .so_far = so_far
+            .at     = at
+        )?
+        else top.column |> {
             Some(start) ->
-                compared(now.column, start) {
+                compared(.a = now.column, .b = start) |> {
                     Before ->
-                        astray(source, lexed, so_far, at)?
+                        astray(
+                            .source = source
+                            .lexed  = lexed
+                            .so_far = so_far
+                            .at     = at
+                        )?
 
-                    Same -> next_part(lexed, so_far, at)
+                    Same -> next_part(
+                        .lexed  = lexed
+                        .so_far = so_far
+                        .at     = at
+                    )
 
                     After ->
                         inside_top(
-                            source
-                            lexed
-                            so_far
-                            at
+                            .source = source
+                            .lexed  = lexed
+                            .so_far = so_far
+                            .at     = at
                         )?
                 }
 
-            None -> inside_top(source, lexed, so_far, at)?
+            None -> inside_top(
+                .source = source
+                .lexed  = lexed
+                .so_far = so_far
+                .at     = at
+            )?
         }
-}
+]
 
 Compared: { Before, Same, After }
 
-compared = (a, b) -> if a < b
+compared = (.a = a, .b = b) -> if a < b
     then Before
-    else same_or_after(a, b)
+    else same_or_after(.a = a, .b = b)
 
-same_or_after = (a, b) -> if a == b then Same else After
+same_or_after = (.a = a, .b = b) -> if a == b
+    then Same
+    else After
 
 # The line after a bracket says where the lines in it start.
-if_deeper = (source, lexed, so_far, at) -> {
+if_deeper = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     column = lexed.token(at).column
     if column <= so_far.top.base
-        then astray(source, lexed, so_far, at)?
+        then astray(
+            .source = source
+            .lexed  = lexed
+            .so_far = so_far
+            .at     = at
+        )?
         else State(
             .top =
                 Frame(.column = Some(column), ...so_far.top)
 
             ...so_far
         )
-}
+]
 
-next_part = (lexed, so_far, at) -> {
-    before = lexed.token(at - 1)
-    stop = before.span.stop
-    if before.kind == Comma
-        then so_far
-        else so_far.with(
-            Next
-            Span(.start = stop, ...before.span)
-            at
-        )
-}
+next_part =
+    (.lexed = lexed, .so_far = so_far, .at = at) -> [
+        before = lexed.token(at - 1)
+        stop = before.span.stop
+        if before.kind == Comma
+            then so_far
+            else so_far.with(
+                .shape = Next
+                .span  = Span(.start = stop, ...before.span)
+                .token = at
+            )
+    ]
 
-inside_top = (source, lexed, so_far, at) -> {
+inside_top = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     top = so_far.top
     if lexed.token(at).column <= top.base
         and top.bracket != None
-        then astray(source, lexed, so_far, at)?
+        then astray(
+            .source = source
+            .lexed  = lexed
+            .so_far = so_far
+            .at     = at
+        )?
         else so_far
-}
+]
 
-astray = (source, lexed, so_far, at) -> {
+astray = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     now = lexed.token(at)
     top = so_far.top
-    top.bracket {
+    top.bracket |> {
         Some(opener) -> if now.column <= top.base
             then Problem(
                 .span = lexed.token(opener).span
 
                 .says =
-                    "this `{written(source, lexed, opener)}` isn't closed before line {line_of(source, lexed, at)}"
+                    "this `{written(.source = source, .lexed = lexed, .at = opener)}` isn't closed before line {line_of(.source = source, .lexed = lexed, .at = at)}"
 
                 .help =
                     "close it, or move the lines that belong in it further in"
@@ -236,7 +337,7 @@ astray = (source, lexed, so_far, at) -> {
 
         None -> no_such_line(now)?
     }
-}
+]
 
 no_such_line = now -> Problem(
     .span = now.span
@@ -248,23 +349,34 @@ no_such_line = now -> Problem(
         "start it where the step, arm or part before it starts"
 )?
 
-close = (source, lexed, so_far, at) -> {
+close = (
+    .source = source
+    .lexed  = lexed
+    .so_far = so_far
+    .at     = at
+) -> [
     now = lexed.token(at)
     top = so_far.top
-    sign = written(source, lexed, at)
-    top.bracket {
+    sign =
+        written(.source = source, .lexed = lexed, .at = at)
+    top.bracket |> {
         None -> Problem(
             .span = now.span
             .says = "this `{sign}` closes nothing"
         )?
 
-        Some(opener) -> {
-            fits(source, lexed, opener, at)?
+        Some(opener) -> [
+            fits(
+                .source = source
+                .lexed  = lexed
+                .opener = opener
+                .at     = at
+            )?
             partners = so_far.partners
-                .put(opener, at)
-                .put(at, opener)
+                .put(.key = opener, .value = at)
+                .put(.key = at, .value = opener)
             State(
-                .top = top.below {
+                .top = top.below |> {
                     Some(below) -> below
                     None        -> top
                 }
@@ -272,13 +384,18 @@ close = (source, lexed, so_far, at) -> {
                 .partners = partners
                 ...so_far
             )
-        }
+        ]
     }
-}
+]
 
-fits = (source, lexed, opener, at) -> {
+fits = (
+    .source = source
+    .lexed  = lexed
+    .opener = opener
+    .at     = at
+) -> [
     now = lexed.token(at)
-    wanted = lexed.token(opener).kind {
+    wanted = lexed.token(opener).kind |> {
         Open_round  -> (.kind = Close_round, .sign = ")")
         Open_square -> (.kind = Close_square, .sign = "]")
         ...         -> (.kind = Close_curly, .sign = "}}")
@@ -288,8 +405,8 @@ fits = (source, lexed, opener, at) -> {
             .span = now.span
 
             .says =
-                "`{written(source, lexed, at)}` can't close `{written(source, lexed, opener)}` from line {line_of(source, lexed, opener)}"
+                "`{written(.source = source, .lexed = lexed, .at = at)}` can't close `{written(.source = source, .lexed = lexed, .at = opener)}` from line {line_of(.source = source, .lexed = lexed, .at = opener)}"
 
             .help = "a `{wanted.sign}` is missing before it"
         )?
-}
+]

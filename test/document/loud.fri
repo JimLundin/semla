@@ -16,7 +16,7 @@ Tea: (
 # takes anything that has `.loud`
 twice = thing -> "{thing.loud} {thing.loud}"
 
-export main = () -> {
+export main = () -> [
     Print!(twice(Title("hi")))
     Print!(twice(Tea(.cups = 2)))
-}
+]

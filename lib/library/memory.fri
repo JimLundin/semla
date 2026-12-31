@@ -4,4 +4,7 @@
 export Place(Item): (Item)
 export New!(Item): Item -> Place(Item)
 export Load!(Item): Place(Item) -> Item
-export Save!(Item): (Place(Item), Item) -> ()
+export Save!(Item): (
+    .place -> Place(Item)
+    .value -> Item
+) -> ()

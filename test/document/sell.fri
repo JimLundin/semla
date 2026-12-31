@@ -7,28 +7,30 @@ Problem: {
 
 Shelf: String -> Int ?
 
-sell = (shelf, name, n) -> {
+sell = (.shelf = shelf, .name = name, .n = n) -> [
     left = shelf(name) or Unknown?
     left >= n or Short(left)?
     left - n
-}
+]
 
-buy = (shelf, name, n) -> sell(shelf, name, n) {
-    left -> "{left} left"
-    ?    -> "no sale"
-}
+buy = (.shelf = shelf, .name = name, .n = n) ->
+    sell(.shelf = shelf, .name = name, .n = n) |> {
+        left -> "{left} left"
+        ?    -> "no sale"
+    }
 
-ask = (shelf, name, n) -> sell(shelf, name, n) {
-    left         -> "{left} left"
-    Unknown?     -> "no such thing"
-    Short(left)? -> "only {left} left"
-}
+ask = (.shelf = shelf, .name = name, .n = n) ->
+    sell(.shelf = shelf, .name = name, .n = n) |> {
+        left         -> "{left} left"
+        Unknown?     -> "no such thing"
+        Short(left)? -> "only {left} left"
+    }
 
-export main = () -> {
+export main = () -> [
     s = Shelf("tea" = 3)
-    a = buy(s, "tea", 5)
-    b = buy(s, "tea", 2)
-    c = ask(s, "tea", 5)
-    d = ask(s, "nut", 5)
+    a = buy(.shelf = s, .name = "tea", .n = 5)
+    b = buy(.shelf = s, .name = "tea", .n = 2)
+    c = ask(.shelf = s, .name = "tea", .n = 5)
+    d = ask(.shelf = s, .name = "nut", .n = 5)
     Print!("{a}, {b}, {c}, {d}")
-}
+]

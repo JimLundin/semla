@@ -1,23 +1,25 @@
 from terminal import Print!
 
 # 20 eggs in boxes of 6 is "3 boxes and 2 left"
-packed = (eggs, size) -> {
+packed = (.eggs = eggs, .size = size) -> [
     boxes = eggs // size?
     left = eggs % size?
     "{boxes} boxes and {left} left"
-}
+]
 
 # what one box costs, or 0 when there are none
-each = (total, boxes) -> total / boxes or 0
+each = (.total = total, .boxes = boxes) ->
+    total / boxes or 0
 
-judged = (total, boxes) -> if total / boxes > 30
+judged = (.total = total, .boxes = boxes) -> if total
+    / boxes > 30
     then "dear"
     else "not dear"
 
-export main = () -> {
-    Print!(packed(20, 6) or "no boxes")
-    Print!(packed(20, 0) or "no boxes")
-    Print!("{each(90, 4)} {each(90, 0)}")
-    Print!("{judged(90, 2)}, {judged(90, 0)}")
+export main = () -> [
+    Print!(packed(.eggs = 20, .size = 6) or "no boxes")
+    Print!(packed(.eggs = 20, .size = 0) or "no boxes")
+    Print!("{each(.total = 90, .boxes = 4)} {each(.total = 90, .boxes = 0)}")
+    Print!("{judged(.total = 90, .boxes = 2)}, {judged(.total = 90, .boxes = 0)}")
     Print!("{90 / 4} {-7 // 3} {-7 % 3}")
-}
+]

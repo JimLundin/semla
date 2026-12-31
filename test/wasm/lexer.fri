@@ -43,19 +43,19 @@ is_letter = c -> (
 
 in_word = c -> (is_letter(c) or is_digit(c) or (c == "_"))?
 
-is_keyword = word -> word {
+is_keyword = word -> word |> {
     { "import", "export", "private", "from" } -> word
     { "with", "if", "then" }                  -> word
     { "else", "and", "or", "not" }            -> word
     ...                                       -> ""?
 }
 
-is_long_mark = mark -> mark {
+is_long_mark = mark -> mark |> {
     { "..", "=>", "==", "!=", "<=", ">=" } -> mark
     ...                                    -> ""?
 }
 
-is_mark = mark -> mark {
+is_mark = mark -> mark |> {
     { "(", ")", "{{", "}}", ",", ":", "=" } -> mark
     { "&", "|", "?", "!", ".", "+", "-" }   -> mark
     { "*", "/", "%", "<", ">" }             -> mark
@@ -66,128 +66,198 @@ is_mark = mark -> mark {
 next = signs -> signs.first or ""
 
 # goes on for as long as the signs fit
-while_fits = (signs, text, fits) -> {
-    signs.take {
-        row -> fits(row.value) {
-            -> while_fits(
-                row.rest
-                "{text}{row.value}"
-                fits
-            )
+while_fits =
+    (.signs = signs, .text = text, .fits = fits) -> [
+        signs.take |> {
+            row -> fits(row.value) |> {
+                -> while_fits(
+                    .signs = row.rest
+                    .text  = "{text}{row.value}"
+                    .fits  = fits
+                )
+
+                ? -> (.text = text, .rest = signs)
+            }
 
             ? -> (.text = text, .rest = signs)
         }
-
-        ? -> (.text = text, .rest = signs)
-    }
-}
+    ]
 
 # from after the first quote to the last one
-quoted = (signs, text, start) -> {
+quoted = (.signs = signs, .text = text, .start = start) -> [
     row = signs.take or Unclosed(start)?
-    row.value {
+    row.value |> {
         "\"" -> (.text = text, .rest = row.rest)
         "\n" -> Unclosed(start)?
 
-        "\\" -> {
+        "\\" -> [
             after = row.rest.take or Unclosed(start)?
             if after.value == "\n"
                 then Unclosed(start)?
                 else quoted(
-                    after.rest
-                    "{text}\\{after.value}"
-                    start
+                    .signs = after.rest
+                    .text  = "{text}\\{after.value}"
+                    .start = start
                 )?
-        }
+        ]
 
-        ... -> quoted(row.rest, "{text}{row.value}", start)?
+        ... -> quoted(
+            .signs = row.rest
+            .text  = "{text}{row.value}"
+            .start = start
+        )?
     }
-}
+]
 
-add = (state, kind, text, at) -> State(
-    .tokens = Token(
-        .kind   = kind
-        .text   = text
-        .at     = at
-        .column = at - state.line
-        .first  = state.first
-        .before = state.tokens
+add = (
+    .state = state
+    .kind  = kind
+    .text  = text
+    .at    = at
+) ->
+    State(
+        .tokens = Token(
+            .kind   = kind
+            .text   = text
+            .at     = at
+            .column = at - state.line
+            .first  = state.first
+            .before = state.tokens
+        )
+
+        .first = 0
+        ...state
     )
 
-    .first = 0
-    ...state
-)
-
-word_kind = (word, c) -> {
-    is_keyword(word) {
+word_kind = (.word = word, .c = c) -> [
+    is_keyword(word) |> {
         -> Keyword
 
         ? -> if c >= "A" and c <= "Z"
             then Capital
             else Name
     }
-}
+]
 
-read_all = (state, signs) -> {
-    signs.take {
-        row -> read_one(state, signs, row)?
-        ?   -> state
-    }
-}
-
-read_one = (state, signs, row) -> {
-    at = row.key
-    row.value {
-        "\n" -> read_all(
-            State(.line = at + 1, .first = 1, ...state)
-            row.rest
+read_all = (.state = state, .signs = signs) -> [
+    signs.take |> {
+        row -> read_one(
+            .state = state
+            .signs = signs
+            .row   = row
         )?
 
-        " " -> read_all(state, row.rest)?
+        ? -> state
+    }
+]
 
-        "\"" -> {
-            text = quoted(row.rest, "", at)?
-            read_all(
-                add(state, Text, text.text, at)
-                text.rest
+read_one = (.state = state, .signs = signs, .row = row) -> [
+    at = row.key
+    row.value |> {
+        "\n" -> read_all(
+            .state =
+                State(.line = at + 1, .first = 1, ...state)
+
+            .signs = row.rest
+        )?
+
+        " " -> read_all(.state = state, .signs = row.rest)?
+
+        "\"" -> [
+            text = quoted(
+                .signs = row.rest
+                .text  = ""
+                .start = at
             )?
-        }
+            read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Text
+                    .text  = text.text
+                    .at    = at
+                )
 
-        "r" -> read_raw(state, signs, row)?
+                .signs = text.rest
+            )?
+        ]
+
+        "r" -> read_raw(
+            .state = state
+            .signs = signs
+            .row   = row
+        )?
 
         ... -> is_letter(row.value)
-            or (row.value == "_") {
-                -> read_word(state, signs, at, row.value)?
+            or (row.value == "_") |> {
+                -> read_word(
+                    .state = state
+                    .signs = signs
+                    .at    = at
+                    .c     = row.value
+                )?
 
-                ? -> is_digit(row.value) {
-                    -> read_whole(state, signs, at)?
-                    ? -> read_mark(state, row)?
+                ? -> is_digit(row.value) |> {
+                    -> read_whole(
+                        .state = state
+                        .signs = signs
+                        .at    = at
+                    )?
+
+                    ? -> read_mark(
+                        .state = state
+                        .row   = row
+                    )?
                 }
             }
     }
-}
+]
 
 # r".." or r#".."#, and otherwise a word
-read_raw = (state, signs, row) -> {
-    hashes = while_fits(row.rest, "", c -> c == "#"?)
-    next(hashes.rest) {
-        "\"" -> {
+read_raw = (.state = state, .signs = signs, .row = row) -> [
+    hashes = while_fits(
+        .signs = row.rest
+        .text  = ""
+        .fits  = c -> c == "#"?
+    )
+    next(hashes.rest) |> {
+        "\"" -> [
             ending = "\"{hashes.text}"
             inside = hashes.rest.skip(1)
-            raw = until(inside, "", ending, row.key)?
-            read_all(
-                add(state, Raw, raw.text, row.key)
-                raw.rest
+            raw = until(
+                .signs  = inside
+                .text   = ""
+                .ending = ending
+                .start  = row.key
             )?
-        }
+            read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Raw
+                    .text  = raw.text
+                    .at    = row.key
+                )
 
-        ... -> read_word(state, signs, row.key, "r")?
+                .signs = raw.rest
+            )?
+        ]
+
+        ... -> read_word(
+            .state = state
+            .signs = signs
+            .at    = row.key
+            .c     = "r"
+        )?
     }
-}
+]
 
-until = (signs, text, ending, start) -> {
+until = (
+    .signs  = signs
+    .text   = text
+    .ending = ending
+    .start  = start
+) -> [
     row = signs.take or Unclosed(start)?
-    row.value {
+    row.value |> {
         "\n" -> Unclosed(start)?
 
         ... -> if signs.keep(ending.len).join("") == ending
@@ -196,29 +266,47 @@ until = (signs, text, ending, start) -> {
                 .rest = signs.skip(ending.len)
             )
             else until(
-                row.rest
-                "{text}{row.value}"
-                ending
-                start
+                .signs  = row.rest
+                .text   = "{text}{row.value}"
+                .ending = ending
+                .start  = start
             )?
     }
-}
+]
 
-read_word = (state, signs, at, c) -> {
-    word = while_fits(signs, "", in_word)
-    kind = word_kind(word.text, c)
-    read_all(add(state, kind, word.text, at), word.rest)?
-}
+read_word =
+    (.state = state, .signs = signs, .at = at, .c = c) -> [
+        word = while_fits(
+            .signs = signs
+            .text  = ""
+            .fits  = in_word
+        )
+        kind = word_kind(.word = word.text, .c = c)
+        read_all(
+            .state = add(
+                .state = state
+                .kind  = kind
+                .text  = word.text
+                .at    = at
+            )
 
-read_whole = (state, signs, at) -> {
-    whole = while_fits(signs, "", is_digit)
-    decimals = whole.rest.take {
+            .signs = word.rest
+        )?
+    ]
+
+read_whole = (.state = state, .signs = signs, .at = at) -> [
+    whole = while_fits(
+        .signs = signs
+        .text  = ""
+        .fits  = is_digit
+    )
+    decimals = whole.rest.take |> {
         dot -> if dot.value == "."
             and is_digit(next(dot.rest))
             then while_fits(
-                dot.rest
-                "{whole.text}."
-                is_digit
+                .signs = dot.rest
+                .text  = "{whole.text}."
+                .fits  = is_digit
             )
             else whole
 
@@ -227,51 +315,90 @@ read_whole = (state, signs, at) -> {
     if in_word(next(decimals.rest))
         then RunsIntoWord(at)?
         else read_all(
-            add(state, Whole, decimals.text, at)
-            decimals.rest
-        )?
-}
+            .state = add(
+                .state = state
+                .kind  = Whole
+                .text  = decimals.text
+                .at    = at
+            )
 
-read_mark = (state, row) -> {
+            .signs = decimals.rest
+        )?
+]
+
+read_mark = (.state = state, .row = row) -> [
     at = row.key
     second = next(row.rest)
     two = "{row.value}{second}"
-    two {
-        "//" -> {
-            line = while_fits(row.rest, "", c -> c != "\n"?)
+    two |> {
+        "//" -> [
+            line = while_fits(
+                .signs = row.rest
+                .text  = ""
+                .fits  = c -> c != "\n"?
+            )
             comments = state.comments + 1
             read_all(
-                State(.comments = comments, ...state)
-                line.rest
+                .state =
+                    State(.comments = comments, ...state)
+
+                .signs = line.rest
             )?
-        }
+        ]
 
         ... -> if next(row.rest.skip(1)) == "."
             and two == ".."
             then read_all(
-                add(state, Mark, "...", at)
-                row.rest.skip(2)
+                .state = add(
+                    .state = state
+                    .kind  = Mark
+                    .text  = "..."
+                    .at    = at
+                )
+
+                .signs = row.rest.skip(2)
             )?
-            else read_short_mark(state, row, two)?
+            else read_short_mark(
+                .state = state
+                .row   = row
+                .two   = two
+            )?
     }
-}
+]
 
-read_short_mark = (state, row, two) -> {
-    at = row.key
-    is_long_mark(two) {
-        -> read_all(
-            add(state, Mark, two, at)
-            row.rest.skip(1)
-        )?
+read_short_mark =
+    (.state = state, .row = row, .two = two) -> [
+        at = row.key
+        is_long_mark(two) |> {
+            -> read_all(
+                .state = add(
+                    .state = state
+                    .kind  = Mark
+                    .text  = two
+                    .at    = at
+                )
 
-        ? -> {
-            mark = is_mark(row.value) or Meaningless(at)?
-            read_all(add(state, Mark, mark, at), row.rest)?
+                .signs = row.rest.skip(1)
+            )?
+
+            ? -> [
+                mark = is_mark(row.value)
+                    or Meaningless(at)?
+                read_all(
+                    .state = add(
+                        .state = state
+                        .kind  = Mark
+                        .text  = mark
+                        .at    = at
+                    )
+
+                    .signs = row.rest
+                )?
+            ]
         }
-    }
-}
+    ]
 
-kind_number = kind -> kind {
+kind_number = kind -> kind |> {
     Name    -> 1
     Capital -> 2
     Keyword -> 3
@@ -281,21 +408,25 @@ kind_number = kind -> kind {
     Mark    -> 7
 }
 
-sum_of = (tokens, count, sum) -> tokens {
-    None -> "{count} tokens, sum {sum}"
+sum_of = (.tokens = tokens, .count = count, .sum = sum) ->
+    tokens |> {
+        None -> "{count} tokens, sum {sum}"
 
-    Token(token) -> {
-        own = kind_number(token.kind) * 7 + token.text.len
-            + token.at * 3 + token.column * 5 + token.first
-        sum_of(
-            token.before
-            count + 1
-            (sum * 31 + own) % 1000003
-        )
+        Token(token) -> [
+            own =
+                kind_number(token.kind) * 7 + token.text.len
+                    + token.at * 3
+                    + token.column * 5
+                    + token.first
+            sum_of(
+                .tokens = token.before
+                .count  = count + 1
+                .sum    = (sum * 31 + own) % 1000003
+            )
+        ]
     }
-}
 
-export main = () -> {
+export main = () -> [
     text = Read!("source.txt") or ""
     start = State(
         .tokens   = None
@@ -303,11 +434,15 @@ export main = () -> {
         .line     = 0
         .first    = 1
     )
-    read_all(start, text.chars) {
-        state -> {
-            shown = sum_of(state.tokens, 0, 0)
+    read_all(.state = start, .signs = text.chars) |> {
+        state -> [
+            shown = sum_of(
+                .tokens = state.tokens
+                .count  = 0
+                .sum    = 0
+            )
             Print!("{shown}, {state.comments} comments")
-        }
+        ]
 
         Unclosed(at)? -> Print!("not closed: {at}")
 
@@ -316,4 +451,4 @@ export main = () -> {
 
         Meaningless(at)? -> Print!("no meaning: {at}")
     }
-}
+]

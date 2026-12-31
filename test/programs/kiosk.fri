@@ -15,44 +15,47 @@ Item: (
 Shelf: (
     ...String -> Item ?
 
-    .sell = order -> {
-        left = .change((name, item) ->
+    .sell = order -> [
+        left = .change((.key = name, .value = item) ->
             item.less(order(name) or 0)
         )
         Shelf(left)
-    }
+    ]
 
     # what is about to run out
-    .low = .pick((_, item) -> item.count < 3?)
+    .low = .pick((.value = item, ...) -> item.count < 3?)
 
     # reads an order, such as "tea 2, coffee 1"
 
     # what an order costs
-    .cost = order -> {
-        costs = order.change((name, count) ->
-            .price(name) * count
-        )
+    .cost = order -> [
+        costs =
+            order.change((.key = name, .value = count) ->
+                .price(name) * count
+            )
         costs.sum
-    }
+    ]
 
-    .price = name -> this(name) {
+    .price = name -> this(name) |> {
         item -> item.price
         ?    -> 0
     }
 )
 
-read_order = line -> {
+read_order = line -> [
     parts = line.split(", ")
-    parts.build((_, part) -> read_part(part) or ())
-}
+    parts.build((.value = part, ...) ->
+        read_part(part) or ()
+    )
+]
 
-read_part = part -> {
+read_part = part -> [
     pair = part.cut(" ")?
     count = pair.after.to_int?
-    ().put(pair.before, count)
-}
+    ().put(.key = pair.before, .value = count)
+]
 
-export main = () -> {
+export main = () -> [
     shelf = Shelf(
         "tea" = Item(
             .count = 5
@@ -74,20 +77,30 @@ export main = () -> {
         "Ann" = "tea 2, cake 1"
         "Bo"  = "coffee 1, tea 1, cake lots"
     )
-    orders = lines.change((_, item) -> read_order(item))
+    orders = lines.change((.value = item, ...) ->
+        read_order(item)
+    )
     Print!("orders: {orders:?}")
 
-    bills = orders.change((_, order) -> shelf.cost(order))
-    bills.each!((who, sum) -> Print!("{who} pays {sum} kr"))
+    bills = orders.change((.value = order, ...) ->
+        shelf.cost(order)
+    )
+    bills.each!((.key = who, .value = sum) ->
+        Print!("{who} pays {sum} kr")
+    )
 
     after = orders.fold(
-        shelf
-        (left, _, order) -> left.sell(order)
+        .start = shelf
+
+        .step = (.so_far = left, .value = order, ...) ->
+            left.sell(order)
     )
-    after.each!((name, item) -> Print!("{name}: {item:?}"))
+    after.each!((.key = name, .value = item) ->
+        Print!("{name}: {item:?}")
+    )
     after
         .low
-        .each!((name, item) ->
+        .each!((.key = name, .value = item) ->
             Print!("only {item.count} {name} left")
         )
-}
+]

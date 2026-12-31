@@ -3,56 +3,58 @@ from terminal import Print!
 
 OrderError: { Closed, SoldOut(String), Late(Int) }
 
-order = (drink, hour) -> {
+order = (.drink = drink, .hour = hour) -> [
     if hour < 8 then Closed? else ()
     if hour > 20 then Late(hour - 20)? else ()
     if drink == "tea" then SoldOut(drink)? else ()
     "a {drink}"
-}
+]
 
 small = n -> if n < 10 then n else ?
 
 twice = n -> (small(n)?) + (small(n + 5)?)
 
-past = n -> {
+past = n -> [
     kept = small(if n > 3 then "big"? else n) or 0
     kept + 1
-}
+]
 
-inside = n -> {
+inside = n -> [
     # the `?` leaves the function, and not only the `or`
     a = small((small(n)?) + 5) or 100
     a
-}
+]
 
-say = (drink, hour) -> order(drink, hour) {
-    text           -> text
-    Closed?        -> "closed"
-    SoldOut(what)? -> "no {what}"
+say = (.drink = drink, .hour = hour) ->
+    order(.drink = drink, .hour = hour) |> {
+        text           -> text
+        Closed?        -> "closed"
+        SoldOut(what)? -> "no {what}"
 
-    Late(n)? -> if n == 1
-        then "just late"
-        else "{n} hours late"
-}
+        Late(n)? -> if n == 1
+            then "just late"
+            else "{n} hours late"
+    }
 
-some = (drink, hour) -> order(drink, hour) {
-    Closed? -> "come back"
-}?
+some = (.drink = drink, .hour = hour) ->
+    order(.drink = drink, .hour = hour) |> {
+        Closed? -> "come back"
+    }?
 
-export main = () -> {
-    Print!(say("coffee", 9))
-    Print!(say("coffee", 7))
-    Print!(say("tea", 9))
-    Print!(say("tea", 21))
-    Print!(say("tea", 23))
+export main = () -> [
+    Print!(say(.drink = "coffee", .hour = 9))
+    Print!(say(.drink = "coffee", .hour = 7))
+    Print!(say(.drink = "tea", .hour = 9))
+    Print!(say(.drink = "tea", .hour = 21))
+    Print!(say(.drink = "tea", .hour = 23))
     Print!("{twice(2) or -1} {twice(7) or -1} {twice(12) or -1}")
-    Print!(past(2) { n -> "{n}", why? -> why })
-    Print!(past(4) { n -> "{n}", why? -> why })
+    Print!(past(2) |> { n -> "{n}", why? -> why })
+    Print!(past(4) |> { n -> "{n}", why? -> why })
     Print!("{inside(1) or 0} {inside(7) or 0} {inside(17) or 0}")
-    Print!(some("coffee", 3) or "none")
-    Print!(some("tea", 9) or "none")
+    Print!(some(.drink = "coffee", .hour = 3) or "none")
+    Print!(some(.drink = "tea", .hour = 9) or "none")
     Print!(
         if small(3) and not small(30) then "yes" else "no"
     )
     Print!(if small(30) or small(40) then "yes" else "no")
-}
+]

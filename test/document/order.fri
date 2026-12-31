@@ -7,7 +7,7 @@ Order: (
     .number -> Int
     .total  -> Number
 
-    .label = this {
+    .label = this |> {
         Cash         -> "{.number}: cash"
         Card(last)   -> "{.number}: card {last}"
         Swish(phone) -> "{.number}: swish {phone}"
@@ -15,7 +15,7 @@ Order: (
 )
 
 # asks for a payment, and nothing more
-fee = payment -> payment {
+fee = payment -> payment |> {
     Cash  -> 0
     Card  -> 1.5
     Swish -> 2
@@ -23,12 +23,12 @@ fee = payment -> payment {
 
 Receipt: (.paid -> Payment)
 
-free = order -> order {
+free = order -> order |> {
     (...Cash, .number = n, ...) -> "{n} is free"
     ...                         -> "a fee"
 }
 
-export main = () -> {
+export main = () -> [
     ann = Order(...Card(42), .number = 1, .total = 60)
     bo = Order(...Cash, .number = 2, .total = 20)
     again = Order(...ann, .number = 3)
@@ -47,4 +47,4 @@ export main = () -> {
     moved = Order(...bo, ...paid_new)
     Print!(moved.label)
     Print!("{free(bo)}, {free(ann)}")
-}
+]

@@ -7,40 +7,40 @@ NetError: {
 
 FileError: { Full }
 
-load = n -> {
+load = n -> [
     n != 0 or Down?
     n != 1 or Full?
     n != 2 or Status(500)?
     "ok"
-}
+]
 
-day = name -> name {
+day = name -> name |> {
     { "sat", "sun" } -> "weekend"
     ...              -> "weekday"
 }
 
-small = n -> n {
+small = n -> n |> {
     { 0, 1, 2 } -> ()
     ...         -> ?
 }
 
-show = n -> load(n) {
+show = n -> load(n) |> {
     page            -> Print!(page)
     { Down, Full }? -> Print!("try later")
     ?               -> Print!("broken")
 }
 
-export main = () -> {
+export main = () -> [
     numbers = (
         0 = 0
         1 = 1
         2 = 2
         3 = 3
     )
-    numbers.each!((_, item) -> show!(item))
+    numbers.each!((.value = item, ...) -> show!(item))
     days = (0 = "sat", 1 = "mon")
-    days.each!((_, d) -> Print!(day(d)))
+    days.each!((.value = d, ...) -> Print!(day(d)))
     a = if small(1) then "true" else "false"
     b = if small(7) then "true" else "false"
     Print!("{a} {b}")
-}
+]

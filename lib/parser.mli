@@ -26,3 +26,5 @@ type parsed = { items : item list; lexed : Lexer.t; layout : Layout.t; marks : m
 
 (** Reads a file, or gives one error for each part of it that has one. *)
 val read : file:int -> ids:int ref -> string -> (parsed, Diagnostic.t list) result
+
+val legacy : bool ref

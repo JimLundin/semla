@@ -9,7 +9,7 @@ Cell: (
         Nought
     }
 
-    .other = this {
+    .other = this |> {
         Cross -> Nought
         ...   -> Cross
     }
@@ -20,30 +20,32 @@ Board: (
     .turn  -> Cell
 
     # has the player who moved last won?
-    .lost = {
+    .lost = [
         last = .turn.other
         full =
-            lines.pick((_, line) -> .owns(line, last)?)
+            lines.pick((.value = line, ...) ->
+                .owns(.line = line, .player = last)?
+            )
         full.len > 0?
-    }
+    ]
 
-    .owns = (line, player) -> {
-        others = line.pick((_, i) ->
+    .owns = (.line = line, .player = player) -> [
+        others = line.pick((.value = i, ...) ->
             (.cells(i) or Free) != player?
         )
         others.len == 0?
-    }
+    ]
 
     .moves = if .lost
         then ()
         else .cells
-            .pick((_, cell) -> cell == Free?)
-            .change((spot, _) -> .place(spot))
+            .pick((.value = cell, ...) -> cell == Free?)
+            .change((.key = spot, ...) -> .place(spot))
 
     .place = spot -> Board(
         .cells = .cells.put(
-            spot
-            .turn
+            .key   = spot
+            .value = .turn
         )
 
         .turn = .turn.other
@@ -63,7 +65,7 @@ lines = (
     7 = (0 = 2, 1 = 4, 2 = 6)
 )
 
-export main = () -> {
+export main = () -> [
     # Cross has two in a row, and it is Cross's turn
     cells = (
         0 = Cross
@@ -79,8 +81,8 @@ export main = () -> {
     solve.best(Board(
         .cells = cells
         .turn  = Cross
-    )) {
+    )) |> {
         next -> Print!("{next.cells:?}")
         ?    -> Print!("no move")
     }
-}
+]

@@ -38,12 +38,12 @@ export Type_is: {
     Mapping(Signature)
 }
 
-export is_empty_product = type -> type.is {
+export is_empty_product = type -> type.is |> {
     Product(labels) -> labels.len == 0?
     ...             -> ?
 }
 
-export is_empty_sum = type -> type.is {
+export is_empty_sum = type -> type.is |> {
     Choices(of) -> of.own.len + of.puts_in.len == 0?
     Either(all) -> all.len == 0?
     ...         -> ?
@@ -62,9 +62,9 @@ export Row: (.key -> Expr, .type -> Type)
 
 export Choice: (.name -> Name, .holds -> Maybe(Type))
 
-# `(Int, Int) -> Int ? Problem ! Ask & file.Read`
+# `Int -> Int ? Problem ! Ask & file.Read`
 export Signature: (
-    .takes   -> Int -> Type ?
+    .takes   -> Type
     .gives   -> Type
     .fails   -> Maybe(Type)
     .reaches -> Int -> Path ?
@@ -95,8 +95,7 @@ export Expr_is: {
         .f       -> Expr
         .reaches -> Answer
         .piped   -> Answer
-        .args    -> Int -> Expr ?
-        .empty   -> Answer = No
+        .input   -> Expr
     )
     Negate(Expr)
     Calculate(
@@ -127,7 +126,7 @@ export Expr_is: {
         .failures -> Int -> Arm ?
         .effects  -> Int -> Effect_arm ?
     )
-    Function(.takes -> Int -> Pattern ?, .body -> Expr)
+    Function(.takes -> Pattern, .body -> Expr)
     Block(Int -> Step ?)
 }
 
@@ -185,34 +184,41 @@ export Step: {
 
 # --- patterns
 
-export unit_pattern = span -> Pattern(
-    .span = span
-    .takes = Map_is(.slots = (), .others = None_left)
-)
+export is_unit_pattern = pattern -> pattern.takes |> {
+    Map_is(of) ->
+        (of.slots.len == 0 and of.others == None_left)?
 
-export is_unit_pattern = pattern -> pattern.takes {
-    Map_is(of) -> (of.slots.len == 0 and of.others == None_left)?
-    ...        -> ?
+    ... -> ?
 }
 
 # The labels of a product that a pattern takes apart, in the order
 # that they are written. A function with such an input gets the
 # parts one by one in wasm.
-export labels_in = pattern -> pattern.takes {
-    Map_is(of) -> {
-        all = of.slots.fold(Labels(()), (so_far, at, one) ->
-            one.key {
-                At_field(name) ->
-                    Labels(so_far.put(at, name.name))
+export labels_in = pattern -> pattern.takes |> {
+    Map_is(of) -> [
+        all = of.slots.fold(
+            .start = Labels(())
 
-                ... -> so_far
-            }
+            .step = (
+                .so_far = so_far
+                .key    = at
+                .value  = one
+            ) ->
+                one.key |> {
+                    At_field(name) ->
+                        Labels(so_far.put(
+                            .key   = at
+                            .value = name.name
+                        ))
+
+                    ... -> so_far
+                }
         )
         if of.others == None_left
             and all.len == of.slots.len
             then all
             else Labels(())
-    }
+    ]
 
     ... -> Labels(())
 }
@@ -222,32 +228,44 @@ export Labels: (Int -> String ?)
 export Parts_of: (Int -> Pattern ?)
 
 # The parts that such a function gets.
-export apart = pattern -> pattern.takes {
+export apart = pattern -> pattern.takes |> {
     Map_is(of) -> if labels_in(pattern).len > 0
-        then Parts_of(of.slots.change((_, one) -> one.takes))
+        then Parts_of(of.slots.change((.value = one, ...) ->
+            one.takes
+        ))
         else Parts_of((0 = pattern))
 
     ... -> Parts_of((0 = pattern))
 }
 
 # The labels of a product that is written out, in that order.
-export labels_written = e -> e.it {
-    Record(parts) -> {
-        all = parts.fold(Labels(()), (so_far, at, part) ->
-            part {
-                Field_is(of) -> of.names(0) {
-                    name -> if of.names.len == 1
-                        then Labels(so_far.put(at, name.name))
-                        else so_far
+export labels_written = e -> e.it |> {
+    Record(parts) -> [
+        all = parts.fold(
+            .start = Labels(())
 
-                    ? -> so_far
+            .step = (
+                .so_far = so_far
+                .key    = at
+                .value  = part
+            ) ->
+                part |> {
+                    Field_is(of) -> of.names(0) |> {
+                        name -> if of.names.len == 1
+                            then Labels(so_far.put(
+                                .key   = at
+                                .value = name.name
+                            ))
+                            else so_far
+
+                        ? -> so_far
+                    }
+
+                    ... -> so_far
                 }
-
-                ... -> so_far
-            }
         )
         if all.len == parts.len then all else Labels(())
-    }
+    ]
 
     ... -> Labels(())
 }

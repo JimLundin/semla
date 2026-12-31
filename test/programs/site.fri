@@ -8,23 +8,31 @@ Note: (
     .lines -> Int -> String ?
 
     # the target of every link in the note
-    .links = .lines.build((i, line) ->
-        targets(line.chars).build((j, target) -> ().put(
-            (
-                .line = i
-                .link = j
+    .links = .lines.build((.key = i, .value = line) ->
+        targets(line.chars).build((
+            .key   = j
+            .value = target
+        ) ->
+            ().put(
+                .key = (
+                    .line = i
+                    .link = j
+                )
+
+                .value = target
             )
-            target
-        ))
+        )
     )
 
-    .save = () -> {
+    .save = () -> [
         title = html(.title.chars)
         Write!(
-            "{.name}.html"
-            "<title>{title}</title>\n<h1>{title}</h1>\n{body(.lines)}"
+            .path = "{.name}.html"
+
+            .text =
+                "<title>{title}</title>\n<h1>{title}</h1>\n{body(.lines)}"
         ) or NotSaved(.name)?
-    }
+    ]
 
     # where a line stands: in a list or not
 
@@ -33,18 +41,18 @@ Note: (
     # reads a link whose [ has already been read
 
     # a list starts at its first item and ends after its last
-    .broken = names -> {
+    .broken = names -> [
         inside = this
             .links
-            .pick((_, target) ->
+            .pick((.value = target, ...) ->
                 (not outside(target)
                     and not names.contains(target))?
             )
-        inside.change((_, target) -> (
+        inside.change((.value = target, ...) -> (
             .note   = .name
             .target = target
         ))
-    }
+    ]
 )
 
 Place: {
@@ -60,14 +68,20 @@ Block: (
         Empty
     }
 
-    .show = this {
-        Heading(words) -> tagged("h2", html(words))
-        Item(words)    -> tagged("li", html(words))
-        Words(words)   -> tagged("p", html(words))
-        Empty          -> ""
+    .show = this |> {
+        Heading(words) ->
+            tagged(.tag = "h2", .inside = html(words))
+
+        Item(words) ->
+            tagged(.tag = "li", .inside = html(words))
+
+        Words(words) ->
+            tagged(.tag = "p", .inside = html(words))
+
+        Empty -> ""
     }
 
-    .place = this {
+    .place = this |> {
         Item -> Inside
         ...  -> Outside
     }
@@ -80,7 +94,7 @@ SiteError: (
         NotSaved(String)
     }
 
-    .explain = this {
+    .explain = this |> {
         NoFile(name) ->
             "there is no note called {name}"
 
@@ -91,75 +105,84 @@ SiteError: (
     }
 )
 
-begins = (chars, mark) ->
+begins = (.chars = chars, .mark = mark) ->
     chars.keep(mark.len).join("") == mark?
 
 # how many signs stand before the mark
-find = (chars, mark) -> if begins(chars, mark)
+find = (.chars = chars, .mark = mark) -> if begins(
+    .chars = chars
+    .mark  = mark
+)
     then 0
-    else find_later(chars, mark)?
+    else find_later(.chars = chars, .mark = mark)?
 
-find_later = (chars, mark) -> {
+find_later = (.chars = chars, .mark = mark) -> [
     row = chars.take?
-    more = find(row.rest, mark)?
+    more = find(.chars = row.rest, .mark = mark)?
     more + 1
-}
+]
 
-cut = (chars, mark) -> {
-    spot = find(chars, mark)?
+cut = (.chars = chars, .mark = mark) -> [
+    spot = find(.chars = chars, .mark = mark)?
     (
         .before = chars.keep(spot)
         .after  = chars.skip(spot + mark.len)
     )
-}
+]
 
-read_link = chars -> {
-    label = cut(chars, "](")?
-    target = cut(label.after, ")")?
+read_link = chars -> [
+    label = cut(.chars = chars, .mark = "](")?
+    target = cut(.chars = label.after, .mark = ")")?
     (
         .label  = label.before
         .target = target.before.join("")
         .after  = target.after
     )
-}
+]
 
-escape = c -> c {
+escape = c -> c |> {
     "&" -> "&amp;"
     "<" -> "&lt;"
     ">" -> "&gt;"
     ... -> c
 }
 
-html = signs -> signs.take {
-    sign -> show_sign(sign.value, sign.rest)
+html = signs -> signs.take |> {
+    sign -> show_sign(.sign = sign.value, .rest = sign.rest)
     ?    -> ""
 }
 
-show_sign = (sign, rest) -> sign {
-    "`" -> marked(rest, "`", "code")
+show_sign = (.sign = sign, .rest = rest) -> sign |> {
+    "`" -> marked(.rest = rest, .mark = "`", .tag = "code")
 
-    "*" -> if begins(rest, "*")
-        then marked(rest.skip(1), "**", "b")
-        else plain("*", rest)
+    "*" -> if begins(.chars = rest, .mark = "*")
+        then marked(
+            .rest = rest.skip(1)
+            .mark = "**"
+            .tag  = "b"
+        )
+        else plain(.start = "*", .rest = rest)
 
-    "[" -> read_link(rest) {
+    "[" -> read_link(rest) |> {
         link ->
             "<a href='{address(link.target)}'>{html(link.label)}</a>{html(link.after)}"
 
-        ? -> plain("[", rest)
+        ? -> plain(.start = "[", .rest = rest)
     }
 
-    ... -> plain(escape(sign), rest)
+    ... -> plain(.start = escape(sign), .rest = rest)
 }
 
-plain = (start, rest) -> "{start}{html(rest)}"
+plain = (.start = start, .rest = rest) ->
+    "{start}{html(rest)}"
 
-marked = (rest, mark, tag) -> cut(rest, mark) {
-    found ->
-        "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
+marked = (.rest = rest, .mark = mark, .tag = tag) ->
+    cut(.chars = rest, .mark = mark) |> {
+        found ->
+            "<{tag}>{html(found.before)}</{tag}>{html(found.after)}"
 
-    ? -> plain(mark, rest)
-}
+        ? -> plain(.start = mark, .rest = rest)
+    }
 
 outside = target -> target.contains("://")?
 
@@ -167,11 +190,11 @@ address = target -> if outside(target)
     then target
     else "{target}.html"
 
-targets = chars -> chars.take {
-    row -> row.value == "[" and read_link(row.rest) {
+targets = chars -> chars.take |> {
+    row -> row.value == "[" and read_link(row.rest) |> {
         link -> targets(link.after).put(
-            row.key
-            link.target
+            .key   = row.key
+            .value = link.target
         )
 
         ? -> targets(row.rest)
@@ -180,7 +203,7 @@ targets = chars -> chars.take {
     ? -> ()
 }
 
-block = line -> line.chars {
+block = line -> line.chars |> {
     () -> Empty
 
     (0 = "#", 1 = "#", 2 = " ", ...words) ->
@@ -190,33 +213,36 @@ block = line -> line.chars {
     ...                          -> Words(line.chars)
 }
 
-tagged = (tag, inside) -> "<{tag}>{inside}</{tag}>\n"
+tagged = (.tag = tag, .inside = inside) ->
+    "<{tag}>{inside}</{tag}>\n"
 
-body = lines -> {
-    blocks = lines.change((_, item) -> block(item))
-    show_after(Outside, blocks)
-}
+body = lines -> [
+    blocks =
+        lines.change((.value = item, ...) -> block(item))
+    show_after(.before = Outside, .blocks = blocks)
+]
 
-show_after = (before, blocks) -> blocks.take {
-    row -> {
-        place = row.value.place
-        start = between(before, place)
-        "{start}{row.value.show}{show_after(place, row.rest)}"
+show_after = (.before = before, .blocks = blocks) ->
+    blocks.take |> {
+        row -> [
+            place = row.value.place
+            start = between(.before = before, .now = place)
+            "{start}{row.value.show}{show_after(.before = place, .blocks = row.rest)}"
+        ]
+
+        ? -> between(.before = before, .now = Outside)
     }
 
-    ? -> between(before, Outside)
-}
-
-between = (before, now) -> (
+between = (.before = before, .now = now) -> (
     .before = before
     .now    = now
-) {
+) |> {
     (.before -> Outside, .now -> Inside) -> "<ul>\n"
     (.before -> Inside, .now -> Outside) -> "</ul>\n"
     ...                                  -> ""
 }
 
-read_note = name -> {
+read_note = name -> [
     written = Read!("{name}.md") or NoFile(name)?
     lines = written.split("\n")
     first = lines.first or ""
@@ -227,24 +253,27 @@ read_note = name -> {
         .title = title.join("")
         .lines = lines.skip(1)
     )
-}
+]
 
-broken_links = notes -> {
-    names = notes.change((_, note) -> note.name)
-    notes.build((i, note) -> note
+broken_links = notes -> [
+    names = notes.change((.value = note, ...) -> note.name)
+    notes.build((.key = i, .value = note) -> note
         .broken(names)
-        .build((j, link) -> ().put(
-            (
+        .build((.key = j, .value = link) -> ().put(
+            .key = (
                 .note = i
                 .link = j
             )
-            link
-        )))
-}
 
-index = notes -> {
-    sorted = notes.sort((a, b) -> a.title < b.title?)
-    lines = sorted.change((_, note) ->
+            .value = link
+        )))
+]
+
+index = notes -> [
+    sorted = notes.sort((.first = a, .second = b) ->
+        a.title < b.title?
+    )
+    lines = sorted.change((.value = note, ...) ->
         "- [{note.title}]({note.name})"
     )
     Note(
@@ -252,24 +281,26 @@ index = notes -> {
         .title = "All notes"
         .lines = lines
     )
-}
+]
 
-build = names -> {
-    notes = names.change!((_, item) -> read_note!(item)?)?
+build = names -> [
+    notes = names.change!((.value = item, ...) ->
+        read_note!(item)?
+    )?
     index(notes).save!()?
-    notes.each!((_, note) -> note.save!()?)?
+    notes.each!((.value = note, ...) -> note.save!()?)?
     broken_links(notes)
-}
+]
 
-tell = broken -> broken {
+tell = broken -> broken |> {
     () -> Print!("Done.")
 
-    ... -> broken.each!((_, link) ->
+    ... -> broken.each!((.value = link, ...) ->
         Print!("{link.note} links to {link.target}, which is missing")
     )
 }
 
-export main = () -> {
+export main = () -> [
     sites = (
         0 = (
             0 = "bread"
@@ -283,10 +314,10 @@ export main = () -> {
 
         2 = (0 = "shopping")
     )
-    sites.each!((_, item) -> show!(item))
-}
+    sites.each!((.value = item, ...) -> show!(item))
+]
 
-show = names -> build!(names) {
+show = names -> build!(names) |> {
     broken   -> tell!(broken)
     problem? -> Print!(problem.explain)
 }

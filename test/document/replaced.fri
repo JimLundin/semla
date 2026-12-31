@@ -20,9 +20,9 @@ Book: (
     .less = _ -> .price
 )
 
-export main = () -> {
+export main = () -> [
     tea = Drink(.name = "tea", .price = 30)
     book = Book(.title = "Emma", .price = 90)
     Print!(tea.offer)
     Print!(book.offer)
-}
+]

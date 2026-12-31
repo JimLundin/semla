@@ -15,18 +15,18 @@ Say!: { Int, String } -> ()
 
 Problem: { Low(Int), Named(.who -> String, .at -> Point) }
 
-check = n -> {
+check = n -> [
     if n < 0 then Low(n)? else ()
     if n > limit
         then Named(.who = "max", .at = Point(.x = n))?
         else ()
     n
-}
+]
 
-explain = n -> check(n) {
+explain = n -> check(n) |> {
     ok -> "fine {ok}"
 
-    Low(by)? -> by {
+    Low(by)? -> by |> {
         -1  -> "just below"
         ... -> "low by {-by}"
     }
@@ -35,55 +35,55 @@ explain = n -> check(n) {
         "{who} {point.x} {point.y}"
 }
 
-both = (a, b) -> (check(a) and check(b))?
+both = (.a = a, .b = b) -> (check(a) and check(b))?
 
-any = n -> n {
+any = n -> n |> {
     { 1, 2, 3 } -> "few"
     ...         -> "many"
 }
 
-word = text -> text {
+word = text -> text |> {
     "one"               -> 1
     { "two", "a pair" } -> 2
     ...                 -> ?
 }
 
 # an effect in a loop, and a failure through the answers
-draw = (left, sum) -> if left == 0
+draw = (.left = left, .sum = sum) -> if left == 0
     then sum
-    else draw!(left - 1, sum + Pick!())
+    else draw!(.left = left - 1, .sum = sum + Pick!())
 
-game = start -> draw!(5, start) {
-    sum   -> sum { 0 -> "nothing", ... -> "sum {sum}" }
+game = start -> draw!(.left = 5, .sum = start) |> {
+    sum   -> sum |> { 0 -> "nothing", ... -> "sum {sum}" }
     Pick! -> 3
 }
 
-loud = () -> {
+loud = () -> [
     Say!("a text")
     Say!(5)
     word("three") or 3
-}
+]
 
-quiet = () -> loud!() {
+quiet = () -> loud!() |> {
     n       -> n + 1
     Say!(_) -> ()
 }
 
-guard = n -> game_of!(n) {
+guard = n -> game_of!(n) |> {
     sum      -> "ok {sum}"
     Low(by)? -> "low {by}"
     Named?   -> "high"
     Pick!    -> n * 4
 }
 
-game_of = _ -> {
+game_of = _ -> [
     first = check(Pick!())?
     first + Pick!()
-}
+]
 
-nested = x -> {
-    inner = word(x) {
-        n -> check(n * 6) {
+nested = x -> [
+    inner = word(x) |> {
+        n -> check(n * 6) |> {
             m    -> m
             Low? -> 0
         }?
@@ -91,13 +91,13 @@ nested = x -> {
         ? -> -1
     }
     inner
-}
+]
 
-export main = () -> {
+export main = () -> [
     Print!(greeting)
     Print!("{units.double(4)} {Price(3).shown}")
     Print!("{explain(3)}, {explain(-1)}, {explain(-4)}, {explain(11)}")
-    Print!("{both(1, 2) or 0} {both(-1, 2) or 0} {both(1, 20) or 0}")
+    Print!("{both(.a = 1, .b = 2) or 0} {both(.a = -1, .b = 2) or 0} {both(.a = 1, .b = 20) or 0}")
     pair = word("a pair") or 0
     none = word("x") or 0
     Print!("{any(2)} {any(4)} {pair} {none}")
@@ -111,4 +111,4 @@ export main = () -> {
     move = by -> point -> Point(...point, .x = point.x + by)
     moved = move(5)(Point(.x = 1, .y = 2))
     Print!("{moved.x} {moved.y}")
-}
+]

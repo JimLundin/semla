@@ -20,6 +20,8 @@ type kind =
   | Close_round
   | Open_curly
   | Close_curly
+  | Open_square  (** steps one after another *)
+  | Close_square
   | Comma
   | Colon
   | Is  (** [=] *)
@@ -27,6 +29,7 @@ type kind =
   | Old_arrow  (** [=>], which only an error needs *)
   | Ampersand
   | Bar
+  | Pipe  (** [|>] *)
   | Question
   | Bang
   | Dot

@@ -10,19 +10,19 @@ find = name -> prices(name) or "no {name}"?
 
 free = name -> 0
 
-always = f -> f("tea") {
+always = f -> f("tea") |> {
     n -> "{n} kr"
 }
 
-maybe = f -> f("cake") {
+maybe = f -> f("cake") |> {
     n    -> "{n} kr"
     why? -> "{why:?}"
 }
 
-export main = () -> {
+export main = () -> [
     a = always(free)
     b = maybe(find)
     c = maybe(free)
     d = maybe(prices)
     Print!("{a}, {b}, {c}, {d}")
-}
+]

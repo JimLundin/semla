@@ -4,118 +4,184 @@
 Map: (
     # goes through the rows in the order of their keys, and
     # carries one value along
-    .fold = (start, step) -> this.take {
-        row -> {
-            next = step!(start, row.key, row.value)?
-            row.rest.fold!(next, step)?
-        }
+    .fold = (.start = start, .step = step) -> this.take |> {
+        row -> [
+            next = step!(
+                .so_far = start
+                .key    = row.key
+                .value  = row.value
+            )?
+            row.rest.fold!(.start = next, .step = step)?
+        ]
 
         ? -> start
     }
 
     # a new value for every key
-    .change = step -> this.fold!((), (new, key, item) -> {
-        value = step!(key, item)?
-        new.put(key, value)
-    })?
+    .change = step -> this.fold!(
+        .start = ()
+
+        .step =
+            (.so_far = new, .key = key, .value = item) -> [
+                value = step!(.key = key, .value = item)?
+                new.put(.key = key, .value = value)
+            ]
+    )?
 
     # a map for every key, put together. Two of them can't
     # have the same key.
-    .build = step -> this.fold!((), (all, key, item) -> {
-        new = step!(key, item)?
-        new.each((name, _) -> assert(not all(name)))
-        (...all, ...new)
-    })?
+    .build = step -> this.fold!(
+        .start = ()
+
+        .step =
+            (.so_far = all, .key = key, .value = item) -> [
+                new = step!(.key = key, .value = item)?
+                new.each((.key = name, ...) ->
+                    assert(not all(name))
+                )
+                (...all, ...new)
+            ]
+    )?
 
     # a map for every name that the step gives
-    .group = step -> this.fold!((), (groups, key, item) -> {
-        name = step!(key, item)?
-        same = groups(name) or ()
-        groups.put(name, same.put(key, item))
-    })?
+    .group = step -> this.fold!(
+        .start = ()
+
+        .step = (
+            .so_far = groups
+            .key    = key
+            .value  = item
+        ) -> [
+            name = step!(.key = key, .value = item)?
+            same = groups(name) or ()
+            groups.put(
+                .key   = name
+                .value = same.put(.key = key, .value = item)
+            )
+        ]
+    )?
 
     # what passes a test
     .pick = test -> this.fold!(
-        ()
-        (kept, key, item) -> if test!(key, item)
-            then kept.put(key, item)
+        .start = ()
+
+        .step = (
+            .so_far = kept
+            .key    = key
+            .value  = item
+        ) -> if test!(
+            .key   = key
+            .value = item
+        )
+            then kept.put(.key = key, .value = item)
             else kept
     )
 
     # does something for every key
-    .each = step -> this.fold!((), (_, key, item) -> {
-        step!(key, item)?
-        ()
-    })?
+    .each = step -> this.fold!(
+        .start = ()
 
-    .sum = this.fold(0, (sum, _, n) -> sum + n)
+        .step = (.key = key, .value = item, ...) -> [
+            step!(.key = key, .value = item)?
+            ()
+        ]
+    )?
 
-    .contains = wanted -> {
-        found = this.pick((_, item) -> item == wanted?)
+    .sum = this.fold(
+        .start = 0
+        .step  = (.so_far = sum, .value = n, ...) -> sum + n
+    )
+
+    .contains = wanted -> [
+        found = this.pick((.value = item, ...) ->
+            item == wanted?
+        )
         found.len > 0?
         ()
-    }
+    ]
 
-    .join = between -> {
-        all = this.fold((), (all, _, text) -> all(0) {
-            before -> (0 = "{before}{between}{text}")
-            ?      -> (0 = text)
-        })
+    .join = between -> [
+        all = this.fold(
+            .start = ()
+
+            .step = (.so_far = all, .value = text, ...) ->
+                all(0) |> {
+                    before ->
+                        (0 = "{before}{between}{text}")
+
+                    ? -> (0 = text)
+                }
+        )
         all(0) or ""
-    }
+    ]
 
-    .first = {
+    .first = [
         row = this.take or "the map is empty"?
         row.value
-    }
+    ]
 
     # without the first ones
-    .skip = n -> this.take {
+    .skip = n -> this.take |> {
         row -> if n > 0 then row.rest.skip(n - 1) else this
         ?   -> ()
     }
 
     # only the first ones
-    .keep = n -> this.take {
-        row -> {
+    .keep = n -> this.take |> {
+        row -> [
             rest = row.rest
             if n > 0
                 then rest
                     .keep(n - 1)
-                    .put(row.key, row.value)
+                    .put(.key = row.key, .value = row.value)
                 else ()
-        }
+        ]
 
         ? -> ()
     }
 
     # the keys are whole numbers from 0
-    .push = item -> add_all(add_all((), this), (0 = item))
+    .push = item -> add_all(
+        .start = add_all(.start = (), .items = this)
+        .items = (0 = item)
+    )
 
     # values that are equal keep their order
-    .sort = before -> this.take {
-        row -> {
+    .sort = before -> this.take |> {
+        row -> [
             middle = row.value
-            smaller = row.rest.pick((_, item) ->
-                before(item, middle)?
+            smaller = row.rest.pick((.value = item, ...) ->
+                before(.first = item, .second = middle)?
             )
-            others = row.rest.pick((_, item) ->
-                not before(item, middle)?
+            others = row.rest.pick((.value = item, ...) ->
+                not before(.first = item, .second = middle)?
             )
             start = smaller.sort(before).push(middle)
-            add_all(start, others.sort(before))
-        }
+            add_all(
+                .start = start
+                .items = others.sort(before)
+            )
+        ]
 
         ? -> ()
     }
 )
 
 # the keys of `start` are whole numbers from 0 already
-add_all = (start, items) -> {
+add_all = (.start = start, .items = items) -> [
     first = (.at = start.len, .made = start)
-    last = items.fold(first, (so_far, _, item) -> (
-        .at   = so_far.at + 1
-        .made = so_far.made.put(so_far.at, item)
-    ))
+    last = items.fold(
+        .start = first
+
+        .step = (.so_far = so_far, .value = item, ...) -> (
+            .at = so_far.at + 1
+
+            .made =
+                so_far.made.put(
+                    .key   = so_far.at
+                    .value = item
+                )
+        )
+    )
     last.made
-}
+]

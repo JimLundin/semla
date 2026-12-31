@@ -19,7 +19,7 @@ Employee: (
 
 Team: (.boss -> Person)
 
-export main = () -> {
+export main = () -> [
     ann = Person(.name = "Ann", .born = 1990)
     bo = Employee(
         ...ann
@@ -34,4 +34,4 @@ export main = () -> {
     Print!("{new:?}")
     cia = Employee(...bo, ...new)
     Print!(cia.badge(2026))
-}
+]

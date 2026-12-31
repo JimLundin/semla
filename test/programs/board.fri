@@ -8,12 +8,12 @@ Cell: (
         Nought
     }
 
-    .other = this {
+    .other = this |> {
         Cross -> Nought
         ...   -> Cross
     }
 
-    .sign = this {
+    .sign = this |> {
         Free   -> "."
         Cross  -> "x"
         Nought -> "o"
@@ -31,97 +31,123 @@ Board: (
 
     .cell = spot -> this(spot) or Free
 
-    .place = (spot, player) -> .put(spot, player)
+    .place = (.spot = spot, .player = player) ->
+        .put(.key = spot, .value = player)
 
     .free = this
-        .pick((_, mark) -> mark == Free?)
-        .change((spot, _) -> spot)
+        .pick((.value = mark, ...) -> mark == Free?)
+        .change((.key = spot, ...) -> spot)
 
     # the same mark three times, and not a free cell
-    .outcome = {
-        marks = lines.change((_, line) ->
-            line.change((_, i) -> .cell(i))
+    .outcome = [
+        marks = lines.change((.value = line, ...) ->
+            line.change((.value = i, ...) -> .cell(i))
         )
         winners = marks
-            .pick((_, item) -> full(item)?)
-            .change((_, row) -> row(0) or Free)
-        winners.first {
+            .pick((.value = item, ...) -> full(item)?)
+            .change((.value = row, ...) -> row(0) or Free)
+        winners.first |> {
             winner -> Won(winner)
 
             ? -> if .free.len == 0
                 then Draw
                 else Going
         }
-    }
+    ]
 
-    .score = player -> .outcome {
+    .score = player -> .outcome |> {
         Won(winner) -> if winner == player then 1 else -1
         Draw        -> 0
 
-        Going -> {
+        Going -> [
             reply = .best(player)
             reply.score
-        }
+        ]
     }
 
     .best = player -> .best_of(
-        player
-        .free
-        (.spot = -1, .score = -2)
+        .player = player
+        .spots  = .free
+        .found  = (.spot = -1, .score = -2)
     )
 
     # goes through the spots until it finds one that wins
-    .best_of = (player, spots, found) -> spots.fold(
-        found
-        (best, _, spot) -> if best.score == 1
-            then best
-            else .better(player, spot, best)
-    )
+    .best_of = (
+        .player = player
+        .spots  = spots
+        .found  = found
+    ) ->
+        spots.fold(
+            .start = found
 
-    .better = (player, spot, found) -> {
+            .step = (
+                .so_far = best
+                .value  = spot
+                ...
+            ) -> if best.score == 1
+                then best
+                else .better(
+                    .player = player
+                    .spot   = spot
+                    .found  = best
+                )
+        )
+
+    .better = (
+        .player = player
+        .spot   = spot
+        .found  = found
+    ) -> [
         mine = -this
-            .place(spot, player)
+            .place(.spot = spot, .player = player)
             .score(player.other)
         if mine > found.score
             then (.spot = spot, .score = mine)
             else found
-    }
+    ]
 
-    .draw = {
-        signs = .change((spot, mark) ->
+    .draw = [
+        signs = .change((.key = spot, .value = mark) ->
             "{mark.sign}{line_end(spot)}"
         )
         signs.join("")
-    }
+    ]
 
     # every way the other player can answer; counts how the games ended for the computer
-    .tally = (computer, turn) -> .outcome {
-        Won(winner) -> {
-            won = if winner == computer then 1 else 0
-            (
+    .tally = (.computer = computer, .turn = turn) ->
+        .outcome |> {
+            Won(winner) -> [
+                won = if winner == computer then 1 else 0
+                (
+                    .games = 1
+                    .won   = won
+                    .lost  = 1 - won
+                )
+            ]
+
+            Draw -> (
                 .games = 1
-                .won   = won
-                .lost  = 1 - won
+                .won   = 0
+                .lost  = 0
             )
+
+            Going -> if turn == computer
+                then this
+                    .place(
+                        .spot   = .best(turn).spot
+                        .player = turn
+                    )
+                    .tally(
+                        .computer = computer
+                        .turn     = turn.other
+                    )
+                else .tally_next(
+                    .computer = computer
+                    .turn     = turn
+                )
         }
 
-        Draw -> (
-            .games = 1
-            .won   = 0
-            .lost  = 0
-        )
-
-        Going -> if turn == computer
-            then this
-                .place(
-                    .best(turn).spot
-                    turn
-                )
-                .tally(computer, turn.other)
-            else .tally_next(computer, turn)
-    }
-
-    .tally_next = (computer, turn) -> {
+    .tally_next = (.computer = computer, .turn = turn) -> [
         none = (
             .games = 0
             .won   = 0
@@ -129,31 +155,42 @@ Board: (
         )
         this
             .free
-            .fold(none, (sum, _, spot) -> {
-                next = .place(spot, turn)
-                add(
-                    sum
-                    next.tally(
-                        computer
-                        turn.other
-                    )
-                )
-            })
-    }
+            .fold(
+                .start = none
 
-    .play = turn -> .outcome {
-        Going -> {
+                .step =
+                    (.so_far = sum, .value = spot, ...) -> [
+                        next =
+                            .place(
+                                .spot   = spot
+                                .player = turn
+                            )
+                        add(
+                            .a = sum
+
+                            .b = next.tally(
+                                .computer = computer
+                                .turn     = turn.other
+                            )
+                        )
+                    ]
+            )
+    ]
+
+    .play = turn -> .outcome |> {
+        Going -> [
             choice = .best(turn)
-            next = .place(choice.spot, turn)
+            next =
+                .place(.spot = choice.spot, .player = turn)
             Print!(next.draw)
             next.play!(turn.other)
-        }
+        ]
 
         ... -> ()
     }
 )
 
-full = row -> {
+full = row -> [
     first = row(0)?
     first != Free?
     row == (
@@ -161,14 +198,14 @@ full = row -> {
         1 = first
         2 = first
     )?
-}
+]
 
-line_end = spot -> spot {
+line_end = spot -> spot |> {
     { 2, 5 } -> "/"
     ...      -> ""
 }
 
-add = (a, b) -> (
+add = (.a = a, .b = b) -> (
     .games = a.games + b.games
     .won   = a.won + b.won
     .lost  = a.lost + b.lost
@@ -185,7 +222,7 @@ lines = (
     7 = (0 = 2, 1 = 4, 2 = 6)
 )
 
-export main = () -> {
+export main = () -> [
     empty = Board((
         0 = Free
         1 = Free
@@ -198,6 +235,6 @@ export main = () -> {
         8 = Free
     ))
     empty.play!(Cross)
-    all = empty.tally(Nought, Cross)
+    all = empty.tally(.computer = Nought, .turn = Cross)
     Print!("{all.games} games, won {all.won}, lost {all.lost}")
-}
+]

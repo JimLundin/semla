@@ -14,27 +14,29 @@ export StockError: {
 export Stock: (
     ...Int -> Item ?
 
-    .take = (name, n) -> {
+    .take = (.name = name, .n = n) -> [
         found = .find(name) or Unknown?
         if found.count < n
             then Short(found.count)?
             else Stock(.change(
-                (_, item) -> if item.name == name
+                (.value = item, ...) -> if item.name == name
                     then Item(
                         .count = item.count - n
                         ...item
                     )
                     else item
             ))
-    }
+    ]
 
-    .value = {
-        worths = .change((_, item) -> item.worth)
+    .value = [
+        worths = .change((.value = item, ...) -> item.worth)
         worths.sum
-    }
+    ]
 
-    private .find = name -> {
-        found = .pick((_, item) -> item.name == name?)
+    private .find = name -> [
+        found = .pick((.value = item, ...) ->
+            item.name == name?
+        )
         found.first?
-    }
+    ]
 )

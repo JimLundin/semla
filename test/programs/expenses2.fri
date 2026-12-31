@@ -25,7 +25,7 @@ SaveError: {
     Full
 }
 
-read_line = (line, number) -> {
+read_line = (.line = line, .number = number) -> [
     (0 = day, 1 = kind, 2 = written, 3 = currency) =
         line.split(",") or Fields(number)?
     amount = written.to_int or Amount(number)?
@@ -35,67 +35,79 @@ read_line = (line, number) -> {
         .amount   = amount
         .currency = currency
     )
-}
+]
 
-read_expenses = content -> {
+read_expenses = content -> [
     lines = content.split("\n")
-    written = lines.pick((_, line) -> line != ""?)
-    written.change((i, line) -> read_line(line, i + 1)?)?
-}
+    written =
+        lines.pick((.value = line, ...) -> line != ""?)
+    written.change((.key = i, .value = line) ->
+        read_line(.line = line, .number = i + 1)?
+    )?
+]
 
-fetch_rate = currency -> {
+fetch_rate = currency -> [
     page = Get!("rates/{currency}") or Offline?
     page.to_int or Unknown(currency)?
-}
+]
 
-fetch_rates = expenses -> {
+fetch_rates = expenses -> [
     currencies = expenses
-        .group((_, expense) -> expense.currency)
-        .change((currency, _) -> currency)
-    currencies.change!((_, item) -> fetch_rate!(item)?)?
-}
+        .group((.value = expense, ...) -> expense.currency)
+        .change((.key = currency, ...) -> currency)
+    currencies.change!((.value = item, ...) ->
+        fetch_rate!(item)?
+    )?
+]
 
-totals = (expenses, rates) -> {
-    known = expenses.pick((_, expense) ->
+totals = (.expenses = expenses, .rates = rates) -> [
+    known = expenses.pick((.value = expense, ...) ->
         rates(expense.currency)?
     )
     known
-        .group((_, expense) -> expense.kind)
-        .change((_, same) -> in_kronor(same, rates).sum)
-}
+        .group((.value = expense, ...) -> expense.kind)
+        .change((.value = same, ...) ->
+            in_kronor(.expenses = same, .rates = rates).sum
+        )
+]
 
-in_kronor = (expenses, rates) ->
-    expenses.change((_, expense) ->
+in_kronor = (.expenses = expenses, .rates = rates) ->
+    expenses.change((.value = expense, ...) ->
         expense.amount * (rates(expense.currency) or 0)
     )
 
-summary = found -> {
-    kinds = found.change((kind, sum) ->
+summary = found -> [
+    kinds = found.change((.key = kind, .value = sum) ->
         (.kind = kind, .sum = sum)
     )
-    ranked = kinds.sort((a, b) -> a.sum > b.sum?)
-    lines = ranked.change((_, one) ->
+    ranked = kinds.sort((.first = a, .second = b) ->
+        a.sum > b.sum?
+    )
+    lines = ranked.change((.value = one, ...) ->
         "{one.kind}: {one.sum} kr"
     )
     total = found.sum
     each = lines.join("\n")
     "{each}\ntotal: {total} kr"
-}
+]
 
-make_report = (source, target) -> {
+make_report = (.source = source, .target = target) -> [
     content = Read!(source) or NoFile(source)?
     expenses = read_expenses(content)?
     rates = fetch_rates!(expenses)?
-    report = summary(totals(expenses, rates))
-    Write!(target, report) or Full?
+    report = summary(totals(
+        .expenses = expenses
+        .rates    = rates
+    ))
+    Write!(.path = target, .text = report) or Full?
     report
-}
+]
 
-show = name -> {
+show = name -> [
     text = make_report!(
-        "{name}.txt"
-        "{name}-report.txt"
-    ) {
+        .source = "{name}.txt"
+        .target = "{name}-report.txt"
+    ) |> {
         Fields(line)? -> "line {line} needs four parts"
         Amount(line)? -> "line {line} has no whole amount"
         Offline? -> "can't reach the rates"
@@ -104,9 +116,9 @@ show = name -> {
         Full? -> "can't save the report"
     }
     Print!("== {name}\n{text}")
-}
+]
 
-export main = () -> {
+export main = () -> [
     months = (
         0 = "january"
         1 = "february"
@@ -114,10 +126,11 @@ export main = () -> {
         3 = "april"
         4 = "may"
     )
-    months.each!((_, item) -> show!(item))
-}
+    months.each!((.value = item, ...) -> show!(item))
+]
 
-test_reads_a_line = () -> {
-    expense = read_line("3 jan,food,12,EUR", 1)?
+test_reads_a_line = () -> [
+    expense =
+        read_line(.line = "3 jan,food,12,EUR", .number = 1)?
     assert(expense.amount == 12)
-}
+]

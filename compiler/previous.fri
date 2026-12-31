@@ -14,27 +14,33 @@ items = () -> restore.indices(index!()?)
 domain = () -> [
     kind = Line!()?
     value = Line!()?
-    kind {
-        "int" -> types.whole
-        "number" -> types.exact
-        "bytes" -> types.octets
-        "string" -> types.words
-        "amount" -> types.only(fit.number(value))
-        "text" -> types.only_text(value)
-        "sum" -> types.empty_sum
+    kind |> {
+        "int"     -> types.whole
+        "number"  -> types.exact
+        "bytes"   -> types.octets
+        "string"  -> types.words
+        "amount"  -> types.only(fit.number(value))
+        "text"    -> types.only_text(value)
+        "sum"     -> types.empty_sum
         "product" -> types.empty_product
-        "target" -> types.named(fit.outer((
+
+        "target" -> types.named(.whose = fit.outer(
             .file = "graph"
             .name = restore.type_name(value.to_int?)
-        )), types.Types(()))
+        ), .inputs = types.Types(()))
+
         ... -> "unknown stored domain"?
     }
 ]
 
 read_call = all -> [
     name = restore.top(index!()?)
-    of = calls.value_in(all, "graph", name) or "missing previous callee"?
-    takes = (items!()?).change!((_, _) -> domain!()?)?
+    of = calls.value_in(
+        .all  = all
+        .file = "graph"
+        .name = name
+    ) or "missing previous callee"?
+    takes = (items!()?).change!(_ -> domain!()?)?
     gives = domain!()?
     why = domain!()?
     fails = if types.is_empty_sum(why)
@@ -44,21 +50,31 @@ read_call = all -> [
                 then types.Plain
                 else types.Because(why)
         )
-    reaches = (items!()?).fold!(types.no_reaches, (before, _, _) -> [
-        path = (Line!()?).cut(".")?
-        types.with_reach(before, types.Reach(
-            .effect = types.Effect(
-                .file = "library/{path.before}"
-                .name = path.after
+    reaches = (items!()?).fold!(
+        .start = types.no_reaches
+
+        .step = (.so_far = before, ...) -> [
+            path = (Line!()?).cut(".")?
+            types.with_reach(
+                .all = before
+
+                .reach = types.Reach(
+                    .effect = types.Effect(
+                        .file = "library/{path.before}"
+                        .name = path.after
+                    )
+
+                    .on = None
+                )
             )
-            .on = None
-        ))
-    ])?
+        ]
+    )?
     (
         .work = known.Work(.of = of, .takes = takes)
+
         .outcome = types.Outcome(
-            .gives = gives
-            .fails = fails
+            .gives   = gives
+            .fails   = fails
             .reaches = reaches
         )
     )
@@ -69,27 +85,35 @@ site = file -> [
     Span(.file = file, .start = at, .stop = at)
 ]
 
-export read = all -> (items!()?).fold!(whole.Plans(()), (plans, _, _) -> [
-    call = read_call!(all)?
-    file = call.work.of.value.span.file
-    reads = (items!()?).change!((_, _) -> known.Read(
-        .kind = Line!()?
-        .span = site!(file)?
-        .subject = domain!()?
-        .answer = domain!()?
-    ))?
-    dependencies = (items!()?).change!((_, _) -> [
-        span = site!(file)?
-        child = read_call!(all)?
-        whole.Dependency(
-            .span = span
-            .work = child.work
-            .expected = child.outcome
-        )
-    ])?
-    whole.Plans(plans.put(known.work_key(call.work), whole.Plan(
-        .outcome = call.outcome
-        .reads = known.Reads(reads)
-        .dependencies = dependencies
-    )))
-])?
+export read = all -> (items!()?).fold!(
+    .start = whole.Plans(())
+
+    .step = (.so_far = plans, ...) -> [
+        call = read_call!(all)?
+        file = call.work.of.value.span.file
+        reads = (items!()?).change!(_ -> known.Read(
+            .kind    = Line!()?
+            .span    = site!(file)?
+            .subject = domain!()?
+            .answer  = domain!()?
+        ))?
+        dependencies = (items!()?).change!(_ -> [
+            span = site!(file)?
+            child = read_call!(all)?
+            whole.Dependency(
+                .span     = span
+                .work     = child.work
+                .expected = child.outcome
+            )
+        ])?
+        whole.Plans(plans.put(
+            .key = known.work_key(call.work)
+
+            .value = whole.Plan(
+                .outcome      = call.outcome
+                .reads        = known.Reads(reads)
+                .dependencies = dependencies
+            )
+        ))
+    ]
+)?

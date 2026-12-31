@@ -27,10 +27,14 @@ export Entry: (
 
 export Entries: (String -> Entry ?)
 
-export Dependency: (.work -> Work, .span -> Span, .expected -> Outcome)
+export Dependency: (
+    .work     -> Work
+    .span     -> Span
+    .expected -> Outcome
+)
 export Plan: (
-    .outcome -> Outcome
-    .reads -> known.Reads
+    .outcome      -> Outcome
+    .reads        -> known.Reads
     .dependencies -> Int -> Dependency ?
 )
 export Plans: (String -> Plan ?)
@@ -43,7 +47,7 @@ Some_keys: (Int -> String ?)
 Lows: (Int -> Int ?)
 
 export Whole: (
-    .all -> known.All
+    .all   -> known.All
     .plans -> Plans
     # with those from the round before
     .entries -> Place(Entries)
@@ -66,66 +70,88 @@ nobody = 1000000
 not_yet = types.gives(types.empty_sum)
 
 # Works out these values and all that they lead to.
-export check = (all, starts, plans) -> {
-    whole = Whole(
-        .all     = all
-        .plans   = plans
-        .entries = New!(Entries(()))
-        .ready   = New!(Keys(()))
-        .row     = New!(Row(()))
-        .open    = New!(Some_keys(()))
-        .lows    = New!(Lows(()))
-    )
-    in_rounds!(whole, starts, 1)
-    Load!(whole.entries)
-}
+export check =
+    (.all = all, .starts = starts, .plans = plans) -> [
+        whole = Whole(
+            .all     = all
+            .plans   = plans
+            .entries = New!(Entries(()))
+            .ready   = New!(Keys(()))
+            .row     = New!(Row(()))
+            .open    = New!(Some_keys(()))
+            .lows    = New!(Lows(()))
+        )
+        in_rounds!(
+            .whole  = whole
+            .starts = starts
+            .round  = 1
+        )
+        Load!(whole.entries)
+    ]
 
 # What a place holds can come up after somebody has read it.
-in_rounds = (whole, starts, round) -> {
-    before = Load!(whole.all.changes)
-    Save!(whole.ready, Keys(()))
-    Save!(whole.open, Some_keys(()))
-    starts.each!((_, one) -> {
-        work = Work(.of = one, .takes = entry_input)
-        done = asked!(whole, work, 0) or not_yet
-        done.fails.each((_, _) -> ())
-    })
-    if Load!(whole.all.changes) > before
-        and round < most_rounds
-        then in_rounds!(whole, starts, round + 1)
-        else ()
-}
+in_rounds =
+    (.whole = whole, .starts = starts, .round = round) -> [
+        before = Load!(whole.all.changes)
+        Save!(.place = whole.ready, .value = Keys(()))
+        Save!(.place = whole.open, .value = Some_keys(()))
+        starts.each!((.value = one, ...) -> [
+            work = Work(.of = one, .takes = entry_input)
+            done = asked!(
+                .whole = whole
+                .work  = work
+                .under = 0
+            ) or not_yet
+            done.fails.each(_ -> ())
+        ])
+        if Load!(whole.all.changes) > before
+            and round < most_rounds
+            then in_rounds!(
+                .whole  = whole
+                .starts = starts
+                .round  = round + 1
+            )
+            else ()
+    ]
 
 # What a function comes to, for one that stands at `under` in the
 # row.
-asked = (whole, work, under) -> {
+asked = (.whole = whole, .work = work, .under = under) -> [
     key = work_key(work)
     entries = Load!(whole.entries)
     ready = Load!(whole.ready)
-    ready(key) {
-        -> entries(key) {
-            entry -> {
-                reached!(whole, under, entry.lowest)
+    ready(key) |> {
+        -> entries(key) |> {
+            entry -> [
+                reached!(
+                    .whole = whole
+                    .under = under
+                    .low   = entry.lowest
+                )
                 entry.outcome
-            }
+            ]
 
             ? -> not_yet
         }
 
-        ? -> {
+        ? -> [
             row = Load!(whole.row)
-            row(key) {
-                waiting -> {
-                    reached!(whole, under, waiting.at)
-                    entries(key) {
+            row(key) |> {
+                waiting -> [
+                    reached!(
+                        .whole = whole
+                        .under = under
+                        .low   = waiting.at
+                    )
+                    entries(key) |> {
                         entry -> entry.outcome
                         ?     -> not_yet
                     }
-                }
+                ]
 
-                ? -> {
+                ? -> [
                     value = work.of.value
-                    same = row.pick((_, one) ->
+                    same = row.pick((.value = one, ...) ->
                         (
                             one.id == value.id
                                 and one.file == work.of.file
@@ -134,71 +160,125 @@ asked = (whole, work, under) -> {
                     if same.len >= most_calls
                         then "{work.of.title} calls itself with a new type every time"?
                         else begin!(
-                            whole
-                            work
-                            key
-                            under
-                            row
+                            .whole = whole
+                            .work  = work
+                            .key   = key
+                            .under = under
+                            .row   = row
                         )
-                }
+                ]
             }
-        }
+        ]
     }
-}
+]
 
 # Whoever stands at `under` depends on the one at `low`.
-reached = (whole, under, low) -> {
+reached = (.whole = whole, .under = under, .low = low) -> [
     lows = Load!(whole.lows)
     if low < (lows(under) or low + 1)
-        then Save!(whole.lows, Lows(lows.put(under, low)))
-        else ()
-}
+        then Save!(
+            .place = whole.lows
 
-begin = (whole, work, key, under, row) -> {
+            .value =
+                Lows(lows.put(.key = under, .value = low))
+        )
+        else ()
+]
+
+begin = (
+    .whole = whole
+    .work  = work
+    .key   = key
+    .under = under
+    .row   = row
+) -> [
     at = under + 1
     value = work.of.value
-    Save!(whole.row, Row(row.put(key, Waiting(
-        .at   = at
-        .file = work.of.file
-        .id   = value.id
-    ))))
+    Save!(
+        .place = whole.row
+
+        .value = Row(row.put(.key = key, .value = Waiting(
+            .at   = at
+            .file = work.of.file
+            .id   = value.id
+        )))
+    )
     open = Load!(whole.open)
-    entry = reuse!(whole, work, key, at)
-        or until_same!(whole, work, key, at, open.len, 1)
-    Save!(whole.row, row)
+    entry = reuse!(
+        .whole = whole
+        .work  = work
+        .key   = key
+        .at    = at
+    )
+        or until_same!(
+            .whole = whole
+            .work  = work
+            .key   = key
+            .at    = at
+            .open  = open.len
+            .round = 1
+        )
+    Save!(.place = whole.row, .value = row)
     ready = Load!(whole.ready)
-    Save!(whole.ready, Keys(ready.put(key, ())))
-    entry.lowest < at {
-        -> {
-            reached!(whole, under, entry.lowest)
+    Save!(
+        .place = whole.ready
+        .value = Keys(ready.put(.key = key, .value = ()))
+    )
+    entry.lowest < at |> {
+        -> [
+            reached!(
+                .whole = whole
+                .under = under
+                .low   = entry.lowest
+            )
             now = Load!(whole.open)
             Save!(
-                whole.open
-                Some_keys(now.put(now.len, key))
-            )
-        }
+                .place = whole.open
 
-        ? -> {
-            settle!(whole, key)
-            let_go!(whole, open.len, one ->
-                settle!(whole, one)
+                .value = Some_keys(now.put(
+                    .key   = now.len
+                    .value = key
+                ))
             )
-        }
+        ]
+
+        ? -> [
+            settle!(.whole = whole, .key = key)
+            let_go!(
+                .whole = whole
+                .count = open.len
+
+                .go = one ->
+                    settle!(.whole = whole, .key = one)
+            )
+        ]
     }
     entry.outcome
-}
+]
 
-reuse = (whole, work, key, at) -> {
+reuse = (
+    .whole = whole
+    .work  = work
+    .key   = key
+    .at    = at
+) -> [
     plan = whole.plans(key)?
-    calls = plan.dependencies.change!((_, dep) -> {
-        result = asked!(whole, dep.work, at)?
-        outcome_key(result) == outcome_key(dep.expected)?
-        target = work_key(dep.work)
-        child = Load!(whole.entries)(target)?
-        child.faults.len == 0?
-        child.lowest == nobody?
-        Called(.key = target, .span = dep.span)
-    })?
+    calls =
+        plan.dependencies.change!((.value = dep, ...) -> [
+            result = asked!(
+                .whole = whole
+                .work  = dep.work
+                .under = at
+            )?
+            outcome_key(result) == outcome_key(
+                dep.expected
+            )?
+            target = work_key(dep.work)
+            child = Load!(whole.entries)(target)?
+            child.faults.len == 0?
+            child.lowest == nobody?
+            Called(.key = target, .span = dep.span)
+        ])?
     entry = Entry(
         .work       = work
         .outcome    = plan.outcome
@@ -211,37 +291,56 @@ reuse = (whole, work, key, at) -> {
         .lowest     = nobody
     )
     now = Load!(whole.entries)
-    Save!(whole.entries, Entries(now.put(key, entry)))
+    Save!(
+        .place = whole.entries
+
+        .value =
+            Entries(now.put(.key = key, .value = entry))
+    )
     entry
-}
+]
 
 # It waits for nobody any more.
-settle = (whole, key) -> {
+settle = (.whole = whole, .key = key) -> [
     entries = Load!(whole.entries)
-    entries(key) {
-        entry -> Save!(whole.entries, Entries(entries.put(
-            key
-            Entry(.lowest = nobody, ...entry)
-        )))
+    entries(key) |> {
+        entry -> Save!(
+            .place = whole.entries
+
+            .value = Entries(entries.put(
+                .key   = key
+                .value = Entry(.lowest = nobody, ...entry)
+            ))
+        )
 
         ? -> ()
     }
-}
+]
 
 # Those that have become open since there were this many.
-let_go = (whole, count, go) -> {
+let_go = (.whole = whole, .count = count, .go = go) -> [
     open = Load!(whole.open)
-    since = open.pick((at, _) -> count <= at?)
-    since.each!((_, one) -> go!(one))
+    since = open.pick((.key = at, ...) -> count <= at?)
+    since.each!((.value = one, ...) -> go!(one))
     Save!(
-        whole.open
-        Some_keys(open.pick((at, _) -> at < count?))
+        .place = whole.open
+
+        .value = Some_keys(open.pick((.key = at, ...) ->
+            at < count?
+        ))
     )
-}
+]
 
 # The one that others wait for starts again until it stays the
 # same.
-until_same = (whole, work, key, at, open, round) -> {
+until_same = (
+    .whole = whole
+    .work  = work
+    .key   = key
+    .at    = at
+    .open  = open
+    .round = round
+) -> [
     entries = Load!(whole.entries)
     before = entries(key) or Entry(
         .work       = work
@@ -255,16 +354,24 @@ until_same = (whole, work, key, at, open, round) -> {
         .lowest     = nobody
     )
     Save!(
-        whole.lows
-        Lows(Load!(whole.lows).put(at, nobody))
+        .place = whole.lows
+
+        .value = Lows(Load!(whole.lows).put(
+            .key   = at
+            .value = nobody
+        ))
     )
-    here = known.here!(whole.all, work.of)
+    here = known.here!(.all = whole.all, .of = work.of)
     defined = checker.define!(
-        here
-        Types(work.takes)
-        before.is_endless
-    ) {
-        known.Worked!(more) -> asked!(whole, more, at)?
+        .here       = here
+        .takes      = Types(work.takes)
+        .is_endless = before.is_endless
+    ) |> {
+        known.Worked!(more) -> asked!(
+            .whole = whole
+            .work  = more
+            .under = at
+        )?
     }
     lows = Load!(whole.lows)
     entry = Entry(
@@ -279,40 +386,53 @@ until_same = (whole, work, key, at, open, round) -> {
         .lowest     = lows(at) or nobody
     )
     now = Load!(whole.entries)
-    Save!(whole.entries, Entries(now.put(key, entry)))
+    Save!(
+        .place = whole.entries
+
+        .value =
+            Entries(now.put(.key = key, .value = entry))
+    )
     old_key = outcome_key(before.outcome)
     new_key = outcome_key(entry.outcome)
     entry.lowest == at
         and round < most_rounds
-        and old_key != new_key {
-            -> {
-                let_go!(whole, open, one ->
-                    forget!(whole, one)
+        and old_key != new_key |> {
+            -> [
+                let_go!(
+                    .whole = whole
+                    .count = open
+
+                    .go = one ->
+                        forget!(.whole = whole, .key = one)
                 )
                 until_same!(
-                    whole
-                    work
-                    key
-                    at
-                    open
-                    round + 1
+                    .whole = whole
+                    .work  = work
+                    .key   = key
+                    .at    = at
+                    .open  = open
+                    .round = round + 1
                 )
-            }
+            ]
 
             ? -> entry
         }
-}
+]
 
-forget = (whole, key) -> {
+forget = (.whole = whole, .key = key) -> [
     ready = Load!(whole.ready)
-    Save!(whole.ready, Keys(ready.remove(key)))
-}
+    Save!(
+        .place = whole.ready
+        .value = Keys(ready.remove(key))
+    )
+]
 
-outcome_key = outcome -> {
-    fails = outcome.fails.change((key, _) -> key)
-    reaches = outcome.reaches.change((key, _) -> key)
+outcome_key = outcome -> [
+    fails = outcome.fails.change((.key = key, ...) -> key)
+    reaches =
+        outcome.reaches.change((.key = key, ...) -> key)
     "{outcome.gives.key} ? {listed(fails)} ! {listed(reaches)}"
-}
+]
 
 listed = texts -> texts.join(";")
 
@@ -322,18 +442,35 @@ export key_of = main ->
     work_key(Work(.of = main, .takes = entry_input))
 
 # `main` and all tests in the file that the program starts in.
-export starts_of = (all, name) -> {
-    here = known.here!(all, no_function)
+export starts_of = (.all = all, .name = name) -> [
+    here = known.here!(.all = all, .of = no_function)
     file = all.program.files(name)?
-    tests = file.values.pick((value, _) -> is_test(value)?)
-    start = calls.top_value(here, name, "main")?
-    tests.fold(Starts((0 = start)), (so_far, test, _) ->
-        calls.top_value(here, name, test) {
-            found -> Starts(so_far.put(so_far.len, found))
-            ?     -> so_far
-        }
+    tests = file.values.pick((.key = value, ...) ->
+        is_test(value)?
     )
-}
+    start = calls.top_value(
+        .here = here
+        .file = name
+        .name = "main"
+    )?
+    tests.fold(
+        .start = Starts((0 = start))
+
+        .step = (.so_far = so_far, .key = test, ...) ->
+            calls.top_value(
+                .here = here
+                .file = name
+                .name = test
+            ) |> {
+                found -> Starts(so_far.put(
+                    .key   = so_far.len
+                    .value = found
+                ))
+
+                ? -> so_far
+            }
+    )
+]
 
 is_test = name -> name.chars.keep(5).join("") == "test_"?
 

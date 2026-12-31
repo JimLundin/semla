@@ -40,6 +40,7 @@ type t = {
 }
 
 let deepest = 200
+let legacy = ref false
 
 (** Bound expansion before allocating rows for independent unions in a single product or effect. *)
 let check_combinations at choices rows =
@@ -176,7 +177,7 @@ let deeper p read =
 (** Items between brackets, with a comma or a new line between them. *)
 let bracketed p close item =
   skip p;
-  let sign = if close = Lexer.Close_round then "`)`" else "`}`" in
+  let sign = match close with Lexer.Close_round -> "`)`" | Lexer.Close_square -> "`]`" | _ -> "`}`" in
   let rec go items =
     if eat p (Token close) then List.rev items
     else if items = [] then go [ item () ]
@@ -494,7 +495,7 @@ and simple p : ty =
       in
       let types = bracketed p Close_curly one in
       match types with
-      | [] -> Diagnostic.error (since p start) "these braces say no type"
+      | [] -> made (Either [])
       | [ one ] -> { one with place = since p start }
       | types -> made (Either types))
   | _ -> (
@@ -597,7 +598,6 @@ and choices p : ty =
   let start = here p in
   let all = bracketed p Close_curly (fun () -> choice_of p) in
   let place = since p start in
-  if all = [] then Diagnostic.error place "a type needs a choice";
   let own = List.filter_map (function `Own choice -> Some choice | `From _ -> None) all in
   let puts_in = List.filter_map (function `From t -> Some t | `Own _ -> None) all in
   { place; is = (if puts_in = [] then Choices own else Choices_with { own; puts_in }) }
@@ -1006,17 +1006,38 @@ and call p =
         let reaches = eat p (Token Bang) in
         if not (is p Open_round) then unexpected p "`(` after `!`";
         tight_before p (piece p);
-        let args = bracketed p Close_round (fun () -> argument p) in
+        let args =
+          if at_part p 1 || ((not !legacy) && ahead p 1 = Token Close_round) then [ parts p ]
+          else
+            let opener = next_token p in
+            let args = bracketed p Close_round (fun () -> argument p) in
+            (match args with
+            | [ ({ it = Record (_ :: _); _ } as one) ] when is_grouped_until p one (p.last - 1) -> spare_brackets p opener
+            | _ -> ());
+            args
+        in
         go (make p start (Call { f = value; reaches; args }))
     | _ -> value
   in
   go (plain p)
 
-and argument p =
-  if at_part p 0 then
-    Diagnostic.error (here p) "a function takes its values in order, without names"
-      ~help:"put a product or a map in `( )` of its own, `f((.name = 5))`";
-  expression p
+and argument p = expression p
+
+and next_token p = (piece p).token
+
+(** Brackets that say nothing, from this one to the token that was read last. *)
+and spare_brackets p opener =
+  p.marks.spare.(opener) <- true;
+  p.marks.spare.(p.last) <- true
+
+(** Whether brackets stand around this value and nothing else, where the last one is this token. *)
+and is_grouped_until p (value : expr) last =
+  p.tokens.(last).kind = Lexer.Close_round && p.tokens.(p.layout.partner.(last)).place.start = value.place.start
+
+and parts p =
+  let start = here p in
+  let parts = bracketed p Close_round (fun () -> part p) in
+  make p start (Record parts)
 
 and plain p =
   let start = here p in
@@ -1050,9 +1071,8 @@ and plain p =
       let name = label_name p in
       make p start (Access ({ (make p start (Name "this")) with place = { start with stop = start.start } }, name))
   | Token Open_round -> round p
-  | Token Open_curly ->
-      Diagnostic.error start "braces hold arms after a value, or steps after an arrow"
-        ~help:"write `x -> x { .. }`, or put a map in `( )`"
+  | Token Open_curly -> arm_function p
+  | Token Open_square -> lines p Lexer.Close_square
   | Token If -> alone "an `if`"
   | _ -> unexpected p "a value"
 
@@ -1140,7 +1160,7 @@ and part p : part =
 and if_ p =
   let start = here p in
   let head = (advance p).token in
-  let test = steps p in
+  let test = applied_arms p in
   let word kind wanted =
     let word = expect p (Token kind) wanted in
     word.token
@@ -1162,26 +1182,81 @@ and branch p word =
       Diagnostic.error (here p)
         (Printf.sprintf "an `if` can't stand right after `%s`" word)
         ~help:"put it in `( )`, or use arms"
-  | Token Open_curly ->
-      Diagnostic.error (here p)
-        (Printf.sprintf "one expression stands after `%s`, without braces" word)
-        ~help:"for several steps, call a function"
   | _ -> applied_arms p
 
 (** Arms apply to the whole expression before the opening brace. *)
 and applied_arms p =
   let start = here p in
-  let ask = steps p in
-  if is p Open_curly then with_arms p start ask else ask
+  more_pipes p start (steps p)
+
+and more_pipes p start left =
+  match ahead p 0 with
+  | _ when has_ended p -> if !legacy && is p Open_curly then with_arms p start left else left
+  | Token Pipe ->
+      skip p;
+      more_pipes p start (if is p Open_curly then with_arms p start left else send p start left)
+  | Token Or ->
+      skip p;
+      let right = steps p in
+      more_pipes p start (make p start (Or (left, right)))
+  | Token Open_curly when !legacy -> with_arms p start left
+  | _ -> left
+
+(** What stands after [|>] is asked with what stands before it. *)
+and send p start value =
+  let f = pipe_target p in
+  let reaches = is p Bang in
+  if reaches then (
+    tight_before p (piece p);
+    skip p);
+  (match f.it with
+  | Effect_name _ when not reaches -> Diagnostic.error (here p) "an effect needs a `!`" ~help:"write `() |> Ticket!`"
+  | _ -> ());
+  if is p Open_round then
+    Diagnostic.error (here p) "the input to a pipe goes on its left" ~help:"write `(.x = a, .y = b) |> f`";
+  let call = make p start (Call { f; reaches; args = [ value ] }) in
+  if is p Question then question p call else call
+
+and pipe_target p =
+  let start = here p in
+  match ahead p 0 with
+  | Token Dot -> Diagnostic.error start "a pipe can't select a receiver method" ~help:"write `value.method(...)`"
+  | Token Open_round -> round p
+  | _ when path_length p 0 > 0 -> make p start (Effect_name (path p "an effect"))
+  | _ ->
+      let first = name p "a function, effect or arm group after `|>`" in
+      if first.name = "_" then Diagnostic.error start "`_` has no value";
+      let value = make p start (Name first.name) in
+      if is p Dot then (
+        tight_before p (piece p);
+        let label = label_name p in
+        make p start (Access (value, label)))
+      else value
 
 and with_arms p start ask =
+  let value = arm_match p start ask in
+  if is p Question then question p value else value
+
+(** Arms alone are a function of what they take. *)
+and arm_function p =
+  let start = here p in
+  let subject = Printf.sprintf "$subject%d" !(p.ids) in
+  let takes = [ { from = start; takes = Named_as { name = subject; at = start } } ] in
+  let body = arm_match p start (make p start (Name subject)) in
+  (match body.it with
+  | Match { failures = []; effects = []; _ } -> ()
+  | _ ->
+      Diagnostic.error start "a standalone arm group takes a value"
+        ~help:"write `subject |> { .. }` to handle failures or effects");
+  make p start (Function { takes; body })
+
+and arm_match p start ask =
   let arms = bracketed p Close_curly (fun () -> match_arm p) in
   if arms = [] then Diagnostic.error (since p start) "there are no arms here";
   let answers = List.filter_map (function Answer arm -> Some arm | Failure _ | Asked _ -> None) arms in
   let failures = List.filter_map (function Failure arm -> Some arm | Answer _ | Asked _ -> None) arms in
   let effects = List.filter_map (function Asked arm -> Some arm | Answer _ | Failure _ -> None) arms in
-  let value = make p start (Match { ask; answers; failures; effects }) in
-  if is p Question then question p value else value
+  make p start (Match { ask; answers; failures; effects })
 
 and rest_arm p first =
   if is p Gives then `Rest []
@@ -1196,13 +1271,16 @@ and asked_arm p =
   bang p "the effect";
   let takes =
     if not (is p Open_round) then []
+    else if at_slot p 1 then (
+      tight_before p (piece p);
+      [ alternatives p ])
     else
       let opener = piece p in
       tight_before p opener;
       let takes = bracketed p Close_round (fun () -> alternatives p) in
-      if takes = [] then (
-        p.marks.spare.(opener.token) <- true;
-        p.marks.spare.(p.last) <- true);
+      (match takes with
+      | [] | [ { takes = Map_is { slots = _ :: _; _ }; _ } :: _ ] -> spare_brackets p opener.token
+      | _ -> ());
       takes
   in
   let add patterns rest =
@@ -1266,13 +1344,12 @@ and all_failures p start = Diagnostic.error (since p start) "a `?` alone takes e
 and function_ p =
   let start = here p in
   let takes =
-    if is p Open_round then (
+    if is p Open_round && (at_slot p 1 || ((not !legacy) && ahead p 1 = Token Close_round)) then [ pattern p ]
+    else if is p Open_round then (
       let opener = (piece p).token in
       let takes = inputs p in
       (match takes with
-      | [ { takes = Any | Named_as _; _ } ] ->
-          p.marks.spare.(opener) <- true;
-          p.marks.spare.(p.last) <- true
+      | [ { takes = Any | Named_as _ | Map_is { slots = _ :: _; _ }; _ } ] -> spare_brackets p opener
       | _ -> ());
       takes)
     else [ pattern p ]
@@ -1289,13 +1366,24 @@ and body p =
   body_after p (fun () -> braces_or_expression p)
 
 and braces_or_expression p =
+  if !legacy && is p Open_curly && not (begins_arm p 1) then lines p Lexer.Close_curly else expression p
+
+(** Whether what stands from here to the end of the part is an arm, and no step. *)
+and begins_arm p at =
+  match ahead p at with
+  | Token Is | Next | End -> false
+  | Token Gives -> true
+  | Token kind when Lexer.opens kind -> begins_arm p (partner p at + 1)
+  | Token kind when Lexer.closes kind -> false
+  | Token _ -> begins_arm p (at + 1)
+
+(** Steps one after another. The last one is the answer. *)
+and lines p close =
   let start = here p in
-  if not (is p Open_curly) then expression p
-  else
-    match bracketed p Close_curly (fun () -> step p) with
-    | [] -> Diagnostic.error (since p start) "a function has to give something" ~help:"write `()` for nothing"
-    | [ Do value ] -> value
-    | steps -> make p start (Block steps)
+  match bracketed p close (fun () -> step p) with
+  | [] -> Diagnostic.error (since p start) "a function has to give something" ~help:"write `()` for nothing"
+  | [ Do value ] -> value
+  | steps -> make p start (Block steps)
 
 and step p =
   if comes p Is 0 && not (at_function p) then (
@@ -1423,9 +1511,6 @@ let item p =
   | Token (Name _), _ ->
       let name = name p "a name" in
       need p Is "`=` after the name";
-      if is p Open_curly then
-        Diagnostic.error (here p) "a value has no braces"
-          ~help:"write `name = x -> { .. }` for a function, and a map in `( )`";
       made exported (Value (name, body_after p (fun () -> expression p)))
   | _ -> unexpected p "a type, a value or an import"
 

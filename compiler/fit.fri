@@ -17,23 +17,27 @@ deepest = 40
 
 # --- types that are written
 
-export file_of = (here, span) -> {
+export file_of = (.here = here, .span = span) -> [
     name = here.all.program.numbers(span.file)?
     here.all.program.files(name)?
-}
+]
 
-export meaning_at = (here, path) -> meaning_of(
-    here.all.program
-    file_of(here, path.name.span)?
-    path
-)?
+export meaning_at = (.here = here, .path = path) ->
+    meaning_of(
+        .program = here.all.program
 
-export declared_at = (here, whose) -> {
+        .file =
+            file_of(.here = here, .span = path.name.span)?
+
+        .path = path
+    )?
+
+export declared_at = (.here = here, .whose = whose) -> [
     file = here.all.program.files(whose.file)?
     file.types(whose.name)?
-}
+]
 
-export made_at = (here, whose) ->
+export made_at = (.here = here, .whose = whose) ->
     here.all.made("{whose.file} {whose.name}")?
 
 export outer = of ->
@@ -41,48 +45,60 @@ export outer = of ->
 
 inner = whose -> Whose(.is_inner = Yes, ...whose)
 
-export count_inputs = (here, whose) ->
-    declared_at(here, whose) {
+export count_inputs = (.here = here, .whose = whose) ->
+    declared_at(.here = here, .whose = whose) |> {
         found -> found.inputs.len
         ?     -> 0
     }
 
 # A type whose inputs all are this.
-export with_all = (here, whose, input) -> {
-    declared = declared_at(here, whose) {
-        found -> found.inputs.change((_, _) -> input)
-        ?     -> Types(())
-    }
-    named(whose, Types(declared))
-}
+export with_all =
+    (.here = here, .whose = whose, .input = input) -> [
+        declared =
+            declared_at(.here = here, .whose = whose) |> {
+                found -> found.inputs.change(_ -> input)
+                ?     -> Types(())
+            }
+        named(.whose = whose, .inputs = Types(declared))
+    ]
 
-export any_of = (here, whose) ->
-    with_all(here, whose, types.any)
+export any_of = (.here = here, .whose = whose) ->
+    with_all(
+        .here  = here
+        .whose = whose
+        .input = types.any
+    )
 
 # The type that a choice belongs to.
-export type_of_choice = (here, choice) -> {
-    whose =
-        outer((.file = choice.file, .name = choice.type))
-    if is_choices(here, whose) then whose else inner(whose)
-}
+export type_of_choice =
+    (.here = here, .choice = choice) -> [
+        whose =
+            outer(.file = choice.file, .name = choice.type)
+        if is_choices(.here = here, .whose = whose)
+            then whose
+            else inner(whose)
+    ]
 
 # Whether a type is choices of its own, and nothing else.
 export is_choices =
-    (here, whose) -> if whose.is_inner == Yes
+    (
+        .here  = here
+        .whose = whose
+    ) -> if whose.is_inner == Yes
         then ()
-        else has_only_choices(here, whose)?
+        else has_only_choices(.here = here, .whose = whose)?
 
-has_only_choices = (here, whose) -> {
-    made = made_at(here, whose)?
+has_only_choices = (.here = here, .whose = whose) -> [
+    made = made_at(.here = here, .whose = whose)?
     made.is_choice == Yes?
-}
+]
 
 Choices: (Int -> syntax.Choice ?)
 
 # The choices of a type, or none.
-export choices_of = (here, whose) ->
-    is_choices(here, whose) {
-        -> declared_at(here, whose) {
+export choices_of = (.here = here, .whose = whose) ->
+    is_choices(.here = here, .whose = whose) |> {
+        -> declared_at(.here = here, .whose = whose) |> {
             found ->
                 Choices(program.choices_of(found.holds))
 
@@ -94,45 +110,53 @@ export choices_of = (here, whose) ->
 
 # The choices of a type, if none of them holds anything. Then all
 # its values are known.
-export all_values = (here, type) -> type.is {
-    types.Named(of) -> {
-        all = choices_of(here, of.whose)
-        holding = all.pick((_, one) -> one.holds {
-            Some -> ()
-            None -> ?
-        })
-        if all.len == 0 or holding.len > 0
-            then "it has no choices, or some of them hold more"?
-            else Literals(all.change((number, one) ->
-                types.Of_choice(
-                    .whose = of.whose
-
-                    .choice = types.Choice(
-                        .number = number
-                        .name   = one.name.name
-                    )
-
-                    .count = of.inputs.len
+export all_values = (.here = here, .type = type) ->
+    type.is |> {
+        types.Named(of) -> [
+            all =
+                choices_of(.here = here, .whose = of.whose)
+            holding =
+                all.pick((.value = one, ...) ->
+                    one.holds |> {
+                        Some -> ()
+                        None -> ?
+                    }
                 )
-            ))
-    }
+            if all.len == 0 or holding.len > 0
+                then "it has no choices, or some of them hold more"?
+                else Literals(all.change((
+                    .key   = number
+                    .value = one
+                ) ->
+                    types.Of_choice(
+                        .whose = of.whose
 
-    ... -> ?
-}
+                        .choice = types.Choice(
+                            .number = number
+                            .name   = one.name.name
+                        )
+
+                        .count = of.inputs.len
+                    )
+                ))
+        ]
+
+        ... -> ?
+    }
 
 export Literals: (Int -> Literal ?)
 
 # The key of a row such as `("tea" -> Int)`.
-export written_key = key -> key.it {
+export written_key = key -> key.it |> {
     syntax.Amount(text) -> number(text)
 
-    syntax.Negate(e) -> e.it {
+    syntax.Negate(e) -> e.it |> {
         syntax.Amount(text) -> number("-{text}")
         ...                 -> types.Of_text("")
     }
 
-    syntax.Text(pieces) -> pieces(0) {
-        piece -> piece {
+    syntax.Text(pieces) -> pieces(0) |> {
+        piece -> piece |> {
             syntax.Plain(text) -> types.Of_text(text)
             syntax.Hole        -> types.Of_text("")
         }
@@ -156,270 +180,483 @@ Inputs: (String -> Type ?)
 no_inputs = Inputs(())
 
 # The inputs of a type or an effect, with what stands for them.
-export inputs_as = (names, all) ->
-    names.fold(no_inputs, (so_far, at, name) ->
-        so_far.put(name.name, all(at) or types.any)
+export inputs_as = (.names = names, .all = all) ->
+    names.fold(
+        .start = no_inputs
+
+        .step =
+            (.so_far = so_far, .key = at, .value = name) ->
+                so_far.put(
+                    .key   = name.name
+                    .value = all(at) or types.any
+                )
     )
 
 # A type as it is written. One with an arrow is that of a
 # function.
-export written = (here, inputs, type) -> type.is {
-    syntax.Whole       -> types.whole
-    syntax.Exact       -> types.exact
-    syntax.Words       -> types.words
-    syntax.Octets      -> types.octets
-    syntax.Named(of)   -> written_name(here, inputs, of)
-    syntax.Choices     -> types.any
-    syntax.Either(all) -> joined(each(here, inputs, all))
+export written =
+    (.here = here, .inputs = inputs, .type = type) ->
+        type.is |> {
+            syntax.Whole  -> types.whole
+            syntax.Exact  -> types.exact
+            syntax.Words  -> types.words
+            syntax.Octets -> types.octets
 
-    syntax.Product(all) -> types.of_rows(Rows(
-        .labels = labels(here, inputs, all, _ -> ())
-        ...types.no_rows
-    ))
-
-    syntax.Rows(rows) -> {
-        with_labels = Rows(
-            .labels =
-                labels(here, inputs, rows.labels, _ -> ())
-
-            .keys = keys(here, inputs, rows.written)
-            ...types.no_rows
-        )
-        types.of_rows(rows.open {
-            Some(open) -> with_open(
-                here
-                with_labels
-                held(here, inputs, open)
+            syntax.Named(of) -> written_name(
+                .here   = here
+                .inputs = inputs
+                .of     = of
             )
 
-            None -> with_labels
-        })
+            syntax.Choices -> types.any
+
+            syntax.Either(all) -> joined(each(
+                .here   = here
+                .inputs = inputs
+                .all    = all
+            ))
+
+            syntax.Product(all) -> types.of_rows(Rows(
+                .labels = labels(
+                    .here    = here
+                    .inputs  = inputs
+                    .all     = all
+                    .is_kept = _ -> ()
+                )
+
+                ...types.no_rows
+            ))
+
+            syntax.Rows(rows) -> [
+                with_labels = Rows(
+                    .labels =
+                        labels(
+                            .here    = here
+                            .inputs  = inputs
+                            .all     = rows.labels
+                            .is_kept = _ -> ()
+                        )
+
+                    .keys = keys(
+                        .here   = here
+                        .inputs = inputs
+                        .all    = rows.written
+                    )
+
+                    ...types.no_rows
+                )
+                types.of_rows(rows.open |> {
+                    Some(open) -> with_open(
+                        .here = here
+                        .rows = with_labels
+
+                        .open = held(
+                            .here   = here
+                            .inputs = inputs
+                            .type   = open
+                        )
+                    )
+
+                    None -> with_labels
+                })
+            ]
+
+            syntax.Mapping(signature) ->
+                types.function(types.By_type(
+                    .signature = signature
+
+                    .at =
+                        "{type.span.file} {type.span.start}"
+
+                    .inputs = inputs
+                ))
+        }
+
+written_name = (.here = here, .inputs = inputs, .of = of) ->
+    of.path.file |> {
+        Some ->
+            found_name(
+                .here   = here
+                .inputs = inputs
+                .of     = of
+            )
+
+        None -> inputs(of.path.name.name) |> {
+            input -> input
+
+            ? -> found_name(
+                .here   = here
+                .inputs = inputs
+                .of     = of
+            )
+        }
     }
 
-    syntax.Mapping(signature) ->
-        types.function(types.By_type(
-            .signature = signature
-            .at = "{type.span.file} {type.span.start}"
-            .inputs = inputs
-        ))
-}
-
-written_name = (here, inputs, of) -> of.path.file {
-    Some -> found_name(here, inputs, of)
-
-    None -> inputs(of.path.name.name) {
-        input -> input
-        ?     -> found_name(here, inputs, of)
-    }
-}
-
-found_name = (here, inputs, of) ->
-    meaning_at(here, of.path) {
-        program.A_type(found) -> {
-            all = each_held(here, inputs, of.inputs)
+found_name = (.here = here, .inputs = inputs, .of = of) ->
+    meaning_at(.here = here, .path = of.path) |> {
+        program.A_type(found) -> [
+            all = each_held(
+                .here   = here
+                .inputs = inputs
+                .all    = of.inputs
+            )
             if found.file == "library/memory"
                 then types.cell(all(0) or types.any)
-                else declared_at(here, outer(found)) {
-                    declared -> if syntax.is_empty_sum(declared.holds)
+                else declared_at(
+                    .here  = here
+                    .whose = outer(found)
+                ) |> {
+                    declared -> if syntax.is_empty_sum(
+                        declared.holds
+                    )
                         then types.empty_sum
-                        else named(outer(found), all)
+                        else named(
+                            .whose  = outer(found)
+                            .inputs = all
+                        )
 
                     ? -> types.any
                 }
-        }
+        ]
 
         ... -> types.any
         ?   -> types.any
     }
 
-each = (here, inputs, all) -> Types(all.change((_, one) ->
-    written(here, inputs, one)
-))
+each = (.here = here, .inputs = inputs, .all = all) ->
+    Types(all.change((.value = one, ...) ->
+        written(.here = here, .inputs = inputs, .type = one)
+    ))
 
-each_held = (here, inputs, all) ->
-    Types(all.change((_, one) -> held(here, inputs, one)))
+each_held = (.here = here, .inputs = inputs, .all = all) ->
+    Types(all.change((.value = one, ...) ->
+        held(.here = here, .inputs = inputs, .type = one)
+    ))
 
-labels = (here, inputs, all, is_kept) ->
+labels = (
+    .here    = here
+    .inputs  = inputs
+    .all     = all
+    .is_kept = is_kept
+) ->
     all.fold(
-        Union(())
-        (so_far, _, one) -> if is_kept(one.name.name)
+        .start = Union(())
+
+        .step = (
+            .so_far = so_far
+            .value  = one
+            ...
+        ) -> if is_kept(one.name.name)
             then Union(so_far.put(
-                one.name.name
-                held(here, inputs, one.type)
+                .key = one.name.name
+
+                .value = held(
+                    .here   = here
+                    .inputs = inputs
+                    .type   = one.type
+                )
             ))
             else so_far
     )
 
-keys = (here, inputs, all) ->
-    all.fold(Items(()), (so_far, _, one) ->
-        Items(types.with_item(
-            so_far
-            written_key(one.key)
-            held(here, inputs, one.type)
-        ))
+keys = (.here = here, .inputs = inputs, .all = all) ->
+    all.fold(
+        .start = Items(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            Items(types.with_item(
+                .items = so_far
+                .one   = written_key(one.key)
+
+                .type = held(
+                    .here   = here
+                    .inputs = inputs
+                    .type   = one.type
+                )
+            ))
     )
 
 # A map with a value for every choice always has those keys.
-with_open = (here, rows, open) -> open.is {
-    types.Mapping(pair) ->
-        Rows(.others = Some(pair), ...rows)
+with_open = (.here = here, .rows = rows, .open = open) ->
+    open.is |> {
+        types.Mapping(pair) ->
+            Rows(.others = Some(pair), ...rows)
 
-    types.Total(pair) -> all_values(here, pair.key) {
-        all -> Rows(
-            .keys = Items(all.fold(
-                rows.keys
-                (so_far, _, one) ->
-                    types.with_item(so_far, one, pair.item)
-            ))
+        types.Total(pair) ->
+            all_values(.here = here, .type = pair.key) |> {
+                all -> Rows(
+                    .keys = Items(all.fold(
+                        .start = rows.keys
 
-            ...rows
-        )
+                        .step =
+                            (
+                                .so_far = so_far
+                                .value  = one
+                                ...
+                            ) ->
+                                types.with_item(
+                                    .items = so_far
+                                    .one   = one
+                                    .type  = pair.item
+                                )
+                    ))
 
-        ? -> Rows(.others = Some(pair), ...rows)
+                    ...rows
+                )
+
+                ? -> Rows(.others = Some(pair), ...rows)
+            }
+
+        # A function is what it is besides its labels.
+        types.Functions -> if rows.labels.len
+            + rows.keys.len > 0
+            then rows
+            else Rows(
+                .labels =
+                    Union(()).put(.key = "", .value = open)
+
+                ...rows
+            )
+
+        ... -> rows
     }
-
-    # A function is what it is besides its labels.
-    types.Functions -> if rows.labels.len
-        + rows.keys.len > 0
-        then rows
-        else Rows(
-            .labels = Union(()).put("", open)
-            ...rows
-        )
-
-    ... -> rows
-}
 
 # As `written`, for what a value holds or a function gives. There
 # `String -> Int ?` is a map, and `Color -> Int` one with a value
 # for every color.
-export held = (here, inputs, type) -> type.is {
-    syntax.Mapping(of) ->
-        map_held(here, inputs, of) {
-            map -> map
-            ?   -> written(here, inputs, type)
+export held =
+    (.here = here, .inputs = inputs, .type = type) ->
+        type.is |> {
+            syntax.Mapping(of) ->
+                map_held(
+                    .here   = here
+                    .inputs = inputs
+                    .of     = of
+                ) |> {
+                    map -> map
+
+                    ? -> written(
+                        .here   = here
+                        .inputs = inputs
+                        .type   = type
+                    )
+                }
+
+            ... -> written(
+                .here   = here
+                .inputs = inputs
+                .type   = type
+            )
         }
 
-    ... -> written(here, inputs, type)
-}
-
-map_held = (here, inputs, of) -> {
-    key = of.takes(0)?
-    if of.takes.len > 1 or of.reaches.len > 0 then ? else ()
-    own = written(here, inputs, key)
-    of.fails {
+map_held = (.here = here, .inputs = inputs, .of = of) -> [
+    if of.reaches.len > 0 then ?
+    own =
+        written(
+            .here   = here
+            .inputs = inputs
+            .type   = of.takes
+        )
+    of.fails |> {
         Some(why) -> if syntax.is_empty_product(why)
             then types.mapping(
-                own
-                held(here, inputs, of.gives)
+                .key = own
+
+                .item = held(
+                    .here   = here
+                    .inputs = inputs
+                    .type   = of.gives
+                )
             )
             else ?
 
-        None -> {
-            all_values(here, own)?
-            types.total(own, held(here, inputs, of.gives))
-        }
+        None -> [
+            all_values(.here = here, .type = own)?
+            types.total(
+                .key = own
+
+                .item = held(
+                    .here   = here
+                    .inputs = inputs
+                    .type   = of.gives
+                )
+            )
+        ]
     }
-}
+]
 
 # --- what a type with a name is made of
 
 # One with choices stays as it is.
-export shape = (here, whose, inputs) -> {
-    whole = named(whose, inputs)
-    if is_choices(here, whose)
-        then whole
-        else known_shape!(here, whose, inputs, whole.key)
-}
+export shape =
+    (.here = here, .whose = whose, .inputs = inputs) -> [
+        whole = named(.whose = whose, .inputs = inputs)
+        if is_choices(.here = here, .whose = whose)
+            then whole
+            else known_shape!(
+                .here   = here
+                .whose  = whose
+                .inputs = inputs
+                .key    = whole.key
+            )
+    ]
 
-known_shape = (here, whose, inputs, key) -> {
+known_shape = (
+    .here   = here
+    .whose  = whose
+    .inputs = inputs
+    .key    = key
+) -> [
     shapes = Load!(here.all.shapes)
-    shapes(key) {
+    shapes(key) |> {
         found -> found
 
-        ? -> {
-            made = new_shape!(here, whose, inputs)
+        ? -> [
+            made = new_shape!(
+                .here   = here
+                .whose  = whose
+                .inputs = inputs
+            )
             before = Load!(here.all.shapes)
             Save!(
-                here.all.shapes
-                Union(before.put(key, made))
+                .place = here.all.shapes
+
+                .value = Union(before.put(
+                    .key   = key
+                    .value = made
+                ))
             )
             made
+        ]
+    }
+]
+
+new_shape =
+    (.here = here, .whose = whose, .inputs = inputs) ->
+        declared_at(.here = here, .whose = whose) |> {
+            ? -> types.any
+
+            found -> shape_of!(
+                .here     = here
+                .whose    = whose
+                .all      = inputs
+                .declared = found
+            )
         }
-    }
-}
 
-new_shape = (here, whose, inputs) ->
-    declared_at(here, whose) {
-        ?     -> types.any
-        found -> shape_of!(here, whose, inputs, found)
-    }
-
-shape_of = (here, whose, all, declared) -> {
-    inputs = inputs_as(declared.inputs, all)
-    kept = made_at(here, whose) or program.nothing_made
-    is_kept = name -> has(kept.labels, name)?
-    declared.holds.is {
-        syntax.Choices(choices) -> {
-            others = each(here, inputs, choices.puts_in)
+shape_of = (
+    .here     = here
+    .whose    = whose
+    .all      = all
+    .declared = declared
+) -> [
+    inputs = inputs_as(.names = declared.inputs, .all = all)
+    kept = made_at(.here = here, .whose = whose)
+        or program.nothing_made
+    is_kept = name -> has(.map = kept.labels, .key = name)?
+    declared.holds.is |> {
+        syntax.Choices(choices) -> [
+            others = each(
+                .here   = here
+                .inputs = inputs
+                .all    = choices.puts_in
+            )
             if choices.own.len == 0
                 then joined(others)
                 else joined(others.put(
-                    others.len
-                    named(inner(whose), all)
+                    .key = others.len
+
+                    .value = named(
+                        .whose  = inner(whose)
+                        .inputs = all
+                    )
                 ))
-        }
+        ]
 
         syntax.Product(own) -> types.of_rows(Rows(
-            .labels = labels(here, inputs, own, is_kept)
+            .labels = labels(
+                .here    = here
+                .inputs  = inputs
+                .all     = own
+                .is_kept = is_kept
+            )
+
             ...types.no_rows
         ))
 
-        syntax.Rows(rows) -> {
+        syntax.Rows(rows) -> [
             own = Rows(
                 .labels =
                     labels(
-                        here
-                        inputs
-                        rows.labels
-                        is_kept
+                        .here    = here
+                        .inputs  = inputs
+                        .all     = rows.labels
+                        .is_kept = is_kept
                     )
 
-                .keys = keys(here, inputs, rows.written)
+                .keys = keys(
+                    .here   = here
+                    .inputs = inputs
+                    .all    = rows.written
+                )
+
                 ...types.no_rows
             )
-            with_own = rows.open {
+            with_own = rows.open |> {
                 Some(open) ->
                     with_open(
-                        here
-                        own
-                        held(here, inputs, open)
+                        .here = here
+                        .rows = own
+
+                        .open = held(
+                            .here   = here
+                            .inputs = inputs
+                            .type   = open
+                        )
                     )
 
                 None -> own
             }
             simplest(rows.puts_in.fold!(
-                with_own
-                (so_far, _, one) -> taking_in!(
-                    here
-                    so_far
-                    held(here, inputs, one)
-                    one
-                    named(inner(whose), all)
-                    is_kept
-                )
-            ))
-        }
+                .start = with_own
 
-        ... -> held(here, inputs, declared.holds)
+                .step =
+                    (.so_far = so_far, .value = one, ...) ->
+                        taking_in!(
+                            .here = here
+                            .rows = so_far
+
+                            .type = held(
+                                .here   = here
+                                .inputs = inputs
+                                .type   = one
+                            )
+
+                            .written_type = one
+
+                            .own = named(
+                                .whose  = inner(whose)
+                                .inputs = all
+                            )
+
+                            .is_kept = is_kept
+                        )
+            ))
+        ]
+
+        ... -> held(
+            .here   = here
+            .inputs = inputs
+            .type   = declared.holds
+        )
     }
-}
+]
 
 # What it is besides its labels has the label "". Without any
 # other label it is only that.
-simplest = rows -> rows.labels("") {
+simplest = rows -> rows.labels("") |> {
     core -> if rows.labels.len == 1 and rows.keys.len == 0
-        then rows.others {
+        then rows.others |> {
             None -> core
             Some -> types.of_rows(rows)
         }
@@ -429,23 +666,49 @@ simplest = rows -> rows.labels("") {
 }
 
 taking_in =
-    (here, rows, type, written_type, own, is_kept) ->
-        written_type.is {
-            syntax.Choices(choices) -> {
+    (
+        .here         = here
+        .rows         = rows
+        .type         = type
+        .written_type = written_type
+        .own          = own
+        .is_kept      = is_kept
+    ) ->
+        written_type.is |> {
+            syntax.Choices(choices) -> [
                 more =
-                    each(here, no_inputs, choices.puts_in)
-                with_core(rows, if choices.own.len == 0
-                    then joined(more)
-                    else joined(more.put(more.len, own)))
-            }
+                    each(
+                        .here   = here
+                        .inputs = no_inputs
+                        .all    = choices.puts_in
+                    )
+                with_core(
+                    .rows = rows
 
-            ... -> type.is {
-                types.Named(of) -> {
+                    .type = if choices.own.len == 0
+                        then joined(more)
+                        else joined(more.put(
+                            .key   = more.len
+                            .value = own
+                        ))
+                )
+            ]
+
+            ... -> type.is |> {
+                types.Named(of) -> [
                     found =
-                        shape!(here, of.whose, of.inputs)
-                    found.is {
+                        shape!(
+                            .here   = here
+                            .whose  = of.whose
+                            .inputs = of.inputs
+                        )
+                    found.is |> {
                         types.Product(more) ->
-                            together(rows, more, is_kept)
+                            together(
+                                .rows    = rows
+                                .more    = more
+                                .is_kept = is_kept
+                            )
 
                         types.Mapping(pair) ->
                             Rows(
@@ -454,347 +717,517 @@ taking_in =
                             )
 
                         types.Total ->
-                            with_open(here, rows, found)
+                            with_open(
+                                .here = here
+                                .rows = rows
+                                .open = found
+                            )
 
-                        ... -> with_core(rows, type)
+                        ... -> with_core(
+                            .rows = rows
+                            .type = type
+                        )
                     }
-                }
+                ]
 
-                ... -> with_core(rows, type)
+                ... -> with_core(.rows = rows, .type = type)
             }
         }
 
-with_core = (rows, type) -> Rows(
-    .labels = Union(rows.labels.put("", type))
+with_core = (.rows = rows, .type = type) -> Rows(
+    .labels =
+        Union(rows.labels.put(.key = "", .value = type))
+
     ...rows
 )
 
 # The own rows win.
-together = (rows, more, is_kept) -> Rows(
-    .labels = Union((
-        ...more.labels.pick((name, _) ->
-            name == "" or is_kept(name)?
+together =
+    (.rows = rows, .more = more, .is_kept = is_kept) ->
+        Rows(
+            .labels = Union((
+                ...more.labels.pick((.key = name, ...) ->
+                    name == "" or is_kept(name)?
+                )
+                ...rows.labels
+            ))
+
+            .keys = Items((...more.keys, ...rows.keys))
+
+            .others = more.others |> {
+                Some(pair) -> Some(pair)
+                None       -> rows.others
+            }
         )
-        ...rows.labels
-    ))
-
-    .keys = Items((...more.keys, ...rows.keys))
-
-    .others = more.others {
-        Some(pair) -> Some(pair)
-        None       -> rows.others
-    }
-)
 
 # --- looking at types
 
 # The type that a value has when nobody knows which one it is.
-export general = one -> one {
+export general = one -> one |> {
     types.Of_number(n) -> if n.is_whole == Yes
         then types.whole
         else types.exact
 
     types.Of_text -> types.words
 
-    types.Of_choice(of) -> named(of.whose, Types(
-        pieces_times(of.count, types.empty_sum)
-    ))
+    types.Of_choice(of) ->
+        named(.whose = of.whose, .inputs = Types(
+            pieces_times(
+                .count = of.count
+                .type  = types.empty_sum
+            )
+        ))
 }
 
-pieces_times = (count, type) -> count == 0 {
-    -> Types(())
+pieces_times = (.count = count, .type = type) ->
+    count == 0 |> {
+        -> Types(())
 
-    ? -> {
-        fewer = pieces_times(count - 1, type)
-        Types(fewer.put(count - 1, type))
+        ? -> [
+            fewer =
+                pieces_times(
+                    .count = count - 1
+                    .type  = type
+                )
+            Types(fewer.put(
+                .key   = count - 1
+                .value = type
+            ))
+        ]
     }
-}
 
 # What is written out counts as any other value.
-export settled = (here, type) -> type.is {
-    types.Only(one)     -> general(one)
-    types.Some_of(of)   -> named(of.whose, of.inputs)
-    types.Written(rows) -> widened!(here, rows)
+export settled = (.here = here, .type = type) ->
+    type.is |> {
+        types.Only(one) -> general(one)
 
-    types.Made_at(site) ->
-        settled!(here, known.content!(here, site))
+        types.Some_of(of) ->
+            named(.whose = of.whose, .inputs = of.inputs)
 
-    types.Several(all) ->
-        joined(all.change!((_, one) -> one.is {
-            types.Only    -> settled!(here, one)
-            types.Some_of -> settled!(here, one)
-            types.Made_at -> settled!(here, one)
-            ...           -> one
-        }))
+        types.Written(rows) ->
+            widened!(.here = here, .items = rows)
 
-    ... -> type
-}
+        types.Made_at(site) ->
+            settled!(
+                .here = here
+
+                .type = known.content!(
+                    .here = here
+                    .site = site
+                )
+            )
+
+        types.Several(all) ->
+            joined(all.change!((.value = one, ...) ->
+                one.is |> {
+                    types.Only ->
+                        settled!(.here = here, .type = one)
+
+                    types.Some_of ->
+                        settled!(.here = here, .type = one)
+
+                    types.Made_at ->
+                        settled!(.here = here, .type = one)
+
+                    ... -> one
+                }
+            ))
+
+        ... -> type
+    }
 
 # What a type is made from in the end, if it has a name.
-export base = (here, type) -> base_of!(here, type, deepest)
+export base = (.here = here, .type = type) ->
+    base_of!(.here = here, .type = type, .steps = deepest)
 
-base_of = (here, type, steps) -> {
-    plain = settled!(here, type)
-    plain.is {
-        types.Named(of) -> steps == 0 {
+base_of = (.here = here, .type = type, .steps = steps) -> [
+    plain = settled!(.here = here, .type = type)
+    plain.is |> {
+        types.Named(of) -> steps == 0 |> {
             -> plain
 
-            ? -> {
-                made = shape!(here, of.whose, of.inputs)
-                made.is {
+            ? -> [
+                made = shape!(
+                    .here   = here
+                    .whose  = of.whose
+                    .inputs = of.inputs
+                )
+                made.is |> {
                     types.Named(other) -> if made.key == plain.key
                         then plain
-                        else base_of!(here, made, steps - 1)
+                        else base_of!(
+                            .here  = here
+                            .type  = made
+                            .steps = steps - 1
+                        )
 
                     types.Several   -> plain
                     types.Any       -> plain
                     types.Functions -> plain
                     ...             -> made
                 }
-            }
+            ]
         }
 
         ... -> plain
     }
-}
+]
 
 # Everything that a value of this type can be, one by one.
-export parts = (here, type) ->
-    parts_of!(here, Seen(()), type)
+export parts = (.here = here, .type = type) ->
+    parts_of!(.here = here, .seen = Seen(()), .type = type)
 
 Seen: (String -> Int ?)
 
-parts_of = (here, seen, type) -> {
-    plain = settled!(here, type)
-    plain.is {
-        types.Several(all) -> parts_of_all!(here, seen, all)
+parts_of = (.here = here, .seen = seen, .type = type) -> [
+    plain = settled!(.here = here, .type = type)
+    plain.is |> {
+        types.Several(all) -> parts_of_all!(
+            .here = here
+            .seen = seen
+            .all  = all
+        )
 
         types.Named(of) ->
-            has(seen, types.whose_key(of.whose)) {
-                -> Union(()).put(plain.key, plain)
+            has(
+                .map = seen
+                .key = types.whose_key(of.whose)
+            ) |> {
+                -> Union(()).put(
+                    .key   = plain.key
+                    .value = plain
+                )
 
-                ? -> {
-                    made = shape!(here, of.whose, of.inputs)
+                ? -> [
+                    made = shape!(
+                        .here   = here
+                        .whose  = of.whose
+                        .inputs = of.inputs
+                    )
                     now = Seen(seen.put(
-                        types.whose_key(of.whose)
-                        1
+                        .key   = types.whose_key(of.whose)
+                        .value = 1
                     ))
-                    made.is {
+                    made.is |> {
                         types.Several(all) ->
-                            parts_of_all!(here, now, all)
+                            parts_of_all!(
+                                .here = here
+                                .seen = now
+                                .all  = all
+                            )
 
-                        types.Named -> {
+                        types.Named -> [
                             more =
-                                parts_of!(here, now, made)
+                                parts_of!(
+                                    .here = here
+                                    .seen = now
+                                    .type = made
+                                )
                             if more.len > 1
                                 then more
                                 else types.each_of(plain)
-                        }
+                        ]
 
                         ... -> types.each_of(plain)
                     }
-                }
+                ]
             }
 
         ... -> types.each_of(plain)
     }
-}
+]
 
-parts_of_all = (here, seen, all) ->
-    all.fold!(Union(()), (so_far, _, one) -> {
-        more = parts_of!(here, seen, one)
-        Union((...so_far, ...more))
-    })
+parts_of_all = (.here = here, .seen = seen, .all = all) ->
+    all.fold!(
+        .start = Union(())
+
+        .step = (.so_far = so_far, .value = one, ...) -> [
+            more = parts_of!(
+                .here = here
+                .seen = seen
+                .type = one
+            )
+            Union((...so_far, ...more))
+        ]
+    )
 
 # The labels and keys of a product or a map.
-export rows_of = (here, type) -> type.is {
-    types.Written(keys) ->
-        Rows(.keys = keys, ...types.no_rows)
+export rows_of = (.here = here, .type = type) ->
+    type.is |> {
+        types.Written(keys) ->
+            Rows(.keys = keys, ...types.no_rows)
 
-    ... -> {
-        made = base!(here, type)
-        made.is {
-            types.Product(rows) -> rows
+        ... -> [
+            made = base!(.here = here, .type = type)
+            made.is |> {
+                types.Product(rows) -> rows
 
-            types.Mapping(pair) -> if is_empty_sum(pair.key)
-                then types.no_rows
-                else Rows(
-                    .others = Some(pair)
-                    ...types.no_rows
+                types.Mapping(pair) -> if is_empty_sum(
+                    pair.key
                 )
+                    then types.no_rows
+                    else Rows(
+                        .others = Some(pair)
+                        ...types.no_rows
+                    )
 
-            types.Total(pair) ->
-                with_open(here, types.no_rows, made)
+                types.Total(pair) ->
+                    with_open(
+                        .here = here
+                        .rows = types.no_rows
+                        .open = made
+                    )
 
-            ... -> ?
-        }
+                ... -> ?
+            }
+        ]
     }
-}
 
 # What a map has for its keys and values.
-export map_of = (here, type) -> {
-    made = base!(here, type)
-    made.is {
+export map_of = (.here = here, .type = type) -> [
+    made = base!(.here = here, .type = type)
+    made.is |> {
         types.Mapping(pair) -> pair
         types.Total(pair)   -> pair
 
-        types.Product(rows) -> {
+        types.Product(rows) -> [
             if types.only_labels(rows) then ? else ()
             Pair(
-                .key  = all_keys!(here, rows)
-                .item = all_items!(here, rows)
+                .key = all_keys!(.here = here, .rows = rows)
+
+                .item =
+                    all_items!(.here = here, .rows = rows)
             )
-        }
+        ]
 
         ... -> ?
     }
-}
+]
 
-all_keys = (here, rows) -> {
-    all = rows.keys.fold(Union(()), (so_far, _, one) ->
-        types.with_type(so_far, general(one.key))
-    )
-    join_general!(here, rows.others {
-        Some(pair) -> types.with_type(all, pair.key)
-        None       -> all
-    })
-}
+all_keys = (.here = here, .rows = rows) -> [
+    all = rows.keys.fold(
+        .start = Union(())
 
-all_items = (here, rows) -> {
-    all = rows.keys.fold(Union(()), (so_far, _, one) ->
-        types.with_type(so_far, one.type)
+        .step = (.so_far = so_far, .value = one, ...) ->
+            types.with_type(
+                .union = so_far
+                .type  = general(one.key)
+            )
     )
-    join_general!(here, rows.others {
-        Some(pair) -> types.with_type(all, pair.item)
-        None       -> all
+    join_general!(.here = here, .some = rows.others |> {
+        Some(pair) ->
+            types.with_type(.union = all, .type = pair.key)
+
+        None -> all
     })
-}
+]
+
+all_items = (.here = here, .rows = rows) -> [
+    all = rows.keys.fold(
+        .start = Union(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            types.with_type(
+                .union = so_far
+                .type  = one.type
+            )
+    )
+    join_general!(.here = here, .some = rows.others |> {
+        Some(pair) ->
+            types.with_type(.union = all, .type = pair.item)
+
+        None -> all
+    })
+]
 
 # The labels of a product, if it is one.
-export labels_of = (here, type) -> {
-    made = base!(here, type)
-    made.is {
+export labels_of = (.here = here, .type = type) -> [
+    made = base!(.here = here, .type = type)
+    made.is |> {
         types.Product(rows) -> if rows.labels.len == 0
             then ?
             else rows.labels
 
         ... -> ?
     }
-}
+]
 
 # Labels with keys, or a map with keys that are always there.
-export is_mixed = type -> type.is {
+export is_mixed = type -> type.is |> {
     types.Product(rows) -> not types.only_labels(rows)?
     ...                 -> ?
 }
 
 # Whether this is so for some type inside it.
-export exists = (here, type, test) -> {
-    plain = settled!(here, type)
-    test(plain) {
-        -> ()
+export exists =
+    (.here = here, .type = type, .test = test) -> [
+        plain = settled!(.here = here, .type = type)
+        test(plain) |> {
+            -> ()
 
-        ? -> plain.is {
-            types.Mapping(of)  -> in_pair!(here, of, test)?
-            types.Total(of)    -> in_pair!(here, of, test)?
-            types.Several(all) -> in_some!(here, all, test)?
+            ? -> plain.is |> {
+                types.Mapping(of) -> in_pair!(
+                    .here = here
+                    .of   = of
+                    .test = test
+                )?
 
-            types.Named(of) ->
-                in_some!(here, of.inputs, test)?
+                types.Total(of) -> in_pair!(
+                    .here = here
+                    .of   = of
+                    .test = test
+                )?
 
-            types.Product(rows) -> {
-                items =
-                    rows.keys.change((_, one) -> one.type)
-                in_some!(here, rows.labels, test)
-                    or in_some!(here, items, test)
-                    or (rows.others {
-                        Some(of) ->
-                            in_pair!(here, of, test)?
+                types.Several(all) -> in_some!(
+                    .here = here
+                    .all  = all
+                    .test = test
+                )?
 
-                        None -> ?
-                    })
-            }
-
-            types.Cell(inside) -> inside.is {
-                types.Made_at -> ?
-                ... -> exists!(here, inside, test)?
-            }
-
-            types.Functions(all) -> {
-                around = all.pick!((_, code) -> code {
-                    types.By_program(f) -> in_some!(
-                        here
-                        f.around.change((_, slot) ->
-                            slot.type
-                        )
-                        test
+                types.Named(of) ->
+                    in_some!(
+                        .here = here
+                        .all  = of.inputs
+                        .test = test
                     )?
 
-                    ... -> ?
-                })
-                around.len > 0?
+                types.Product(rows) -> [
+                    items =
+                        rows.keys.change(
+                            (.value = one, ...) ->
+                                one.type
+                        )
+                    in_some!(
+                        .here = here
+                        .all  = rows.labels
+                        .test = test
+                    )
+                        or in_some!(
+                            .here = here
+                            .all  = items
+                            .test = test
+                        )
+                        or (rows.others |> {
+                            Some(of) ->
+                                in_pair!(
+                                    .here = here
+                                    .of   = of
+                                    .test = test
+                                )?
+
+                            None -> ?
+                        })
+                ]
+
+                types.Cell(inside) -> inside.is |> {
+                    types.Made_at -> ?
+
+                    ... -> exists!(
+                        .here = here
+                        .type = inside
+                        .test = test
+                    )?
+                }
+
+                types.Functions(all) -> [
+                    around =
+                        all.pick!((.value = code, ...) ->
+                            code |> {
+                                types.By_program(f) ->
+                                    in_some!(
+                                        .here = here
+
+                                        .all =
+                                            f.around.change(
+                                                (.value = slot, ...) ->
+                                                    slot.type
+                                            )
+
+                                        .test = test
+                                    )?
+
+                                ... -> ?
+                            }
+                        )
+                    around.len > 0?
+                ]
+
+                ... -> ?
             }
-
-            ... -> ?
         }
-    }
-}
+    ]
 
-in_pair = (here, of, test) ->
-    exists!(here, of.key, test)
-        or exists!(here, of.item, test)?
+in_pair = (.here = here, .of = of, .test = test) ->
+    exists!(.here = here, .type = of.key, .test = test)
+        or exists!(
+            .here = here
+            .type = of.item
+            .test = test
+        )?
 
-in_some = (here, all, test) -> {
-    found = all.pick!((_, one) -> exists!(here, one, test)?)
+in_some = (.here = here, .all = all, .test = test) -> [
+    found = all.pick!((.value = one, ...) ->
+        exists!(.here = here, .type = one, .test = test)?
+    )
     found.len > 0?
-}
+]
 
-export is_any = type -> type.is {
+export is_any = type -> type.is |> {
     types.Any -> ()
     ...       -> ?
 }
 
-export is_literal = type -> type.is {
+export is_literal = type -> type.is |> {
     types.Only -> ()
     ...        -> ?
 }
 
-export is_some_of = type -> type.is {
+export is_some_of = type -> type.is |> {
     types.Some_of -> ()
     ...           -> ?
 }
 
-export has_any = (here, type) ->
-    exists!(here, type, is_any)?
+export has_any = (.here = here, .type = type) ->
+    exists!(.here = here, .type = type, .test = is_any)?
 
-export all_are = (all, test) -> {
-    others = all.pick((_, one) -> not test(one)?)
+export all_are = (.all = all, .test = test) -> [
+    others = all.pick((.value = one, ...) -> not test(one)?)
     others.len == 0?
-}
+]
 
-export some_is = (all, test) -> {
-    found = all.pick((_, one) -> test(one)?)
+export some_is = (.all = all, .test = test) -> [
+    found = all.pick((.value = one, ...) -> test(one)?)
     found.len > 0?
-}
+]
 
 # The values that a type stands for, if all of them are written
 # out.
-export literals = type -> type.is {
+export literals = type -> type.is |> {
     types.Only(one) ->
-        Items(types.with_item(Items(()), one, type))
+        Items(types.with_item(
+            .items = Items(())
+            .one   = one
+            .type  = type
+        ))
 
-    types.Several(all) -> if all_are(all, is_literal)
-        then all.fold(Items(()), (so_far, _, one) ->
-            one.is {
-                types.Only(this_one) ->
-                    Items(types.with_item(
-                        so_far
-                        this_one
-                        one
-                    ))
+    types.Several(all) -> if all_are(
+        .all  = all
+        .test = is_literal
+    )
+        then all.fold(
+            .start = Items(())
 
-                ... -> so_far
-            }
+            .step = (.so_far = so_far, .value = one, ...) ->
+                one.is |> {
+                    types.Only(this_one) ->
+                        Items(types.with_item(
+                            .items = so_far
+                            .one   = this_one
+                            .type  = one
+                        ))
+
+                    ... -> so_far
+                }
         )
         else Items(())
 
@@ -804,129 +1237,206 @@ export literals = type -> type.is {
 # A narrowed choice without a payload identifies one key, even
 # when other choices of the same type carry data. Every possible
 # key must be known before a lookup can rely on this set.
-export key_literals = (here, type) -> type.is {
-    types.Some_of(of) -> {
-        all = choices_of(here, of.whose)
-        of.choices.fold(Items(()), (items, _, choice) -> {
-            one = all(choice.number)?
-            one.holds {
-                Some -> ?
-                None -> {
-                    key = types.Of_choice(
-                        .whose  = of.whose
-                        .choice = choice
-                        .count  = of.inputs.len
-                    )
-                    Items(types.with_item(
-                        items
-                        key
-                        types.only(key)
-                    ))
-                }
-            }
-        }) or Items(())
+export key_literals = (.here = here, .type = type) ->
+    type.is |> {
+        types.Some_of(of) -> [
+            all =
+                choices_of(.here = here, .whose = of.whose)
+            of.choices.fold(
+                .start = Items(())
+
+                .step = (
+                    .so_far = items
+                    .value  = choice
+                    ...
+                ) -> [
+                    one = all(choice.number)?
+                    one.holds |> {
+                        Some -> ?
+
+                        None -> [
+                            key = types.Of_choice(
+                                .whose  = of.whose
+                                .choice = choice
+                                .count  = of.inputs.len
+                            )
+                            Items(types.with_item(
+                                .items = items
+                                .one   = key
+                                .type  = types.only(key)
+                            ))
+                        ]
+                    }
+                ]
+            ) or Items(())
+        ]
+
+        types.Several(all) -> all.fold(
+            .start = Items(())
+
+            .step =
+                (.so_far = items, .value = one, ...) -> [
+                    keys =
+                        key_literals(
+                            .here = here
+                            .type = one
+                        )
+                    if keys.len == 0 then ?
+                    Items((...items, ...keys))
+                ]
+        ) or Items(())
+
+        ... -> literals(type)
     }
-
-    types.Several(all) -> all.fold(
-        Items(())
-        (items, _, one) -> {
-            keys = key_literals(here, one)
-            if keys.len == 0 then ?
-            Items((...items, ...keys))
-        }
-    ) or Items(())
-
-    ... -> literals(type)
-}
 
 # --- with nothing written out inside
 
 # The general type, also inside maps, products and so on.
-export deep = (here, type) -> deeper!(here, type, deepest, No)
+export deep = (.here = here, .type = type) -> deeper!(
+    .here         = here
+    .type         = type
+    .steps        = deepest
+    .keep_choices = No
+)
 
-deeper = (here, type, steps, keep_choices) -> if steps == 0
+deeper = (
+    .here         = here
+    .type         = type
+    .steps        = steps
+    .keep_choices = keep_choices
+) -> if steps == 0
     then types.any
     else inside!(
-        here
-        starting_type!(here, type, keep_choices)
-        one -> deeper!(here, one, steps - 1, keep_choices)
+        .here = here
+
+        .type = starting_type!(
+            .here         = here
+            .type         = type
+            .keep_choices = keep_choices
+        )
+
+        .step = one -> deeper!(
+            .here         = here
+            .type         = one
+            .steps        = steps - 1
+            .keep_choices = keep_choices
+        )
     )
 
-starting_type = (here, type, keep_choices) -> keep_choices == Yes {
-    ? -> settled!(here, type)
+starting_type = (
+    .here         = here
+    .type         = type
+    .keep_choices = keep_choices
+) ->
+    keep_choices == Yes |> {
+        ? -> settled!(.here = here, .type = type)
 
-    -> type.is {
-        types.Some_of -> type
+        -> type.is |> {
+            types.Some_of -> type
 
-        types.Several(all) -> joined(all.change!((_, one) -> one.is {
-            types.Only    -> settled!(here, one)
-            types.Made_at -> settled!(here, one)
-            ...           -> one
-        }))
+            types.Several(all) -> joined(all.change!(
+                (.value = one, ...) -> one.is |> {
+                    types.Only ->
+                        settled!(.here = here, .type = one)
 
-        ... -> settled!(here, type)
+                    types.Made_at ->
+                        settled!(.here = here, .type = one)
+
+                    ... -> one
+                }
+            ))
+
+            ... -> settled!(.here = here, .type = type)
+        }
     }
-}
 
 # The same type, with something done to each type in it.
-inside = (here, type, step) -> type.is {
-    types.Mapping(of) ->
-        types.mapping(step!(of.key), step!(of.item))
+inside = (.here = here, .type = type, .step = step) ->
+    type.is |> {
+        types.Mapping(of) ->
+            types.mapping(
+                .key  = step!(of.key)
+                .item = step!(of.item)
+            )
 
-    types.Total(of) ->
-        types.total(step!(of.key), step!(of.item))
+        types.Total(of) ->
+            types.total(
+                .key  = step!(of.key)
+                .item = step!(of.item)
+            )
 
-    types.Product(rows) ->
-        types.of_rows(in_rows!(rows, step))
+        types.Product(rows) ->
+            types.of_rows(in_rows!(
+                .rows = rows
+                .step = step
+            ))
 
-    types.Several(all) -> join!(
-        here
-        all.change!((_, one) -> step!(one))
-    )
+        types.Several(all) -> join!(
+            .here = here
 
-    types.Named(of) -> named(of.whose, Types(
-        of.inputs.change!((_, one) ->
-            input_inside!(one, step)
+            .some =
+                all.change!((.value = one, ...) ->
+                    step!(one)
+                )
         )
-    ))
 
-    types.Some_of(of) -> types.some_of(
-        of.whose
-        Types(of.inputs.change!((_, one) -> input_inside!(one, step)))
-        of.choices
-    )
+        types.Named(of) ->
+            named(.whose = of.whose, .inputs = Types(
+                of.inputs.change!((.value = one, ...) ->
+                    input_inside!(.type = one, .step = step)
+                )
+            ))
 
-    types.Cell(held_type) ->
-        types.cell(input_inside!(held_type, step))
+        types.Some_of(of) -> types.some_of(
+            .whose = of.whose
 
-    ... -> type
-}
+            .inputs =
+                Types(of.inputs.change!((.value = one, ...) ->
+                    input_inside!(.type = one, .step = step)
+                ))
+
+            .choices = of.choices
+        )
+
+        types.Cell(held_type) ->
+            types.cell(input_inside!(
+                .type = held_type
+                .step = step
+            ))
+
+        ... -> type
+    }
 
 # What a place holds is only known when all is done.
-input_inside = (type, step) -> type.is {
+input_inside = (.type = type, .step = step) -> type.is |> {
     types.Made_at -> type
 
-    types.Several(all) -> if some_is(all, is_made)
-        then joined(all.change!((_, one) ->
-            input_inside!(one, step)
+    types.Several(all) -> if some_is(
+        .all  = all
+        .test = is_made
+    )
+        then joined(all.change!((.value = one, ...) ->
+            input_inside!(.type = one, .step = step)
         ))
         else step!(type)
 
     ... -> step!(type)
 }
 
-export is_made = type -> type.is {
+export is_made = type -> type.is |> {
     types.Made_at -> ()
     ...           -> ?
 }
 
-in_rows = (rows, step) -> Rows(
+in_rows = (.rows = rows, .step = step) -> Rows(
     .labels =
-        Union(rows.labels.change!((_, one) -> step!(one)))
+        Union(rows.labels.change!((.value = one, ...) ->
+            step!(one)
+        ))
 
-    .keys = in_items!(rows.keys, step)
+    .keys = in_items!(.items = rows.keys, .step = step)
 
-    .others = rows.others {
+    .others = rows.others |> {
         None -> None
 
         Some(of) -> Some(Pair(
@@ -936,170 +1446,301 @@ in_rows = (rows, step) -> Rows(
     }
 )
 
-in_items = (items, step) -> Items(items.change!((_, one) ->
-    types.item(one.key, step!(one.type))
-))
+in_items = (.items = items, .step = step) ->
+    Items(items.change!((.value = one, ...) ->
+        types.item(.key = one.key, .type = step!(one.type))
+    ))
 
 # As `deep`, but values that are written out stay.
-export keep = (here, type) -> type.is {
+export keep = (.here = here, .type = type) -> type.is |> {
     types.Only    -> type
     types.Some_of -> type
 
-    types.Several(all) -> if all_are(all, is_literal)
-        or some_is(all, is_some_of)
+    types.Several(all) -> if all_are(
+        .all  = all
+        .test = is_literal
+    )
+        or some_is(.all = all, .test = is_some_of)
         then type
-        else deeper!(here, type, deepest, Yes)
+        else deeper!(
+            .here         = here
+            .type         = type
+            .steps        = deepest
+            .keep_choices = Yes
+        )
 
     types.Product(rows) -> types.of_rows(
-        in_rows!(rows, one -> keep!(here, one))
+        in_rows!(
+            .rows = rows
+            .step = one -> keep!(.here = here, .type = one)
+        )
     )
 
     types.Written(rows) -> types.written(
-        in_items!(rows, one -> keep!(here, one))
+        in_items!(
+            .items = rows
+            .step  = one -> keep!(.here = here, .type = one)
+        )
     )
 
-    ... -> deeper!(here, type, deepest, Yes)
-}
-
-export keep_maps = (here, type) -> type.is {
-    types.Written -> keep!(here, type)
-
-    types.Product(rows) -> types.of_rows(
-        in_rows!(rows, one -> keep_maps!(here, one))
+    ... -> deeper!(
+        .here         = here
+        .type         = type
+        .steps        = deepest
+        .keep_choices = Yes
     )
-
-    ... -> deeper!(here, type, deepest, Yes)
 }
+
+export keep_maps = (.here = here, .type = type) ->
+    type.is |> {
+        types.Written -> keep!(.here = here, .type = type)
+
+        types.Product(rows) -> types.of_rows(
+            in_rows!(
+                .rows = rows
+
+                .step = one ->
+                    keep_maps!(.here = here, .type = one)
+            )
+        )
+
+        ... -> deeper!(
+            .here         = here
+            .type         = type
+            .steps        = deepest
+            .keep_choices = Yes
+        )
+    }
 
 # --- what fits where
 
 # Whether an `a` can go where a `b` is wanted.
-export fits = (here, a, b) -> if here.deep > 100
-    or a.key == b.key
-    then ()
-    else fits_here!(
-        Here(.deep = here.deep + 1, ...here)
-        a
-        settled!(here, a)
-        settled!(here, b)
-    )?
+export fits =
+    (.here = here, .a = a, .b = b) -> if here.deep > 100
+        or a.key == b.key
+        then ()
+        else fits_here!(
+            .here  = Here(.deep = here.deep + 1, ...here)
+            .given = a
+            .a     = settled!(.here = here, .type = a)
+            .b     = settled!(.here = here, .type = b)
+        )?
 
 # The same, and places hold what is wanted from then on.
-export settles = (here, a, b) ->
-    fits!(Here(.is_settling = Yes, ...here), a, b)?
+export settles = (.here = here, .a = a, .b = b) ->
+    fits!(
+        .here = Here(.is_settling = Yes, ...here)
+        .a    = a
+        .b    = b
+    )?
 
 quietly = here -> Here(.is_settling = No, ...here)
 
-fits_here = (here, given, a, b) -> if a.key == b.key
+fits_here = (
+    .here  = here
+    .given = given
+    .a     = a
+    .b     = b
+) -> if a.key == b.key
     then ()
-    else b.is {
+    else b.is |> {
         types.Any -> ()
 
-        types.Several(all) -> a.is {
-            types.Any   -> ()
+        types.Several(all) -> a.is |> {
+            types.Any -> ()
 
             types.Several(some) ->
-                all_fit!(here, some, b)?
+                all_fit!(
+                    .here = here
+                    .some = some
+                    .b    = b
+                )?
 
-            ... -> fits_one!(here, a, all)?
+            ... ->
+                fits_one!(.here = here, .a = a, .all = all)?
         }
 
-        types.Cell(wanted) -> a.is {
-            types.Any   -> ()
+        types.Cell(wanted) -> a.is |> {
+            types.Any -> ()
 
             types.Cell(own) ->
-                place_fits!(here, own, wanted)?
+                place_fits!(
+                    .here = here
+                    .a    = own
+                    .b    = wanted
+                )?
 
-            types.Several(some) -> all_fit!(here, some, b)?
-            types.Named(of) -> name_fits!(here, of, a, b)?
+            types.Several(some) -> all_fit!(
+                .here = here
+                .some = some
+                .b    = b
+            )?
+
+            types.Named(of) -> name_fits!(
+                .here = here
+                .of   = of
+                .a    = a
+                .b    = b
+            )?
+
             ... -> ?
         }
 
-        types.Named(wanted) -> a.is {
-            types.Any           -> ()
-            types.Several(some) -> all_fit!(here, some, b)?
+        types.Named(wanted) -> a.is |> {
+            types.Any -> ()
 
-            types.Named(own) -> if types.whose_key(own.whose)
+            types.Several(some) -> all_fit!(
+                .here = here
+                .some = some
+                .b    = b
+            )?
+
+            types.Named(own) -> if types.whose_key(
+                own.whose
+            )
                 == types.whose_key(wanted.whose)
                 then inputs_fit!(
-                    here
-                    own.inputs
-                    wanted.inputs
+                    .here   = here
+                    .own    = own.inputs
+                    .wanted = wanted.inputs
                 )?
-                else as_named!(here, a, b, wanted)?
+                else as_named!(
+                    .here   = here
+                    .a      = a
+                    .b      = b
+                    .wanted = wanted
+                )?
 
-            ... -> as_named!(here, a, b, wanted)?
+            ... -> as_named!(
+                .here   = here
+                .a      = a
+                .b      = b
+                .wanted = wanted
+            )?
         }
 
-        ... -> a.is {
+        ... -> a.is |> {
             types.Any -> ()
-            types.Several(some) -> all_fit!(here, some, b)?
-            types.Named(of) -> name_fits!(here, of, a, b)?
-            ... -> plain_fits!(here, given, a, b)?
+
+            types.Several(some) -> all_fit!(
+                .here = here
+                .some = some
+                .b    = b
+            )?
+
+            types.Named(of) -> name_fits!(
+                .here = here
+                .of   = of
+                .a    = a
+                .b    = b
+            )?
+
+            ... -> plain_fits!(
+                .here  = here
+                .given = given
+                .a     = a
+                .b     = b
+            )?
         }
     }
 
-all_fit = (here, some, b) -> {
-    wrong = some.pick!((_, a) -> not fits!(here, a, b)?)
+all_fit = (.here = here, .some = some, .b = b) -> [
+    wrong = some.pick!((.value = a, ...) ->
+        not fits!(.here = here, .a = a, .b = b)?
+    )
     wrong.len == 0?
-}
+]
 
-fits_one = (here, a, all) -> {
-    quiet = all.pick!((_, b) -> fits!(quietly(here), a, b)?)
+fits_one = (.here = here, .a = a, .all = all) -> [
+    quiet = all.pick!((.value = b, ...) ->
+        fits!(.here = quietly(here), .a = a, .b = b)?
+    )
     if quiet.len > 0
         then ()
-        else here.is_settling {
+        else here.is_settling |> {
             No -> ?
 
-            Yes -> {
+            Yes -> [
                 loud =
-                    all.pick!((_, b) -> fits!(here, a, b)?)
+                    all.pick!((.value = b, ...) ->
+                        fits!(.here = here, .a = a, .b = b)?
+                    )
                 loud.len > 0?
-            }
+            ]
         }
-}
+]
 
-as_named = (here, a, b, wanted) ->
-    from_name!(here, a, b) {
-        -> ()
+as_named =
+    (.here = here, .a = a, .b = b, .wanted = wanted) ->
+        from_name!(.here = here, .a = a, .b = b) |> {
+            -> ()
 
-        ? -> {
-            made = shape!(here, wanted.whose, wanted.inputs)
-            made.is {
-                types.Several -> fits!(here, a, made)?
+            ? -> [
+                made = shape!(
+                    .here   = here
+                    .whose  = wanted.whose
+                    .inputs = wanted.inputs
+                )
+                made.is |> {
+                    types.Several ->
+                        fits!(
+                            .here = here
+                            .a    = a
+                            .b    = made
+                        )?
 
-                types.Named -> {
-                    if made.key == b.key then ?
-                    declared = declared_at(here, wanted.whose)?
-                    declared.holds.is {
-                        syntax.Choices -> fits!(here, a, made)?
-                        ...            -> ?
-                    }
+                    types.Named -> [
+                        if made.key == b.key then ?
+                        declared = declared_at(
+                            .here  = here
+                            .whose = wanted.whose
+                        )?
+                        declared.holds.is |> {
+                            syntax.Choices -> fits!(
+                                .here = here
+                                .a    = a
+                                .b    = made
+                            )?
+
+                            ... -> ?
+                        }
+                    ]
+
+                    ... -> ?
                 }
-
-                ... -> ?
-            }
+            ]
         }
-    }
 
-from_name = (here, a, b) -> a.is {
-    types.Named(of) -> {
-        made = shape!(here, of.whose, of.inputs)
+from_name = (.here = here, .a = a, .b = b) -> a.is |> {
+    types.Named(of) -> [
+        made = shape!(
+            .here   = here
+            .whose  = of.whose
+            .inputs = of.inputs
+        )
         if made.key == a.key then ? else ()
-        made.is {
-            types.Several -> fits!(here, made, b)?
-            types.Named   -> fits!(here, made, b)?
-            ...           -> ?
+        made.is |> {
+            types.Several ->
+                fits!(.here = here, .a = made, .b = b)?
+
+            types.Named ->
+                fits!(.here = here, .a = made, .b = b)?
+
+            ... -> ?
         }
-    }
+    ]
 
     ... -> ?
 }
 
-name_fits = (here, of, a, b) -> {
-    made = shape!(here, of.whose, of.inputs)
+name_fits = (.here = here, .of = of, .a = a, .b = b) -> [
+    made = shape!(
+        .here   = here
+        .whose  = of.whose
+        .inputs = of.inputs
+    )
     if made.key == a.key then ? else ()
-    made.is {
+    made.is |> {
         types.Functions -> ?
 
         # What has labels too is no map, but it can be asked as
@@ -1108,66 +1749,118 @@ name_fits = (here, of, a, b) -> {
             then ?
             else (
                 if rows.labels.len == 0
-                    then fits!(here, made, b)?
-                    else (b.is {
+                    then fits!(
+                        .here = here
+                        .a    = made
+                        .b    = b
+                    )?
+                    else (b.is |> {
                         types.Functions ->
-                            fits!(here, made, b)?
+                            fits!(
+                                .here = here
+                                .a    = made
+                                .b    = b
+                            )?
 
                         ... -> ?
                     })
             )
 
-        ... -> fits!(here, made, b)?
+        ... -> fits!(.here = here, .a = made, .b = b)?
     }
-}
+]
 
-plain_fits = (here, given, a, b) -> b.is {
-    types.Exact -> a.is {
-        types.Whole -> ()
-        ...         -> ?
-    }
+plain_fits =
+    (.here = here, .given = given, .a = a, .b = b) ->
+        b.is |> {
+            types.Exact -> a.is |> {
+                types.Whole -> ()
+                ...         -> ?
+            }
 
-    types.Mapping(wanted) -> a.is {
-        types.Mapping(own) -> pair_fits!(here, own, wanted)?
-        types.Total(own)   -> pair_fits!(here, own, wanted)?
+            types.Mapping(wanted) -> a.is |> {
+                types.Mapping(own) -> pair_fits!(
+                    .here   = here
+                    .own    = own
+                    .wanted = wanted
+                )?
 
-        types.Product(own) -> if types.only_labels(own)
-            then ?
-            else rows_fit!(here, own, rows_of!(here, b)?)?
+                types.Total(own) -> pair_fits!(
+                    .here   = here
+                    .own    = own
+                    .wanted = wanted
+                )?
 
-        ... -> ?
-    }
+                types.Product(own) -> if types.only_labels(own)
+                    then ?
+                    else rows_fit!(
+                        .here  = here
+                        .given = own
 
-    types.Total(wanted) -> a.is {
-        types.Total(own) -> pair_fits!(here, own, wanted)?
+                        .wanted =
+                            rows_of!(
+                                .here = here
+                                .type = b
+                            )?
+                    )?
 
-        types.Product(own) -> if types.only_labels(own)
-            then ?
-            else rows_fit!(here, own, rows_of!(here, b)?)?
+                ... -> ?
+            }
 
-        ... -> ?
-    }
+            types.Total(wanted) -> a.is |> {
+                types.Total(own) -> pair_fits!(
+                    .here   = here
+                    .own    = own
+                    .wanted = wanted
+                )?
 
-    types.Product(wanted) -> {
-        own = rows_of!(here, given)?
-        rows_fit!(here, own, wanted)?
-    }
+                types.Product(own) -> if types.only_labels(own)
+                    then ?
+                    else rows_fit!(
+                        .here  = here
+                        .given = own
 
-    types.Functions(wanted) -> {
-        if is_called(a) then () else ?
-        wrong = wanted.pick!((_, code) -> code {
-            types.By_type(of) ->
-                not function_fits!(here, a, of)?
+                        .wanted =
+                            rows_of!(
+                                .here = here
+                                .type = b
+                            )?
+                    )?
+
+                ... -> ?
+            }
+
+            types.Product(wanted) -> [
+                own = rows_of!(.here = here, .type = given)?
+                rows_fit!(
+                    .here   = here
+                    .given  = own
+                    .wanted = wanted
+                )?
+            ]
+
+            types.Functions(wanted) -> [
+                if is_called(a) then () else ?
+                wrong =
+                    wanted.pick!((.value = code, ...) ->
+                        code |> {
+                            types.By_type(of) ->
+                                not function_fits!(
+                                    .here = here
+                                    .f    = a
+                                    .of   = of
+                                )?
+
+                            ... -> ?
+                        }
+                    )
+                wrong.len == 0?
+            ]
 
             ... -> ?
-        })
-        wrong.len == 0?
-    }
+        }
 
-    ... -> ?
-}
-
-is_called = type -> type.is {
+is_called = type -> type.is |> {
     types.Functions     -> ()
     types.Mapping       -> ()
     types.Total         -> ()
@@ -1175,57 +1868,97 @@ is_called = type -> type.is {
     ...                 -> ?
 }
 
-pair_fits = (here, own, wanted) -> {
-    fits!(here, own.key, wanted.key)?
-    fits!(here, own.item, wanted.item)?
-}
+pair_fits =
+    (.here = here, .own = own, .wanted = wanted) -> [
+        fits!(.here = here, .a = own.key, .b = wanted.key)?
+        fits!(
+            .here = here
+            .a    = own.item
+            .b    = wanted.item
+        )?
+    ]
 
 # Whether a value with some rows has all that are wanted, and no
 # others.
-rows_fit = (here, given, wanted) -> {
-    if same_names(given.labels, wanted.labels)
-        then ()
-        else ?
-    wrong = given.labels.pick!((name, a) ->
-        not fits!(
-            here
-            a
-            wanted.labels(name) or types.any
-        )?
-    )
-    if wrong.len > 0 then ? else ()
-    missing = wanted.keys.pick((key, _) ->
-        not has(given.keys, key)?
-    )
-    if missing.len > 0 then ? else ()
-    others = given.keys.pick!((key, one) ->
-        not key_fits!(here, key, one, wanted)?
-    )
-    if others.len > 0 then ? else ()
-    given.others {
-        None -> ()
+rows_fit =
+    (.here = here, .given = given, .wanted = wanted) -> [
+        if same_names(.a = given.labels, .b = wanted.labels)
+            then ()
+            else ?
+        wrong =
+            given.labels.pick!((.key = name, .value = a) ->
+                not fits!(
+                    .here = here
+                    .a    = a
+                    .b    = wanted.labels(name) or types.any
+                )?
+            )
+        if wrong.len > 0 then ? else ()
+        missing = wanted.keys.pick((.key = key, ...) ->
+            not has(.map = given.keys, .key = key)?
+        )
+        if missing.len > 0 then ? else ()
+        others =
+            given.keys.pick!((.key = key, .value = one) ->
+                not key_fits!(
+                    .here   = here
+                    .key    = key
+                    .one    = one
+                    .wanted = wanted
+                )?
+            )
+        if others.len > 0 then ? else ()
+        given.others |> {
+            None -> ()
 
-        Some(own) -> wanted.others {
-            Some(pair) -> pair_fits!(here, own, pair)?
-            None       -> is_empty_sum(settled!(here, own.key))?
-        }
-    }
-}
+            Some(own) -> wanted.others |> {
+                Some(pair) -> pair_fits!(
+                    .here   = here
+                    .own    = own
+                    .wanted = pair
+                )?
 
-export same_names = (a, b) -> {
-    left = a.pick((name, _) -> not has(b, name)?)
-    if a.len == b.len then left.len == 0? else ?
-}
-
-key_fits = (here, key, one, wanted) ->
-    wanted.keys(key) {
-        found -> fits!(here, one.type, found.type)?
-
-        ? -> wanted.others {
-            Some(pair) -> {
-                fits!(here, general(one.key), pair.key)?
-                fits!(here, one.type, pair.item)?
+                None -> is_empty_sum(settled!(
+                    .here = here
+                    .type = own.key
+                ))?
             }
+        }
+    ]
+
+export same_names = (.a = a, .b = b) -> [
+    left = a.pick((.key = name, ...) ->
+        not has(.map = b, .key = name)?
+    )
+    if a.len == b.len then left.len == 0? else ?
+]
+
+key_fits = (
+    .here   = here
+    .key    = key
+    .one    = one
+    .wanted = wanted
+) ->
+    wanted.keys(key) |> {
+        found -> fits!(
+            .here = here
+            .a    = one.type
+            .b    = found.type
+        )?
+
+        ? -> wanted.others |> {
+            Some(pair) -> [
+                fits!(
+                    .here = here
+                    .a    = general(one.key)
+                    .b    = pair.key
+                )?
+                fits!(
+                    .here = here
+                    .a    = one.type
+                    .b    = pair.item
+                )?
+            ]
 
             None -> ?
         }
@@ -1233,221 +1966,357 @@ key_fits = (here, key, one, wanted) ->
 
 # What stands for the inputs of a type. If one holds a place, the
 # places can hold all that is wanted from then on.
-inputs_fit = (here, own, wanted) -> {
-    wrong = own.pick!((at, a) ->
-        not input_fits!(here, a, wanted(at) or types.any)?
-    )
-    wrong.len == 0?
-}
+inputs_fit =
+    (.here = here, .own = own, .wanted = wanted) -> [
+        wrong = own.pick!((.key = at, .value = a) ->
+            not input_fits!(
+                .here = here
+                .a    = a
+                .b    = wanted(at) or types.any
+            )?
+        )
+        wrong.len == 0?
+    ]
 
-input_fits = (here, a, b) -> if a.key == b.key
-    then ()
-    else a.is {
-        types.Made_at(site) -> b.is {
-            types.Several(all) -> if has(all, a.key)
-                then holds_all!(here, a, all)
-                else written_fits!(here, site, a, b)?
-
-            types.Made_at -> ?
-            ... -> written_fits!(here, site, a, b)?
-        }
-
-        types.Several(all) -> some_is(all, is_made) {
-            -> {
-                wrong = all.pick!((_, one) ->
-                    not input_fits!(here, one, b)?
+input_fits =
+    (.here = here, .a = a, .b = b) -> if a.key == b.key
+        then ()
+        else a.is |> {
+            types.Made_at(site) -> b.is |> {
+                types.Several(all) -> if has(
+                    .map = all
+                    .key = a.key
                 )
-                wrong.len == 0?
+                    then holds_all!(
+                        .here = here
+                        .a    = a
+                        .all  = all
+                    )
+                    else written_fits!(
+                        .here = here
+                        .site = site
+                        .a    = a
+                        .b    = b
+                    )?
+
+                types.Made_at -> ?
+
+                ... -> written_fits!(
+                    .here = here
+                    .site = site
+                    .a    = a
+                    .b    = b
+                )?
             }
 
-            ? -> fits!(here, a, b)?
+            types.Several(all) ->
+                some_is(.all = all, .test = is_made) |> {
+                    -> [
+                        wrong =
+                            all.pick!((.value = one, ...) ->
+                                not input_fits!(
+                                    .here = here
+                                    .a    = one
+                                    .b    = b
+                                )?
+                            )
+                        wrong.len == 0?
+                    ]
+
+                    ? ->
+                        fits!(.here = here, .a = a, .b = b)?
+                }
+
+            ... -> fits!(.here = here, .a = a, .b = b)?
         }
 
-        ... -> fits!(here, a, b)?
+holds_all = (.here = here, .a = a, .all = all) ->
+    here.is_settling |> {
+        No -> ()
+
+        Yes ->
+            all.each!((.value = one, ...) -> if is_made(one)
+                then ()
+                else write_to!(
+                    .here  = here
+                    .place = a
+                    .type  = one
+                )
+            )
     }
 
-holds_all = (here, a, all) -> here.is_settling {
-    No -> ()
+written_fits =
+    (.here = here, .site = site, .a = a, .b = b) -> [
+        fits!(.here = here, .a = a, .b = b)?
+        here.is_settling == Yes and not is_any(b) |> {
+            -> [
+                write_to!(
+                    .here  = here
+                    .place = a
+                    .type  = b
+                )
+                known.loosen!(.here = here, .site = site)
+            ]
 
-    Yes -> all.each!((_, one) -> if is_made(one)
-        then ()
-        else write_to!(here, a, one)
-    )
-}
-
-written_fits = (here, site, a, b) -> {
-    fits!(here, a, b)?
-    here.is_settling == Yes and not is_any(b) {
-        -> {
-            write_to!(here, a, b)
-            known.loosen!(here, site)
+            ? -> ()
         }
-
-        ? -> ()
-    }
-}
+    ]
 
 # A place can be read and written, so it has to hold just what is
 # wanted.
-place_fits = (here, a, b) -> if is_any(a)
+place_fits = (.here = here, .a = a, .b = b) -> if is_any(a)
     or is_empty_sum(a)
     or is_any(b)
     then ()
     else (
         is_made(a)
-            or some_is(types.each_of(a), is_made) {
-                -> input_fits!(here, a, b)?
+            or some_is(
+                .all  = types.each_of(a)
+                .test = is_made
+            ) |> {
+                -> input_fits!(
+                    .here = here
+                    .a    = a
+                    .b    = b
+                )?
 
-                ? -> {
-                    fits!(here, a, b)?
-                    fits!(quietly(here), b, a)?
-                }
+                ? -> [
+                    fits!(.here = here, .a = a, .b = b)?
+                    fits!(
+                        .here = quietly(here)
+                        .a    = b
+                        .b    = a
+                    )?
+                ]
             }
     )
 
 # Something is written to the places that are made somewhere.
-export write_to = (here, place, type) -> place.is {
-    types.Made_at(site) -> {
-        before = known.content!(here, site)
-        after = join_general!(here, (0 = before, 1 = type))
-        after.key == before.key {
-            -> ()
+export write_to =
+    (.here = here, .place = place, .type = type) ->
+        place.is |> {
+            types.Made_at(site) -> [
+                before =
+                    known.content!(
+                        .here = here
+                        .site = site
+                    )
+                after = join_general!(
+                    .here = here
+                    .some = (0 = before, 1 = type)
+                )
+                after.key == before.key |> {
+                    -> ()
 
-            ? -> {
-                all = Load!(here.all.contents)
-                Save!(here.all.contents, Union(all.put(
-                    types.site_key(site)
-                    after
-                )))
-                known.changed!(here)
-            }
+                    ? -> [
+                        all = Load!(here.all.contents)
+                        Save!(
+                            .place = here.all.contents
+
+                            .value = Union(all.put(
+                                .key = types.site_key(site)
+                                .value = after
+                            ))
+                        )
+                        known.changed!(here)
+                    ]
+                }
+            ]
+
+            types.Several(all) ->
+                all.each!((.value = one, ...) -> if is_made(one)
+                    then write_to!(
+                        .here  = here
+                        .place = one
+                        .type  = type
+                    )
+                    else ()
+                )
+
+            ... -> ()
         }
-    }
-
-    types.Several(all) ->
-        all.each!((_, one) -> if is_made(one)
-            then write_to!(here, one, type)
-            else ()
-        )
-
-    ... -> ()
-}
 
 # A function fits a written type if it works for what that type
 # takes.
-function_fits = (here, f, of) -> {
-    takes = each(here, of.inputs, of.signature.takes)
-    found = Applied!(here, f, takes)
-    gives = held(here, of.inputs, of.signature.gives)
-    fits!(here, found.gives, gives)?
-    allowed = of.signature.fails {
-        Some(why) -> Some(written(here, of.inputs, why))
-        None      -> None
+function_fits = (.here = here, .f = f, .of = of) -> [
+    takes = each(
+        .here   = here
+        .inputs = of.inputs
+        .all    = (0 = of.signature.takes)
+    )
+    found = Applied!(.here = here, .f = f, .takes = takes)
+    gives = held(
+        .here   = here
+        .inputs = of.inputs
+        .type   = of.signature.gives
+    )
+    fits!(.here = here, .a = found.gives, .b = gives)?
+    allowed = of.signature.fails |> {
+        Some(why) -> Some(written(
+            .here   = here
+            .inputs = of.inputs
+            .type   = why
+        ))
+
+        None -> None
     }
-    wrong = found.fails.pick!((_, reason) ->
-        not allows!(here, allowed, reason)?
+    wrong = found.fails.pick!((.value = reason, ...) ->
+        not allows!(
+            .here    = here
+            .allowed = allowed
+            .reason  = reason
+        )?
     )
     if wrong.len > 0 then ? else ()
-    others = found.reaches.pick((_, reach) ->
-        not says_effect(here, of.signature, reach.effect)?
+    others = found.reaches.pick((.value = reach, ...) ->
+        not says_effect(
+            .here      = here
+            .signature = of.signature
+            .effect    = reach.effect
+        )?
     )
     others.len == 0?
-}
+]
 
 # Whether a written type allows this failure.
-export allows = (here, allowed, reason) -> reason {
-    types.Open -> ()
+export allows =
+    (.here = here, .allowed = allowed, .reason = reason) ->
+        reason |> {
+            types.Open -> ()
 
-    types.Because(type) -> allowed {
-        Some(wanted) -> fits!(here, type, wanted)?
-        None         -> ?
-    }
+            types.Because(type) -> allowed |> {
+                Some(wanted) ->
+                    fits!(
+                        .here = here
+                        .a    = type
+                        .b    = wanted
+                    )?
 
-    ... -> allowed {
-        Some(wanted) -> wanted.key == types.empty_product.key?
-        None         -> ?
-    }
-}
+                None -> ?
+            }
 
-export effect_at = (here, path) ->
-    meaning_at(here, path)? {
+            ... -> allowed |> {
+                Some(wanted) ->
+                    wanted.key == types.empty_product.key?
+
+                None -> ?
+            }
+        }
+
+export effect_at = (.here = here, .path = path) ->
+    (meaning_at(.here = here, .path = path)?) |> {
         program.An_effect(of) ->
             types.Effect(.file = of.file, .name = of.name)
 
         ... -> ?
     }
 
-is_effect = (here, path, effect) -> {
-    other = effect_at(here, path)?
-    other == effect?
-}
+is_effect =
+    (.here = here, .path = path, .effect = effect) -> [
+        other = effect_at(.here = here, .path = path)?
+        other == effect?
+    ]
 
-export says_effect = (here, signature, effect) -> {
-    found = signature.reaches.pick((_, path) ->
-        is_effect(here, path, effect)?
+export says_effect = (
+    .here      = here
+    .signature = signature
+    .effect    = effect
+) -> [
+    found = signature.reaches.pick((.value = path, ...) ->
+        is_effect(
+            .here   = here
+            .path   = path
+            .effect = effect
+        )?
     )
     found.len > 0?
-}
+]
 
 # --- what several types give together
 
 # What is written out stays as it is, unless something else comes
 # with it.
-export join = (here, some) -> {
-    all = some.fold(Union(()), (so_far, _, one) ->
-        if is_empty_sum(one)
+export join = (.here = here, .some = some) -> [
+    all = some.fold(
+        .start = Union(())
+
+        .step = (
+            .so_far = so_far
+            .value  = one
+            ...
+        ) -> if is_empty_sum(one)
             then so_far
-            else types.with_type(so_far, one)
+            else types.with_type(
+                .union = so_far
+                .type  = one
+            )
     )
-    all.first {
+    all.first |> {
         ? -> types.empty_sum
 
         one -> if all.len == 1
             then one
-            else same_keys(one, all) {
+            else same_keys(.one = one, .all = all) |> {
                 rows -> types.written(Items(rows.change!(
-                    (key, first) -> types.item(
-                        first.key
-                        join!(here, all.change((_, type) ->
-                            item_for(type, key)
-                        ))
-                    )
+                    (.key = key, .value = first) ->
+                        types.item(
+                            .key = first.key
+
+                            .type = join!(
+                                .here = here
+
+                                .some =
+                                    all.change((.value = type, ...) ->
+                                        item_for(
+                                            .type = type
+                                            .key  = key
+                                        )
+                                    )
+                            )
+                        )
                 )))
 
-                ? -> join_others!(here, all)
+                ? -> join_others!(.here = here, .all = all)
             }
     }
-}
+]
 
-join_others = (here, all) -> {
+join_others = (.here = here, .all = all) -> [
     flat = types.each_of(joined(all))
-    if all_are(flat, is_literal)
+    if all_are(.all = flat, .test = is_literal)
         then joined(all)
         else (
-            if some_is(flat, is_some_of)
-                then join_choices!(here, flat)
-                else join_general!(here, all)
+            if some_is(.all = flat, .test = is_some_of)
+                then join_choices!(
+                    .here = here
+                    .all  = flat
+                )
+                else join_general!(
+                    .here = here
+                    .some = all
+                )
         )
-}
+]
 
 # The rows of a map that is written out, if all others are maps
 # with the same keys.
-same_keys = (one, all) -> one.is {
-    types.Written(rows) -> {
-        others = all.pick((_, type) -> type.is {
-            types.Written(more) ->
-                not same_names(rows, more)?
+same_keys = (.one = one, .all = all) -> one.is |> {
+    types.Written(rows) -> [
+        others =
+            all.pick((.value = type, ...) -> type.is |> {
+                types.Written(more) ->
+                    not same_names(.a = rows, .b = more)?
 
-            ... -> ()
-        })
+                ... -> ()
+            })
         if others.len == 0 then rows else ?
-    }
+    ]
 
     ... -> ?
 }
 
-item_for = (type, key) -> type.is {
-    types.Written(rows) -> rows(key) {
+item_for = (.type = type, .key = key) -> type.is |> {
+    types.Written(rows) -> rows(key) |> {
         found -> found.type
         ?     -> types.empty_sum
     }
@@ -1459,37 +2328,50 @@ Groups: (String -> types.Whose ?)
 
 # Some choices of a type and some more of them are still only
 # those.
-join_choices = (here, all) -> {
-    whole_types = all.fold(Groups(()), (so_far, _, one) ->
-        one.is {
-            types.Some_of(of) -> Groups(so_far.put(
-                types.whose_key(of.whose)
-                of.whose
-            ))
+join_choices = (.here = here, .all = all) -> [
+    whole_types = all.fold(
+        .start = Groups(())
 
-            ... -> so_far
-        }
+        .step = (.so_far = so_far, .value = one, ...) ->
+            one.is |> {
+                types.Some_of(of) -> Groups(so_far.put(
+                    .key   = types.whose_key(of.whose)
+                    .value = of.whose
+                ))
+
+                ... -> so_far
+            }
     )
-    others = all.pick((_, one) -> type_of(one) {
-        whose ->
-            not has(whole_types, types.whose_key(whose))?
+    others =
+        all.pick((.value = one, ...) -> type_of(one) |> {
+            whose ->
+                not has(
+                    .map = whole_types
+                    .key = types.whose_key(whose)
+                )?
 
-        ? -> ()
-    })
-    start = join!(here, others)
-    made = whole_types.change!((key, whose) ->
-        of_one_type!(here, whose, all.pick((_, one) ->
-            types.whose_key(type_of(one)?) == key?
-        ))
-    )
-    joined(made.put("", start))
-}
+            ? -> ()
+        })
+    start = join!(.here = here, .some = others)
+    made =
+        whole_types.change!((.key = key, .value = whose) ->
+            of_one_type!(
+                .here  = here
+                .whose = whose
 
-type_of = type -> type.is {
+                .all = all.pick((.value = one, ...) ->
+                    types.whose_key(type_of(one)?) == key?
+                )
+            )
+        )
+    joined(made.put(.key = "", .value = start))
+]
+
+type_of = type -> type.is |> {
     types.Some_of(of) -> of.whose
     types.Named(of)   -> of.whose
 
-    types.Only(one) -> one {
+    types.Only(one) -> one |> {
         types.Of_choice(of) -> of.whose
         ...                 -> ?
     }
@@ -1497,116 +2379,172 @@ type_of = type -> type.is {
     ... -> ?
 }
 
-of_one_type = (here, whose, all) -> {
-    inputs = join_inputs!(here, all.change!((_, one) ->
-        inputs_of!(here, one)
-    ))
-    chosen = all.fold(types.Chosen(()), (so_far, _, one) ->
-        one.is {
-            types.Some_of(of) ->
-                types.Chosen((...so_far, ...of.choices))
+of_one_type =
+    (.here = here, .whose = whose, .all = all) -> [
+        inputs = join_inputs!(
+            .here = here
 
-            types.Only(literal) -> literal {
-                types.Of_choice(of) -> types.Chosen(
-                    types.with_choice(so_far, of.choice)
-                )
+            .all = all.change!((.value = one, ...) ->
+                inputs_of!(.here = here, .type = one)
+            )
+        )
+        chosen = all.fold(
+            .start = types.Chosen(())
 
-                ... -> so_far
-            }
+            .step = (.so_far = so_far, .value = one, ...) ->
+                one.is |> {
+                    types.Some_of(of) ->
+                        types.Chosen((
+                            ...so_far
+                            ...of.choices
+                        ))
 
-            ... -> so_far
-        }
-    )
-    whole_type = all.pick((_, one) -> one.is {
-        types.Named -> ()
-        ...         -> ?
-    })
-    count = choices_of(here, whose).len
-    if whole_type.len > 0 or chosen.len == count
-        then named(whose, inputs)
-        else types.some_of(whose, inputs, chosen)
-}
+                    types.Only(literal) -> literal |> {
+                        types.Of_choice(of) -> types.Chosen(
+                            types.with_choice(
+                                .all = so_far
+                                .one = of.choice
+                            )
+                        )
 
-inputs_of = (here, type) -> {
-    plain = settled!(here, type)
-    plain.is {
+                        ... -> so_far
+                    }
+
+                    ... -> so_far
+                }
+        )
+        whole_type =
+            all.pick((.value = one, ...) -> one.is |> {
+                types.Named -> ()
+                ...         -> ?
+            })
+        count = choices_of(.here = here, .whose = whose).len
+        if whole_type.len > 0 or chosen.len == count
+            then named(.whose = whose, .inputs = inputs)
+            else types.some_of(
+                .whose   = whose
+                .inputs  = inputs
+                .choices = chosen
+            )
+    ]
+
+inputs_of = (.here = here, .type = type) -> [
+    plain = settled!(.here = here, .type = type)
+    plain.is |> {
         types.Named(of) -> of.inputs
         ...             -> Types(())
     }
-}
+]
 
 # What stands for the inputs of a type, for several values of it.
-export join_inputs = (here, all) -> all.first {
-    first -> Types(first.change!((at, _) ->
-        join_input!(here, all.change((_, one) ->
-            one(at) or types.empty_sum
+export join_inputs = (.here = here, .all = all) ->
+    all.first |> {
+        first -> Types(first.change!((.key = at, ...) ->
+            join_input!(
+                .here = here
+
+                .some = all.change((.value = one, ...) ->
+                    one(at) or types.empty_sum
+                )
+            )
         ))
-    ))
 
-    ? -> Types(())
-}
-
-export join_input = (here, some) -> {
-    flat = types.each_of(joined(some))
-    places = flat.pick((_, one) -> is_made(one)?)
-    places.len == 0 {
-        -> join_general!(here, some)
-
-        ? -> {
-            others =
-                flat.pick((_, one) -> not is_made(one)?)
-            more = join_general!(here, others)
-            joined(places.put(more.key, more))
-        }
+        ? -> Types(())
     }
-}
+
+export join_input = (.here = here, .some = some) -> [
+    flat = types.each_of(joined(some))
+    places = flat.pick((.value = one, ...) -> is_made(one)?)
+    places.len == 0 |> {
+        -> join_general!(.here = here, .some = some)
+
+        ? -> [
+            others =
+                flat.pick((.value = one, ...) ->
+                    not is_made(one)?
+                )
+            more =
+                join_general!(.here = here, .some = others)
+            joined(places.put(
+                .key   = more.key
+                .value = more
+            ))
+        ]
+    }
+]
 
 # As `join`, but what is written out counts as any other value.
-export join_general = (here, some) -> {
-    flat = types.each_of(joined(some.change!((_, one) ->
-        settled!(here, one)
+export join_general = (.here = here, .some = some) -> [
+    flat = types.each_of(joined(some.change!((.value = one, ...) ->
+        settled!(.here = here, .type = one)
     )))
-    certain = flat.pick((_, one) -> not is_any(one)?)
+    certain =
+        flat.pick((.value = one, ...) -> not is_any(one)?)
     made = if certain.len < 2
         then joined(certain)
-        else fewest!(here, certain)
+        else fewest!(.here = here, .all = certain)
     # What is known besides still has to be right.
     if certain.len < flat.len
-        then joined((0 = made, 1 = types.any))
+        then joined(0 = made, 1 = types.any)
         else made
-}
+]
 
-fewest = (here, all) -> {
-    fewer = all.fold!(Union(()), (so_far, _, one) ->
-        added!(here, so_far, one)
+fewest = (.here = here, .all = all) -> [
+    fewer = all.fold!(
+        .start = Union(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            added!(.here = here, .all = so_far, .type = one)
     )
     if fewer.len < all.len and fewer.len > 1
-        then fewest!(here, types.each_of(joined(fewer)))
-        else joined(fewer)
-}
-
-added = (here, all, type) -> all.take {
-    ? -> types.with_type(Union(()), type)
-
-    row -> two!(here, row.value, type) {
-        one -> types.with_type(row.rest, one)
-
-        ? -> types.with_type(
-            added!(here, row.rest, type)
-            row.value
+        then fewest!(
+            .here = here
+            .all  = types.each_of(joined(fewer))
         )
+        else joined(fewer)
+]
+
+added = (.here = here, .all = all, .type = type) ->
+    all.take |> {
+        ? -> types.with_type(
+            .union = Union(())
+            .type  = type
+        )
+
+        row ->
+            two!(
+                .here = here
+                .a    = row.value
+                .b    = type
+            ) |> {
+                one ->
+                    types.with_type(
+                        .union = row.rest
+                        .type  = one
+                    )
+
+                ? -> types.with_type(
+                    .union = added!(
+                        .here = here
+                        .all  = row.rest
+                        .type = type
+                    )
+
+                    .type = row.value
+                )
+            }
     }
-}
 
 # One type for both, unless they have to stay next to each other.
-two = (here, a, b) -> both_functions(a, b) {
-    # Each of them can be called, so none stands for the other.
-    all -> all
-    ?   -> two_others!(here, a, b)
-}?
+two = (.here = here, .a = a, .b = b) ->
+    both_functions(.a = a, .b = b) |> {
+        # Each of them can be called, so none stands for the other.
+        all -> all
+        ?   -> two_others!(.here = here, .a = a, .b = b)
+    }?
 
-both_functions = (a, b) -> a.is {
-    types.Functions(x) -> b.is {
+both_functions = (.a = a, .b = b) -> a.is |> {
+    types.Functions(x) -> b.is |> {
         types.Functions(y) ->
             types.functions(types.Codes((...x, ...y)))
 
@@ -1616,13 +2554,13 @@ both_functions = (a, b) -> a.is {
     ... -> ?
 }
 
-two_others = (here, a, b) -> {
+two_others = (.here = here, .a = a, .b = b) -> [
     now = quietly(here)
-    to_b = fits!(now, a, b) {
+    to_b = fits!(.here = now, .a = a, .b = b) |> {
         -> Yes
         ? -> No
     }
-    to_a = fits!(now, b, a) {
+    to_a = fits!(.here = now, .a = b, .b = a) |> {
         -> Yes
         ? -> No
     }
@@ -1630,65 +2568,90 @@ two_others = (here, a, b) -> {
         and to_b == Yes
         and is_rows(a)
         and a.key != b.key
-        then by_parts!(here, a, b)?
+        then by_parts!(.here = here, .a = a, .b = b)?
         else (
             if to_b == Yes
                 then b
                 else (
                     if to_a == Yes
                         then a
-                        else by_parts!(here, a, b)?
+                        else by_parts!(
+                            .here = here
+                            .a    = a
+                            .b    = b
+                        )?
                 )
         )
-}
+]
 
-is_rows = type -> type.is {
+is_rows = type -> type.is |> {
     types.Mapping -> ()
     types.Total   -> ()
     types.Product -> ()
     ...           -> ?
 }
 
-by_parts = (here, a, b) -> a.is {
-    types.Total(x) -> b.is {
+by_parts = (.here = here, .a = a, .b = b) -> a.is |> {
+    types.Total(x) -> b.is |> {
         types.Total(y) -> if x.key.key == y.key.key
             then types.total(
-                x.key
-                join!(here, (0 = x.item, 1 = y.item))
-            )
-            else pairs!(here, x, y)
+                .key = x.key
 
-        types.Mapping(y) -> pairs!(here, x, y)
-        types.Product(y) -> mixed_parts!(here, a, b)?
-        ...              -> ?
+                .item = join!(
+                    .here = here
+                    .some = (0 = x.item, 1 = y.item)
+                )
+            )
+            else pairs!(.here = here, .x = x, .y = y)
+
+        types.Mapping(y) ->
+            pairs!(.here = here, .x = x, .y = y)
+
+        types.Product(y) ->
+            mixed_parts!(.here = here, .a = a, .b = b)?
+
+        ... -> ?
     }
 
-    types.Mapping(x) -> b.is {
-        types.Total(y)   -> pairs!(here, x, y)
-        types.Mapping(y) -> pairs!(here, x, y)
-        types.Product(y) -> mixed_parts!(here, a, b)?
-        ...              -> ?
+    types.Mapping(x) -> b.is |> {
+        types.Total(y) ->
+            pairs!(.here = here, .x = x, .y = y)
+
+        types.Mapping(y) ->
+            pairs!(.here = here, .x = x, .y = y)
+
+        types.Product(y) ->
+            mixed_parts!(.here = here, .a = a, .b = b)?
+
+        ... -> ?
     }
 
     types.Product -> if is_rows(b)
-        then mixed_parts!(here, a, b)?
+        then mixed_parts!(.here = here, .a = a, .b = b)?
         else ?
 
-    types.Named(x) -> b.is {
+    types.Named(x) -> b.is |> {
         types.Named(y) -> if types.whose_key(x.whose)
             == types.whose_key(y.whose)
-            then named(x.whose, join_inputs!(
-                here
-                (0 = x.inputs, 1 = y.inputs)
-            ))
+            then named(
+                .whose = x.whose
+
+                .inputs = join_inputs!(
+                    .here = here
+                    .all  = (0 = x.inputs, 1 = y.inputs)
+                )
+            )
             else ?
 
         ... -> ?
     }
 
-    types.Cell(x) -> b.is {
+    types.Cell(x) -> b.is |> {
         types.Cell(y) ->
-            types.cell(join_input!(here, (0 = x, 1 = y)))
+            types.cell(join_input!(
+                .here = here
+                .some = (0 = x, 1 = y)
+            ))
 
         ... -> ?
     }
@@ -1696,25 +2659,30 @@ by_parts = (here, a, b) -> a.is {
     ... -> ?
 }
 
-pairs = (here, x, y) -> types.mapping(
-    join!(here, (0 = x.key, 1 = y.key))
-    join!(here, (0 = x.item, 1 = y.item))
+pairs = (.here = here, .x = x, .y = y) -> types.mapping(
+    .key =
+        join!(.here = here, .some = (0 = x.key, 1 = y.key))
+
+    .item = join!(
+        .here = here
+        .some = (0 = x.item, 1 = y.item)
+    )
 )
 
-mixed_parts = (here, a, b) -> {
+mixed_parts = (.here = here, .a = a, .b = b) -> [
     if labels_only(a) and is_map(b) then ? else ()
     if labels_only(b) and is_map(a) then ? else ()
-    x = rows_of!(here, a)?
-    y = rows_of!(here, b)?
-    rows_together!(here, x, y)?
-}
+    x = rows_of!(.here = here, .type = a)?
+    y = rows_of!(.here = here, .type = b)?
+    rows_together!(.here = here, .a = x, .b = y)?
+]
 
-labels_only = type -> type.is {
+labels_only = type -> type.is |> {
     types.Product(rows) -> types.only_labels(rows)?
     ...                 -> ?
 }
 
-is_map = type -> type.is {
+is_map = type -> type.is |> {
     types.Mapping -> ()
     types.Total   -> ()
     ...           -> ?
@@ -1722,181 +2690,288 @@ is_map = type -> type.is {
 
 # What one of two values has, if they have the same labels. A key
 # that only one of them has may be missing.
-rows_together = (here, a, b) -> {
-    if same_names(a.labels, b.labels) then () else ?
-    both = a.keys.pick((key, _) -> has(b.keys, key)?)
+rows_together = (.here = here, .a = a, .b = b) -> [
+    if same_names(.a = a.labels, .b = b.labels)
+        then ()
+        else ?
+    both = a.keys.pick((.key = key, ...) ->
+        has(.map = b.keys, .key = key)?
+    )
     loose_a =
-        loose_rows(a.keys.pick((key, _) -> not both(key)?))
+        loose_rows(a.keys.pick((.key = key, ...) ->
+            not both(key)?
+        ))
     loose_b =
-        loose_rows(b.keys.pick((key, _) -> not both(key)?))
+        loose_rows(b.keys.pick((.key = key, ...) ->
+            not both(key)?
+        ))
     start = Loose_rows((...loose_a, ...loose_b))
-    with_a = with_others(start, "a", a.others)
-    all = with_others(with_a, "b", b.others)
+    with_a = with_others(
+        .all    = start
+        .name   = "a"
+        .others = a.others
+    )
+    all = with_others(
+        .all    = with_a
+        .name   = "b"
+        .others = b.others
+    )
     types.of_rows(Rows(
-        .labels = Union(a.labels.change!((name, one) ->
-            join!(here, (
-                0 = one
-                1 = b.labels(name) or types.empty_sum
+        .labels =
+            Union(a.labels.change!((
+                .key   = name
+                .value = one
+            ) ->
+                join!(.here = here, .some = (
+                    0 = one
+                    1 = b.labels(name) or types.empty_sum
+                ))
             ))
-        ))
 
-        .keys = Items(both.change!((key, one) ->
-            types.item(one.key, join!(here, (
-                0 = one.type
-                1 = item_for(types.written(b.keys), key)
-            )))
-        ))
+        .keys =
+            Items(both.change!((.key = key, .value = one) ->
+                types.item(
+                    .key = one.key
+
+                    .type = join!(.here = here, .some = (
+                        0 = one.type
+
+                        1 = item_for(
+                            .type = types.written(b.keys)
+                            .key  = key
+                        )
+                    ))
+                )
+            ))
 
         .others = if all.len == 0
             then None
             else Some(Pair(
                 .key = join!(
-                    here
-                    all.change((_, one) -> one.key)
+                    .here = here
+
+                    .some = all.change(
+                        (.value = one, ...) -> one.key
+                    )
                 )
 
                 .item =
                     join!(
-                        here
-                        all.change((_, one) -> one.item)
+                        .here = here
+
+                        .some = all.change(
+                            (.value = one, ...) -> one.item
+                        )
                     )
             ))
     ))
-}
+]
 
 Loose_rows: (String -> Pair ?)
 
 loose_rows = items -> items.fold(
-    Loose_rows(())
-    (so_far, key, one) -> Loose_rows(so_far.put(
-        "{key} {one.type.key}"
-        Pair(.key = general(one.key), .item = one.type)
-    ))
+    .start = Loose_rows(())
+
+    .step = (.so_far = so_far, .key = key, .value = one) ->
+        Loose_rows(so_far.put(
+            .key = "{key} {one.type.key}"
+
+            .value =
+                Pair(
+                    .key  = general(one.key)
+                    .item = one.type
+                )
+        ))
 )
 
-with_others = (all, name, others) -> others {
-    Some(pair) -> Loose_rows(all.put("...{name}", pair))
-    None       -> all
-}
+with_others =
+    (.all = all, .name = name, .others = others) ->
+        others |> {
+            Some(pair) -> Loose_rows(all.put(
+                .key   = "...{name}"
+                .value = pair
+            ))
 
-# Whether these are all the keys that there can be.
-export has_every_key = (here, items) -> items.first? {
-    one -> one.key {
-        types.Of_choice(of) -> {
-            all = all_values(
-                here
-                named(of.whose, Types(()))
-            )?
-            all.len == items.len?
-            all_are(all, key ->
-                has(items, types.literal_key(key))?
-            )?
+            None -> all
         }
 
-        ... -> ?
+# Whether these are all the keys that there can be.
+export has_every_key = (.here = here, .items = items) ->
+    (items.first?) |> {
+        one -> one.key |> {
+            types.Of_choice(of) -> [
+                all = all_values(
+                    .here = here
+
+                    .type = named(
+                        .whose  = of.whose
+                        .inputs = Types(())
+                    )
+                )?
+                all.len == items.len?
+                all_are(.all = all, .test = key ->
+                    has(
+                        .map = items
+                        .key = types.literal_key(key)
+                    )?)?
+            ]
+
+            ... -> ?
+        }
     }
-}
 
 # What a map that is written out is when nothing asks for its
 # keys.
-export widened = (here, items) -> {
+export widened = (.here = here, .items = items) -> [
     key = join_general!(
-        here
-        items.change((_, one) -> general(one.key))
+        .here = here
+
+        .some = items.change((.value = one, ...) ->
+            general(one.key)
+        )
     )
     item = join_general!(
-        here
-        items.change((_, one) -> one.type)
+        .here = here
+
+        .some =
+            items.change((.value = one, ...) -> one.type)
     )
-    if has_every_key(here, items)
-        then types.total(key, item)
-        else types.mapping(key, item)
-}
+    if has_every_key(.here = here, .items = items)
+        then types.total(.key = key, .item = item)
+        else types.mapping(.key = key, .item = item)
+]
 
 # Whether some value could be both.
-export meets = (here, a, b) ->
-    here.deep > 100 or is_empty_sum(a) or is_empty_sum(b) {
-        -> ()
+export meets = (.here = here, .a = a, .b = b) ->
+    here.deep > 100
+        or is_empty_sum(a)
+        or is_empty_sum(b) |> {
+            -> ()
 
-        ? -> {
-            now = Here(
-                .deep        = here.deep + 1
-                .is_settling = No
-                ...here
-            )
-            ours = parts!(now, a)
-            theirs = parts!(now, b)
-            found = ours.pick!((_, x) -> {
-                same = theirs.pick!((_, y) ->
-                    meets_one!(now, x, y)?
+            ? -> [
+                now = Here(
+                    .deep        = here.deep + 1
+                    .is_settling = No
+                    ...here
                 )
-                same.len > 0?
-            })
-            found.len > 0?
+                ours = parts!(.here = now, .type = a)
+                theirs = parts!(.here = now, .type = b)
+                found = ours.pick!((.value = x, ...) -> [
+                    same = theirs.pick!((.value = y, ...) ->
+                        meets_one!(
+                            .here = now
+                            .a    = x
+                            .b    = y
+                        )?
+                    )
+                    same.len > 0?
+                ])
+                found.len > 0?
+            ]
         }
-    }
 
-meets_one = (here, a, b) -> is_any(a)
+meets_one = (.here = here, .a = a, .b = b) -> is_any(a)
     or is_any(b)
-    or fits!(here, a, b)
-    or fits!(here, b, a) {
+    or fits!(.here = here, .a = a, .b = b)
+    or fits!(.here = here, .a = b, .b = a) |> {
         -> ()
 
-        ? -> {
-            x = base!(here, a)
-            y = base!(here, b)
-            x.is {
-                types.Named(p) -> y.is {
+        ? -> [
+            x = base!(.here = here, .type = a)
+            y = base!(.here = here, .type = b)
+            x.is |> {
+                types.Named(p) -> y.is |> {
                     types.Named(q) ->
                         types.whose_key(p.whose)
                             == types.whose_key(q.whose)?
 
-                    ... -> either_fits!(here, x, y)?
+                    ... -> either_fits!(
+                        .here = here
+                        .a    = x
+                        .b    = y
+                    )?
                 }
 
                 types.Product -> if is_rows(y)
-                    then rows_meet!(here, x, y)?
-                    else either_fits!(here, x, y)?
+                    then rows_meet!(
+                        .here = here
+                        .x    = x
+                        .y    = y
+                    )?
+                    else either_fits!(
+                        .here = here
+                        .a    = x
+                        .b    = y
+                    )?
 
-                types.Mapping -> map_meets!(here, x, y)?
-                types.Total   -> map_meets!(here, x, y)?
-                ...           -> either_fits!(here, x, y)?
+                types.Mapping -> map_meets!(
+                    .here = here
+                    .x    = x
+                    .y    = y
+                )?
+
+                types.Total -> map_meets!(
+                    .here = here
+                    .x    = x
+                    .y    = y
+                )?
+
+                ... -> either_fits!(
+                    .here = here
+                    .a    = x
+                    .b    = y
+                )?
             }
-        }
+        ]
     }
 
 # Two maps can both be empty.
-map_meets = (here, x, y) -> y.is {
+map_meets = (.here = here, .x = x, .y = y) -> y.is |> {
     types.Mapping -> ()
     types.Total   -> ()
-    types.Product -> rows_meet!(here, x, y)?
-    ...           -> either_fits!(here, x, y)?
+
+    types.Product ->
+        rows_meet!(.here = here, .x = x, .y = y)?
+
+    ... -> either_fits!(.here = here, .a = x, .b = y)?
 }
 
-either_fits = (here, a, b) ->
-    fits!(here, a, b) or fits!(here, b, a)?
+either_fits = (.here = here, .a = a, .b = b) ->
+    fits!(.here = here, .a = a, .b = b)
+        or fits!(.here = here, .a = b, .b = a)?
 
-rows_meet = (here, x, y) -> {
-    a = rows_of!(here, x)?
-    b = rows_of!(here, y)?
-    if same_names(a.labels, b.labels) then () else ?
-    wrong = a.labels.pick!((name, one) ->
-        not meets!(here, one, b.labels(name) or types.any)?
+rows_meet = (.here = here, .x = x, .y = y) -> [
+    a = rows_of!(.here = here, .type = x)?
+    b = rows_of!(.here = here, .type = y)?
+    if same_names(.a = a.labels, .b = b.labels)
+        then ()
+        else ?
+    wrong = a.labels.pick!((.key = name, .value = one) ->
+        not meets!(
+            .here = here
+            .a    = one
+            .b    = b.labels(name) or types.any
+        )?
     )
     wrong.len == 0?
-}
+]
 
 # Whether this is `()`, a map of nothing, or never comes.
-export gives_nothing = (here, type) -> {
-    plain = settled!(here, type)
-    plain.is {
+export gives_nothing = (.here = here, .type = type) -> [
+    plain = settled!(.here = here, .type = type)
+    plain.is |> {
         types.Several(all) -> all.len == 0?
-        types.Any         -> ()
-        types.Mapping(of) -> gives_nothing!(here, of.item)?
-        types.Total(of)   -> gives_nothing!(here, of.item)?
-        ...               -> ?
+        types.Any          -> ()
+
+        types.Mapping(of) ->
+            gives_nothing!(.here = here, .type = of.item)?
+
+        types.Total(of) ->
+            gives_nothing!(.here = here, .type = of.item)?
+
+        ... -> ?
     }
-}
+]
 
 # --- what a type fills in
 
@@ -1916,86 +2991,167 @@ export How: {
 }
 
 # What fills in a label. A `Shelf` has what its map has.
-export fill_of = (here, type, name) -> type.is {
-    types.Named(of) ->
-        own_fill(here, of.whose, name) {
-            how -> Fill(.how = how, .about = type)
+export fill_of =
+    (.here = here, .type = type, .name = name) ->
+        type.is |> {
+            types.Named(of) ->
+                own_fill(
+                    .here  = here
+                    .whose = of.whose
+                    .name  = name
+                ) |> {
+                    how -> Fill(.how = how, .about = type)
 
-            ? -> {
-                made = shape!(here, of.whose, of.inputs)
-                if made.key == type.key
-                    then ?
-                    else fill_of!(here, made, name)?
-            }
+                    ? -> [
+                        made = shape!(
+                            .here   = here
+                            .whose  = of.whose
+                            .inputs = of.inputs
+                        )
+                        if made.key == type.key
+                            then ?
+                            else fill_of!(
+                                .here = here
+                                .type = made
+                                .name = name
+                            )?
+                    ]
+                }
+
+            types.Mapping -> for_all(
+                .here = here
+                .kind = "map"
+                .type = type
+                .name = name
+            )?
+
+            types.Total -> for_all(
+                .here = here
+                .kind = "map"
+                .type = type
+                .name = name
+            )?
+
+            types.Product(rows) -> if types.only_labels(rows)
+                then ?
+                else (
+                    if name == "put"
+                        or name == "remove"
+                        or is_one_map!(
+                            .here = here
+                            .rows = rows
+                        )
+                        then for_all(
+                            .here = here
+                            .kind = "map"
+                            .type = type
+                            .name = name
+                        )?
+                        else ?
+                )
+
+            types.Words -> for_all(
+                .here = here
+                .kind = "text"
+                .type = type
+                .name = name
+            )?
+
+            types.Octets -> for_all(
+                .here = here
+                .kind = "bytes"
+                .type = type
+                .name = name
+            )?
+
+            types.Whole -> for_all(
+                .here = here
+                .kind = "number"
+                .type = type
+                .name = name
+            )?
+
+            types.Exact -> for_all(
+                .here = here
+                .kind = "number"
+                .type = type
+                .name = name
+            )?
+
+            ... -> ?
         }
-
-    types.Mapping -> for_all(here, "map", type, name)?
-    types.Total   -> for_all(here, "map", type, name)?
-
-    types.Product(rows) -> if types.only_labels(rows)
-        then ?
-        else (
-            if name == "put"
-                or name == "remove"
-                or is_one_map!(here, rows)
-                then for_all(here, "map", type, name)?
-                else ?
-        )
-
-    types.Words  -> for_all(here, "text", type, name)?
-    types.Octets -> for_all(here, "bytes", type, name)?
-    types.Whole  -> for_all(here, "number", type, name)?
-    types.Exact  -> for_all(here, "number", type, name)?
-    ...          -> ?
-}
 
 # Whether this is a map with one type of key, and no labels.
-is_one_map = (here, rows) -> rows.labels.len > 0 {
-    -> ?
-
-    ? -> {
-        key = all_keys!(here, rows)
-        key.is {
-            types.Several -> ?
-            ...           -> ()
-        }
-    }
-}
-
-own_fill = (here, whose, name) ->
-    whose.is_inner == Yes {
+is_one_map = (.here = here, .rows = rows) ->
+    rows.labels.len > 0 |> {
         -> ?
 
-        ? -> {
-            made = made_at(here, whose)?
-            row_of(here, made.fills(name)?, name)?
-        }
+        ? -> [
+            key = all_keys!(.here = here, .rows = rows)
+            key.is |> {
+                types.Several -> ?
+                ...           -> ()
+            }
+        ]
     }
 
-row_of = (here, owner, name) -> By_row(
-    .file = owner.file
-    .type = owner.type
-    .row  = row_at(here, owner, name)?
-)
+own_fill = (.here = here, .whose = whose, .name = name) ->
+    whose.is_inner == Yes |> {
+        -> ?
+
+        ? -> [
+            made = made_at(.here = here, .whose = whose)?
+            row_of(
+                .here  = here
+                .owner = made.fills(name)?
+                .name  = name
+            )?
+        ]
+    }
+
+row_of = (.here = here, .owner = owner, .name = name) ->
+    By_row(
+        .file = owner.file
+        .type = owner.type
+
+        .row =
+            row_at(
+                .here  = here
+                .owner = owner
+                .name  = name
+            )?
+    )
 
 # The row of a type that fills in a label.
-export row_at = (here, owner, name) -> {
-    file = here.all.program.files(owner.file)?
-    type = file.types(owner.type)?
-    rows =
-        type.fills.pick((_, row) -> row.name.name == name?)
-    rows.first?
-}
+export row_at =
+    (.here = here, .owner = owner, .name = name) -> [
+        file = here.all.program.files(owner.file)?
+        type = file.types(owner.type)?
+        rows =
+            type.fills.pick((.value = row, ...) ->
+                row.name.name == name?
+            )
+        rows.first?
+    ]
 
 # What every map, text and number has.
-for_all = (here, kind, type, name) -> {
-    how = if is_built_in(kind, name)
+for_all = (
+    .here = here
+    .kind = kind
+    .type = type
+    .name = name
+) -> [
+    how = if is_built_in(.kind = kind, .name = name)
         then Built_in("{kind}.{name}")
-        else row_of(here, library_type(kind)?, name)?
+        else row_of(
+            .here  = here
+            .owner = library_type(kind)?
+            .name  = name
+        )?
     Fill(.how = how, .about = type)
-}
+]
 
-library_type = kind -> kind {
+library_type = kind -> kind |> {
     "map" ->
         program.Owner(.file = "library/map", .type = "Map")
 
@@ -2014,31 +3170,32 @@ library_type = kind -> kind {
     ... -> ?
 }
 
-is_built_in = (kind, name) -> "{kind}.{name}" {
-    {
-        "map.take"
-        "map.put"
-        "map.remove"
-        "map.len"
-        "text.len"
-        "text.split"
-        "text.chars"
-        "text.contains"
-        "text.to_int"
-        "text.to_number"
-        "text.code"
-        "text.bytes"
-        "number.round"
-        "number.abs"
-        "number.char"
-        "number.byte"
-        "bytes.len"
-        "bytes.add"
-        "bytes.to_text"
-    } -> ()
+is_built_in = (.kind = kind, .name = name) ->
+    "{kind}.{name}" |> {
+        {
+            "map.take"
+            "map.put"
+            "map.remove"
+            "map.len"
+            "text.len"
+            "text.split"
+            "text.chars"
+            "text.contains"
+            "text.to_int"
+            "text.to_number"
+            "text.code"
+            "text.bytes"
+            "number.round"
+            "number.abs"
+            "number.char"
+            "number.byte"
+            "bytes.len"
+            "bytes.add"
+            "bytes.to_text"
+        } -> ()
 
-    ... -> ?
-}
+        ... -> ?
+    }
 
 # --- places
 
@@ -2046,85 +3203,197 @@ export Sites: (String -> types.Site ?)
 
 # All places that can be reached from values of these types, also
 # through others.
-export sites = (here, all) ->
-    all.fold!(Sites(()), (so_far, _, one) ->
-        sites_in!(here, so_far, one)
+export sites = (.here = here, .all = all) ->
+    all.fold!(
+        .start = Sites(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            sites_in!(
+                .here = here
+                .seen = so_far
+                .type = one
+            )
     )
 
-sites_in = (here, seen, type) -> type.is {
-    types.Made_at(site) -> {
-        key = types.site_key(site)
-        if has(seen, key)
-            then seen
-            else sites_in!(
-                here
-                Sites(seen.put(key, site))
-                known.content!(here, site)
-            )
-    }
+sites_in = (.here = here, .seen = seen, .type = type) ->
+    type.is |> {
+        types.Made_at(site) -> [
+            key = types.site_key(site)
+            if has(.map = seen, .key = key)
+                then seen
+                else sites_in!(
+                    .here = here
 
-    types.Cell(inside_type) ->
-        sites_in!(here, seen, inside_type)
+                    .seen = Sites(seen.put(
+                        .key   = key
+                        .value = site
+                    ))
 
-    types.Named(of)     -> sites_all!(here, seen, of.inputs)
-    types.Some_of(of)   -> sites_all!(here, seen, of.inputs)
-    types.Several(all)  -> sites_all!(here, seen, all)
-    types.Mapping(pair) -> sites_pair!(here, seen, pair)
-    types.Total(pair)   -> sites_pair!(here, seen, pair)
-    types.Written(rows) -> sites_items!(here, seen, rows)
+                    .type = known.content!(
+                        .here = here
+                        .site = site
+                    )
+                )
+        ]
 
-    types.Product(rows) -> {
-        with_labels = sites_all!(here, seen, rows.labels)
-        with_keys =
-            sites_items!(here, with_labels, rows.keys)
-        rows.others {
-            Some(pair) -> sites_pair!(here, with_keys, pair)
-            None       -> with_keys
-        }
-    }
-
-    types.Functions(codes) ->
-        codes.fold!(seen, (so_far, _, code) -> code {
-            types.By_program(f) -> sites_all!(
-                here
-                so_far
-                f.around.change((_, slot) -> slot.type)
+        types.Cell(inside_type) ->
+            sites_in!(
+                .here = here
+                .seen = seen
+                .type = inside_type
             )
 
-            types.By_language(f) ->
-                sites_in!(here, so_far, f.about)
+        types.Named(of) -> sites_all!(
+            .here = here
+            .seen = seen
+            .all  = of.inputs
+        )
 
-            types.By_type(of) ->
-                sites_all!(here, so_far, of.inputs)
+        types.Some_of(of) -> sites_all!(
+            .here = here
+            .seen = seen
+            .all  = of.inputs
+        )
 
-            types.Outside -> so_far
-        })
+        types.Several(all) ->
+            sites_all!(
+                .here = here
+                .seen = seen
+                .all  = all
+            )
 
-    ... -> seen
-}
+        types.Mapping(pair) -> sites_pair!(
+            .here = here
+            .seen = seen
+            .pair = pair
+        )
 
-sites_all = (here, seen, all) ->
-    all.fold!(seen, (so_far, _, one) ->
-        sites_in!(here, so_far, one)
+        types.Total(pair) -> sites_pair!(
+            .here = here
+            .seen = seen
+            .pair = pair
+        )
+
+        types.Written(rows) -> sites_items!(
+            .here  = here
+            .seen  = seen
+            .items = rows
+        )
+
+        types.Product(rows) -> [
+            with_labels = sites_all!(
+                .here = here
+                .seen = seen
+                .all  = rows.labels
+            )
+            with_keys =
+                sites_items!(
+                    .here  = here
+                    .seen  = with_labels
+                    .items = rows.keys
+                )
+            rows.others |> {
+                Some(pair) -> sites_pair!(
+                    .here = here
+                    .seen = with_keys
+                    .pair = pair
+                )
+
+                None -> with_keys
+            }
+        ]
+
+        types.Functions(codes) ->
+            codes.fold!(
+                .start = seen
+
+                .step = (
+                    .so_far = so_far
+                    .value  = code
+                    ...
+                ) ->
+                    code |> {
+                        types.By_program(f) -> sites_all!(
+                            .here = here
+                            .seen = so_far
+
+                            .all = f.around.change(
+                                (.value = slot, ...) ->
+                                    slot.type
+                            )
+                        )
+
+                        types.By_language(f) ->
+                            sites_in!(
+                                .here = here
+                                .seen = so_far
+                                .type = f.about
+                            )
+
+                        types.By_type(of) ->
+                            sites_all!(
+                                .here = here
+                                .seen = so_far
+                                .all  = of.inputs
+                            )
+
+                        types.Outside -> so_far
+                    }
+            )
+
+        ... -> seen
+    }
+
+sites_all = (.here = here, .seen = seen, .all = all) ->
+    all.fold!(
+        .start = seen
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            sites_in!(
+                .here = here
+                .seen = so_far
+                .type = one
+            )
     )
 
-sites_items = (here, seen, items) -> sites_all!(
-    here
-    seen
-    items.change((_, one) -> one.type)
-)
+sites_items =
+    (.here = here, .seen = seen, .items = items) ->
+        sites_all!(
+            .here = here
+            .seen = seen
 
-sites_pair = (here, seen, pair) -> sites_in!(
-    here
-    sites_in!(here, seen, pair.key)
-    pair.item
-)
+            .all = items.change((.value = one, ...) ->
+                one.type
+            )
+        )
+
+sites_pair = (.here = here, .seen = seen, .pair = pair) ->
+    sites_in!(
+        .here = here
+
+        .seen = sites_in!(
+            .here = here
+            .seen = seen
+            .type = pair.key
+        )
+
+        .type = pair.item
+    )
 
 # What a choice of this type holds, or a type with inputs.
-export held_with = (here, whose, all, type) -> {
-    names = declared_at(here, whose) {
+export held_with = (
+    .here  = here
+    .whose = whose
+    .all   = all
+    .type  = type
+) -> [
+    names = declared_at(.here = here, .whose = whose) |> {
         found -> found.inputs
         ?     -> ()
     }
-    held(here, inputs_as(names, all), type)
-}
+    held(
+        .here   = here
+        .inputs = inputs_as(.names = names, .all = all)
+        .type   = type
+    )
+]

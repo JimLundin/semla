@@ -8,106 +8,109 @@ Problem: {
     Status(Int)
 }
 
-load = n -> {
+load = n -> [
     n != 0 or Down?
     n != 2 or Status(500)?
     n
-}
+]
 
-keyed = words -> words.build((_, word) ->
-    ().put(word, word.to_int or 0)
+keyed = words -> words.build((.value = word, ...) ->
+    ().put(.key = word, .value = word.to_int or 0)
 )
 
 keyed_why = words ->
-    words.build((_, word) -> word.to_int {
-        n    -> ().put(word, "{n}")
-        why? -> ().put(word, why)
+    words.build((.value = word, ...) -> word.to_int |> {
+        n    -> ().put(.key = word, .value = "{n}")
+        why? -> ().put(.key = word, .value = why)
     })
 
-keyed_arms = ns -> ns.build((_, n) -> load(n) {
-    page       -> ().put(n, page)
-    Down?      -> ().put(n, -1)
-    Status(c)? -> ().put(n, c)
-})
+keyed_arms = ns ->
+    ns.build((.value = n, ...) -> load(n) |> {
+        page       -> ().put(.key = n, .value = page)
+        Down?      -> ().put(.key = n, .value = -1)
+        Status(c)? -> ().put(.key = n, .value = c)
+    })
 
 nested = table ->
-    table.build((i, row) -> row.build((j, n) -> ().put(
-        (.row = i, .n = j)
-        if n > 1 then n else row.len
-    )))
+    table.build((.key = i, .value = row) ->
+        row.build((.key = j, .value = n) -> ().put(
+            .key   = (.row = i, .n = j)
+            .value = if n > 1 then n else row.len
+        ))
+    )
 
-line = n -> {
-    load(n) {
+line = n -> [
+    load(n) |> {
         why? -> Wrapped(why)?
     }
     n
-}
+]
 
-skip = n -> {
-    page = load(n) {
+skip = n -> [
+    page = load(n) |> {
         Down?         -> 7
         Status(code)? -> "Status({code})"
     }
     page
-}
+]
 
-deep = n -> {
-    x = load(n) or load(n + 2) {
+deep = n -> [
+    x = load(n) or load(n + 2) |> {
         Down?      -> 1
         Status(c)? -> c
     }
     x * 2
-}
+]
 
-inside = n -> {
+inside = n -> [
     page = load(n) or 5
     if page > 4 then "yes" else "no"
-}
+]
 
-passed = (n, f) -> f(n) {
+passed = (.n = n, .f = f) -> f(n) |> {
     x    -> x
     why? -> why
 }
 
-passed_or = (n, f) -> f(n) or "none"
+passed_or = (.n = n, .f = f) -> f(n) or "none"
 
-apart = ns -> ns.first {
-    first -> load(first) {
+apart = ns -> ns.first |> {
+    first -> load(first) |> {
         why? -> "{why:?}"
     }
 
     ? -> "()"
 }
 
-passed_if = (n, f) -> if f(n) then "a" else "b"
+passed_if = (.n = n, .f = f) -> if f(n) then "a" else "b"
 
-export main = () -> {
-    a = keyed((
+export main = () -> [
+    a = keyed(
         0 = "1"
         1 = "x"
-    ))
-    b = keyed_why((
+    )
+    b = keyed_why(
         0 = "1"
         1 = "x"
-    ))
-    c = keyed_arms((
+    )
+    c = keyed_arms(
         0 = 0
         1 = 1
         2 = 2
-    ))
+    )
     Print!("{a:?} {b:?} {c:?}")
-    h = line(0) {
+    h = line(0) |> {
         why? -> "{why:?}"
     }
     Print!(h)
-    d = nested((
+    d = nested(
         0 = (0 = 1, 1 = 2)
         1 = (0 = 3)
-    ))
+    )
     Print!("{d:?} {skip(0)} {skip(1)} {skip(2)}")
-    e = passed(0, n -> load(n)?)
-    f = passed_or(0, n -> load(n)?)
-    i = apart((0 = 2))
-    g = passed_if(0, n -> load(n)?)
+    e = passed(.n = 0, .f = n -> load(n)?)
+    f = passed_or(.n = 0, .f = n -> load(n)?)
+    i = apart(0 = 2)
+    g = passed_if(.n = 0, .f = n -> load(n)?)
     Print!("{deep(0)} {deep(1)} {inside(0)} {inside(1)} {e:?} {f} {g} {i}")
-}
+]

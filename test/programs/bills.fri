@@ -7,13 +7,15 @@ Bill: (
     .sharers -> Int -> String ?
 
     # the payer gets the whole amount back, and everyone who shares owes a part
-    .changes = {
+    .changes = [
         share = .amount / .sharers.len?
         owe =
-            .sharers.build((i, name) -> ().put(i + 1, (
-                .name = name
-                .by   = -share
-            )))
+            .sharers.build((.key = i, .value = name) ->
+                ().put(.key = i + 1, .value = (
+                    .name = name
+                    .by   = -share
+                ))
+            )
         (
             0 = (
                 .name = .payer
@@ -22,7 +24,7 @@ Bill: (
 
             ...owe
         )
-    }
+    ]
 )
 
 LineError: (
@@ -32,7 +34,7 @@ LineError: (
         Nobody(String)
     }
 
-    .explain = this {
+    .explain = this |> {
         Shape(line) ->
             "a line needs payer;amount;sharers: {line}"
 
@@ -47,43 +49,50 @@ LineError: (
 Balances: (
     ...String -> Number ?
 
-    .change = (name, by) ->
-        .put(name, (this(name) or 0) + by)
+    .change = (.name = name, .by = by) ->
+        .put(.key = name, .value = (this(name) or 0) + by)
 
     # one payment at a time, from whoever owes most to whoever is owed most
-    .settle = step -> {
-        people = .build((name, sum) -> ().put(name, (
-            .name = name
-            .sum  = sum
-        )))
-        sorted = people.sort((a, b) -> a.sum < b.sum?)
+    .settle = step -> [
+        people = .build((.key = name, .value = sum) ->
+            ().put(.key = name, .value = (
+                .name = name
+                .sum  = sum
+            ))
+        )
+        sorted = people.sort((.first = a, .second = b) ->
+            a.sum < b.sum?
+        )
         last = sorted.skip(sorted.len - 1)
-        last.first {
-            high -> {
+        last.first |> {
+            high -> [
                 low = sorted.first or high
                 amount = if -low.sum < high.sum
                     then -low.sum
                     else high.sum
                 left = this
-                    .change(low.name, amount)
-                    .change(high.name, -amount)
+                    .change(.name = low.name, .by = amount)
+                    .change(
+                        .name = high.name
+                        .by   = -amount
+                    )
                 if high.sum == 0
                     then ()
                     else left
                         .settle(step + 1)
-                        .put(step, (
+                        .put(.key = step, .value = (
                             .payer  = low.name
                             .payee  = high.name
                             .amount = amount
                         ))
-            }
+            ]
 
             ? -> ()
         }
-    }
+    ]
 )
 
-read_bill = line -> {
+read_bill = line -> [
     (0 = payer, 1 = written, 2 = sharers) =
         line.split(";") or Shape(line)?
     amount = written.to_number or Amount(written)?
@@ -93,36 +102,42 @@ read_bill = line -> {
         .amount  = amount
         .sharers = sharers.split(",")
     )
-}
+]
 
-balances = bills -> {
-    owed = bills.fold((), (sums, _, bill) -> {
-        changes = bill.changes?
-        changes.fold(sums, add_part)
-    })?
+balances = bills -> [
+    owed = bills.fold(
+        .start = ()
+
+        .step = (.so_far = sums, .value = bill, ...) -> [
+            changes = bill.changes?
+            changes.fold(.start = sums, .step = add_part)
+        ]
+    )?
     Balances(owed)
-}
+]
 
-add_part = (sums, _, part) -> {
+add_part = (.so_far = sums, .value = part, ...) -> [
     sum = sums(part.name) or 0
-    sums.put(part.name, sum + part.by)
-}
+    sums.put(.key = part.name, .value = sum + part.by)
+]
 
-report = lines -> {
-    bills = lines.change((_, item) -> read_bill(item)?)?
+report = lines -> [
+    bills = lines.change((.value = item, ...) ->
+        read_bill(item)?
+    )?
     owed = balances(bills) or Nobody("a bill")?
     sum = owed.sum
-    owed.each!((name, owes) ->
+    owed.each!((.key = name, .value = owes) ->
         Print!("{name}: {owes} or {owes.decimals(2)} kr")
     )
     Print!("sum {sum}")
     payments = owed.settle(0)
-    payments.each!((_, p) ->
+    payments.each!((.value = p, ...) ->
         Print!("{p.payer} pays {p.payee} {p.amount.decimals(2)} kr")
     )
-}
+]
 
-export main = () -> {
+export main = () -> [
     files = (
         0 = (
             0 = "Ann;100;Ann,Bo,Cia"
@@ -134,10 +149,10 @@ export main = () -> {
         2 = (0 = "Ann;10;")
         3 = (0 = "Ann;10")
     )
-    files.each!((_, item) -> show!(item))
-}
+    files.each!((.value = item, ...) -> show!(item))
+]
 
-show = lines -> report!(lines) {
+show = lines -> report!(lines) |> {
     ...      -> ()
     problem? -> Print!(problem.explain)
 }

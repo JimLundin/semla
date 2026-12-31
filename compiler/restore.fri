@@ -21,108 +21,172 @@ Header: (
     .count -> Int
 )
 
-header = reader -> {
+header = reader -> [
     at = Load!(reader.next)
-    Save!(reader.next, at + 1)
+    Save!(.place = reader.next, .value = at + 1)
     Header(
-        .span  = Span(.file = reader.file, .start = at, .stop = at)
+        .span = Span(
+            .file  = reader.file
+            .start = at
+            .stop  = at
+        )
+
         .tag   = Line!()?
         .value = Line!()?
         .count = (Line!()?).to_int?
     )
-}
+]
 
-name = (span, word) -> syntax.Name(.name = word, .span = span)
+name = (.span = span, .word = word) ->
+    syntax.Name(.name = word, .span = span)
 
-export top = at -> if at == 0 then "main" else "definition{at}"
+export top = at -> if at == 0
+    then "main"
+    else "definition{at}"
 
 export type_name = at -> "@{at}"
 
-choice_name = (owner, tag) -> "{owner}.{tag}"
+choice_name = (.owner = owner, .tag = tag) ->
+    "{owner}.{tag}"
 
-choice_names = (names, _, item) -> item.is {
-    syntax.New_type(type) -> [
-        owner = type.name.name
-        choices = program.choices_of(type.holds)
-        choices.fold(names, (all, _, choice) -> [
-            tag = choice.name.name
-            all.put(choice_name(owner, tag), program.A_choice(
-                .file = "graph"
-                .type = owner
-                .name = tag
-            ))
-        ])
-    ]
+choice_names = (.so_far = names, .value = item, ...) ->
+    item.is |> {
+        syntax.New_type(type) -> [
+            owner = type.name.name
+            choices = program.choices_of(type.holds)
+            choices.fold(
+                .start = names
 
-    ... -> names
-}
+                .step = (
+                    .so_far = all
+                    .value  = choice
+                    ...
+                ) -> [
+                    tag = choice.name.name
+                    all.put(
+                        .key = choice_name(
+                            .owner = owner
+                            .tag   = tag
+                        )
+
+                        .value = program.A_choice(
+                            .file = "graph"
+                            .type = owner
+                            .name = tag
+                        )
+                    )
+                ]
+            )
+        ]
+
+        ... -> names
+    }
 
 export root = all -> [
     file = all.files("graph") or program.no_file
-    if program.has(file.types, type_name(0))
+    if program.has(.map = file.types, .key = type_name(0))
         then type_name(0)
         else top(0)
 ]
 
 export indices = count -> if count <= 0
     then ()
-    else indices(count - 1).put(count - 1, ())
+    else indices(count - 1).put(
+        .key   = count - 1
+        .value = ()
+    )
 
-export read = () -> {
+export read = () -> [
     version = Line!()?
-    version {
+    version |> {
         { "rostfri-graph-1", "rostfri-graph-2" } -> ()
         ... -> "unknown graph version"?
     }
     count = (Line!()?).to_int?
     known = program.library!()?
     reader = Reader(
-        .file = known.numbers.len
-        .next = New!(0)
+        .file    = known.numbers.len
+        .next    = New!(0)
         .imports = New!(Modules(()))
     )
-    members = indices(count).change!((at, _) -> [
+    members = indices(count).change!((.key = at, ...) -> [
         one = header!(reader)?
         syntax.Item(
-            .span = one.span
+            .span     = one.span
             .exported = if at == 0 then Yes else No
-            .is = one.tag {
+
+            .is = one.tag |> {
                 "domain" -> syntax.New_type(
-                    .name   = name(one.span, type_name(at))
+                    .name = name(
+                        .span = one.span
+                        .word = type_name(at)
+                    )
+
                     .inputs = ()
-                    .holds  = domain!(reader, Yes)?
-                    .fills  = ()
+
+                    .holds = domain!(
+                        .reader   = reader
+                        .declared = Yes
+                    )?
+
+                    .fills = ()
                 )
 
                 ... -> syntax.Value(
-                    .name = name(one.span, top(at))
-                    .value = expression!(reader, 0, one)?
+                    .name = name(
+                        .span = one.span
+                        .word = top(at)
+                    )
+
+                    .value = expression!(
+                        .reader = reader
+                        .depth  = 0
+                        .one    = one
+                    )?
                 )
             }
         )
     ])?
-    items = Load!(reader.imports).fold(members, (all, _, item) ->
-        all.put(all.len, item)
+    items = Load!(reader.imports).fold(
+        .start = members
+
+        .step = (.so_far = all, .value = item, ...) ->
+            all.put(.key = all.len, .value = item)
     )
-    program.with_items!("", known, program.File(
-        .name = "graph"
-        .number = reader.file
-        .stored = Yes
-        .names = members.fold((), choice_names)
-        .items = items
-        ...program.no_file
-    ))?
-}
+    program.with_items!(
+        .folder = ""
+        .known  = known
+
+        .start = program.File(
+            .name   = "graph"
+            .number = reader.file
+            .stored = Yes
+
+            .names =
+                members.fold(
+                    .start = ()
+                    .step  = choice_names
+                )
+
+            .items = items
+            ...program.no_file
+        )
+    )?
+]
 
 type_path = one -> [
     if one.tag != "ref" then "expected a type reference"?
     syntax.Path(
         .file = None
-        .name = name(one.span, type_name(one.value.to_int?))
+
+        .name = name(
+            .span = one.span
+            .word = type_name(one.value.to_int?)
+        )
     )
 ]
 
-constructor = (reader, one) -> [
+constructor = (.reader = reader, .one = one) -> [
     if one.count < 1 or one.count > 2
         then "expected a constructor and optional payload"?
     owner = type_path(header!(reader)?)?
@@ -130,7 +194,15 @@ constructor = (reader, one) -> [
         then owner
         else syntax.Path(
             .file = None
-            .name = name(one.span, choice_name(owner.name.name, one.value))
+
+            .name = name(
+                .span = one.span
+
+                .word = choice_name(
+                    .owner = owner.name.name
+                    .tag   = one.value
+                )
+            )
         )
 ]
 
@@ -139,14 +211,14 @@ field = reader -> [
     if row.tag != "field" or row.count != 1
         then "expected a domain row"?
     (
-        .name = name(row.span, row.value)
-        .type = domain!(reader, No)?
+        .name = name(.span = row.span, .word = row.value)
+        .type = domain!(.reader = reader, .declared = No)?
     )
 ]
 
-domain = (reader, declared) -> [
+domain = (.reader = reader, .declared = declared) -> [
     one = header!(reader)?
-    is = one.tag {
+    is = one.tag |> {
         "int"    -> syntax.Whole
         "number" -> syntax.Exact
         "string" -> syntax.Words
@@ -157,31 +229,37 @@ domain = (reader, declared) -> [
             .inputs = ()
         )
 
-        "product" -> syntax.Product(indices(one.count).change!((_, _) -> [
-            row = field!(reader)?
-            syntax.Label(
-                .name       = row.name
-                .type       = row.type
-                .default    = None
-                .is_private = No
-            )
-        ])?)
+        "product" ->
+            syntax.Product(indices(one.count).change!(_ -> [
+                row = field!(reader)?
+                syntax.Label(
+                    .name       = row.name
+                    .type       = row.type
+                    .default    = None
+                    .is_private = No
+                )
+            ])?)
 
         "sum" -> if declared == No
             then [
-                if one.count != 0 then "unexpected nested choices"?
+                if one.count != 0
+                    then "unexpected nested choices"?
                 syntax.Either(())
             ]
             else syntax.Choices(
-                .own = indices(one.count).change!((_, _) -> [
+                .own = indices(one.count).change!(_ -> [
                     row = field!(reader)?
                     syntax.Choice(
                         .name = row.name
-                        .holds = if syntax.is_empty_product(row.type)
+
+                        .holds = if syntax.is_empty_product(
+                            row.type
+                        )
                             then None
                             else Some(row.type)
                     )
                 ])?
+
                 .puts_in = ()
             )
 
@@ -190,282 +268,471 @@ domain = (reader, declared) -> [
     syntax.Type(.span = one.span, .is = is)
 ]
 
-external = (reader, one) -> {
+external = (.reader = reader, .one = one) -> [
     path = one.value.cut(".")?
-    if not program.is_library(path.before) then "unknown module"?
-    module = name(one.span, path.before)
+    if not program.is_library(path.before)
+        then "unknown module"?
+    module = name(.span = one.span, .word = path.before)
     all = Load!(reader.imports)
-    Save!(reader.imports, Modules(all.put(path.before, syntax.Item(
-        .span = one.span
-        .exported = No
-        .is = syntax.Import(module)
-    ))))
+    Save!(
+        .place = reader.imports
+
+        .value = Modules(all.put(
+            .key = path.before
+
+            .value = syntax.Item(
+                .span     = one.span
+                .exported = No
+                .is       = syntax.Import(module)
+            )
+        ))
+    )
     syntax.Effect_name(syntax.Path(
         .file = Some(module)
-        .name = name(one.span, path.after)
+        .name = name(.span = one.span, .word = path.after)
     ))
-}
+]
 
-expr = (reader, depth) ->
-    expression!(reader, depth, header!(reader)?)?
-
-expression = (reader, depth, one) -> syntax.Expr(
-    .id = one.span.start
-    .span = one.span
-    .it = inside!(reader, depth, one)?
-)
-
-binding = (span, at) -> syntax.Pattern(
-    .span = span
-    .takes = syntax.Named_as(name(span, "{at}"))
-)
-
-selection = (reader, depth, one, label) -> {
-    if one.count != 1 then "invalid label application"?
-    syntax.Access(
-        .value = expr!(reader, depth)?
-        .name  = name(one.span, label)
-    )
-}
-
-application = (reader, depth, one, piped, reaches) -> {
-    if one.count < 1 then "invalid value application"?
-    f = expr!(reader, depth)?
-    args = indices(one.count - 1).change!((_, _) -> expr!(reader, depth)?)?
-    input = if args.len == 0 and not is_external(f)
-        then (0 = syntax.Expr(.id = 0 - one.span.start - 1, .span = one.span, .it = syntax.Record(())))
-        else args
-    syntax.Call(.f = f, .args = input, .reaches = reaches, .piped = piped)
-}
-
-is_external = f -> f.it {
-    syntax.Effect_name -> ()
-    ...                -> ?
-}
-
-inside = (reader, depth, one) -> one.tag {
-    "local" -> syntax.Variable(one.value)
-    "ref" -> syntax.Variable(top(one.value.to_int?))
-    "external" -> external!(reader, one)?
-    "amount" -> syntax.Amount(one.value)
-    "text" -> syntax.Text((0 = syntax.Plain(one.value)))
-    "unit" -> syntax.Record(())
-
-    "rows" -> syntax.Record(indices(one.count).change!((_, _) -> {
-        row = header!(reader)?
-        row.tag {
-            "row" -> syntax.Key_is(
-                .key = expr!(reader, depth)?
-                .value = expr!(reader, depth)?
-            )
-
-            "label" -> syntax.Field_is(
-                .names = (0 = name(row.span, row.value))
-                .value = expr!(reader, depth)?
-            )
-
-            ... -> "expected a row"?
-        }
-    })?)
-
-    "make" -> syntax.Make(
-        .path  = constructor!(reader, one)?
-        .holds = if one.count == 2
-            then Some(expr!(reader, depth)?)
-            else None
-    )
-
-    "select" -> selection!(reader, depth, one, one.value)?
-    "apply" -> one.value {
-        "receiver" -> application!(reader, depth, one, No, No)?
-        "receiver!" -> application!(reader, depth, one, No, Yes)?
-        "inputs" -> application!(reader, depth, one, Yes, No)?
-        "inputs!" -> application!(reader, depth, one, Yes, Yes)?
-        ... -> {
-            parts = one.value.cut(":") or "unknown application mode"?
-            if parts.before != "label" then "unknown application mode"?
-            selection!(reader, depth, one, parts.after)?
-        }
-    }
-
-    "fn" -> function!(reader, depth, one)?
-
-    { "let", "do" } -> {
-        value = expr!(reader, depth)?
-        first = if one.tag == "let"
-            then syntax.Let(
-                .pattern = binding(one.span, depth)
-                .value = value
-            )
-            else syntax.Do(value)
-        next = if one.tag == "let" then depth + 1 else depth
-        body = expr!(reader, next)?
-        syntax.Block((0 = first, 1 = syntax.Do(body)))
-    }
-
-    { "call", "pipe" } -> application!(
-        reader
-        depth
-        one
-        if one.tag == "pipe" then Yes else No
-        if one.value == "!" then Yes else No
+expr = (.reader = reader, .depth = depth) ->
+    expression!(
+        .reader = reader
+        .depth  = depth
+        .one    = header!(reader)?
     )?
 
-    "negate" -> syntax.Negate(expr!(reader, depth)?)
-    "fail" -> syntax.Fail(expr!(reader, depth)?)
-    "pass" -> syntax.Pass(expr!(reader, depth)?)
+expression =
+    (.reader = reader, .depth = depth, .one = one) ->
+        syntax.Expr(
+            .id   = one.span.start
+            .span = one.span
 
-    "if" -> syntax.If(
-        .test = expr!(reader, depth)?
-        .yes = expr!(reader, depth)?
-        .no = Some(expr!(reader, depth)?)
+            .it = inside!(
+                .reader = reader
+                .depth  = depth
+                .one    = one
+            )?
+        )
+
+binding = (.span = span, .at = at) -> syntax.Pattern(
+    .span = span
+
+    .takes =
+        syntax.Named_as(name(.span = span, .word = "{at}"))
+)
+
+selection = (
+    .reader = reader
+    .depth  = depth
+    .one    = one
+    .label  = label
+) -> [
+    if one.count != 1 then "invalid label application"?
+    syntax.Access(
+        .value = expr!(.reader = reader, .depth = depth)?
+        .name  = name(.span = one.span, .word = label)
     )
+]
 
-    "match" -> syntax.Match(
-        .ask = expr!(reader, depth)?
-        .arms_at = one.span
-        .answers = arms!(reader, depth, "answers")?
-        .failures = arms!(reader, depth, "failures")?
-        .effects = ()
+application = (
+    .reader  = reader
+    .depth   = depth
+    .one     = one
+    .piped   = piped
+    .reaches = reaches
+) -> [
+    if one.count != 2 then "invalid value application"?
+    syntax.Call(
+        .f       = expr!(.reader = reader, .depth = depth)?
+        .reaches = reaches
+        .piped   = piped
+        .input   = expr!(.reader = reader, .depth = depth)?
     )
+]
 
-    ... -> {
-        left = expr!(reader, depth)?
-        right = expr!(reader, depth)?
-        binary(one.tag, left, right)?
+inside = (.reader = reader, .depth = depth, .one = one) ->
+    one.tag |> {
+        "local" -> syntax.Variable(one.value)
+        "ref"   -> syntax.Variable(top(one.value.to_int?))
+
+        "external" ->
+            external!(.reader = reader, .one = one)?
+
+        "amount" -> syntax.Amount(one.value)
+        "text" -> syntax.Text((0 = syntax.Plain(one.value)))
+        "unit" -> syntax.Record(())
+
+        "rows" ->
+            syntax.Record(indices(one.count).change!(_ -> [
+                row = header!(reader)?
+                row.tag |> {
+                    "row" -> syntax.Key_is(
+                        .key =
+                            expr!(
+                                .reader = reader
+                                .depth  = depth
+                            )?
+
+                        .value =
+                            expr!(
+                                .reader = reader
+                                .depth  = depth
+                            )?
+                    )
+
+                    "label" -> syntax.Field_is(
+                        .names = (0 = name(
+                            .span = row.span
+                            .word = row.value
+                        ))
+
+                        .value =
+                            expr!(
+                                .reader = reader
+                                .depth  = depth
+                            )?
+                    )
+
+                    ... -> "expected a row"?
+                }
+            ])?)
+
+        "make" -> syntax.Make(
+            .path =
+                constructor!(.reader = reader, .one = one)?
+
+            .holds = if one.count == 2
+                then Some(
+                    expr!(.reader = reader, .depth = depth)?
+                )
+                else None
+        )
+
+        "select" -> selection!(
+            .reader = reader
+            .depth  = depth
+            .one    = one
+            .label  = one.value
+        )?
+
+        "apply" -> one.value |> {
+            "receiver" -> application!(
+                .reader  = reader
+                .depth   = depth
+                .one     = one
+                .piped   = No
+                .reaches = No
+            )?
+
+            "receiver!" -> application!(
+                .reader  = reader
+                .depth   = depth
+                .one     = one
+                .piped   = No
+                .reaches = Yes
+            )?
+
+            "inputs" -> application!(
+                .reader  = reader
+                .depth   = depth
+                .one     = one
+                .piped   = Yes
+                .reaches = No
+            )?
+
+            "inputs!" -> application!(
+                .reader  = reader
+                .depth   = depth
+                .one     = one
+                .piped   = Yes
+                .reaches = Yes
+            )?
+
+            ... -> [
+                parts = one.value.cut(":")
+                    or "unknown application mode"?
+                if parts.before != "label"
+                    then "unknown application mode"?
+                selection!(
+                    .reader = reader
+                    .depth  = depth
+                    .one    = one
+                    .label  = parts.after
+                )?
+            ]
+        }
+
+        "fn" -> function!(
+            .reader = reader
+            .depth  = depth
+            .one    = one
+        )?
+
+        { "let", "do" } -> [
+            value = expr!(.reader = reader, .depth = depth)?
+            first = if one.tag == "let"
+                then syntax.Let(
+                    .pattern =
+                        binding(
+                            .span = one.span
+                            .at   = depth
+                        )
+
+                    .value = value
+                )
+                else syntax.Do(value)
+            next = if one.tag == "let"
+                then depth + 1
+                else depth
+            body = expr!(.reader = reader, .depth = next)?
+            syntax.Block((0 = first, 1 = syntax.Do(body)))
+        ]
+
+        "negate" -> syntax.Negate(
+            expr!(.reader = reader, .depth = depth)?
+        )
+
+        "fail" -> syntax.Fail(
+            expr!(.reader = reader, .depth = depth)?
+        )
+
+        "pass" -> syntax.Pass(
+            expr!(.reader = reader, .depth = depth)?
+        )
+
+        "if" -> syntax.If(
+            .test = expr!(.reader = reader, .depth = depth)?
+            .yes  = expr!(.reader = reader, .depth = depth)?
+
+            .no = Some(
+                expr!(.reader = reader, .depth = depth)?
+            )
+        )
+
+        "match" -> syntax.Match(
+            .ask = expr!(.reader = reader, .depth = depth)?
+            .arms_at = one.span
+
+            .answers = arms!(
+                .reader = reader
+                .depth  = depth
+                .tag    = "answers"
+            )?
+
+            .failures = arms!(
+                .reader = reader
+                .depth  = depth
+                .tag    = "failures"
+            )?
+
+            .effects = ()
+        )
+
+        ... -> [
+            left = expr!(.reader = reader, .depth = depth)?
+            right = expr!(.reader = reader, .depth = depth)?
+            binary(
+                .tag   = one.tag
+                .left  = left
+                .right = right
+            )?
+        ]
     }
-}
 
-binary = (tag, left, right) -> tag {
-    "or" -> syntax.Or(.left = left, .right = right)
+binary = (.tag = tag, .left = left, .right = right) ->
+    tag |> {
+        "or" -> syntax.Or(.left = left, .right = right)
 
-    { "+", "-", "*", "/", "//", "%" } -> syntax.Calculate(
-        .sign = tag {
-            "+"  -> syntax.Add
-            "-"  -> syntax.Subtract
-            "*"  -> syntax.Multiply
-            "/"  -> syntax.Divide
-            "//" -> syntax.Rounded
-            ...  -> syntax.Remainder
-        }
-        .left = left
-        .right = right
-    )
+        {
+            "+"
+            "-"
+            "*"
+            "/"
+            "//"
+            "%"
+        } -> syntax.Calculate(
+            .sign = tag |> {
+                "+"  -> syntax.Add
+                "-"  -> syntax.Subtract
+                "*"  -> syntax.Multiply
+                "/"  -> syntax.Divide
+                "//" -> syntax.Rounded
+                ...  -> syntax.Remainder
+            }
 
-    ... -> syntax.Compare(
-        .sign = tag {
-            "==" -> syntax.Same
-            "!=" -> syntax.Different
-            "<"  -> syntax.Below
-            ">"  -> syntax.Above
-            "<=" -> syntax.At_most
-            ">=" -> syntax.At_least
-            ...  -> "unknown graph node"?
-        }
-        .left = left
-        .right = right
-    )
-}
+            .left  = left
+            .right = right
+        )
 
-arms = (reader, depth, tag) -> {
+        ... -> syntax.Compare(
+            .sign = tag |> {
+                "==" -> syntax.Same
+                "!=" -> syntax.Different
+                "<"  -> syntax.Below
+                ">"  -> syntax.Above
+                "<=" -> syntax.At_most
+                ">=" -> syntax.At_least
+                ...  -> "unknown graph node"?
+            }
+
+            .left  = left
+            .right = right
+        )
+    }
+
+arms = (.reader = reader, .depth = depth, .tag = tag) -> [
     group = header!(reader)?
     if group.tag != tag then "wrong result channel"?
-    indices(group.count).change!((_, _) -> {
+    indices(group.count).change!(_ -> [
         arm = header!(reader)?
-        patterns = indices(arm.count - 1).change!((_, _) -> {
-            (0 = head!(reader, depth)?)
-        })?
-        bound = patterns.pick((_, line) -> [
+        patterns = indices(arm.count - 1).change!(_ -> [
+            (0 = head!(.reader = reader, .depth = depth)?)
+        ])?
+        bound = patterns.pick((.value = line, ...) -> [
             _ = binder(line(0)?)?
             ()
         ])
         syntax.Arm(
-            .span = arm.span
+            .span    = arm.span
             .is_rest = if arm.tag == "rest" then Yes else No
             .choices = patterns
-            .body = expr!(reader, depth + bound.len)?
-        )
-    })?
-}
 
-head = (reader, depth) -> [
-    one = header!(reader)?
-    pattern!(reader, depth, one)?
+            .body = expr!(
+                .reader = reader
+                .depth  = depth + bound.len
+            )?
+        )
+    ])?
 ]
 
-pattern = (reader, depth, one) -> syntax.Pattern(
-    .span = one.span
-    .takes = one.tag {
-        "bound" -> binding(one.span, depth).takes
-        "any" -> syntax.Any
-        "text" -> syntax.Is_text(one.value)
-        "amount" -> syntax.Is_amount(one.value)
-        "fields" -> syntax.Map_is(
-            .slots = fields!(reader, depth, one.count)?
-            .others = syntax.None_left
-        )
-        "unit" -> syntax.Map_is(.slots = (), .others = syntax.None_left)
-        "make" -> syntax.Choice_is(
-            .path = constructor!(reader, one)?
-            .holds = if one.count == 2
-                then Some(head!(reader, depth)?)
-                else None
-        )
-        ... -> "unknown graph pattern"?
-    }
-)
+head = (.reader = reader, .depth = depth) -> [
+    one = header!(reader)?
+    pattern!(.reader = reader, .depth = depth, .one = one)?
+]
 
+pattern = (.reader = reader, .depth = depth, .one = one) ->
+    syntax.Pattern(
+        .span = one.span
 
-function = (reader, depth, one) -> one.value {
-    "input" -> {
-        input = head!(reader, depth)?
-        syntax.Function(
-            .takes = (0 = input)
-            .body = expr!(reader, after_pattern(depth, input))?
-        )
-    }
+        .takes = one.tag |> {
+            "bound" ->
+                binding(.span = one.span, .at = depth).takes
 
-    ... -> {
-        count = one.value.to_int?
-        syntax.Function(
-            .takes = if count == 0
-                then (0 = syntax.unit_pattern(one.span))
-                else indices(count).change((at, _) ->
-                    binding(one.span, depth + at)
-                )
-            .body = expr!(reader, depth + count)?
-        )
-    }
-}
+            "any"    -> syntax.Any
+            "text"   -> syntax.Is_text(one.value)
+            "amount" -> syntax.Is_amount(one.value)
 
-after_pattern = (depth, input) -> input.takes {
-    syntax.Named_as -> depth + 1
-    syntax.Map_is(of) -> of.slots.fold(depth, (next, _, slot) ->
-        after_pattern(next, slot.takes)
-    )
-    syntax.Choice_is(of) -> of.holds {
-        Some(held) -> after_pattern(depth, held)
-        None -> depth
-    }
-    ... -> depth
-}
+            "fields" -> syntax.Map_is(
+                .slots = fields!(
+                    .reader = reader
+                    .depth  = depth
+                    .count  = one.count
+                )?
 
-fields = (reader, depth, count) -> {
-    found = indices(count).fold!(
-        (.next = depth, .slots = ())
-        (before, at, _) -> {
-            field = header!(reader)?
-            if field.tag != "field" or field.count != 1
-                then "invalid product pattern field"?
-            input = head!(reader, before.next)?
-            (
-                .next = after_pattern(before.next, input)
-                .slots = before.slots.put(at, syntax.Slot(
-                    .key = syntax.At_field(name(field.span, field.value))
-                    .takes = input
-                ))
+                .others = syntax.None_left
             )
+
+            "unit" -> syntax.Map_is(
+                .slots  = ()
+                .others = syntax.None_left
+            )
+
+            "make" -> syntax.Choice_is(
+                .path =
+                    constructor!(
+                        .reader = reader
+                        .one    = one
+                    )?
+
+                .holds = if one.count == 2
+                    then Some(
+                        head!(
+                            .reader = reader
+                            .depth  = depth
+                        )?
+                    )
+                    else None
+            )
+
+            ... -> "unknown graph pattern"?
         }
-    )?
-    found.slots
-}
+    )
+
+function =
+    (.reader = reader, .depth = depth, .one = one) -> [
+        if one.value != "input"
+            then "unknown function form"?
+        input = head!(.reader = reader, .depth = depth)?
+        syntax.Function(
+            .takes = input
+
+            .body = expr!(
+                .reader = reader
+
+                .depth = after_pattern(
+                    .depth = depth
+                    .input = input
+                )
+            )?
+        )
+    ]
+
+after_pattern = (.depth = depth, .input = input) ->
+    input.takes |> {
+        syntax.Named_as -> depth + 1
+
+        syntax.Map_is(of) -> of.slots.fold(
+            .start = depth
+
+            .step = (.so_far = next, .value = slot, ...) ->
+                after_pattern(
+                    .depth = next
+                    .input = slot.takes
+                )
+        )
+
+        syntax.Choice_is(of) -> of.holds |> {
+            Some(held) ->
+                after_pattern(.depth = depth, .input = held)
+
+            None -> depth
+        }
+
+        ... -> depth
+    }
+
+fields =
+    (.reader = reader, .depth = depth, .count = count) -> [
+        found = indices(count).fold!(
+            .start = (.next = depth, .slots = ())
+
+            .step = (.so_far = before, .key = at, ...) -> [
+                field = header!(reader)?
+                if field.tag != "field" or field.count != 1
+                    then "invalid product pattern field"?
+                input = head!(
+                    .reader = reader
+                    .depth  = before.next
+                )?
+                (
+                    .next = after_pattern(
+                        .depth = before.next
+                        .input = input
+                    )
+
+                    .slots = before.slots.put(
+                        .key = at
+
+                        .value = syntax.Slot(
+                            .key = syntax.At_field(name(
+                                .span = field.span
+                                .word = field.value
+                            ))
+
+                            .takes = input
+                        )
+                    )
+                )
+            ]
+        )?
+        found.slots
+    ]

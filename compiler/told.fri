@@ -4,7 +4,7 @@ from source import Problem, from_text
 
 export Wrong!: Problem -> ()
 
-export wrong = (span, says, help) ->
+export wrong = (.span = span, .says = says, .help = help) ->
     Wrong!(Problem(
         .span = span
         .says = says
@@ -12,14 +12,15 @@ export wrong = (span, says, help) ->
     ))
 
 # With its place, as in `main.fri:3:14`.
-export show = (path, text, problem) -> {
-    whole = from_text(0, text)
-    at = problem.span.start
-    start = whole.line_start(at)
-    line = whole.line(at)
-    column = whole.signs(start, at) + 1
-    help = if problem.help == ""
-        then ""
-        else "\n  = help: {problem.help}"
-    "error: {problem.says}\n  --> {path}:{line}:{column}{help}"
-}
+export show =
+    (.path = path, .text = text, .problem = problem) -> [
+        whole = from_text(.file = 0, .text = text)
+        at = problem.span.start
+        start = whole.line_start(at)
+        line = whole.line(at)
+        column = whole.signs(.start = start, .stop = at) + 1
+        help = if problem.help == ""
+            then ""
+            else "\n  = help: {problem.help}"
+        "error: {problem.says}\n  --> {path}:{line}:{column}{help}"
+    ]

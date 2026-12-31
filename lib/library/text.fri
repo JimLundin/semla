@@ -2,7 +2,7 @@
 
 String: (
     # the text before the first mark, and the text after it
-    .cut = mark -> {
+    .cut = mark -> [
         parts = this.split(mark)
         if parts.len > 1
             then (
@@ -10,5 +10,5 @@ String: (
                 .after  = parts.skip(1).join(mark)
             )
             else "there is no {mark}"?
-    }
+    ]
 )

@@ -20,12 +20,12 @@ swap = change -> Change(
     .after  = change.before
 )
 
-show = work -> work() {
+show = work -> work() |> {
     answer -> Print!("{answer}")
     why?   -> Print!("no: {why}")
 }
 
-export main = () -> {
+export main = () -> [
     price = Change(.before = 30, .after = 35)
     name = Change(.before = "tea", .after = "chai")
     show!(() -> price.raised?)
@@ -33,4 +33,4 @@ export main = () -> {
     show!(() -> name.raised?)
     words = price.map(kr -> "{kr} kr")
     Print!(words.after)
-}
+]

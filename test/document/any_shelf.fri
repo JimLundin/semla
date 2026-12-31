@@ -15,15 +15,15 @@ Prices(Item): (
     .find = key -> this(key) or "no {key}"?
 )
 
-show = work -> work() {
+show = work -> work() |> {
     answer -> Print!("{answer}")
     why?   -> Print!("? {why:?}")
 }
 
-export main = () -> {
+export main = () -> [
     prices = Prices("tea" = 30, "coffee" = 35)
     notes = Prices("tea" = "green")
     show!(() -> prices.find("tea")?)
     show!(() -> notes.find("tea")?)
     show!(() -> prices.find("milk")?)
-}
+]

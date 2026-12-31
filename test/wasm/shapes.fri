@@ -4,7 +4,7 @@ from terminal import Print!
 Color: (
     ...{ Red, Green, Blue }
 
-    .name = this {
+    .name = this |> {
         Red   -> "red"
         Green -> "green"
         Blue  -> "blue"
@@ -22,7 +22,7 @@ Shape: (
         )
     }
 
-    .area = this {
+    .area = this |> {
         Dot          -> 0
         Square(side) -> side * side
         Box(box)     -> box.wide * box.high
@@ -34,40 +34,57 @@ Tree: {
     Node(.left -> Tree, .value -> Int, .right -> Tree)
 }
 
-add = (tree, value) -> tree {
+add = (.tree = tree, .value = value) -> tree |> {
     Leaf ->
         Node(.left = Leaf, .value = value, .right = Leaf)
 
     Node(node) -> if value < node.value
-        then Node(...node, .left = add(node.left, value))
-        else Node(...node, .right = add(node.right, value))
+        then Node(
+            ...node
+            .left = add(.tree = node.left, .value = value)
+        )
+        else Node(
+            ...node
+            .right = add(.tree = node.right, .value = value)
+        )
 }
 
-sum = tree -> tree {
+sum = tree -> tree |> {
     Leaf -> 0
 
     Node(.left = left, .value = value, .right = right) ->
         sum(left) + value + sum(right)
 }
 
-show = tree -> tree {
+show = tree -> tree |> {
     Leaf -> ""
 
     Node(node) ->
         "{show(node.left)}{node.value} {show(node.right)}"
 }
 
-paint = shape -> shape {
+paint = shape -> shape |> {
     Box(box)           -> box.color.name
     { Dot, Square(1) } -> "tiny"
     ...                -> "plain"
 }
 
-export main = () -> {
+export main = () -> [
     box = Box(.wide = 3, .high = 4)
     Print!("{Dot.area} {Square(5).area} {box.area}")
     Print!("{paint(Dot)} {paint(Square(1))} {paint(Square(2))} {paint(box)}")
-    tree = add(add(add(add(Leaf, 5), 2), 8), 3)
+    tree = add(
+        .tree = add(
+            .tree = add(
+                .tree  = add(.tree = Leaf, .value = 5)
+                .value = 2
+            )
+
+            .value = 8
+        )
+
+        .value = 3
+    )
     Print!("{show(tree)}= {sum(tree)}")
     Print!(if Red == Green then "same" else "different")
-}
+]

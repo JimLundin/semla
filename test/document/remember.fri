@@ -3,28 +3,28 @@ from terminal import Print!
 
 Ticket!: () -> Int ? String
 
-work = () -> {
+work = () -> [
     a = Ticket!()?
     b = Ticket!() or 0
     c = Ticket!() or 0
     "{a} {b} {c}"
-}
+]
 
-serve = work -> {
+serve = work -> [
     tickets = New!(1)
-    work!() {
+    work!() |> {
         text -> text
         why? -> why
 
-        Ticket! -> {
+        Ticket! -> [
             number = Load!(tickets)
-            Save!(tickets, number + 1)
+            Save!(.place = tickets, .value = number + 1)
             if number == 2 then "no"? else number
-        }
+        ]
     }
-}
+]
 
-export main = () -> {
+export main = () -> [
     text = serve(work)
     Print!(text)
-}
+]

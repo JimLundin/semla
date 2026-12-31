@@ -143,7 +143,7 @@ export Outcome: (
 
 export empty_sum = several(Union(()))
 
-export is_empty_sum = type -> type.is {
+export is_empty_sum = type -> type.is |> {
     Several(all) -> all.len == 0?
     ...          -> ?
 }
@@ -154,19 +154,20 @@ export words = Type(.is = Words, .key = "j")
 export octets = Type(.is = Octets, .key = "k")
 export any = Type(.is = Any, .key = "z")
 
-export mapping = (key, item) -> Type(
+export mapping = (.key = key, .item = item) -> Type(
     .is  = Mapping(Pair(.key = key, .item = item))
     .key = "l({key.key}>{item.key})"
 )
 
-export total = (key, item) -> Type(
+export total = (.key = key, .item = item) -> Type(
     .is  = Total(Pair(.key = key, .item = item))
     .key = "m({key.key}>{item.key})"
 )
 
-export empty_product = mapping(empty_sum, empty_sum)
+export empty_product =
+    mapping(.key = empty_sum, .item = empty_sum)
 
-export literal_key = one -> one {
+export literal_key = one -> one |> {
     Of_number(n)  -> "a{n.text};"
     Of_text(text) -> "b{text.len}:{text}"
 
@@ -188,8 +189,12 @@ export only = one ->
 
 export only_text = text -> only(Of_text(text))
 
-export some_of = (whose, inputs, choices) -> {
-    names = choices.change((key, _) -> key)
+export some_of = (
+    .whose   = whose
+    .inputs  = inputs
+    .choices = choices
+) -> [
+    names = choices.change((.key = key, ...) -> key)
     Type(
         .is = Some_of(
             .whose   = whose
@@ -199,17 +204,17 @@ export some_of = (whose, inputs, choices) -> {
 
         .key = "d{whose_key(whose)}{keys_of(inputs)}{listed(names)};"
     )
-}
+]
 
-export with_choice = (all, one) ->
-    all.put(number_key(one.number), one)
+export with_choice = (.all = all, .one = one) ->
+    all.put(.key = number_key(one.number), .value = one)
 
 listed = texts -> texts.join(",")
 
-keys_of = types -> {
-    all = types.change((_, one) -> one.key)
+keys_of = types -> [
+    all = types.change((.value = one, ...) -> one.key)
     all.join(",")
-}
+]
 
 # Without rows it is `()`.
 export written = items -> if items.len == 0
@@ -219,13 +224,15 @@ export written = items -> if items.len == 0
         .key = "e({items_key(items)})"
     )
 
-items_key = items -> {
+items_key = items -> [
     all =
-        items.change((key, item) -> "{key}>{item.type.key}")
+        items.change((.key = key, .value = item) ->
+            "{key}>{item.type.key}"
+        )
     all.join(",")
-}
+]
 
-export named = (whose, inputs) -> Type(
+export named = (.whose = whose, .inputs = inputs) -> Type(
     .is  = Named(.whose = whose, .inputs = inputs)
     .key = "p{whose_key(whose)}({keys_of(inputs)})"
 )
@@ -238,73 +245,83 @@ export made_at = site -> Type(
     .key = "r({site_key(site)})"
 )
 
-export site_key = site -> "{site.file} {site.at} {site.start.key}"
+export site_key = site ->
+    "{site.file} {site.at} {site.start.key}"
 
 export rigid = name ->
     Type(.is = Rigid(name), .key = "s{name};")
 
-export functions = codes -> {
-    all = codes.change((key, _) -> key)
+export functions = codes -> [
+    all = codes.change((.key = key, ...) -> key)
     Type(
         .is  = Functions(codes)
         .key = "u({listed(all)})"
     )
-}
+]
 
 export function = code ->
-    functions(Codes(()).put(code_key(code), code))
+    functions(Codes(()).put(
+        .key   = code_key(code)
+        .value = code
+    ))
 
-export code_key = code -> code {
+export code_key = code -> code |> {
     By_program(f)   -> callee_key(f)
     By_language(f)  -> "language {f.name}({f.about.key})"
     Outside(effect) -> "outside {effect.file} {effect.name}"
 
-    By_type(of) -> {
-        inputs = of.inputs.change((name, type) ->
-            "{name}={type.key}"
-        )
+    By_type(of) -> [
+        inputs =
+            of.inputs.change((.key = name, .value = type) ->
+                "{name}={type.key}"
+            )
         "type {of.at}({listed(inputs)})"
-    }
+    ]
 }
 
-export callee_key = f -> {
-    around = f.around.change((name, slot) ->
+export callee_key = f -> [
+    around = f.around.change((.key = name, .value = slot) ->
         "{name}={slot.type.key}"
     )
     "{f.file} {f.value.id}({listed(around)})"
-}
+]
 
-export with_type = (union, type) ->
-    union.put(type.key, type)
+export with_type = (.union = union, .type = type) ->
+    union.put(.key = type.key, .value = type)
 
 # Puts types next to each other, without looking at what fits.
-export joined = types -> {
-    all = types.fold(Union(()), (so_far, _, one) ->
-        one.is {
-            Several(more) -> Union((...so_far, ...more))
-            ...           -> so_far.put(one.key, one)
-        }
+export joined = types -> [
+    all = types.fold(
+        .start = Union(())
+
+        .step = (.so_far = so_far, .value = one, ...) ->
+            one.is |> {
+                Several(more) -> Union((...so_far, ...more))
+
+                ... ->
+                    so_far.put(.key = one.key, .value = one)
+            }
     )
     if all.len == 0
         then empty_sum
-        else all.first {
+        else all.first |> {
             first -> if all.len == 1
                 then first
                 else several(all)
 
             ? -> empty_sum
         }
-}
+]
 
-several = all -> {
-    keys = all.change((key, _) -> key)
+several = all -> [
+    keys = all.change((.key = key, ...) -> key)
     Type(.is = Several(all), .key = "t({listed(keys)})")
-}
+]
 
 # The types that this is one of.
-export each_of = type -> type.is {
+export each_of = type -> type.is |> {
     Several(all) -> all
-    ...          -> Union(()).put(type.key, type)
+    ... -> Union(()).put(.key = type.key, .value = type)
 }
 
 export no_rows = Rows(
@@ -314,27 +331,33 @@ export no_rows = Rows(
 )
 
 # The simplest type with these rows.
-export of_rows = rows -> rows.others {
+export of_rows = rows -> rows.others |> {
     None -> if rows.labels.len + rows.keys.len == 0
         then empty_product
-        else product(rows, "")
+        else product(.rows = rows, .others = "")
 
     Some(pair) -> if is_empty_sum(pair.key)
         then of_rows(Rows(.others = None, ...rows))
         else (
             if rows.labels.len + rows.keys.len == 0
-                then mapping(pair.key, pair.item)
+                then mapping(
+                    .key  = pair.key
+                    .item = pair.item
+                )
                 else product(
-                    rows
-                    "...{pair.key.key}>{pair.item.key}"
+                    .rows = rows
+
+                    .others =
+                        "...{pair.key.key}>{pair.item.key}"
                 )
         )
 }
 
-product = (rows, others) -> {
-    labels = rows.labels.change((name, type) ->
-        ".{name}>{type.key}"
-    )
+product = (.rows = rows, .others = others) -> [
+    labels =
+        rows.labels.change((.key = name, .value = type) ->
+            ".{name}>{type.key}"
+        )
     front = if rows.keys.len == 0 and others == ""
         then "n"
         else "o"
@@ -342,38 +365,50 @@ product = (rows, others) -> {
         .is = Product(rows)
         .key = "{front}({listed(labels)};{items_key(rows.keys)};{others})"
     )
-}
+]
 
 # Whether these are labels and nothing else.
-export only_labels = rows -> rows.others {
+export only_labels = rows -> rows.others |> {
     Some -> ?
     None -> rows.keys.len == 0?
 }
 
-export item = (key, type) -> Item(.key = key, .type = type)
+export item = (.key = key, .type = type) ->
+    Item(.key = key, .type = type)
 
-export with_item = (items, one, type) ->
-    items.put(literal_key(one), item(one, type))
+export with_item =
+    (.items = items, .one = one, .type = type) ->
+        items.put(
+            .key   = literal_key(one)
+            .value = item(.key = one, .type = type)
+        )
 
 # How many maps and products are inside each other.
-export depth = type -> type.is {
-    Mapping(of) -> 1 + larger(depth(of.key), depth(of.item))
-    Total(of) -> 1 + larger(depth(of.key), depth(of.item))
+export depth = type -> type.is |> {
+    Mapping(of) ->
+        1 + larger(.a = depth(of.key), .b = depth(of.item))
+
+    Total(of) ->
+        1 + larger(.a = depth(of.key), .b = depth(of.item))
+
     Written(items) -> 1 + deepest_item(items)
 
-    Product(rows) -> {
+    Product(rows) -> [
         inside = larger(
-            deepest(rows.labels)
-            deepest_item(rows.keys)
+            .a = deepest(rows.labels)
+            .b = deepest_item(rows.keys)
         )
-        others = rows.others {
+        others = rows.others |> {
             Some(of) ->
-                larger(depth(of.key), depth(of.item))
+                larger(
+                    .a = depth(of.key)
+                    .b = depth(of.item)
+                )
 
             None -> 0
         }
-        1 + larger(inside, others)
-    }
+        1 + larger(.a = inside, .b = others)
+    ]
 
     Several(all) -> deepest(all)
 
@@ -390,25 +425,31 @@ export depth = type -> type.is {
 }
 
 deepest = types ->
-    types.fold(0, (most, _, one) ->
-        larger(most, depth(one))
+    types.fold(
+        .start = 0
+
+        .step = (.so_far = most, .value = one, ...) ->
+            larger(.a = most, .b = depth(one))
     )
 
-deepest_item = items -> items.fold(0, (most, _, one) ->
-    larger(most, depth(one.type))
+deepest_item = items -> items.fold(
+    .start = 0
+
+    .step = (.so_far = most, .value = one, ...) ->
+        larger(.a = most, .b = depth(one.type))
 )
 
-larger = (a, b) -> if a > b then a else b
+larger = (.a = a, .b = b) -> if a > b then a else b
 
 # --- failures and effects
 
 export no_reasons = Reasons(())
 export no_reaches = Reaches(())
 
-export with_reason = (all, reason) ->
-    all.put(reason_key(reason), reason)
+export with_reason = (.all = all, .reason = reason) ->
+    all.put(.key = reason_key(reason), .value = reason)
 
-reason_key = reason -> reason {
+reason_key = reason -> reason |> {
     Plain         -> "a"
     Because(type) -> "b{type.key}"
     No_arm(text)  -> "c{text}"
@@ -416,20 +457,23 @@ reason_key = reason -> reason {
 }
 
 export one_reason = reason ->
-    with_reason(no_reasons, reason)
+    with_reason(.all = no_reasons, .reason = reason)
 
-export both = (some, more) -> Reasons((...some, ...more))
+export both = (.some = some, .more = more) ->
+    Reasons((...some, ...more))
 
-export with_reach = (all, reach) -> {
-    on = reach.on {
+export with_reach = (.all = all, .reach = reach) -> [
+    on = reach.on |> {
         Some(site) -> site_key(site)
         None       -> ""
     }
     all.put(
-        "{reach.effect.file} {reach.effect.name} {on}"
-        reach
+        .key =
+            "{reach.effect.file} {reach.effect.name} {on}"
+
+        .value = reach
     )
-}
+]
 
 export gives = type -> Outcome(
     .gives   = type
@@ -437,11 +481,12 @@ export gives = type -> Outcome(
     .reaches = no_reaches
 )
 
-export may_fail = (type, reason) -> Outcome(
-    .gives   = type
-    .fails   = one_reason(reason)
-    .reaches = no_reaches
-)
+export may_fail = (.type = type, .reason = reason) ->
+    Outcome(
+        .gives   = type
+        .fails   = one_reason(reason)
+        .reaches = no_reaches
+    )
 
 # After a mistake, so that it doesn't lead to more of them.
-export broken = may_fail(empty_sum, Open)
+export broken = may_fail(.type = empty_sum, .reason = Open)

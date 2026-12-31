@@ -7,60 +7,61 @@ Query!: String -> String ? String
 Connection: (
     .name -> String
 
-    .ask = sql -> {
+    .ask = sql -> [
         Print!("  ask {sql}")
         if sql == "bad"
             then "the query failed"?
             else "row from {.name}"
-    }
+    ]
 
     .close = () -> Print!("close {.name}")
 )
 
-open = name -> {
+open = name -> [
     Print!("open {name}")
     Connection(.name = name)
-}
+]
 
-serve = (work, connection) -> work!() {
-    Query!(sql) -> connection.ask!(sql)?
-}?
+serve = (.work = work, .connection = connection) ->
+    work!() |> {
+        Query!(sql) -> connection.ask!(sql)?
+    }?
 
-run = work -> {
+run = work -> [
     connection = open!("shop")
-    serve!(work, connection) {
-        answer -> {
+    serve!(.work = work, .connection = connection) |> {
+        answer -> [
             connection.close!()
             answer
-        }
+        ]
 
-        why? -> {
+        why? -> [
             connection.close!()
             why?
-        }
+        ]
     }
-}
+]
 
 fine = () -> Query!("one")?
 
-halfway = () -> {
+halfway = () -> [
     row = Query!("one")?
     if row != "" then "the work failed"? else row
-}
+]
 
-broken = () -> {
+broken = () -> [
     first = Query!("bad")?
     second = Query!("two")?
     "{first}, {second}"
-}
+]
 
-show = work -> run!(work) {
+show = work -> run!(work) |> {
     answer -> Print!("= {answer}")
     why?   -> Print!("? {why}")
 }
 
-export main = () -> {
+export main = () -> [
     show!(fine)
     show!(halfway)
     show!(broken)
-}
+]

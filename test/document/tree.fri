@@ -15,42 +15,58 @@ Problem(Item): {
     Empty
 }
 
-node = (low, item, high) -> Node(
+node = (.low = low, .item = item, .high = high) -> Node(
     .low  = low
     .item = item
     .high = high
 )
 
-add = (tree, new) -> tree {
-    Leaf -> node(Leaf, new, Leaf)
+add = (.tree = tree, .new = new) -> tree |> {
+    Leaf -> node(.low = Leaf, .item = new, .high = Leaf)
 
-    Node(.low = low, .item = item, .high = high) -> {
+    Node(.low = low, .item = item, .high = high) -> [
         if new == item then Twice(new)?
         if new < item
-            then node(add(low, new)?, item, high)
-            else node(low, item, add(high, new)?)
-    }
+            then node(
+                .low  = add(.tree = low, .new = new)?
+                .item = item
+                .high = high
+            )
+            else node(
+                .low  = low
+                .item = item
+                .high = add(.tree = high, .new = new)?
+            )
+    ]
 }
 
-first = tree -> tree {
+first = tree -> tree |> {
     Leaf -> Empty?
 
     Node(.low = low, .item = item, .high = _) ->
         first(low) or item
 }
 
-show = work -> work() {
+show = work -> work() |> {
     answer       -> Print!("{answer}")
     Twice(item)? -> Print!("{item} is there twice")
     Empty?       -> Print!("the tree is empty")
 }
 
-numbers = () -> add(add(add(Leaf, 5)?, 3)?, 8)?
-names = () -> add(add(Leaf, "tea")?, "milk")?
+numbers = () -> add(
+    .tree =
+        add(.tree = add(.tree = Leaf, .new = 5)?, .new = 3)?
 
-export main = () -> {
+    .new = 8
+)?
+names = () -> add(
+    .tree = add(.tree = Leaf, .new = "tea")?
+    .new  = "milk"
+)?
+
+export main = () -> [
     show!(() -> first(numbers()?)?)
     show!(() -> first(names()?)?)
-    show!(() -> first(add(numbers()?, 3)?)?)
+    show!(() -> first(add(.tree = numbers()?, .new = 3)?)?)
     show!(() -> first(Leaf)?)
-}
+]
