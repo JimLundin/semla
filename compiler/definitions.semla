@@ -11,6 +11,7 @@ export Definition: { Value(Term), Type(Domain) }
 
 export Domain: {
     Sum(Rows)
+    Union(Int -> Domain ?)
     Product(Rows)
     Named(Int)
     Whole
@@ -384,7 +385,9 @@ domain = (.scope = scope, .type = type) -> type.is |> {
 
     syntax.Either(all) -> if all.len == 0
         then Sum(Rows(()))
-        else unsupported("an anonymous union")?
+        else Union(all.change!((.value = one, ...) ->
+            domain!(.scope = scope, .type = one)?
+        )?)
 
     syntax.Mapping -> unsupported("a function type")?
     syntax.Rows -> unsupported("an open or keyed product")?
@@ -799,6 +802,7 @@ head = (.scope = scope, .pattern = pattern) ->
         syntax.Named_as     -> Bound
         syntax.Is_amount(n) -> Is_amount(n)
         syntax.Is_text(s)   -> Is_text(s)
+        syntax.Is_a         -> unsupported("`Int(n)`")?
 
         syntax.Map_is(of) -> [
             fields =

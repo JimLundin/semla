@@ -77,6 +77,18 @@ price = size -> size |> { Small -> ${amount}, Large -> 27 }
 export main = () -> Box(.size = Small).size |> price |> Print!`);
 }
 
+function drinks(types) {
+  edit(`Tea: (.price -> Int)
+Coffee: (.price -> Int)
+Juice: (.price -> Int)
+Item: (.drink -> { ${types} })
+price = { Tea -> 1, Coffee -> 2 }
+export main = () -> [
+    Item(.drink = Tea(.price = 3)).drink |> price |> Print!
+    Item(.drink = Coffee(.price = 4)).drink |> price |> Print!
+]`);
+}
+
 function refined(choices) {
   edit(`Size: { ${choices} }
 Box: (.size -> Size)
@@ -143,6 +155,14 @@ export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   compare(1);
   price("Small, Medium, Large", 21);
   reject(/no arm takes `Medium`\n  --> graph node 15/);
+
+  drinks("Tea, Coffee");
+  compare(0);
+  const drinkTypes = run(["calls", "demo"]).match(/: \{ (@\d+), (@\d+) \} -> Int$/m);
+  assert.ok(drinkTypes);
+  assert.notEqual(drinkTypes[1], drinkTypes[2]);
+  drinks("Tea, Coffee, Juice");
+  reject(/no arm takes `@5`\n  --> graph node 33/);
 
   refined("Small, Medium, Large");
   compare(0);

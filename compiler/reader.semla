@@ -501,6 +501,92 @@ export label_name = p -> [
     name!(.p = p, .wanted = "the name of a label")?
 ]
 
+# The same for what a type fills in. That can be a sign too,
+# `.+ = other -> ..`, which has the sign as its name.
+export row_name = p -> [
+    ahead!(.p = p, .steps = 1) |> {
+        Of(kind) -> [
+            no_sign!(.p = p, .kind = kind)?
+            sign_of(kind) |> {
+                sign -> [
+                    skip!(p)
+                    named!(.p = p, .name = sign)
+                ]
+
+                ? -> label_name!(p)?
+            }
+        ]
+
+        ... -> label_name!(p)?
+    }
+]
+
+# A step with a sign, `tea.+(5)`.
+export no_step = p ->
+    ahead!(.p = p, .steps = 1) |> {
+        Of(kind) -> [
+            sign = sign_of(kind) or other_sign(kind) or ""
+            if sign != ""
+                then wrong(
+                    .span = ahead_at!(.p = p, .steps = 1)
+
+                    .says =
+                        "an operator stands between two values, and is no step"
+
+                    .help = "write `a {sign} b`"
+                )?
+        ]
+
+        ... -> ()
+    }
+
+# The operators that a type can have of its own.
+sign_of = kind -> kind |> {
+    lexer.Plus         -> "+"
+    lexer.Minus        -> "-"
+    lexer.Star         -> "*"
+    lexer.Slash        -> "/"
+    lexer.Double_slash -> "//"
+    lexer.Percent      -> "%"
+    lexer.Less         -> "<"
+    ...                -> ?
+}
+
+other_sign = kind -> kind |> {
+    lexer.Equal            -> "=="
+    lexer.Greater          -> ">"
+    lexer.Less_or_equal    -> "<="
+    lexer.Greater_or_equal -> ">="
+    ...                    -> ?
+}
+
+no_sign = (.p = p, .kind = kind) ->
+    other_sign(kind) |> {
+        sign -> wrong(
+            .span = ahead_at!(.p = p, .steps = 1)
+
+            .says = if sign == "=="
+                then "`==` is the same for all values, so no type has its own"
+                else "`{sign}` comes from `.<`, so no type has its own"
+
+            .help = kind |> {
+                lexer.Equal -> ""
+
+                lexer.Less_or_equal ->
+                    "write `.< = other -> ..`, with a space between `<` and `=`"
+
+                ... -> "write `.< = other -> ..`"
+            }
+        )?
+
+        ? -> ()
+    }
+
+ahead_at = (.p = p, .steps = steps) -> [
+    now = p.layout.piece(Load!(p.at) + steps)
+    now.span
+]
+
 export bang = (.p = p, .after = after) -> [
     _ = need!(
         .p      = p

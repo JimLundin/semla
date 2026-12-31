@@ -1,6 +1,6 @@
 # The tree of a program. It holds what a program means, not how
 # it is laid out.
-from source import Answer, Maybe, No, Span
+from source import Answer, Maybe, No, None, Span
 
 export Name: (.name -> String, .span -> Span)
 
@@ -278,6 +278,8 @@ export Pattern_is: {
     Named_as(Name)
     Is_amount(String)
     Is_text(String)
+    # `Int(n)`, or `Int` without a name
+    Is_a(.type -> Type_is, .holds -> Maybe(Pattern))
     # also of a type, `Drink(.size -> Small, ...)`
     Choice_is(.path -> Path, .holds -> Maybe(Pattern))
     Map_is(.slots -> Int -> Slot ?, .others -> Others)
@@ -310,7 +312,16 @@ export Fill: (
     # a function that gets the whole value first, as `this`
     .value      -> Expr
     .is_private -> Answer
+    # Whether `This` stands in it, the type that the row ends up
+    # in. Then it means something else for each of them.
+    .has_this -> Answer
 )
+
+# The name of the type that a row ends up in.
+export this_type = "This"
+
+export is_this = path ->
+    (path.file == None and path.name.name == this_type)?
 
 # What stands after `import`.
 export Imported: (.name -> Name, .is_effect -> Answer)

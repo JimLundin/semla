@@ -168,6 +168,21 @@ pattern = one -> one.takes |> {
     syntax.Is_amount(n)   -> n
     syntax.Is_text(text)  -> quoted(text)
 
+    syntax.Is_a(of) -> [
+        name = type(syntax.Type(
+            .is   = of.type
+            .span = one.span
+        ))
+        of.holds |> {
+            Some(inside) -> group(
+                .word  = name
+                .parts = " {pattern(inside)}"
+            )
+
+            None -> name
+        }
+    ]
+
     syntax.Choice_is(found) -> found.holds |> {
         Some(inside) ->
             group(

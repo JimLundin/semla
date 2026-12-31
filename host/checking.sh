@@ -406,6 +406,196 @@ restore_small = size -> size |> {
 export main = () -> Box(.size = Medium).size |> restore_small |> { ? -> "removed", Large -> "large" }
 EOF
 
+  run "$compiler" "$root/test/selfhost/plain_patterns"
+  test -s plain_patterns.wasm
+  run plain_patterns.wasm '' >result
+  diff -u - result <<'EOF'
+zero
+text tea
+other
+number 5
+text cake
+bytes 3
+a number
+a text
+whole 4
+held 3
+word w
+nothing
+text bun
+4
+EOF
+  run "$compiler" "$root/test/selfhost/this_type"
+  test -s this_type.wasm
+  run this_type.wasm '' >result
+  diff -u - result <<'EOF'
+Bo, cook, 36
+Cia, cook, 36
+person Eva
+employee cook
+not older
+2
+Old Mio 9
+Big Mio 9
+20
+10
+older
+213
+EOF
+  run "$compiler" "$root/test/selfhost/operators"
+  test -s operators.wasm
+  run operators.wasm '' >result
+  diff -u - result <<'EOF'
+110 kr
+25 kr
+2
+7
+2
+20 kr
+5 kr
+cheaper
+not dearer
+same
+more
+not more
+40 kr
+2 4
+10
+4 21 3 9
+60 kr
+15
+20 kr
+3
+bun
+40 kr
+both
+EOF
+  refuse 'only a name can stand in `Int( )`' wrong.semla:1:32 <<'EOF'
+export main = () -> 3 |> { Int(3) -> 1, ... -> 2 }
+EOF
+  refuse 'no arm takes a number that isn'\''t whole' wrong.semla:2:39 <<'EOF'
+Held: (.n -> Number)
+export main = () -> Held(.n = 3).n |> { Int(n) -> n }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.semla:2:54 <<'EOF'
+Held: (.n -> Number)
+export main = () -> Held(.n = 3).n |> { Int(n) -> n, Number(x) -> x }
+EOF
+  refuse '`This` only has a meaning inside a type' wrong.semla:1:21 <<'EOF'
+export main = () -> This(.x = 1)
+EOF
+  refuse '`This` only has a meaning inside a type' wrong.semla:1:20 <<'EOF'
+Tree: { Leaf, Node(This) }
+export main = () -> ()
+EOF
+  refuse '`This` only has a meaning inside a type' wrong.semla:1:8 <<'EOF'
+A: (...This, .x -> Int)
+export main = () -> ()
+EOF
+  refuse '`This` takes no types' wrong.semla:1:13 <<'EOF'
+A: (.x -> { This(Int), () })
+export main = () -> ()
+EOF
+  refuse '`This` is the type that a row ends up in' wrong.semla:1:1 <<'EOF'
+This: (.x -> Int)
+export main = () -> ()
+EOF
+  refuse '`This` has a meaning already' wrong.semla:1:3 <<'EOF'
+A(This): (.x -> This)
+export main = () -> ()
+EOF
+  refuse '`Employee` needs `title`' wrong.semla:1:46 <<'EOF'
+Person: (.name -> String, .renamed = name -> This(.name = name))
+Employee: (...Person, .title -> String)
+export main = () -> Employee(.name = "a", .title = "b").renamed("c").name
+EOF
+  refuse 'each side of `*` has to be `Number`, but this is `Money`' wrong.semla:8:25 <<'EOF'
+Money: (
+    .kr -> Int
+    .+ = (Money(.kr = more)) -> Money(.kr = .kr + more)
+    .* = (Int(n)) -> Money(.kr = .kr * n)
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+tea = Money(.kr = 20)
+export main = () -> 2 * tea
+EOF
+  refuse 'only numbers can have `-` in front' wrong.semla:8:22 <<'EOF'
+Money: (
+    .kr -> Int
+    .+ = (Money(.kr = more)) -> Money(.kr = .kr + more)
+    .* = (Int(n)) -> Money(.kr = .kr * n)
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+tea = Money(.kr = 20)
+export main = () -> -tea
+EOF
+  refuse 'each side of `-` has to be `Number`, but this is `Money`' wrong.semla:8:21 <<'EOF'
+Money: (
+    .kr -> Int
+    .+ = (Money(.kr = more)) -> Money(.kr = .kr + more)
+    .* = (Int(n)) -> Money(.kr = .kr * n)
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+tea = Money(.kr = 20)
+export main = () -> tea - tea
+EOF
+  refuse 'no pattern here is for `Int`' wrong.semla:3:11 <<'EOF'
+Money: (
+    .kr -> Int
+    .+ = (Money(.kr = more)) -> Money(.kr = .kr + more)
+    .* = (Int(n)) -> Money(.kr = .kr * n)
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+tea = Money(.kr = 20)
+export main = () -> tea + 1
+EOF
+  refuse 'only numbers and texts have an order, and this is `Money`' wrong.semla:8:28 <<'EOF'
+Money: (
+    .kr -> Int
+    .+ = (Money(.kr = more)) -> Money(.kr = .kr + more)
+    .* = (Int(n)) -> Money(.kr = .kr * n)
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+tea = Money(.kr = 20)
+export main = () -> if 3 < tea then 1 else 2
+EOF
+  refuse 'an operator stands between two values, and is no step' wrong.semla:1:19 <<'EOF'
+more = tea -> tea.+(5)
+export main = () -> ()
+EOF
+  refuse '`==` is the same for all values' wrong.semla:1:22 <<'EOF'
+Money: (.kr -> Int, .== = other -> .kr == other.kr)
+export main = () -> ()
+EOF
+  refuse '`>` comes from `.<`' wrong.semla:1:22 <<'EOF'
+Money: (.kr -> Int, .> = other -> .kr > other.kr?)
+export main = () -> ()
+EOF
+  refuse '`<=` comes from `.<`' wrong.semla:1:22 <<'EOF'
+Money: (.kr -> Int, .<= other -> .kr < other.kr?)
+export main = () -> ()
+EOF
+  refuse '`.<` never fails here' wrong.semla:2:24 <<'EOF'
+A: (.x -> Int, .< = other -> .x)
+export main = () -> if A(.x = 1) < A(.x = 2) then 1 else 2
+EOF
+  refuse '`.<` fails with a reason' wrong.semla:2:24 <<'EOF'
+A: (.x -> Int, .< = other -> if .x < 3 then .x else "no"?)
+export main = () -> if A(.x = 1) < A(.x = 2) then 1 else 2
+EOF
+  refuse '`.+` has `! Print`' wrong.semla:6:21 <<'EOF'
+from terminal import Print!
+A: (.x -> Int, .+ = other -> [
+    Print!("hi")
+    3
+])
+export main = () -> A(.x = 1) + 2
+EOF
+  refuse 'nothing takes care of `?`' wrong.semla:2:21 <<'EOF'
+A: (.x -> Int, ./ = other -> .x // other?)
+export main = () -> A(.x = 1) / 2
+EOF
+
   # A request can recur before either terminal outcome.
   run "$compiler" "$root/test/selfhost/outcomes"
   test -s outcomes.wasm

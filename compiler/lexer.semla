@@ -12,7 +12,7 @@ export Kind: {
     Export
     Private
     From
-    This
+    This_value
     If
     Then
     Else
@@ -402,7 +402,7 @@ reserved = word -> word |> {
     "and"     -> And
     "or"      -> Or
     "not"     -> Not
-    "this"    -> This
+    "this"    -> This_value
     ...       -> ?
 }
 

@@ -33,6 +33,11 @@ domain = type -> type |> {
     definitions.Sum(rows) ->
         fields!(.tag = "sum", .rows = rows)
 
+    definitions.Union(all) -> [
+        node!(.tag = "union", .value = "", .count = all.len)
+        all.each!((.value = one, ...) -> domain!(one))
+    ]
+
     definitions.Named(at) ->
         node!(.tag = "ref", .value = at, .count = 0)
 
