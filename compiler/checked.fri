@@ -162,7 +162,7 @@ export shown =
             if file.stored == Yes
                 then "error: {one.says}\n  --> graph node {one.span.start}"
                 else show(
-                    .path    = "{folder}{name}.fri"
+                    .path    = "{folder}{name}.semla"
                     .text    = file.text
                     .problem = one
                 )

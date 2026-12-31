@@ -1,4 +1,4 @@
-# The compiler: writes `NAME.wasm` for the program in `NAME.fri`.
+# The compiler: writes `NAME.wasm` for the program in `NAME.semla`.
 # The name comes as a line of input.
 from checked import check, shown
 from file import Write_bytes!
