@@ -46,7 +46,9 @@ subset = (here, of) -> {
     of.choices.change!((key, choice) -> of.payloads(choice.number) {
         held -> {
             text = show!(here, held)
-            "{choice.name}({text})"
+            if first_sign(text) == "{{" and not has_arrow!(here, held)
+                then "{choice.name}{text}"
+                else "{choice.name}({text})"
         }
         ? -> written(key) or choice.name
     })
@@ -56,11 +58,14 @@ inside = (here, type) -> {
     text = slice(here, type.span)
     if text.len > 30 or text.contains("\n")
         then "(..)"
-        else (
-            if first_sign(text) == "("
+        else type.is {
+            syntax.Either(all) ->
+                one_of(all.change((_, one) -> slice(here, one.span)))
+
+            ... -> if first_sign(text) == "("
                 then text
                 else "({text})"
-        )
+        }
 }
 
 first_sign = text -> text.chars.first or ""

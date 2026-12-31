@@ -159,11 +159,13 @@ Nat: { Zero, Succ(Nat) }
 Pair: (.right -> Unit, .left -> Nat)
 Changed: (.left -> Nat, .right -> Void)
 Blocked: (.value -> {})
+Order: { Drink{}, Receipt }
 Default: (.value -> Int = 1)
 EOF_DOMAINS
 identity domains Void | grep -Fxq '@0: {}'
 identity domains Unit | grep -Fxq '@0: ()'
 identity domains Blocked | grep -Fxq '@0: (.value -> {})'
+identity domains Order | grep -Fxq '@0: { Drink{}, Receipt }'
 identity domains Nat | grep -Fxq '@0: { Zero, Succ(@0) }'
 pair=$(identity domains Pair)
 test "$pair" != "$(identity domains Changed)"

@@ -146,6 +146,8 @@ The single application `response.code |> f` needs an answer for every possible c
 
 For application, the two signatures are `names: { Ok, Created } -> String` and `describe: { Ok, Created } -> String`.
 
+An arm can also narrow a choice's payload. For `Order: { Drink(Size), Receipt }`, the pattern [`Drink{ Medium, Large }`](core.md#nested-alternatives) sends both sizes to the same body. The value `Drink(Medium)` carries just one size.
+
 ### Finite functions
 
 The design treats a map as a finite function. When the checker knows the exact input domain, the same operations should be available for both spellings. For example, both `names.len` and `describe.len` should give `2`. The current compiler accepts only the first. Both implementations already support application.

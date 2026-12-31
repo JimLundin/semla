@@ -45,6 +45,14 @@ EOF
 Impossible: {}
 export main = () -> Impossible()
 EOF
+  refuse 'what `Drink` holds has to be `{}`, but this is `()`' wrong.fri:2:27 <<'EOF'
+Order: { Drink{}, Receipt }
+export main = () -> Drink(())
+EOF
+  refuse 'a choice that holds nothing has no brackets' wrong.fri:1:15 <<'EOF'
+Order: { Drink{ () }, Receipt }
+export main = () -> Receipt
+EOF
   refuse '`value` has to be `{}`, but this is `()`' wrong.fri:2:34 <<'EOF'
 Box: (.value -> {})
 export main = () -> Box(.value = ())
@@ -307,6 +315,32 @@ medium
 removed
 removed
 EOF
+  run "$compiler" "$root/test/selfhost/choice_payloads"
+  test -s choice_payloads.wasm
+  run choice_payloads.wasm '' >result
+  diff -u - result <<'EOF'
+1
+2
+2
+3
+4
+0
+EOF
+  refuse 'a union of patterns needs a member' wrong.fri:3:44 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+export main = () -> Drink(Small) |> { Drink{} -> 1, ... -> 2 }
+EOF
+  refuse 'this arm takes a value that another arm takes too' wrong.fri:5:5 <<'EOF'
+Size: { Small, Medium, Large }
+Order: { Drink(Size), Receipt }
+price = {
+    Drink{ Medium, Large } -> 27
+    Drink(Large) -> 25
+    ... -> 20
+}
+export main = () -> price(Drink(Large))
+EOF
   refuse 'no arm takes `Drink` with `Large` in it' wrong.fri:5:74 <<'EOF'
 Size: { Small, Medium, Large }
 Order: { Drink(Size), Receipt }
@@ -517,6 +551,8 @@ if grep -q 'unused' calls.dot; then exit 1; fi
 run graph.wasm "$root/test/selfhost/subunion" >subunion.dot
 grep 'subunion.label:' subunion.dot | grep -F '.response -> Response' | grep -Fq '.lookup -> { Ok, Created } -> String'
 grep -Fq 'subunion.describe: { Ok, Created } -> String' subunion.dot
+run graph.wasm "$root/test/selfhost/choice_payloads" >payloads.dot
+grep -Fq 'choice_payloads.remove_small: Order -> { Drink{ Medium, Large }, Special{ Tea, Coffee }, Receipt } ?' payloads.dot
 cat >arm_calls.fri <<'EOF'
 Ticket!: () -> Int
 work = () -> () |> Ticket!
@@ -605,6 +641,7 @@ lint() {
 }
 lint needed
 lint "$root/test/selfhost/subunion"
+lint "$root/test/selfhost/choice_payloads"
 lint "$root/test/wasm/remainder"
 for tool in compile check graph identity lint tokens tree codebase; do
   lint "$root/compiler/$tool"
