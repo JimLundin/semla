@@ -1,5 +1,7 @@
 # Puts the pieces of a program together: everything that `main`
 # leads to, each with its number.
+import canonical
+import definitions
 import emit
 import helpers
 import parser
@@ -58,14 +60,17 @@ export link = checked -> [
     )
     main = checked.main.work.of.file
     start = State(
-        .program  = all
-        .main     = main
-        .order    = ()
-        .numbers  = ()
-        .funcs    = ()
-        .outside  = ()
-        .layouts  = ()
-        .choices  = numbered_choices(all)
+        .program = all
+        .main    = main
+        .order   = ()
+        .numbers = ()
+        .funcs   = ()
+        .outside = ()
+        .layouts = ()
+
+        .choices =
+            numbered_choices!(.all = all, .main = main)
+
         .shapes   = ()
         .texts    = ()
         .globals  = ()
@@ -251,46 +256,107 @@ export choice_key =
     (.file = file, .type = type, .name = name) ->
         "{file} {type} {name}"
 
-numbered_choices = all ->
-    all.order.fold(
+# Map comparison sees the numbers assigned here. The runtime
+# reserves 0 and 1 for Tree.Empty and Tree.Node. All other tags
+# sort by spelling across sums. Only equal tags need owner ranks.
+numbered_choices = (.all = all, .main = main) -> [
+    tags = all.files.fold(
         .start = ()
 
-        .step = (.so_far = found, .value = name, ...) ->
-            all.files(name) |> {
-                file ->
-                    file.types.fold(
-                        .start = found
+        .step = (
+            .so_far = found
+            .key    = file
+            .value  = source
+        ) ->
+            source.types.fold(
+                .start = found
+
+                .step = (
+                    .so_far = more
+                    .key    = type
+                    .value  = declared
+                ) -> [
+                    owner = definitions.key(
+                        .file = file
+                        .name = type
+                    )
+                    choices_of(declared.holds).fold(
+                        .start = more
 
                         .step = (
-                            .so_far = more
-                            .key    = type
-                            .value  = declared
+                            .so_far = most
+                            .value  = one
+                            ...
+                        ) -> [
+                            name = one.name.name
+                            key = choice_key(
+                                .file = file
+                                .type = type
+                                .name = name
+                            )
+                            tag = if file == "library/runtime"
+                                and type == "Tree"
+                                then "0 {name}"
+                                else "1 {name}"
+                            bucket = most(tag) or ()
+                            most.put(
+                                .key = tag
+
+                                .value = bucket.put(
+                                    .key   = key
+                                    .value = owner
+                                )
+                            )
+                        ]
+                    )
+                ]
+            )
+    )
+    ties =
+        tags.pick((.value = bucket, ...) -> bucket.len > 1?)
+    # Some source programs use features outside the stored graph.
+    # In that case the bucket already orders owners by qualified
+    # name, independently of declaration and import order.
+    ranks = if ties.len == 0
+        then ()
+        else canonical.ranks!(
+            .all  = all
+            .file = main
+            .name = "main"
+        ) or ()
+    tags.fold(
+        .start = ()
+
+        .step =
+            (.so_far = numbered, .value = bucket, ...) ->
+                bucket
+                    .group((.value = owner, ...) ->
+                        ranks(owner) or -1
+                    )
+                    .fold(
+                        .start = numbered
+
+                        .step = (
+                            .so_far = before
+                            .value  = group
+                            ...
                         ) ->
-                            choices_of(declared.holds).fold(
-                                .start = more
+                            group.fold(
+                                .start = before
 
                                 .step = (
-                                    .so_far = most
-                                    .value  = one
+                                    .so_far = result
+                                    .key    = key
                                     ...
                                 ) ->
-                                    most.put(
-                                        .key = choice_key(
-                                            .file = name
-                                            .type = type
-
-                                            .name =
-                                                one.name.name
-                                        )
-
-                                        .value = most.len
+                                    result.put(
+                                        .key   = key
+                                        .value = result.len
                                     )
                             )
                     )
-
-                ? -> found
-            }
     )
+]
 
 needs = (.state = state, .symbol = symbol) -> symbol |> {
     pieces.Outside -> state.outside(symbol) |> {

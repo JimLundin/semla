@@ -100,7 +100,15 @@ For `Nat`, the payload of `Succ` points to a `ref` expression. The only referenc
 
 In the [menu example](../test/selfhost/choice_payloads.semla), `Special{ Tea, Coffee }` adds one choice to `Order`. Its payload can be a value of either existing type. The `field` named `Special` points to a `union` with two operands. Each operand points directly to a domain. A product field such as `.drink -> { Tea, Coffee }` uses the same representation.
 
-Both operands here use the same `ref` expression. Their positions in the definition give them separate entries in `reference`, so the checker can distinguish `Tea` from `Coffee` even when their product bodies are identical. Authored unions keep member order. The store can sort inferred unions because their operands already identify their targets.
+Both operands here use the same `ref` expression. Their positions in the definition give them separate entries in `reference`, so the checker can distinguish `Tea` from `Coffee` even when their product bodies are identical. Swapping the alternatives preserves the graph ID. Replacing both alternatives with references to `Tea` changes the graph because those references now share one target.
+
+The [compiler](canonical.semla) groups definitions by their structure, starting with the root in its own group. A reference initially identifies the group of its target. Each pass splits groups whose bodies differ, sorting union members and alternatives within each arm along the way. Recursive references can stay in the graph throughout.
+
+When two declarations still look alike, the compiler examines where each one is used. For example, a separate `.special -> Tea` field distinguishes `Tea` from `Coffee`. If a group remains tied, the compiler tries labelling a member separately and compares the resulting graphs. It can skip a labelling when swapping the two members leaves the graph unchanged. Large groups with many symmetries can make this search expensive.
+
+A dependency that contains alternatives also gets a turn as the root. The compiler orders its body using only the definitions it reaches, then translates its references back to the surrounding graph. For example, `Recipe: (.ingredient -> { Tea, Recipe })` has the same definition ID when imported directly and through `Menu: (.recipe -> Recipe)`. The extra traversal costs time on large dependency chains. The final pass assigns slots in order of first reference. SQLite keeps each reference occurrence.
+
+This ordering applies when importing a graph. Earlier SQLite revisions retain their original IDs. Importing an old definition again can give it a new ID if its original ordering differed. Builds of either revision use the current [map ordering](core.md#which-order-matters).
 
 ```sh
 work=$(mktemp -d _build/menu.XXXXXX)
@@ -110,13 +118,13 @@ host/codebase "$db" show menu
 host/codebase "$db" build menu "$work/menu.wasm"
 ```
 
-The view shows `Special{ @5, @6 }` for this root. Writing `Special({ Tea, Coffee })` gives the same graph ID. The empty union `{}` still uses the zero-operand `sum` node. Braces around a single type resolve to that type.
+The view shows `Special{ @6, @5 }` for this root. Writing `Special({ Tea, Coffee })` or `Special{ Coffee, Tea }` gives the same graph ID. The empty union `{}` still uses the zero-operand `sum` node. Braces around a single type resolve to that type.
 
 ## Inspect an inferred call
 
 The [compiler adapter](inferred.semla) translates each reachable call into two expressions. A `closure` pairs a target with the domains of captured bindings. A `signature` has four labelled rows. For a function with one input, the `input` row points directly to its domain. Both `f()` and `f(())` pass the empty product. The other rows describe the normal result, possible failures and effects. A call number only links observations within one check.
 
-The `result` and `failures` rows both point to domains. A function that can only fail with text has `{}` as its result and `String` as its failure domain. A successful function that cannot fail has `{}` in the failure row. A plain `?` carries `()`. The store sorts inferred union members and effects by expression ID because their order has no meaning. The order of choices in a declared sum remains part of its definition.
+The `result` and `failures` rows both point to domains. A function that can only fail with text has `{}` as its result and `String` as its failure domain. A successful function that cannot fail has `{}` in the failure row. A plain `?` carries `()`. The store sorts inferred union members and effects by expression ID because their order has no meaning. For declared sums, the compiler orders choices by tag before it numbers them for checking and linking.
 
 For example, `host/codebase "$db" calls demo.price 1` prints this view of the first revision.
 
@@ -142,7 +150,7 @@ ORDER BY c.root DESC, row.slot;
 
 For `main`, the `input` and `result` rows share the empty product. The empty sum in `failures` means no failure can escape. For `price`, the `input` row points to a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
 
-A narrowed choice domain is stored as a `subset` with a reference to its owner and the selected tags. A tag can carry another subset. In [the order example](core.md#nested-alternatives), the `Drink` tag points to the subset of `Size` containing `Medium` and `Large`. The call view prints `Drink{ Medium, Large }`. Both owner references remain in the database. A checked product field can also carry a subset. Incremental builds recheck calls with these refinements.
+A narrowed choice domain is stored as a `subset` with a reference to its owner and the selected tags. A tag can carry another subset. In [the order example](core.md#nested-alternatives), the `Drink` tag points to the subset of `Size` containing `Medium` and `Large`. The call view prints `Drink{ Large, Medium }`. Both owner references remain in the database. A checked product field can also carry a subset. Incremental builds recheck calls with these refinements.
 
 The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
@@ -202,7 +210,7 @@ This table includes the intended model beyond the current SQLite schema. The cur
 
 ## Inspect a definition
 
-[Unison keeps names separate from content](https://www.unison-lang.org/docs/language-reference/hashes/). Semla's first experiment compares rooted, ordered graphs. It runs after name validation, before any call needs a type. It can inspect a function that nobody calls, even in a namespace without a `main`.
+[Unison keeps names separate from content](https://www.unison-lang.org/docs/language-reference/hashes/). Semla compares rooted graphs after putting unordered parts in a canonical order. It runs after name validation, before any call needs a type. It can inspect a function that nobody calls, even in a namespace without a `main`.
 
 After [building the tools](../README.md#bootstrapping), run this from the project root.
 
@@ -229,7 +237,7 @@ semla-terms-v3
 
 Functions, value applications, signatures and contracts have [one input](core.md#one-input-per-function), so none of them records a count. `f()` and `f(())` have the same input node. Selecting `clock.now` and applying `clock.now()` remain distinct. The latter also supplies the empty product to the selected value.
 
-A function records its input pattern and body. A labelled product pattern has labelled operands. Its local references follow the bindings in pattern traversal order. The contract checker can derive field requirements from these bindings.
+A function records its input pattern and body. A labelled product pattern has labelled operands. The compiler visits labelled fields in label order before numbering the bindings. The contract checker can derive field requirements from these bindings.
 
 The graph uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. An application or an external effect request records its input expression after the receiver. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
 
@@ -270,7 +278,7 @@ The [structural contract for a stored label](#inspect-a-structural-contract) des
 
 [Each entry](whole.semla) currently keeps the outcome, calls, diagnostics and lint observations for one set of input and captured types. The narrowing of `item.value` lives in the [checker's environment](checker.semla) while checking an arm. A source occurrence can have several different types across checked calls. A stored refinement should therefore identify the checked call, the arm and the path from the local binder. The checked result can point back to the definition without making the definition's identity depend on a particular inference algorithm.
 
-The [subunion example](../test/selfhost/subunion.semla) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Ok, Created } -> String`. With the map argument the [checker](calls.semla) looks up the two keys and joins the types of just those rows. The stored input preserves the keys and their individual domains. Tracking which rows the lookup actually read is still work for incremental checking. The definition can keep a single application in both cases.
+The [subunion example](../test/selfhost/subunion.semla) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Created, Ok } -> String`. With the map argument the [checker](calls.semla) looks up the two keys and joins the types of just those rows. The stored input preserves the keys and their individual domains. Tracking which rows the lookup actually read is still work for incremental checking. The definition can keep a single application in both cases.
 
 For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. The store can already reuse the caller of a direct function whose outcome stays the same. Computed labels still need the full check. An optimizer that inlines the arithmetic would also depend on the body.
 
@@ -290,7 +298,7 @@ The [checker](checker.semla) and [coverage analysis](cover.semla) use those patt
 
 An inline group evaluates its subject once. Failure arms receive the failures the subject returns, and an effect arm supplies an answer before the subject continues. An explicit `?` still passes the failure out of the enclosing function. Applying the group inline adds no call to a function for the dispatch itself. Applying a standalone arm group through a variable adds a call to that function.
 
-A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. The identity experiment preserves written arm order and would need canonical ordering to identify equivalent disjoint lookups after their rows move.
+A future store could share the checked tests and projections between tools. The shape of the generated lookup can change without changing the definition. Each stored channel orders its arms independently. A pattern stays paired with its body and its remainder flag. Duplicate alternatives survive import so the checker can report overlaps.
 
 ## Check a call and build a program
 
@@ -343,6 +351,8 @@ The [comparison tests](../host/incremental-test.mjs) build each edit with reuse 
 
 The graph distinguishes the value selected by a label, the domain consumed by an arm group and the outcome of a call. A syntax change that preserves those operations can keep their representation. Adding a new kind of operation requires identifying what it reads and which edits can invalidate it.
 
-Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. A graph using memory operations gets a full check because one call can change what another call reads. Source builds and lint still run the full checker.
+Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Inputs, results and reads can also use unions of named types. For example, changing `{ Tea, Coffee }` to `{ Coffee, Tea }` reuses the checks of both `main` and `price` in the [edit test](../host/incremental-test.mjs). Adding `Juice` changes the domain and prompts a new coverage check. Failure unions still need a full check because the signature alone does not say how the separate reasons arose.
+
+Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. A graph using memory operations gets a full check because one call can change what another call reads. Source builds and lint still run the full checker.
 
 For `size_of = box -> box.size`, an unrelated declaration can leave the concrete answer reusable. Adding a field to `Box` changes the concrete input and requires a new check. The [structural contract](#inspect-a-structural-contract) describes both inputs with the same requirement and result relationship.

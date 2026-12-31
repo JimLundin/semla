@@ -241,6 +241,23 @@ codebase import parity.even cycles.semla even
 codebase import repeat cycles.semla repeat
 codebase import split cycles.semla split
 rm cycles.semla
+
+# A definition has the same identity alone and under another root.
+# Reaching a lookalike first must not reorder the inner union.
+cat >nested.semla <<'SOURCE'
+Tea: ()
+Coffee: ()
+Recipe: (.ingredient -> { Tea, Recipe })
+Menu: (.recipe -> Recipe)
+Item: (.drink -> { Tea, Coffee }, .special -> Tea)
+With_tea: (.a -> Tea, .item -> Item)
+With_coffee: (.a -> Coffee, .item -> Item)
+SOURCE
+for name in Recipe Menu Item With_tea With_coffee; do
+  codebase import "$name" nested.semla "$name"
+done
+rm nested.semla
+
 codebase build first first.wasm
 codebase build second second.wasm
 codebase build repeat repeat.wasm
@@ -262,6 +279,13 @@ const members = db.prepare(`
   SELECT m.definition, d.body
   FROM member m JOIN definition d ON d.id = m.definition WHERE m.graph = ? ORDER BY m.slot
 `);
+assert.deepEqual(members.all(graph("Menu"))[1], members.all(graph("Recipe"))[0]);
+const item = members.all(graph("Item"))[0];
+for (const name of ["With_tea", "With_coffee"]) {
+  assert.deepEqual(members.all(graph(name))[2], item);
+}
+assert.notEqual(graph("With_tea"), graph("With_coffee"));
+
 const [first, even, odd] = members.all(graph("first"));
 const [second, oddAgain, evenAgain] = members.all(graph("second"));
 assert.deepEqual(even, evenAgain);
@@ -386,8 +410,8 @@ SOURCE
 codebase import natural nat.semla Nat
 codebase import count nat.semla
 rm nat.semla
-codebase show natural | grep -Fxq '@0: { Zero, Succ(@0) }'
-codebase show count | grep -Fxq '@2: { Zero, Succ(@2) }'
+codebase show natural | grep -Fxq '@0: { Succ(@0), Zero }'
+codebase show count | grep -Fxq '@2: { Succ(@2), Zero }'
 codebase build count count.wasm
 test "$(run count.wasm)" = 42
 
@@ -431,11 +455,15 @@ codebase import menu menu.semla >direct
 sed -i 's/Special{ Tea, Coffee }/Special({ Tea, Coffee })/' menu.semla
 codebase import grouped_menu menu.semla >grouped
 test "$(cut -d' ' -f3 direct)" = "$(cut -d' ' -f3 grouped)"
+sed -i 's/Tea, Coffee/Coffee, Tea/;s/Small, Medium, Large/Large, Small, Medium/;s/Medium, Large/Large, Medium/;s/Sold_out{}, Receipt/Receipt, Sold_out{}/' menu.semla
+codebase import reordered_menu menu.semla >reordered
+test "$(cut -d' ' -f3 direct)" = "$(cut -d' ' -f3 reordered)"
 rm menu.semla
-codebase show menu | grep -Fxq '@3: { Drink(@4), Special{ @5, @6 }, Sold_out{}, Receipt }'
+codebase show menu | grep -Fxq '@3: { Drink(@4), Receipt, Sold_out{}, Special{ @6, @5 } }'
 codebase build menu menu.wasm
+codebase build reordered_menu menu-reordered.wasm
 codebase build grouped_menu grouped.wasm --clean
-for example in menu grouped; do
+for example in menu menu-reordered grouped; do
   test "$(run "$example.wasm")" = "$(printf '1\n2\n2\n3\n4\n0')"
 done
 
@@ -521,6 +549,21 @@ const fields = db.prepare(`
 assert.deepEqual(fields.map(f => [f.value, f.copies]), [["Large", 1], ["Medium", 1], ["Small", 1]]);
 db.close();
 JS
+
+cat >sizes.semla <<'SOURCE'
+from terminal import Print!
+Size: { Small, Medium, Large }
+export main = () -> (Medium = "M", Large = "L", Small = "S").join("") |> Print!
+SOURCE
+codebase import sizes sizes.semla >sizes
+sed -i 's/Small, Medium, Large/Large, Small, Medium/' sizes.semla
+codebase import reordered_sizes sizes.semla >reordered
+test "$(cut -d' ' -f3 sizes)" = "$(cut -d' ' -f3 reordered)"
+rm sizes.semla
+codebase build sizes sizes.wasm
+codebase build reordered_sizes sizes-reordered.wasm --clean
+test "$(run sizes.wasm)" = LMS
+test "$(run sizes-reordered.wasm)" = LMS
 
 cat >applications.semla <<'SOURCE'
 from terminal import Print!

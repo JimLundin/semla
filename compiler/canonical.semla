@@ -1,0 +1,526 @@
+# References arrive numbered in source traversal order. A union
+# can mention several targets with identical bodies, and a target
+# can refer back to the union. Rank the entire rooted graph before
+# ordering its alternatives. Keep one slot for each distinct target.
+from definitions import indexed, Graph, Type, Value, Product,
+    Sum, Union,
+    Named, Row, Rows
+from definitions import Arm, Is, Fields, Open_fields, Field_pattern,
+    Constructor
+from definitions import Reference, Entries, Key, Field, Apply,
+    Application,
+    Label, Input, Make, Function, Bind, Do, Match, Fail, Pass,
+    Or, Negate,
+    Calculate, Compare, If
+from memory import Load!, New!, Save!
+from source import Answer, No, None, Some, Yes
+
+Slots: (Int -> Int ?)
+Members: (Int -> () ?)
+Classes: (Int -> Members ?)
+
+Slot!: Int -> Int
+Sorting!: () -> Answer
+
+Labelling: (.members -> Graph, .slots -> Slots)
+
+# The linker uses these ranks to tell identically named choices
+# apart, including after the store has replaced every owner name.
+export ranks = source -> [
+    found = indexed!(source)?
+    labels = rank(found.members)?
+    found.numbers.change((.value = at, ...) ->
+        labels.slots(at) or -1
+    )
+]
+
+rank = original -> [
+    initial =
+        Slots(original.change((.key = at, ...) -> if at == 0
+            then 0
+            else 1
+        ))
+    refine(.graph = original, .slots = initial)
+        or "missing graph member"?
+]
+
+# Give indistinguishable targets a consistent initial order.
+# Break ties within each member using only its dependencies.
+# A separate reference from a caller must not reorder a union
+# inside a callee.
+export graph = original -> [
+    sorted = (rank(original)?).members
+    members = sorted.change(
+        (.key = at, .value = body) -> if at == 0
+            or not needs_order(body)
+            then body
+            else local_order(.graph = sorted, .root = at)?
+    ) or "missing local member"?
+    ordered = visit(.graph = members, .root = 0)?
+    if ordered.members.len != original.len
+        then "unreachable graph member"?
+    ordered.members
+]
+
+needs_order = body -> [
+    found = New!(No)
+    _ = rewrite!(body) |> {
+        Sorting! -> [
+            Save!(.place = found, .value = Yes)
+            No
+        ]
+
+        Slot!(at) -> at
+    }
+    Load!(found) == Yes?
+]
+
+local_order = (.graph = sorted, .root = root) -> [
+    local = visit(.graph = sorted, .root = root)?
+    ranks = rank(local.members)?
+    first = ranks.members(0)?
+    back = ranks.slots.fold(
+        .start = Slots(())
+
+        .step = (.so_far = all, .key = at, .value = id) ->
+            Slots(all.put(
+                .key   = id
+                .value = local.order(at)?
+            ))
+    )?
+    rewrite!(first) |> {
+        Sorting!      -> No
+        Slot!(target) -> back(target) or -1
+    }
+]
+
+# Number members on first reference, without sorting by their
+# new numbers. The inverse map takes local slots back to owners.
+visit = (.graph = sorted, .root = root) -> [
+    slots = New!(Slots(()).put(.key = root, .value = 0))
+    order = New!(Slots((0 = root)))
+    members = sorted.fold!(
+        .start = Graph(())
+
+        .step = (.so_far = result, .key = next, ...) ->
+            Load!(order)(next) |> {
+                ? -> result
+
+                at -> [
+                    body = sorted(at)
+                        or "missing graph member"?
+                    member = rewrite!(body) |> {
+                        Sorting! -> No
+
+                        Slot!(target) -> remember!(
+                            .target = target
+                            .slots  = slots
+                            .order  = order
+                        )
+                    }
+                    Graph(result.put(
+                        .key   = next
+                        .value = member
+                    ))
+                ]
+            }
+    )?
+    (.members = members, .order = Load!(order))
+]
+
+remember =
+    (.target = target, .slots = slots, .order = order) ->
+        Load!(slots)(target) |> {
+            known -> known
+
+            ? -> [
+                id = Load!(slots).len
+                Save!(
+                    .place = slots
+
+                    .value = Slots(Load!(slots).put(
+                        .key   = target
+                        .value = id
+                    ))
+                )
+                Save!(
+                    .place = order
+
+                    .value = Slots(Load!(order).put(
+                        .key   = id
+                        .value = target
+                    ))
+                )
+                id
+            ]
+        }
+
+project = (.graph = original, .slots = slots) ->
+    Graph(
+        original.change!((.value = body, ...) ->
+            rewrite!(body)
+        ) |> {
+            Sorting!  -> Yes
+            Slot!(at) -> slots(at) or -1
+        }
+    )
+
+classes = slots -> Classes(slots
+    .group((.value = rank, ...) -> rank)
+    .change((.value = group, ...) ->
+        Members(group.change(_ -> ()))
+    ))
+
+split = (.groups = groups, .key = key) -> groups.fold(
+    .start = Classes(())
+
+    .step = (
+        .so_far = parts
+        .value  = members
+        ...
+    ) -> if members.len == 1
+        then Classes(parts.put(
+            .key   = parts.len
+            .value = members
+        ))
+        else [
+            distinct =
+                members.group((.key = at, ...) -> key(at)?)?
+            distinct.fold(
+                .start = parts
+
+                .step =
+                    (.so_far = all, .value = group, ...) ->
+                        Classes(all.put(
+                            .key   = all.len
+                            .value = Members(group)
+                        ))
+            )
+        ]
+)?
+
+number = groups ->
+    Slots(groups.build((.key = rank, .value = members) ->
+        members.change(_ -> rank)
+    ))
+
+# First compare what members contain. Each reference stands for
+# its current group. Split groups until a pass finds no difference.
+refine = (.graph = original, .slots = slots) -> [
+    bodies = project(.graph = original, .slots = slots)
+    before = classes(slots)
+    after =
+        split(.groups = before, .key = at -> bodies(at)?)?
+    if after.len == original.len
+        then labelled(
+            .graph = original
+            .slots = number(after)
+        )
+        else (
+            if after.len > before.len
+                then refine(
+                    .graph = original
+                    .slots = number(after)
+                )?
+                else distinguish(
+                    .graph  = original
+                    .slots  = slots
+                    .groups = after
+                )?
+        )
+]
+
+labelled = (.graph = original, .slots = slots) -> [
+    bodies = project(.graph = original, .slots = slots)
+    members = bodies.fold(
+        .start = Graph(())
+
+        .step = (.so_far = all, .key = at, .value = body) ->
+            Graph(all.put(
+                .key   = slots(at) or -1
+                .value = body
+            ))
+    )
+    Labelling(.members = members, .slots = slots)
+]
+
+# Next compare where each member is used. Mark just that member
+# and compare the resulting bodies within each group.
+distinguish = (
+    .graph  = original
+    .slots  = slots
+    .groups = groups
+) -> [
+    marked = split(.groups = groups, .key = at -> [
+        views = project(
+            .graph = original
+
+            .slots =
+                Slots(slots.put(.key = at, .value = -1))
+        )
+        groups.change((.value = group, ...) ->
+            sorted_values(
+                group.change((.key = member, ...) ->
+                    views(member)?
+                )?
+            )
+        )?
+    ])?
+    if marked.len > groups.len
+        then refine(
+            .graph = original
+            .slots = number(marked)
+        )?
+        else choose(
+            .graph  = original
+            .slots  = slots
+            .groups = groups
+        )?
+]
+
+# Try each remaining way to distinguish one member and keep
+# the least graph. A swap that leaves the graph unchanged cannot
+# affect the result, so skip that branch.
+choose = (
+    .graph  = original
+    .slots  = slots
+    .groups = groups
+) -> [
+    tied = groups.pick((.value = members, ...) ->
+        members.len > 1?
+    )
+    row = tied.take?
+    ids = Slots(original.change((.key = at, ...) -> at))
+    base = labelled(.graph = original, .slots = ids)
+    first = (row.value.take?).key
+    paths = row.value.pick((.key = at, ...) -> [
+        swap = Slots(ids
+            .put(.key = at, .value = first)
+            .put(.key = first, .value = at))
+        (
+            at == first
+                or labelled(
+                    .graph = original
+                    .slots = swap
+                ).members != base.members
+        )?
+    ])
+    if paths.len == 1
+        then [
+            distinct =
+                split(.groups = groups, .key = at -> [
+                    rank = slots(at)?
+                    if rank == row.key then at else -1
+                ])?
+            refine(
+                .graph = original
+                .slots = number(distinct)
+            )?
+        ]
+        else paths.fold(
+            .start = Labelling(
+                .members = Graph(())
+                .slots   = Slots(())
+            )
+
+            .step = (.so_far = best, .key = at, ...) -> [
+                next = Slots(slots.put(
+                    .key   = at
+                    .value = groups.len
+                ))
+                candidate = refine(
+                    .graph = original
+                    .slots = next
+                )?
+                if best.members.len == 0
+                    then candidate
+                    else (
+                        ()
+                            .put(
+                                .key   = best.members
+                                .value = best
+                            )
+                            .put(
+                                .key   = candidate.members
+                                .value = candidate
+                            )
+                            .take?
+                    ).value
+            ]
+        )?
+]
+
+sorted_values = all ->
+    ordered_by(.all = all, .key = one -> one)
+
+# Within a group keep every occurrence. Collapsing equal heads
+# would hide a duplicate pattern from the checker.
+ordered_by = (.all = all, .key = key) ->
+    all.group((.value = one, ...) -> key(one)).fold(
+        .start = ()
+
+        .step = (.so_far = before, .value = group, ...) ->
+            group.fold(
+                .start = before
+
+                .step =
+                    (.so_far = result, .value = one, ...) ->
+                        result.put(
+                            .key   = result.len
+                            .value = one
+                        )
+            )
+    )
+
+ordered = all -> if all.len < 2 or Sorting!() == No
+    then all
+    else sorted_values(all)
+
+# Rewrite references at every depth. Sort only union operands,
+# alternatives and arms. Leave expression evaluation in order.
+rewrite = body -> body |> {
+    Type(one)  -> Type(domain!(one))
+    Value(one) -> Value(term!(one))
+}
+
+domain = one -> one |> {
+    Named(at)     -> Named(Slot!(at))
+    Product(rows) -> Product(fields!(rows))
+    Sum(rows)     -> Sum(fields!(rows))
+
+    Union(all) ->
+        Union(ordered!(all.change!((.value = member, ...) ->
+            domain!(member)
+        )))
+
+    ... -> one
+}
+
+fields = rows -> Rows(rows.change!((.value = row, ...) ->
+    Row(.domain = domain!(row.domain), ...row)
+))
+
+constructor = of ->
+    Constructor(.owner = Slot!(of.owner), ...of)
+
+head = one -> one |> {
+    Is(of) -> Is(
+        .of = constructor!(of.of)
+
+        .holds = of.holds |> {
+            None        -> None
+            Some(value) -> Some(head!(value))
+        }
+    )
+
+    Fields(all) -> Fields(pattern_fields!(all))
+
+    Open_fields(of) -> Open_fields(
+        .fields = pattern_fields!(of.fields)
+        ...of
+    )
+
+    ... -> one
+}
+
+pattern_fields = all -> all.change!((.value = field, ...) ->
+    Field_pattern(.input = head!(field.input), ...field)
+)
+
+arms = all -> [
+    group = all.change!((.value = arm, ...) -> Arm(
+        .rest = arm.rest
+
+        .patterns =
+            ordered!(arm.patterns.change!((.value = one, ...) ->
+                head!(one)
+            ))
+
+        .body = term!(arm.body)
+    ))
+    if group.len < 2 or Sorting!() == No
+        then group
+        else ordered_by(.all = group, .key = arm -> (
+            .is_rest  = arm.rest
+            .patterns = arm.patterns
+            .result   = arm.body
+        ))
+]
+
+term = one -> one |> {
+    Reference(at) -> Reference(Slot!(at))
+
+    Entries(all) ->
+        Entries(all.change!((.value = row, ...) -> row |> {
+            Key(e) -> Key(
+                .key   = term!(e.key)
+                .value = term!(e.value)
+            )
+
+            Field(e) -> Field(.value = term!(e.value), ...e)
+        }))
+
+    Apply(e) -> Apply(Application(
+        .receiver = term!(e.receiver)
+
+        .selector = e.selector |> {
+            Label -> e.selector
+
+            Input(input) ->
+                Input(.value = term!(input.value), ...input)
+        }
+    ))
+
+    Make(e) -> Make(
+        .of = constructor!(e.of)
+
+        .holds = e.holds |> {
+            None        -> None
+            Some(value) -> Some(term!(value))
+        }
+    )
+
+    Function(f) -> Function(
+        .input = head!(f.input)
+        .body  = term!(f.body)
+    )
+
+    Bind(e) ->
+        Bind(.value = term!(e.value), .body = term!(e.body))
+
+    Do(e) ->
+        Do(.value = term!(e.value), .body = term!(e.body))
+
+    Match(e) -> Match(
+        .subject  = term!(e.subject)
+        .answers  = arms!(e.answers)
+        .failures = arms!(e.failures)
+    )
+
+    Fail(e)   -> Fail(term!(e))
+    Pass(e)   -> Pass(term!(e))
+    Negate(e) -> Negate(term!(e))
+
+    Or(e) ->
+        Or(.left = term!(e.left), .right = term!(e.right))
+
+    Calculate(e) -> Calculate(
+        .left  = term!(e.left)
+        .right = term!(e.right)
+        ...e
+    )
+
+    Compare(e) -> Compare(
+        .left  = term!(e.left)
+        .right = term!(e.right)
+        ...e
+    )
+
+    If(e) -> If(
+        .test = term!(e.test)
+        .yes  = term!(e.yes)
+        .no   = term!(e.no)
+    )
+
+    ... -> one
+}
