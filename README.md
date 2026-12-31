@@ -52,7 +52,7 @@ semla wasm FILE               make a wasm file of a program, and say what is in 
 
 ## A program in a database
 
-A `.semla` file is going to be a database with the whole program, and no longer a text file. `host/semla` works on such a program: it shows, changes, renames, checks and runs definitions. See [a program is a database](compiler/program.md).
+A `.semla` file is going to be a database with the whole program, and no longer a text file. `host/semla` works on such a program: it shows, changes, renames, checks and runs definitions, and keeps comments on them. The database can also be one at Turso that everybody works on. See [a program is a database](compiler/program.md).
 
 ## Testing a stored field
 

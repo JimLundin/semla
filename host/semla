@@ -1,3 +1,5 @@
 #!/bin/sh
 set -eu
+# Requests go through the proxy of this machine, if it has one.
+export NODE_USE_ENV_PROXY=1
 exec "${NODE:-node}" --stack-size=30000 --wasm-wasmfx --wasm-stringref "$(dirname "$0")/semla.mjs" "$@"

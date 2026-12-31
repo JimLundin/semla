@@ -1,16 +1,20 @@
 #!/bin/sh
 # Works on a program in a database, with the tools in DIRECTORY: places.wasm, check.wasm and semla.wasm.
 #
-#     NODE=node host/program-test.sh DIRECTORY
+#     NODE=node host/program-test.sh DIRECTORY [ADDRESS]
 #
+# The program is in a file, or in an empty database at Turso with this address, with its token in SEMLA_TOKEN.
 set -eu
 SEMLA_TOOLS=$(realpath "$1")
 export SEMLA_TOOLS
 semla=$(realpath "$(dirname "$0")/semla")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+XDG_CACHE_HOME=$work/cache
+export XDG_CACHE_HOME
+unset SEMLA_WHO
 cd "$work"
-db=shop.semla
+db=${2:-shop.semla}
 
 save() { "$semla" set "$db" "$@" >said 2>&1; }
 says() { grep -Fq -- "$1" said || { echo "expected '$1', but it said:" >&2; cat said >&2; exit 1; }; }
@@ -69,14 +73,14 @@ says 'cafe/shop: nothing wrong'
 says 'no program has changed'
 
 # Everything comes back as it was written.
-for module in prices cafe/shop cafe/menu; do "$semla" show "$db" "$module" | sed 's/^\(--- .*\) @1-.*$/\1/'; done >back
+for module in prices cafe/shop cafe/menu; do "$semla" show "$db" "$module" | sed 's/^\(--- .*\) @1$/\1/'; done >back
 sed '/^export twice/{n;d;}' first >expected
 sed -i '/^from input/{N;d;}' expected
 diff expected back
 
 # The second of two that began at the same place is refused, and sees what the other wrote.
 "$semla" show "$db" cafe/menu.cost >read
-grep -Eq -- '^--- cafe/menu @1-[0-9a-f]{6}$' read
+grep -Eq -- '^--- cafe/menu @1$' read
 sed '2,$s/7/8/' read | save --who ann
 says 'cafe/menu.cost is used by cafe/shop.Order, cafe/shop.say'
 sed '2,$s/7/9/' read >late
@@ -157,9 +161,32 @@ printf '%s\n' '--- prices' '' '# more' 'other = () -> [' '    a = 1' '    missin
 refuses "$semla" set "$db" <late
 says '--> prices.other, line 4, column 5'
 
+# Comments stand above the definition when it is read, and stay out of what is saved.
+"$semla" comment "$db" prices.double 'why not "n * 2"?
+or a map' --who jim
+"$semla" comment "$db" cafe/menu.price_of 'nice' --who jim
+"$semla" answer "$db" 1 'it is shorter' --who ann
+"$semla" show "$db" prices.double >read
+sed 1d read >said
+cat >expected <<'EOF'
+>> 1, jim: why not "n * 2"?
+>> or a map
+>>   ann: it is shorter
+double = n -> n + n
+EOF
+diff expected said
+sed 's/n + n/n * 2/' read | save
+"$semla" comments "$db" >said
+says '>> 1, jim, about save '
+says 'cafe/menu.price_of'
+"$semla" answer "$db" 1 --settled
+refuses "$semla" answer "$db" 1 'too late'
+"$semla" show "$db" prices.double | sed 1d >said
+echo 'double = n -> n * 2' | diff - said
+
 "$semla" remove "$db" prices.twice >said
 says 'prices.twice removed'
-"$semla" show "$db" prices@1 >late
+"$semla" show "$db" prices.twice@1 >late
 refuses "$semla" set "$db" <late
 says 'prices.twice was removed in save'
 
