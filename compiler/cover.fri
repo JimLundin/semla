@@ -363,7 +363,7 @@ general_kinds = (here, patterns, type, writes_keys) ->
             Kinds(all.fold(
                 ()
                 (so_far, _, one) -> if is_there(one, of.choices)
-                    then so_far.put(so_far.len, one)
+                    then so_far.put(so_far.len, refined_kind(one, type, of.payloads))
                     else so_far
             ))
         }
@@ -390,6 +390,31 @@ general_kinds = (here, patterns, type, writes_keys) ->
         types.Only(one) -> Kinds((0 = literal_kind(one)))
         ... -> each_part!(here, patterns, type, writes_keys)
     }
+
+refined_kind = (one, type, payloads) -> one.test {
+    Choice_number(number) -> payloads(number) {
+        held -> Kind(.part = type, .holds = Types((0 = held)), ...one)
+        ?    -> Kind(.part = type, ...one)
+    }
+
+    ... -> one
+}
+
+export choice_payload = (here, type, whose, name) -> {
+    choice = choice_named(here, whose, name)?
+    all = kinds!(here, Line(()), type)
+    matching = all.pick!((_, one) -> {
+        is_whole(fit.base!(here, one.part), whose)?
+        one.test {
+            Choice_number(number) -> number == choice.key?
+            ... -> ?
+        }
+    })
+    if matching.len == 0 then ?
+    fit.join!(here, matching.change((_, one) ->
+        one.holds(0) or types.empty_sum
+    ))
+}
 
 item_types = rows -> rows.fold((), (all, _, one) ->
     all.put(all.len, one.type)
@@ -1307,6 +1332,7 @@ left_of = (here, lines, type) -> type.is {
         of.whose
         of.inputs
         of.choices
+        of.payloads
     ))
 
     { types.Only, types.Written } ->
@@ -1328,19 +1354,58 @@ is_left = (here, lines, type) -> {
     ()
 }
 
-choices_left = (here, lines, whose, inputs, choices) -> {
-    some = choices.pick!((key, one) -> is_left!(
-        here
-        lines
-        types.some_of(
-            whose
-            inputs
-            types.Chosen(()).put(key, one)
-        )
-    )?)
-    if some.len == 0
-        then types.empty_sum
-        else types.some_of(whose, inputs, some)
+choices_left = (here, lines, whose, inputs, choices, payloads) -> {
+    owner = types.named(whose, inputs)
+    all = kinds_of!(here, Patterns(()), owner, No, No)
+    kept = choices.fold!(Union(()), (so_far, key, choice) -> {
+        single = types.Chosen(()).put(key, choice)
+        kind = refined_kind(all(choice.number) or kind(owner, Choice_number(choice.number)), owner, payloads)
+        remaining = choice_left!(here, lines, kind, whose, inputs, single, choice)
+        Union((...so_far, ...types.each_of(remaining)))
+    })
+    fit.join!(here, kept)
+}
+
+choice_left = (here, lines, kind, whose, inputs, single, choice) -> {
+    matching = Lines(lines.fold!((), (all, _, line) ->
+        inside!(here, first_of(line), kind) {
+            takes -> all.put(all.len, takes)
+            ?     -> all
+        }
+    ))
+    kind.holds(0) {
+        held -> {
+            left = if here.deep >= 100
+                then whole_left!(here, matching, held)
+                else left!(Here(.deep = here.deep + 1, ...here), matching, held)
+            types.is_empty_sum(left) {
+                -> left
+                ? -> {
+                    original = all_payload(here, whose, inputs, choice.name) or held
+                    if left.key == original.key
+                        then types.some_of(whose, inputs, single)
+                        else types.with_payloads(
+                            whose
+                            inputs
+                            single
+                            Types(().put(choice.number, left))
+                        )
+                }
+            }
+        }
+
+        ? -> if matching.len == 0
+            then types.some_of(whose, inputs, single)
+            else types.empty_sum
+    }
+}
+
+all_payload = (here, whose, inputs, name) -> {
+    declared = choice_named(here, whose, name)?
+    declared.value.holds {
+        Some(type) -> fit.held_with(here, whose, inputs, type)
+        None -> ?
+    }
 }
 
 parts_left = (here, lines, type) -> {
@@ -1377,6 +1442,7 @@ part_left = (here, lines, one) -> one.is {
                     of.whose
                     of.inputs
                     numbers
+                    Types(())
                 )
                 some.is {
                     types.Some_of(found) -> if found.choices.len == all.len

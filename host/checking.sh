@@ -299,6 +299,14 @@ EOF
 medium
 removed
 EOF
+  run "$compiler" "$root/test/selfhost/nested_refinements"
+  test -s nested_refinements.wasm
+  run nested_refinements.wasm '' >result
+  diff -u - result <<'EOF'
+medium
+removed
+removed
+EOF
   refuse 'no arm takes `Small`' wrong.fri:4:64 <<'EOF'
 Size: { Small(Int), Medium }
 Box: (.size -> Size)

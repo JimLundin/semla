@@ -224,7 +224,13 @@ export domain = (context, type) -> type.is {
         node!("subset", "", of.choices.len + 1)
         named!(context, of)
         of.choices.each!((_, choice) ->
-            node!("tag", choice.name, 0)
+            of.payloads(choice.number) {
+                held -> [
+                    node!("tag", choice.name, 1)
+                    domain!(context, held)
+                ]
+                ? -> node!("tag", choice.name, 0)
+            }
         )
     ]
 
