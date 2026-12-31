@@ -184,6 +184,7 @@ is_about_core =
         pattern.takes |> {
             syntax.Is_amount -> ()
             syntax.Is_text   -> ()
+            syntax.Is_a      -> ()
 
             syntax.Choice_is(choice) ->
                 meaning_at(
@@ -323,6 +324,12 @@ export type_of_pattern =
             syntax.Is_amount -> types.exact
             syntax.Is_text   -> types.words
 
+            # A `Number` can be whole, so the two meet.
+            syntax.Is_a(of) -> of.type |> {
+                syntax.Whole -> types.exact
+                ...          -> plain_type(of.type)
+            }
+
             syntax.Map_is ->
                 types.mapping(
                     .key  = types.any
@@ -358,6 +365,52 @@ export type_of_pattern =
 
             ... -> ?
         }
+
+# The type that stands in front of `(n)` in `Int(n)`.
+plain_type = type -> type |> {
+    syntax.Whole  -> types.whole
+    syntax.Exact  -> types.exact
+    syntax.Words  -> types.words
+    syntax.Octets -> types.octets
+    ...           -> types.any
+}
+
+# The type of the `n` in `Int(n)`, which is never one with a name.
+export type_in_plain =
+    (.here = here, .pattern = pattern, .type = type) ->
+        pattern.takes |> {
+            syntax.Is_a(of) -> [
+                plain = plain_type(of.type)
+                part =
+                    narrow!(
+                        .here    = here
+                        .pattern = pattern
+                        .type    = type
+                    )
+                if fit.literals(part).len > 0
+                    then part
+                    else (
+                        if of.type == syntax.Exact
+                            and only_whole!(
+                                .here = here
+                                .type = part
+                            )
+                            then types.whole
+                            else plain
+                    )
+            ]
+
+            ... -> type
+        }
+
+only_whole = (.here = here, .type = type) -> [
+    all = fit.parts!(.here = here, .type = type)
+    others = all.pick!((.value = one, ...) -> [
+        base = fit.base!(.here = here, .type = one)
+        base.key != types.whole.key?
+    ])
+    (all.len > 0 and others.len == 0)?
+]
 
 # --- the kinds of value of a type
 
@@ -1131,6 +1184,19 @@ inside_plain =
                 written_is(.one = one, .text = text)?
             ]
 
+            syntax.Is_a(of) -> [
+                base = fit.base!(
+                    .here = here
+                    .type = one.part
+                )
+                is_of(
+                    .type = of.type
+                    .base = base
+                    .test = one.test
+                )?
+                nothing_asked(one.holds)
+            ]
+
             syntax.Choice_is(choice) ->
                 (
                     meaning_at(
@@ -1186,6 +1252,34 @@ inside_plain =
         }
 
 fit_number = text -> text
+
+# Whether values of this kind are of a type of the language.
+is_of = (.type = type, .base = base, .test = test) ->
+    base.is |> {
+        types.Exact -> type |> {
+            syntax.Exact -> ()
+
+            syntax.Whole -> test |> {
+                Any_whole         -> ()
+                Written_out(text) -> is_whole_text(text)?
+                ...               -> ?
+            }
+
+            ... -> ?
+        }
+
+        types.Whole ->
+            (type == syntax.Whole or type == syntax.Exact)?
+
+        types.Words  -> type == syntax.Words?
+        types.Octets -> type == syntax.Octets?
+        ...          -> ?
+    }
+
+is_whole_text = text -> [
+    one = fit.general(fit.number(text))
+    one.key == types.whole.key?
+]
 
 written_is = (.one = one, .text = text) -> one.test |> {
     Written_out(other) -> if other == text
@@ -2019,17 +2113,31 @@ selected = (.here = here, .pattern = pattern, .one = one) ->
             ... -> one.part
         }
 
-        Written_out -> one.part.is |> {
+        Written_out(text) -> one.part.is |> {
             { types.Exact, types.Whole, types.Words } ->
                 literal(
                     .here    = here
                     .pattern = pattern
                 ) |> {
                     value -> types.only(value)
-                    ?     -> one.part
+
+                    ? -> pattern.takes |> {
+                        syntax.Is_a -> types.only(
+                            if one.part.key == types.words.key
+                                then types.Of_text(text)
+                                else fit.number(text)
+                        )
+
+                        ... -> one.part
+                    }
                 }
 
             ... -> one.part
+        }
+
+        Any_whole -> one.part.is |> {
+            types.Exact -> types.whole
+            ...         -> one.part
         }
 
         ... -> one.part

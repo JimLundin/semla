@@ -1,0 +1,75 @@
+from terminal import Print!
+
+Money: (
+    .kr -> Int
+
+    .+ = (Money(.kr = more)) -> Money(.kr = .kr + more)
+    .- = (Money(.kr = less)) -> Money(.kr = .kr - less)
+    .* = times -> Money(.kr = .kr * times)
+    .// = {
+        Int(part)        -> Money(.kr = .kr // part?)
+        Money(.kr = one) -> .kr // one?
+    }
+    ./ = (Money(.kr = part)) -> .kr // part?
+    .% = (Money(.kr = part)) -> Money(.kr = .kr % part?)
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+
+Step: (
+    .right -> Int
+    .up    -> Int
+
+    .+ = (Step(.right = right, .up = up)) -> Step(
+        .right = .right + right
+        .up    = .up + up
+    )
+)
+
+Date: (
+    .day -> Int
+
+    .+ = (Int(days)) -> Date(.day = .day + days)
+    .- = {
+        Int(days)          -> Date(.day = .day - days)
+        Date(.day = start) -> .day - start
+    }
+)
+
+Boxed: (.v -> { Money, Int })
+
+twice = a -> a + a
+show = m -> "{m.kr} kr"
+smaller = (.a = a, .b = b) -> if a < b then a else b
+text = { Int(n) -> "{n}", Money(.kr = k) -> "{k} kr" }
+
+export main = () -> [
+    tea = Money(.kr = 20)
+    pie = Money(.kr = 45)
+    Print!(show(tea + pie * 2))
+    Print!(show(pie - tea))
+    Print!("{pie / tea or 0}")
+    Print!("{pie / Money(.kr = 0) or 7}")
+    Print!("{pie // tea or 0}")
+    Print!(show(pie // (tea.kr - 20) or tea))
+    Print!(show(pie % tea or tea))
+    Print!(if tea < pie then "cheaper" else "not cheaper")
+    Print!(if tea >= pie then "dearer" else "not dearer")
+    Print!(if tea <= tea then "same" else "wrong")
+    Print!(if pie > tea then "more" else "wrong")
+    Print!(if tea > tea then "wrong" else "not more")
+    Print!(show(twice(tea)))
+    step = twice(Step(.right = 1, .up = 2))
+    Print!("{step.right} {step.up}")
+    Print!("{twice(5)}")
+    today = Date(.day = 20)
+    party = Date(.day = 24)
+    Print!("{party - today} {(party - 3).day} {party - today - 1} {2 * (party - today) + 1}")
+    Print!(text(Boxed(.v = tea).v * 3))
+    Print!(text(Boxed(.v = 5).v * 3))
+    Print!(show(smaller(.a = pie, .b = tea)))
+    Print!("{smaller(.a = 7, .b = 3)}")
+    Print!(smaller(.a = "tea", .b = "bun"))
+    low = (tea < pie or pie) + tea
+    Print!(show(low))
+    if not (pie < tea) and tea < pie then Print!("both")
+]

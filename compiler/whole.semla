@@ -18,6 +18,7 @@ export Entry: (
     .notes   -> Int -> Note ?
     .calls   -> Int -> Called ?
     .reads   -> known.Reads
+    .signs   -> known.Signs
     .reused  -> Answer
     # whether its type never ends
     .is_endless -> Answer
@@ -286,6 +287,7 @@ reuse = (
         .notes      = ()
         .calls      = calls
         .reads      = plan.reads
+        .signs      = known.Signs(())
         .reused     = Yes
         .is_endless = No
         .lowest     = nobody
@@ -349,6 +351,7 @@ until_same = (
         .notes      = ()
         .calls      = ()
         .reads      = known.Reads(())
+        .signs      = known.Signs(())
         .reused     = No
         .is_endless = No
         .lowest     = nobody
@@ -381,6 +384,7 @@ until_same = (
         .notes      = Load!(here.notes)
         .calls      = Load!(here.calls)
         .reads      = Load!(here.reads)
+        .signs      = Load!(here.signs)
         .reused     = No
         .is_endless = defined.is_endless
         .lowest     = lows(at) or nobody

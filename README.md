@@ -4,7 +4,7 @@ Semla is short for semantic language, and was called Rostfri until December 2026
 
 In the self-hosted compiler, the empty sum `{}` has no values and the empty product `()` has one. See [rows in the definition graph](compiler/core.md) and [a type edit in SQLite](compiler/graph.md#follow-a-type-edit-in-sqlite).
 
-The self-hosted compiler and the OCaml tools read the same language, except that only the self-hosted compiler takes [alternatives inside a choice](compiler/core.md#nested-alternatives), as in `Drink{ Medium, Large }`. See [its syntax](compiler/arms.md#agreed-syntax-direction) and [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
+The self-hosted compiler and the OCaml tools read the same language, except that only the self-hosted compiler takes [alternatives inside a choice](compiler/core.md#nested-alternatives), as in `Drink{ Medium, Large }`, and [operators on your own types, `This` and types as patterns](#operators-on-your-own-types). See [its syntax](compiler/arms.md#agreed-syntax-direction) and [narrowing to part of a union](compiler/arms.md#narrowing-to-part-of-a-union) for a field pattern that passes the same input to a map or a function.
 
 This is version 1 of the language. The specification is [the baseline](https://claude.ai/artifact/9CEQFPZY6PtVXGjaTYuS54). What it doesn't say follows the older documents, [Semla, the whole language](https://claude.ai/artifact/MHKBNarM2FSoJVQ1R1sLxo) and [how types are worked out](https://claude.ai/artifact/Y5iPGpeHGRAR5DHtHPzSXc). Older forms are refused, with a word about what to write instead.
 
@@ -87,6 +87,46 @@ For `"say tea now".split(" ")`, the first pattern takes key `0`. It collects key
 A remainder arm covers the complement of all ordinary value patterns, wherever it appears. The input is evaluated once. The name is local to that arm. Use bare `...` to discard the remainder. An ordinary `name ->` accepts every input, so it overlaps any specific arm. Failures still have their own arms.
 
 The checker can narrow the binding. If `size` is `Small` or `Large`, then in `size |> { Small -> 20, ...other -> large_price(other) }`, only `Large` reaches `large_price`. See the [runnable examples](test/wasm/remainder.semla).
+
+## Operators on your own types
+
+The label that a type fills in can be a sign: `+`, `-`, `*`, `/`, `//`, `%` or `<`. `a + b` asks `a` for its `.+` and gives it `b`. The arms say which types it takes, and each arm gives its own type.
+
+```text
+Date: (
+    .day -> Int
+
+    .+ = (Int(days)) -> Date(.day = .day + days)
+
+    .- = {
+        Int(days)          -> Date(.day = .day - days)
+        Date(.day = start) -> .day - start
+    }
+)
+```
+
+`party - today` is an `Int` and `party - 3` is a `Date`. A value without an arm is an error at the call, and so is `2 * tea`, since a number has no `.*` for `tea`. `a > b` asks `b < a`, `a <= b` is `not (b < a)` and `a >= b` is `not (a < b)`. So `.<` has to be able to fail, without a reason. `==` is the same for all values. An operator can't have an effect.
+
+`Int(n)`, `Number(x)`, `String(s)` and `Bytes(b)` are patterns for any value of that type, everywhere a pattern can stand. `Int` alone gives it no name.
+
+In the rows of a type, `This` is the type that a row ends up in. A type that takes the row in gets its own.
+
+```text
+Ranked: (
+    .< -> This -> Int ?
+
+    .larger = other -> if this < other then other else this
+)
+
+Money: (
+    ...Ranked
+    .kr -> Int
+
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+```
+
+`This(...this, .kr = 5)` makes a value of that type. These examples run in [operators](test/selfhost/operators.semla), [this_type](test/selfhost/this_type.semla) and [plain_patterns](test/selfhost/plain_patterns.semla). The formatter, the interpreter and the definition store don't take these forms yet. Whether a row fits what a taken-in type promises, such as `.< -> This -> Int ?`, only shows where the row is used.
 
 ## Answering an effect
 

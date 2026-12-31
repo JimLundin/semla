@@ -313,17 +313,19 @@ named_shape = (.at = at, .path = path, .inputs = inputs) ->
     input(.at = at, .path = path) |> {
         text -> text
 
-        ? -> type_of(.at = at, .path = path) |> {
-            of -> [
-                all = shapes(
-                    .at  = at
-                    .all = inputs
-                ).join(",")
-                "type {of.file}.{of.name}({all})"
-            ]
+        ? -> if syntax.is_this(path)
+            then "This"
+            else type_of(.at = at, .path = path) |> {
+                of -> [
+                    all = shapes(
+                        .at  = at
+                        .all = inputs
+                    ).join(",")
+                    "type {of.file}.{of.name}({all})"
+                ]
 
-            ? -> "?"
-        }
+                ? -> "?"
+            }
     }
 
 input = (.at = at, .path = path) -> path.file |> {

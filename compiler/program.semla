@@ -66,7 +66,16 @@ export Program: (
     .order -> Int -> String ?
     # the names of the files by their numbers, as in a `Span`
     .numbers -> Int -> String ?
+    # Where a type's own operators are used, by `sign_key`. Only
+    # the check knows them.
+    .signs -> String -> () ?
 )
+
+# An expression with an operator, in the whole program.
+export sign_key = e -> "{e.span.file} {e.id}"
+
+# The same, if a `/` between numbers comes there too.
+export divided_key = e -> "{sign_key(e)} numbers"
 
 # The library writes its effects down, and the world outside does
 # them.
@@ -116,7 +125,12 @@ export load = (.folder = folder, .name = name) -> [
 ]
 
 export library = () -> [
-    start = Program(.files = (), .order = (), .numbers = ())
+    start = Program(
+        .files   = ()
+        .order   = ()
+        .numbers = ()
+        .signs   = ()
+    )
     always.fold!(
         .start = start
 
@@ -270,6 +284,8 @@ export with_items =
                     .key   = name
                     .value = whole
                 )
+
+            .signs = ()
 
             .order =
                 with_all.order.put(
