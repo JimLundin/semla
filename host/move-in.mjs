@@ -6,16 +6,18 @@
 // A file becomes the module with its path, `test/wasm/fib`, and lib/library becomes `library`.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { linksIn, numbers, open, Program, Refused, split, write } from "./program.mjs";
+import { linksIn, numbers, Program, split, tablesOf } from "./program.mjs";
+import { Refused } from "./refused.mjs";
+import { create, Store } from "./store.mjs";
 
 const [file, ...given] = process.argv.slice(2);
 const folders = given.length ? given : [
   "compiler/library", "compiler", "examples", "test/document", "test/programs", "test/selfhost", "test/wasm",
 ];
-const db = open(file, { create: true });
-if (Program.read(db).rows.size) throw Error(`${file} isn't empty`);
+create(file);
+const store = new Store(file);
 
-const next = numbers(db), modules = new Map(), rows = new Map(), left = new Map(), sources = new Map();
+const next = numbers(store.db), modules = new Map(), rows = new Map(), left = new Map(), sources = new Map();
 for (const folder of folders) {
   for (const entry of readdirSync(folder).sort()) {
     if (!entry.endsWith(".semla")) continue;
@@ -63,9 +65,8 @@ for (const [id, row] of rows) {
 }
 program = new Program(modules, rows, 0);
 for (const [id, name] of modules) if (!program.has(name)) modules.delete(id);
-db.exec("BEGIN IMMEDIATE");
-write(db, { who: "", why: "moved in from text files" }, program, [...rows.keys()]);
-db.exec("COMMIT");
-db.close();
+const about = { who: "", why: "moved in from text files" };
+if (!store.save(0, about, tablesOf(program, [...rows.keys()]))) throw Error("somebody else saved first");
+store.close();
 for (const [name, why] of left) console.log(`left out: ${name}\n${why}\n`);
 console.log(`${modules.size} modules with ${[...rows.values()].filter(({ name }) => name).length} definitions`);

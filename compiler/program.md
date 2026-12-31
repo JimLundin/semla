@@ -1,12 +1,12 @@
 # A program is a database
 
-A `.semla` file is a SQLite database with a whole program. It holds definitions that point to each other, with every version they have had. Text is how you read and write a definition. It isn't kept in files.
+A `.semla` file is a [Turso](https://github.com/tursodatabase/turso) database with a whole program. Turso is SQLite written anew, runs inside `host/semla` and needs no account. The database holds definitions that point to each other, with every version they have had. Text is how you read and write a definition. It isn't kept in files.
 
 Until the sources in this repository have moved, `.semla` is also the ending of the text files that they are in.
 
 ## Work on a program
 
-[Build the compiler](bootstrap.md), then its tools with `host/tools.sh`. Set `NODE` to Node 27.
+[Build the compiler](bootstrap.md), then its tools with `host/tools.sh`. Set `NODE` to Node 27. `npm ci --prefix host --ignore-scripts` gets Turso.
 
 ```sh
 host/semla new shop.semla
@@ -31,7 +31,7 @@ host/semla show shop.semla prices.price
 The last command prints this, with the save that it was read at.
 
 ```text
---- prices @1-3f9a01
+--- prices @1
 # in kronor
 export price = { Small -> 20, Large -> 27 }
 ```
@@ -47,23 +47,44 @@ Change the text and give it to `set` with that first line. A text can hold defin
 - New imports are added to those that are there. An import that nothing uses goes away.
 - Types aren't checked by a save. `check` does that, for all programs that have changed since they last passed, and nothing runs without it.
 
-## Two copies
+## Say something about a definition
 
-`host/semla sync mine.semla theirs.semla` joins two copies of a program. Saves that only the other copy has are taken in, and those that only this copy has are put on top, one by one, with their time, who and why. Only this copy changes. When the other one syncs with it, they are the same.
+```sh
+host/semla comment shop.semla prices.price 'Is VAT in it?' --who ann
+host/semla show shop.semla prices.price
+host/semla answer shop.semla 1 'Yes, since the last save.' --who ben --settled
+```
 
-- A change to a definition and a new name for it go together, whichever copy each came from. So do imports.
-- If both changed the same definition, nothing is joined, and both versions are shown. Say which one counts with `--mine prices.price` or `--theirs prices.price`. The name is the one from before the copies parted.
-- The compiler looks at all that has changed and at what uses it. If one copy removed what the other began to use, nothing is joined. Types aren't checked, so run `check` afterwards.
-- Saves can get new numbers. That is why `@1-3f9a01` has a second part, and a text that was read before the copies were joined has to be read again.
+`show` puts open comments above the definition, each on a line that begins with `>> `, and `set` skips those lines. So whoever reads a definition to change it sees what others say about it. A comment follows its definition when it gets another name. `host/semla comments shop.semla` lists all open ones.
+
+## One program that everybody works on
+
+Only one process can have the file open. For several to work on it at once, start one that lets them:
+
+```sh
+host/semla serve shop.semla --copies ~/copies
+# prints http://localhost:4040
+host/semla show http://localhost:4040 prices.price
+```
+
+- The address goes where the file's name would be, and all commands work the same.
+- Open the address in a browser to read the program and comment on it. Tap a name to go to what it stands for.
+- A save is worked out while others read and save. It goes in only if nobody saved in between, all or nothing. If somebody did, it is worked out again from what is there now. That goes by itself, unless they changed the same definition.
+- The compiler runs in processes of its own, and `run` runs the program where the command was given.
+- With `--copies` it keeps copies of the whole program in a folder: at most one every ten minutes, when something is new. It keeps the newest 50, and the last of each day. Turso isn't at version 1.0 yet, so have them on another disk.
+- It can only be reached from the same machine. To let others in, start it with a `SEMLA_TOKEN` of 20 characters or more. They need the same token, and it isn't encrypted on the way, so use it inside a private network only.
+
+`host/semla copy` puts all of it with its history in a new file, also from an address. Use that and not `cp` while somebody works on it, since what is newest is in a second file next to it, `shop.semla-wal`. A copy is a program like any other. To go back to one, give it a name that isn't used yet.
 
 ## What is stored
 
-[The schema](../host/program.sql) has five tables that matter.
+[The schema](../host/program.sql) has six tables that matter.
 
 - `definition` is a number that stays the same when the definition changes or gets another name.
 - `version` is what a definition was from one save to another: its module, name and text, with comments. Nothing is overwritten, so `show shop.semla prices.price@1` gives the first version.
 - `link` says what a name in the text stands for: a definition, a choice of one, or a module. A definition is read with the names of today, so `rename` saves one definition and all others follow.
 - `save` has a time, who and why.
+- `comment` has what was said about a definition, and at which save it was read.
 - `checked` remembers which programs have passed the type checker, and can be thrown away.
 
 [The compiler](places.semla) finds the definitions and the links. [The host](../host/program.mjs) keeps them, since a program in Semla can't reach SQLite. The compiler reads a module from the database where it otherwise reads a file, so it takes the whole language.

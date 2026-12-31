@@ -3,10 +3,11 @@
 -- A definition keeps its number for as long as it exists, whatever it is called. Each save writes new versions of the
 -- definitions that it changes, and closes the ones before. Nothing is ever overwritten.
 
+CREATE TABLE semla (format INTEGER NOT NULL) STRICT;
+INSERT INTO semla VALUES (1);
+
 CREATE TABLE save (
     id INTEGER PRIMARY KEY,
-    -- the same in every copy of the program, where the number may differ
-    key TEXT NOT NULL UNIQUE,
     at TEXT NOT NULL,
     who TEXT NOT NULL,
     why TEXT NOT NULL
@@ -55,6 +56,8 @@ CREATE TABLE link (
     CHECK ((kind = 'module') = (module IS NOT NULL))
 ) STRICT;
 
+CREATE INDEX versions_by_save ON version(save);
+CREATE INDEX versions_by_end ON version(until);
 CREATE INDEX links_of ON link(definition, save);
 CREATE INDEX links_to ON link(target);
 
@@ -64,5 +67,18 @@ CREATE TABLE checked (
     save INTEGER NOT NULL REFERENCES save(id)
 ) STRICT;
 
-PRAGMA application_id = 0x53454D4C;
-PRAGMA user_version = 100;
+-- What somebody has to say about a definition. An answer has the comment that began it, and can settle it.
+CREATE TABLE comment (
+    id INTEGER PRIMARY KEY,
+    definition INTEGER NOT NULL REFERENCES definition(id),
+    -- the save that was read
+    save INTEGER NOT NULL REFERENCES save(id),
+    answers INTEGER REFERENCES comment(id),
+    settles INTEGER NOT NULL CHECK (settles IN (0, 1)),
+    at TEXT NOT NULL,
+    who TEXT NOT NULL,
+    text TEXT NOT NULL,
+    CHECK (answers IS NOT NULL OR settles = 0)
+) STRICT;
+
+CREATE INDEX comments_on ON comment(definition);

@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Semla reader</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #16191c);
+  --band: light-dark(#ffd84a, #3d3410);
+  --ink: light-dark(#15191c, #e6e9eb);
+  --soft: light-dark(#4d5860, #a3adb5);
+  --line: light-dark(#d3dae0, #343a40);
+  --said: light-dark(#fff6d1, #2b2715);
+  --key: light-dark(#0b4f8a, #7dbdf5);
+  --type: light-dark(#6a3a9c, #c9a6f2);
+  --text: light-dark(#2b6a3c, #93d19f);
+  --number: light-dark(#0d6b74, #6fd0da);
+  --wrong: light-dark(#c1121f, #ff8a8a);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "IBM Plex Sans", system-ui, sans-serif; overflow-x: clip; }
+header { background: var(--band); padding: 14px 0; }
+header > div, main { max-width: 1000px; margin: auto; padding-inline: 16px; }
+header > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+h1 { font-size: 26px; line-height: 1.1; margin: 0; }
+h1 a { color: inherit; text-decoration: none; }
+h2 { font-size: 21px; line-height: 1.2; margin: 32px 0 8px; overflow-wrap: anywhere; }
+h3 { font-size: 16px; margin: 20px 0 0; }
+p { margin: 0; }
+main { padding-bottom: 80px; }
+pre, code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-ligatures: none; }
+pre { margin: 0; font-size: 14px; line-height: 1.6; overflow-x: auto; padding: 4px 0; }
+input, textarea, button { font: inherit; color: inherit; }
+input, textarea { background: var(--bg); border: 1px solid var(--soft); border-radius: 6px; padding: 8px 12px; min-height: 44px; width: 100%; }
+#search { flex: 1 1 14em; width: auto; }
+textarea { min-height: 88px; display: block; }
+button { background: none; border: 0; border-radius: 6px; min-height: 44px; padding: 4px 10px; cursor: pointer; color: var(--key); }
+button.main { background: var(--ink); color: var(--bg); font-weight: 600; padding-inline: 16px; }
+button:disabled { opacity: 0.5; }
+:is(a, button, input, textarea):focus-visible { outline: 3px solid var(--key); outline-offset: 2px; }
+a { color: var(--key); }
+.soft { color: var(--soft); font-size: 15px; }
+.wrong { color: var(--wrong); overflow-wrap: anywhere; }
+ul { list-style: none; margin: 0; padding: 0; }
+#view li { border-bottom: 1px solid var(--line); }
+#view li > a { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; min-height: 44px; padding: 6px 0; text-decoration: none; overflow-wrap: anywhere; }
+article { border-bottom: 1px solid var(--line); padding: 10px 0 2px; scroll-margin-top: 8px; }
+article.here { box-shadow: -8px 0 0 var(--bg), -12px 0 0 var(--band); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.row button { margin-left: -10px; margin-right: 10px; }
+.row button.main { margin-left: 0; }
+.said { background: var(--said); border-radius: 6px; padding: 10px 12px; margin: 6px 0; }
+.said p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.said p + p { margin-top: 6px; }
+form { display: grid; gap: 8px; padding: 6px 0 12px; }
+pre a { color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.c { color: var(--soft); } .s { color: var(--text); } .n { color: var(--number); } .k { color: var(--key); } .t { color: var(--type); }
+</style>
+</head>
+<body>
+<header><div>
+  <h1><a href="#home">Semla reader</a></h1>
+  <input id="search" type="search" placeholder="Find a definition or module" aria-label="Find a definition or module" autocomplete="off" autocapitalize="off" spellcheck="false">
+</div></header>
+<main>
+  <p id="state" class="soft" role="status" style="padding-top:16px">Opening the program…</p>
+  <form id="key" hidden>
+    <label for="token">The token that the program was started with</label>
+    <input id="token" type="password" autocomplete="current-password">
+    <div class="row"><button class="main">Open</button></div>
+  </form>
+  <div id="view"></div>
+</main>
+<script>
+"use strict";
+{
+const $ = (id) => document.getElementById(id);
+
+// --- the program, from the `semla serve` that gave this page
+
+const kept = (key, value) => {
+  try {
+    if (value === undefined) return localStorage.getItem(`semla-reader-${key}`) ?? "";
+    value ? localStorage.setItem(`semla-reader-${key}`, value) : localStorage.removeItem(`semla-reader-${key}`);
+  } catch {}
+  return value ?? "";
+};
+let token = kept("token");
+
+async function ask(name, given) {
+  const response = await fetch("/read", {
+    method: "POST", body: JSON.stringify({ name, given }),
+    headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) },
+  });
+  if (response.status === 401) $("key").hidden = false;
+  if (!response.ok) throw Error(await response.text());
+  return response.json();
+}
+
+$("key").onsubmit = (event) => {
+  event.preventDefault();
+  token = kept("token", $("token").value.trim());
+  $("token").value = "";
+  $("key").hidden = true;
+  start();
+};
+
+const say = (definition, save, who, text, answers, settles) => ask("say", { definition, save, who, text, answers, settles });
+
+// --- what is known
+
+let known, seen;
+
+const mark = ({ save, comment }) => `${save} ${comment}`;
+
+async function load() {
+  const { now, modules, names, comments, saves } = await ask("all");
+  seen = mark(now);
+  known = {
+    modules, names, saves, save: now.save,
+    module: new Map(modules.map((one) => [one.id, one])),
+    name: new Map(names.map((one) => [one.definition, one])),
+    comments: comments.filter(({ answers }) => !answers).map((one) => ({ ...one, below: comments.filter(({ answers }) => answers === one.id) })),
+  };
+}
+
+const title = (id) => {
+  const one = known.name.get(id);
+  return one ? `${known.module.get(one.module).name}.${one.name}` : "a definition that was removed";
+};
+
+// --- drawing. All that comes from the database is text and never markup.
+
+function el(tag, more = {}, ...inside) {
+  const made = Object.assign(document.createElement(tag), more);
+  made.append(...inside);
+  return made;
+}
+const link = (id, text = title(id)) => el("a", { href: `#d-${id}` }, text);
+const day = (at) => new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+const words = new Set(["export", "import", "from", "or", "and", "not", "when", "with", "resume"]);
+const anyWord = /#.*|"(?:\\.|[^"\\])*"?|\b\d[\d_]*(?:\.\d+)?\b|\.?[A-Za-z_]\w*!?/g;
+const kindOf = (text) => text[0] === "#" ? "c" : text[0] === '"' ? "s" : /^\d/.test(text) ? "n"
+  : words.has(text) ? "k" : /^[A-Z]/.test(text) ? "t" : "";
+
+function colored(text) {
+  const parts = [];
+  let at = 0;
+  for (const { 0: word, index } of text.matchAll(anyWord)) {
+    const kind = kindOf(word);
+    if (!kind) continue;
+    parts.push(text.slice(at, index), el("span", { className: kind }, word));
+    at = index + word.length;
+  }
+  parts.push(text.slice(at));
+  return parts;
+}
+
+// The names in a text come from its links, as they are called today. Places are counted in bytes.
+function code(row, links) {
+  const bytes = new TextEncoder().encode(row.text), decoder = new TextDecoder(), pre = el("pre", { tabIndex: 0 });
+  const cut = (from, to) => decoder.decode(bytes.subarray(from, to));
+  // Colors are worked out on the whole text, so that a name in a string stays in the string.
+  const pieces = [];
+  let at = 0;
+  for (const one of links) {
+    if (one.start < at) continue;
+    pieces.push({ text: cut(at, one.start) });
+    const text = one.kind === "definition" ? known.name.get(one.target)?.name ?? cut(one.start, one.stop) : cut(one.start, one.stop);
+    pieces.push({ text, href: one.kind === "module" ? `#m-${one.module}` : one.target === row.definition ? undefined : `#d-${one.target}` });
+    at = one.stop;
+  }
+  pieces.push({ text: cut(at) });
+  const whole = pieces.map(({ text }) => text).join("").trimEnd();
+  const kinds = [...whole.matchAll(anyWord)].map(({ 0: word, index }) => ({ from: index, to: index + word.length, kind: kindOf(word) })).filter(({ kind }) => kind);
+  let from = 0;
+  for (const { text, href } of pieces) {
+    const to = Math.min(from + text.length, whole.length);
+    const home = href ? pre.appendChild(el("a", { href })) : pre;
+    let next = from;
+    for (const one of kinds) {
+      if (one.to <= next || one.from >= to) continue;
+      const start = Math.max(one.from, next), stop = Math.min(one.to, to);
+      home.append(whole.slice(next, start), el("span", { className: one.kind }, whole.slice(start, stop)));
+      next = stop;
+    }
+    home.append(whole.slice(next, to));
+    from = to;
+  }
+  return pre;
+}
+
+// A form for a comment, or for an answer to one. What is written stays in this browser until it is sent.
+function writing(definition, first, close) {
+  const key = first ? `answer-${first.id}` : `on-${definition}`;
+  const who = el("input", { id: `who-${key}`, value: kept("who"), placeholder: "Your name", autocomplete: "nickname" });
+  const text = el("textarea", { id: `text-${key}`, value: kept(key), placeholder: first ? "Your answer" : "What do you want to say about it?" });
+  who.setAttribute("aria-label", "Your name");
+  text.setAttribute("aria-label", first ? "Your answer" : "Your comment");
+  text.oninput = () => kept(key, text.value);
+  const wrong = el("p", { className: "wrong" });
+  const send = el("button", { className: "main" }, first ? "Answer" : "Comment");
+  const form = el("form", {}, text, who, wrong, el("div", { className: "row" }, send, el("button", { type: "button", onclick: close }, "Cancel")));
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (!text.value.trim()) return text.focus();
+    kept("who", who.value.trim());
+    send.disabled = true;
+    wrong.textContent = "";
+    try {
+      await say(definition, known.save, who.value.trim(), text.value.trim(), first?.id, false);
+    } catch (why) {
+      wrong.textContent = `This may not have been saved. Reload before you send it again. ${why.message ?? why}`;
+      send.disabled = false;
+      return;
+    }
+    kept(key, "");
+    close();
+    await again();
+  };
+  return form;
+}
+
+function opener(name, make) {
+  const place = el("div"), button = el("button", { type: "button" }, name);
+  const close = () => { place.replaceChildren(); button.hidden = false; };
+  button.onclick = () => { place.replaceChildren(make(close)); button.hidden = true; place.querySelector("textarea")?.focus(); };
+  return { place, button };
+}
+
+function said(one, now) {
+  const line = ({ who, text }) => el("p", {}, el("b", {}, who || "Somebody"), `: ${text}`);
+  const { place, button } = opener("Answer", (close) => writing(one.definition, one, close));
+  const settle = el("button", { type: "button" }, "Settle");
+  const wrong = el("p", { className: "wrong" });
+  settle.onclick = async () => {
+    settle.disabled = true;
+    try {
+      await say(one.definition, known.save, kept("who"), "", one.id, true);
+      await again();
+    } catch (why) {
+      wrong.textContent = `This may not have been saved. ${why.message ?? why}`;
+      settle.disabled = false;
+    }
+  };
+  return el("div", { className: "said" }, line(one), ...one.below.map(line),
+    ...(now > one.save ? [el("p", { className: "soft" }, "The definition has changed since this was written.")] : []),
+    wrong, place, el("div", { className: "row" }, button, settle));
+}
+
+function home() {
+  const parts = [];
+  parts.push(el("h2", {}, known.comments.length ? "Open comments" : "No open comments"));
+  for (const one of known.comments) {
+    parts.push(el("h3", {}, known.name.has(one.definition) ? link(one.definition) : title(one.definition)), said(one));
+  }
+  if (!known.comments.length) parts.push(el("p", { className: "soft" }, "Open a definition below and choose Comment. Agents see it above the definition when they read it."));
+  if (known.saves.length) parts.push(el("h2", {}, "Changed lately"));
+  parts.push(el("ul", {}, ...known.saves.map(({ at, who, why, changed }) => {
+    const ids = changed, few = ids.slice(0, 4);
+    return el("li", { style: "padding:10px 0" }, el("p", {}, el("b", {}, why || "Saved without a reason")),
+      el("p", { className: "soft" }, [who, day(at)].filter(Boolean).join(", ")),
+      el("p", { style: "overflow-wrap:anywhere" }, ...few.flatMap((id, i) => [i ? ", " : "", known.name.has(id) ? link(id) : title(id)]),
+        ids.length > few.length ? ` and ${ids.length - few.length} more` : ""));
+  })));
+  parts.push(el("h2", {}, "Modules"), modulesAs(known.modules));
+  return parts;
+}
+
+const modulesAs = (some) => el("ul", {}, ...some.map(({ id, name, size }) =>
+  el("li", {}, el("a", { href: `#m-${id}` }, el("span", {}, name), el("span", { className: "soft" }, size === 1 ? "1 definition" : `${size} definitions`)))));
+
+function found(text) {
+  const parts = text.toLowerCase().split(/[\s.]+/).filter(Boolean);
+  const fits = (name) => parts.every((part) => name.toLowerCase().includes(part));
+  const last = parts.at(-1) ?? "", rank = ({ name }) => name.toLowerCase() === last ? 0 : name.toLowerCase().startsWith(last) ? 1 : 2;
+  const modules = known.modules.filter(({ name }) => fits(name));
+  const names = known.names.filter(({ definition }) => fits(title(definition))).sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length);
+  if (!modules.length && !names.length) return [el("h2", {}, "Nothing is called that")];
+  return [
+    ...(names.length ? [el("h2", {}, "Definitions"), el("ul", {}, ...names.slice(0, 60).map(({ definition, name, module }) =>
+      el("li", {}, el("a", { href: `#d-${definition}` }, el("b", {}, name), el("span", { className: "soft" }, known.module.get(module).name)))))] : []),
+    ...(names.length > 60 ? [el("p", { className: "soft" }, `and ${names.length - 60} more, so write some more of the name`)] : []),
+    ...(modules.length ? [el("h2", {}, "Modules"), modulesAs(modules.slice(0, 30))] : []),
+  ];
+}
+
+async function moduleView(id, focus) {
+  const { rows, links } = await ask("module", { module: id });
+  const own = Map.groupBy(links, ({ definition }) => definition);
+  return [el("h2", {}, known.module.get(id)?.name ?? "This module is gone"), ...rows.map((row) => {
+    const pre = code(row, own.get(row.definition) ?? []);
+    if (row.kind === "import") return el("article", {}, pre);
+    const comment = opener("Comment", (close) => writing(row.definition, undefined, close));
+    const users = el("div"), uses = el("button", { type: "button" }, "Used by");
+    uses.onclick = async () => {
+      uses.disabled = true;
+      try {
+        const names = (await ask("users", { definition: row.definition })).filter((one) => known.name.has(one));
+        users.replaceChildren(el("p", { className: "soft", style: "padding-bottom:10px;overflow-wrap:anywhere" },
+          ...(names.length ? names.flatMap((one, i) => [i ? ", " : "", link(one)]) : ["Nothing uses it."])));
+        uses.hidden = true;
+      } catch (why) {
+        users.replaceChildren(el("p", { className: "wrong" }, why.message ?? String(why)));
+        uses.disabled = false;
+      }
+    };
+    return el("article", { id: `at-${row.definition}`, className: row.definition === focus ? "here" : "" },
+      ...known.comments.filter(({ definition }) => definition === row.definition).map((one) => said(one, row.save)),
+      pre, comment.place, users, el("div", { className: "row" }, comment.button, uses));
+  })];
+}
+
+let turn = 0;
+async function draw(stay) {
+  const mine = ++turn, text = $("search").value.trim();
+  const [, kind, number] = /^#([md])-(\d+)$/.exec(location.hash) ?? [];
+  const focus = kind === "d" ? +number : undefined, module = kind === "m" ? +number : known.name.get(focus)?.module;
+  const height = scrollY;
+  let parts;
+  try {
+    if (text) parts = found(text);
+    else if (module) {
+      if (!stay) $("state").textContent = "Reading…";
+      parts = await moduleView(module, focus);
+    } else if (kind === "d") parts = [el("h2", {}, "This definition was removed")];
+    else parts = home();
+  } catch (why) {
+    if (mine === turn) trouble(why);
+    return;
+  }
+  if (mine !== turn) return;
+  $("state").textContent = "";
+  $("state").className = "soft";
+  $("view").replaceChildren(...parts);
+  if (stay) scrollTo(0, height);
+  else if (focus && !text) $(`at-${focus}`)?.scrollIntoView();
+  else scrollTo(0, 0);
+}
+
+function trouble(why) {
+  $("state").className = "wrong";
+  $("state").textContent = `The program can't be read now: ${why.message ?? why}`;
+}
+
+async function again() {
+  await load();
+  await draw(true);
+}
+
+// When somebody saved or commented, unless something is being written here.
+async function look() {
+  if (document.hidden || !known || document.querySelector("#view form")) return;
+  try {
+    if (mark(await ask("now")) !== seen && !document.querySelector("#view form")) await again();
+  } catch {}
+}
+
+$("search").oninput = () => known && draw();
+addEventListener("hashchange", () => { $("search").value = ""; if (known) draw(); });
+$("view").addEventListener("click", (event) => {
+  // The same place again, from a search.
+  const href = event.target.closest("a")?.getAttribute("href");
+  if (href && href === location.hash) { $("search").value = ""; draw(); }
+});
+document.addEventListener("visibilitychange", look);
+setInterval(look, 60000);
+
+async function start() {
+  $("state").className = "soft";
+  $("state").textContent = "Opening the program…";
+  try {
+    await load();
+    await draw();
+  } catch (why) {
+    trouble(why);
+  }
+}
+start();
+}
+</script>
+</body>
+</html>
