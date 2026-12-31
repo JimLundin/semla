@@ -8,12 +8,13 @@ from source import No, None, Some, Span, Yes
 import syntax
 
 Reader: (
-    .scope   -> Int = -1
-    .file    -> Int
-    .next    -> Place(Int)
-    .imports -> Place(Modules)
-    .abi     -> Int -> String ?
-    .module  -> String
+    .bindings -> Int -> Int ? = ()
+    .scope    -> Int = -1
+    .file     -> Int
+    .next     -> Place(Int)
+    .imports  -> Place(Modules)
+    .abi      -> Int -> String ?
+    .module   -> String
 )
 Modules: (String -> syntax.Item ?)
 Header: (
@@ -1123,7 +1124,50 @@ read_arm = (.reader = reader, .depth = depth) -> [
 
 head = (.reader = reader, .depth = depth) -> [
     one = header!(reader)?
-    pattern!(.reader = reader, .depth = depth, .one = one)?
+    if one.tag != "aligned"
+        then pattern!(
+            .reader = reader
+            .depth  = depth
+            .one    = one
+        )?
+        else [
+            count = one.count - 1
+            slots = indices(count).fold!(
+                .start = ()
+
+                .step =
+                    (.so_far = found, .key = at, ...) -> [
+                        binder = header!(reader)?
+                        if binder.tag != "binder"
+                            or binder.count != 0
+                            then "invalid binding"?
+                        id = binder.value.to_int?
+                        if id < depth or id >= depth + count
+                            then "invalid binding position"?
+                        found.put(
+                            .key   = depth + at
+                            .value = id
+                        )
+                    ]
+            )?
+            if slots
+                .group((.value = id, ...) -> id)
+                .len != count
+                then "duplicate binding"?
+            input = pattern!(
+                .reader =
+                    Reader(.bindings = slots, ...reader)
+
+                .depth = depth
+                .one   = header!(reader)?
+            )?
+            if after_pattern(
+                .depth = depth
+                .input = input
+            ) != depth + count
+                then "wrong binding count"?
+            input
+        ]
 ]
 
 pattern = (.reader = reader, .depth = depth, .one = one) ->
@@ -1132,7 +1176,10 @@ pattern = (.reader = reader, .depth = depth, .one = one) ->
 
         .takes = one.tag |> {
             "bound" ->
-                binding(.span = one.span, .at = depth).takes
+                binding(
+                    .span = one.span
+                    .at   = reader.bindings(depth) or depth
+                ).takes
 
             "any"    -> syntax.Any
             "text"   -> syntax.Is_text(one.value)
@@ -1166,13 +1213,15 @@ pattern = (.reader = reader, .depth = depth, .one = one) ->
                     "ignored" -> syntax.Ignored
 
                     "bound" -> [
+                        next = after_pattern(
+                            .depth = depth
+                            .input = found
+                        )
                         binding(
                             .span = one.span
 
-                            .at = after_pattern(
-                                .depth = depth
-                                .input = found
-                            )
+                            .at = reader.bindings(next)
+                                or next
                         ).takes |> {
                             syntax.Named_as(name) ->
                                 syntax.Kept(name)

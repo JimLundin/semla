@@ -2,7 +2,8 @@
 # can mention several targets with identical bodies, and a target
 # can refer back to the union. Rank the entire rooted graph before
 # ordering its alternatives. Keep one slot for each distinct target.
-from definitions import Scoped, indexed, Graph, Type, Value,
+from definitions import Aligned, Local, Scoped, indexed, Graph,
+    Type, Value,
     Product,
     Sum, Union,
     Named, Row, Rows
@@ -29,6 +30,7 @@ Slot!: Int -> Int
 Order: {
     Keep
     By_slot
+    Rebind(Slots)
     By_shape(Slots)
 }
 Sorting!: () -> Order
@@ -464,8 +466,8 @@ flatten = groups -> groups.fold(
 ordered = (.all = all, .shape = shape) -> if all.len < 2
     then all
     else Sorting!() |> {
-        Keep    -> all
-        By_slot -> sorted_values(all)
+        { Keep, Rebind } -> all
+        By_slot          -> sorted_values(all)
 
         By_shape(of) -> [
             keyed = all.group((.value = one, ...) ->
@@ -592,6 +594,8 @@ maybe_head = one -> one |> {
 }
 
 head = one -> one |> {
+    Aligned(of) -> Aligned(.input = head!(of.input), ...of)
+
     Primitive(of) -> Primitive(
         .domain = domain!(of.domain)
         .holds  = maybe_head!(of.holds)
@@ -623,21 +627,100 @@ pattern_fields = all -> all.change!((.value = field, ...) ->
     Field_pattern(.input = head!(field.input), ...field)
 )
 
-rewrite_arm = arm -> Arm(
-    .rest = arm.rest
+# Binding order may differ across alternatives. Try each alternative
+# as the numbering of the shared body, then keep the least description.
+# Local numbers are absolute, so nested closures keep their captures.
+align = arm -> [
+    candidates = arm.patterns.fold(
+        .start = ()
 
-    .patterns =
-        ordered!(
-            .shape = head
+        .step = (.so_far = before, .value = pattern, ...) ->
+            pattern |> {
+                Aligned(of) -> [
+                    inverse =
+                        Slots(of.slots.fold(
+                            .start = ()
 
-            .all =
-                arm.patterns.change!((.value = one, ...) ->
-                    head!(one)
-                )
-        )
+                            .step =
+                                (
+                                    .so_far = slots
+                                    .key    = at
+                                    .value  = slot
+                                ) ->
+                                    slots.put(
+                                        .key   = slot
+                                        .value = at
+                                    )
+                        ))
+                    patterns = arm.patterns.change(
+                        (.value = one, ...) -> one |> {
+                            Aligned(held) -> Aligned(
+                                .slots = held.slots.change(
+                                    (.value = slot, ...) ->
+                                        inverse(slot)
+                                            or slot
+                                )
 
-    .body = term!(arm.body)
-)
+                                ...held
+                            )
+
+                            ... -> one
+                        }
+                    )
+                    body = term!(arm.body) |> {
+                        Sorting!  -> Rebind(inverse)
+                        Slot!(at) -> at
+                        Tied!     -> ()
+                    }
+                    candidate = Arm(
+                        .patterns = sorted_values(patterns)
+                        .body     = body
+                        ...arm
+                    )
+                    before.put(
+                        .key   = candidate
+                        .value = candidate
+                    )
+                ]
+
+                ... -> before
+            }
+    )
+    candidates.take |> { one -> one.value, ? -> arm }
+]
+
+rewrite_arm = arm -> [
+    rewritten = Arm(
+        .rest = arm.rest
+
+        .patterns =
+            ordered!(
+                .shape = head
+
+                .all =
+                    arm.patterns.change!((.value = one, ...) ->
+                        head!(one)
+                    )
+            )
+
+        .body = term!(arm.body)
+    )
+    rewritten.patterns(0) |> {
+        Aligned -> Sorting!() |> {
+            By_slot -> align(rewritten)
+
+            By_shape -> [
+                Tied!()
+                rewritten
+            ]
+
+            ... -> rewritten
+        }
+
+        ... -> rewritten
+        ?   -> rewritten
+    }
+]
 
 arms = all -> [
     group = all.change!((.value = arm, ...) ->
@@ -659,6 +742,11 @@ maybe_term = one -> one |> {
 }
 
 term = one -> one |> {
+    Local(at) -> Sorting!() |> {
+        Rebind(slots) -> Local(slots(at) or at)
+        ...           -> one
+    }
+
     Request(at) -> Request(Slot!(at))
 
     This_value(of) ->

@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
-if { [ "$#" -ne 1 ] || [ "$1" = --graph ]; } && { [ "$#" -ne 2 ] || [ "$1" != --graph ]; }; then
+expected=1
+if [ "${1:-}" = --graph ]; then expected=2; fi
+if [ "$#" -ne "$expected" ]; then
   echo "usage: $0 COMPILER.wasm | --graph CODEBASE.wasm" >&2
   exit 2
 fi

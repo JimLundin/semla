@@ -164,6 +164,8 @@ export Arm: (
 )
 
 export Head: {
+    # Map each binding in traversal order to its slot in the shared body.
+    Aligned(.slots -> Int -> Int ?, .input -> Head)
     Any
     Bound
     Unit
@@ -1224,17 +1226,49 @@ arm_term = (.scope = scope, .arm = arm) -> [
 
         ? -> scope
     }
-    patterns = heads.change!((.value = pattern, ...) -> [
-        if heads.len > 1
-            and (
-                bind_input(
-                    .scope   = scope
-                    .pattern = pattern
-                )?
-            ).locals != inside.locals
-            then unsupported("different binding orders in alternatives")?
-        head!(.scope = scope, .pattern = pattern)?
-    ])?
+    mappings = if heads.len < 2
+        then ()
+        else heads.change((.value = pattern, ...) -> [
+            bound = bind_input(
+                .scope   = scope
+                .pattern = pattern
+            )?
+            bound.locals.fold(
+                .start = ()
+
+                .step = (
+                    .so_far = slots
+                    .key    = name
+                    .value  = at
+                ) -> if at < scope.depth
+                    then slots
+                    else
+                        slots.put(
+                            .key = at
+
+                            .value = inside.locals(name)
+                                or "missing shared binding"?
+                        )
+            )?
+        ])?
+    different = mappings.pick((.value = slots, ...) ->
+        slots
+            .pick((.key = at, .value = slot) -> at != slot?)
+            .len > 0?
+    )
+    patterns =
+        heads.change!((.key = at, .value = pattern) -> [
+            input =
+                head!(.scope = scope, .pattern = pattern)?
+            if different.len == 0
+                then input
+                else Aligned(
+                    .slots = mappings(at)
+                        or "missing binding order"?
+
+                    .input = input
+                )
+        ])?
     Arm(
         .rest     = arm.is_rest
         .patterns = patterns

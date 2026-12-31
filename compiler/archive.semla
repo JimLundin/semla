@@ -528,6 +528,18 @@ write_arm = arm -> [
 ]
 
 pattern = head -> head |> {
+    definitions.Aligned(of) -> [
+        node!(
+            .tag   = "aligned"
+            .value = ""
+            .count = of.slots.len + 1
+        )
+        of.slots.each!((.value = at, ...) ->
+            node!(.tag = "binder", .value = at, .count = 0)
+        )
+        pattern!(of.input)
+    ]
+
     definitions.Primitive(of) -> [
         node!(
             .tag   = "primitive"

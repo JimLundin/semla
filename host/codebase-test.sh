@@ -740,6 +740,33 @@ codebase build receipt receipt.wasm
 test "$(run receipt.wasm)" = "wrote ok"
 test "$(cat proof.bin)" = ok
 
+# Two alternatives bind the same names at different field positions.
+# Reordering alternatives and renaming the locals preserve the graph.
+cat >cross.semla <<'SOURCE'
+from terminal import Print!
+One: (.a -> Int, .b -> Int)
+Two: (.a -> Int, .b -> Int)
+diff = fee -> {
+    { One(.a = x, .b = y), Two(.a = y, .b = x) } -> n -> x - y + fee + n
+}
+export main = () -> [
+    Print!(diff(2)(One(.a = 9, .b = 2))(3))
+    Print!(diff(2)(Two(.a = 9, .b = 2))(3))
+]
+SOURCE
+sed 's/{ One(.a = x, .b = y), Two(.a = y, .b = x) }/{ Two(.a = y, .b = x), One(.a = x, .b = y) }/;s/\bx\b/debit/g;s/\by\b/paid/g' cross.semla >flipped.semla
+sed 's/Two(.a = y, .b = x)/Two(.a = x, .b = y)/' cross.semla >parallel.semla
+for name in cross flipped parallel; do
+  codebase import "$name" "$name.semla" >"$name.id"
+  rm "$name.semla"
+  codebase build "$name" "$name.wasm"
+done
+test "$(cut -d' ' -f3 cross.id)" = "$(cut -d' ' -f3 flipped.id)"
+test "$(cut -d' ' -f3 cross.id)" != "$(cut -d' ' -f3 parallel.id)"
+test "$(run cross.wasm)" = "$(printf '12\n-2')"
+test "$(run flipped.wasm)" = "$(run cross.wasm)"
+test "$(run parallel.wasm)" = "$(printf '12\n12')"
+
 # Local code can see both stored and computed private labels. A definition
 # from another scope cannot acquire that access through a stored graph.
 cat >items.semla <<'SOURCE'

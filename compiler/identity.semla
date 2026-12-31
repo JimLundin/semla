@@ -382,6 +382,13 @@ key = field -> field.kind |> {
 }
 
 show_head = head -> head |> {
+    definitions.Aligned(of) -> [
+        slots = of.slots
+            .change((.value = at, ...) -> "${at}")
+            .join(" ")
+        "(bind {slots} {show_head(of.input)})"
+    ]
+
     definitions.Primitive(of) ->
         "(is {domain(of.domain)}{held(.one = of.holds, .write = show_head)})"
 

@@ -43,7 +43,7 @@ New snapshots use `semla-graph-4` with a library manifest. Each module and the p
 
 A private field or method makes its scope part of the graph. Each affected module gets a fresh nominal empty sum as its scope marker. A `scoped` node links a member to that marker. The reader restores these links for the checker, so two modules can have identical private labels without granting access to each other. Their names and paths stay out of the graph. The marker carries no runtime value.
 
-The importer rejects alternatives that assign different binding positions to the same names.
+Alternatives can bind the same names in different positions. For example, in `{ One(.a = x, .b = y), Two(.a = y, .b = x) } -> x - y` the second pattern exchanges its two bindings. An `aligned` pattern stores a permutation from its binding positions to slots in the shared body. The compiler compares the possible numberings so that reversing the alternatives and renaming the locals preserve identity. It retains one body, including any captures.
 
 A new graph still stores all its member slots and reference targets. The store traverses the reachable references of each member to calculate or verify its definition ID. A long chain of dependencies can take quadratic time in the number of members.
 
