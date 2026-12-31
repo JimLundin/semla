@@ -99,4 +99,9 @@ db.close();
 JS
 export SEMLA_CODEBASE="$PWD/seed.wasm"
 test "$("$root/host/semla" run "$work/initial.semla" test/wasm/fib)" = 6765
+
+# A module can import from one place more than once. Sending its full
+# presentation back unchanged must preserve all imports and save numbers.
+"$root/host/semla" show "$work/initial.semla" compiler/canonical compiler/link >"$work/draft"
+"$root/host/semla" set "$work/initial.semla" <"$work/draft" | grep -Fx "nothing has changed"
 echo "Checkpoint, backup checks and the published graph passed"
