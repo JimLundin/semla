@@ -120,7 +120,7 @@ keep_box = box -> {
     box
 }
 `, "keep_box");
-  assert.match(run(["contracts", "discarded"]), /^discarded: T with \(\.size -> U\) -> T$/m);
+  assert.match(run(["contracts", "discarded"]), /^discarded: T with \(\.size -> U, \.\.\.\) -> T$/m);
   assert.equal(snapshot(discarded).calls.length, 1);
 
   const multi = publish("multi", size + `
