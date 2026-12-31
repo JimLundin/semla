@@ -1,0 +1,103 @@
+from terminal import Print!
+
+Person: (
+    .name -> String
+    .born -> Int
+
+    .age     = year -> year - .born
+    .renamed = name -> This(...this, .name = name)
+    .older   = {
+        This(.born = born, ...) -> if .born < born then "older" else "not older"
+    }
+)
+
+# all that a person has, and a job
+Employee: (
+    ...Person
+    .title -> String
+    .pay   -> Number
+
+    .badge = year -> "{.name}, {.title}, {.age(year)}"
+)
+
+Node: (
+    .value -> Int
+    .next  -> { This, () }
+
+    .first = if .next == () then .value else .value + 1
+)
+
+Named: (
+    .name -> String
+
+    .doubled = names -> names.change(row -> This(...this, .name = "{row.value} {.name}"))
+)
+
+Cat: (...Named, .lives -> Int)
+
+show = {
+    Person(.name = name, ...) -> "person {name}"
+    Employee(.title = title, ...) -> "employee {title}"
+}
+
+# What has an order also has a larger one.
+Ranked: (
+    .< -> This -> Int ?
+
+    .larger = other -> if this < other then other else this
+)
+
+Money: (
+    ...Ranked
+    .kr -> Int
+
+    .< = (Money(.kr = limit)) -> .kr < limit?
+)
+
+Version: (
+    ...Ranked
+    .major -> Int
+    .minor -> Int
+
+    .< = (Version(.major = major, .minor = minor)) ->
+        if .major == major then .minor < minor? else .major < major?
+)
+
+Pair(Item): (
+    .a -> Item
+    .b -> Item
+
+    .swapped = This(...this, .a = .b, .b = .a)
+)
+
+Three: (...Pair(Int), .c -> Int)
+
+export main = () -> [
+    ann = Person(.name = "Ann", .born = 1990)
+    bo = Employee(
+        ...ann
+        .name  = "Bo"
+        .title = "cook"
+        .pay   = 30000
+    )
+    Print!(bo.badge(2026))
+    new = bo.renamed("Cia")
+    Print!(new.badge(2026))
+    old = ann.renamed("Eva")
+    Print!(show(old))
+    Print!(show(new))
+    Print!(ann.older(old))
+    node = Node(.value = 1, .next = Node(.value = 2, .next = ()))
+    Print!("{node.first}")
+    cats = Cat(.name = "Mio", .lives = 9).doubled((0 = "Old", 1 = "Big"))
+    cats.each!(row -> Print!("{row.value.name} {row.value.lives}"))
+    tea = Money(.kr = 20)
+    pie = Money(.kr = 5)
+    Print!("{tea.larger(pie).kr}")
+    before = Version(.major = 1, .minor = 9)
+    after = Version(.major = 1, .minor = 10)
+    Print!("{before.larger(after).minor}")
+    Print!(if before > after then "newer" else "older")
+    turned = Three(.a = 1, .b = 2, .c = 3).swapped
+    Print!("{turned.a}{turned.b}{turned.c}")
+]

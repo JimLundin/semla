@@ -5,6 +5,7 @@ from memory import Load!, Save!
 from program import Declared, has, meaning_of
 import program
 from source import Answer, Maybe, No, None, Some, Yes
+import rows
 from syntax import Expr, Signature
 import syntax
 import types
@@ -22,7 +23,26 @@ export file_of = (.here = here, .span = span) -> [
     here.all.program.files(name)?
 ]
 
-export meaning_at = (.here = here, .path = path) ->
+export meaning_at =
+    (.here = here, .path = path) -> if syntax.is_this(path)
+        then this_at(here)?
+        else meaning_in(.here = here, .path = path)?
+
+# The type that `This` stands for in a row. It is kept with the
+# names from around the row.
+this_at = here -> [
+    ends_in = here.of.around(syntax.this_type)?
+    ends_in.type.is |> {
+        types.Named(of) -> program.A_type(
+            .file = of.whose.file
+            .name = of.whose.name
+        )
+
+        ... -> ?
+    }
+]
+
+meaning_in = (.here = here, .path = path) ->
     meaning_of(
         .program = here.all.program
 
@@ -516,6 +536,9 @@ known_shape = (
                 .here   = here
                 .whose  = whose
                 .inputs = inputs
+
+                .ends_in =
+                    named(.whose = whose, .inputs = inputs)
             )
             before = Load!(here.all.shapes)
             Save!(
@@ -531,8 +554,93 @@ known_shape = (
     }
 ]
 
+# What a type is made of for the type that takes it in, which is
+# what `This` stands for there.
+shape_for = (
+    .here    = here
+    .whose   = whose
+    .inputs  = inputs
+    .ends_in = ends_in
+) -> if has_this(.here = here, .whose = whose)
+    then [
+        whole = named(.whose = whose, .inputs = inputs)
+        shapes = Load!(here.all.shapes)
+        key = "{whole.key} in {ends_in.key}"
+        shapes(key) |> {
+            found -> found
+
+            ? -> [
+                made = new_shape!(
+                    .here    = here
+                    .whose   = whose
+                    .inputs  = inputs
+                    .ends_in = ends_in
+                )
+                before = Load!(here.all.shapes)
+                Save!(
+                    .place = here.all.shapes
+
+                    .value = Union(before.put(
+                        .key   = key
+                        .value = made
+                    ))
+                )
+                made
+            ]
+        }
+    ]
+    else shape!(
+        .here   = here
+        .whose  = whose
+        .inputs = inputs
+    )
+
+# Whether `This` stands in the type of a label, also of one that
+# is taken in.
+has_this = (.here = here, .whose = whose) -> [
+    declared = declared_at(.here = here, .whose = whose)?
+    holds = declared.holds
+    rows.stands_in(
+        .name = syntax.this_type
+        .type = holds
+    ) |> {
+        -> ()
+
+        ? -> holds.is |> {
+            syntax.Rows(of) -> some_is(
+                .all = of.puts_in
+
+                .test = one -> one.is |> {
+                    syntax.Named(name) -> (
+                        meaning_at(
+                            .here = here
+                            .path = name.path
+                        )?
+                    ) |> {
+                        program.A_type(found) -> has_this(
+                            .here  = here
+                            .whose = outer(found)
+                        )?
+
+                        ... -> ?
+                    }
+
+                    ... -> ?
+                }
+            )?
+
+            ... -> ?
+        }
+    }
+]
+
 new_shape =
-    (.here = here, .whose = whose, .inputs = inputs) ->
+    (
+        .here    = here
+        .whose   = whose
+        .inputs  = inputs
+        .ends_in = ends_in
+    ) ->
         declared_at(.here = here, .whose = whose) |> {
             ? -> types.any
 
@@ -540,6 +648,7 @@ new_shape =
                 .here     = here
                 .whose    = whose
                 .all      = inputs
+                .ends_in  = ends_in
                 .declared = found
             )
         }
@@ -548,9 +657,21 @@ shape_of = (
     .here     = here
     .whose    = whose
     .all      = all
+    .ends_in  = ends_in
     .declared = declared
 ) -> [
-    inputs = inputs_as(.names = declared.inputs, .all = all)
+    given = inputs_as(.names = declared.inputs, .all = all)
+    inputs = rows.stands_in(
+        .name = syntax.this_type
+        .type = declared.holds
+    ) |> {
+        -> given.put(
+            .key   = syntax.this_type
+            .value = ends_in
+        )
+
+        ? -> given
+    }
     kept = made_at(.here = here, .whose = whose)
         or program.nothing_made
     is_kept = name -> has(.map = kept.labels, .key = name)?
@@ -633,6 +754,7 @@ shape_of = (
                             )
 
                             .written_type = one
+                            .ends_in      = ends_in
 
                             .own = named(
                                 .whose  = inner(whose)
@@ -671,6 +793,7 @@ taking_in =
         .rows         = rows
         .type         = type
         .written_type = written_type
+        .ends_in      = ends_in
         .own          = own
         .is_kept      = is_kept
     ) ->
@@ -697,10 +820,11 @@ taking_in =
             ... -> type.is |> {
                 types.Named(of) -> [
                     found =
-                        shape!(
-                            .here   = here
-                            .whose  = of.whose
-                            .inputs = of.inputs
+                        shape_for!(
+                            .here    = here
+                            .whose   = of.whose
+                            .inputs  = of.inputs
+                            .ends_in = ends_in
                         )
                     found.is |> {
                         types.Product(more) ->

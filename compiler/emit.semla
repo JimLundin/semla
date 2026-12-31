@@ -326,11 +326,27 @@ value = (.env = env, .e = e, .miss = miss) -> e.it |> {
 
     syntax.Negate -> boxed(.env = env, .e = e, .miss = miss)
 
-    syntax.Calculate ->
-        boxed(.env = env, .e = e, .miss = miss)
+    syntax.Calculate(of) -> if is_own(.env = env, .e = e)
+        then by_label(
+            .env  = env
+            .e    = e
+            .of   = of
+            .miss = miss
+        )
+        else boxed(.env = env, .e = e, .miss = miss)
 
-    syntax.Compare(of) ->
-        compared(.env = inner(env), .of = of, .miss = miss)
+    syntax.Compare(of) -> if is_own(.env = env, .e = e)
+        then compared_by_label(
+            .env  = inner(env)
+            .e    = e
+            .of   = of
+            .miss = miss
+        )
+        else compared(
+            .env  = inner(env)
+            .of   = of
+            .miss = miss
+        )
 
     syntax.Fits(of) ->
         fitting(.env = inner(env), .of = of, .miss = miss)
@@ -400,17 +416,33 @@ whole = (.env = env, .e = e, .miss = miss) -> e.it |> {
         .c = helper("subtract")
     )
 
-    syntax.Calculate(of) -> pieces.three(
-        .a = whole(.env = env, .e = of.left, .miss = miss)
-        .b = whole(.env = env, .e = of.right, .miss = miss)
-
-        .c = calculation(
-            .env  = env
-            .e    = e
-            .sign = of.sign
-            .miss = miss
+    syntax.Calculate(of) -> if is_own(.env = env, .e = e)
+        then pieces.two(
+            .a = value(.env = env, .e = e, .miss = miss)
+            .b = helper("unbox")
         )
-    )
+        else pieces.three(
+            .a =
+                whole(
+                    .env  = env
+                    .e    = of.left
+                    .miss = miss
+                )
+
+            .b =
+                whole(
+                    .env  = env
+                    .e    = of.right
+                    .miss = miss
+                )
+
+            .c = calculation(
+                .env  = env
+                .e    = e
+                .sign = of.sign
+                .miss = miss
+            )
+        )
 
     ... -> pieces.two(
         .a = value(.env = env, .e = e, .miss = miss)
@@ -573,6 +605,134 @@ access = (.env = env, .of = of, .miss = miss) ->
         )
     }
 
+# --- operators of a type's own
+
+# Whether a value with an operator of its own can come here. The
+# check knows that.
+is_own = (.env = env, .e = e) ->
+    has(
+        .map = env.program.signs
+        .key = program.sign_key(e)
+    )?
+
+sign_label = operator -> operator |> {
+    syntax.Add       -> "+"
+    syntax.Subtract  -> "-"
+    syntax.Multiply  -> "*"
+    syntax.Divide    -> "/"
+    syntax.Rounded   -> "//"
+    syntax.Remainder -> "%"
+}
+
+# `a + b` as a call of the label, `a.+(b)`.
+asks_label = (
+    .e     = e
+    .label = label
+    .first = first
+    .sent  = sent
+) -> [
+    f = syntax.Access(
+        .value = first
+        .name  = syntax.Name(.name = label, .span = e.span)
+    )
+    call = syntax.Call(
+        .f       = Expr(.it = f, ...e)
+        .reaches = No
+        .piped   = No
+        .input   = sent
+    )
+    Expr(.it = call, ...e)
+]
+
+by_label = (
+    .env  = env
+    .e    = e
+    .of   = of
+    .miss = miss
+) -> if of.sign == syntax.Divide
+    and has(
+        .map = env.program.signs
+        .key = program.divided_key(e)
+    )
+    then refused(
+        .span = e.span
+        .says = "`/` between numbers"
+    )
+    else value(
+        .env = env
+
+        .e = asks_label(
+            .e     = e
+            .label = sign_label(of.sign)
+            .first = of.left
+            .sent  = of.right
+        )
+
+        .miss = miss
+    )
+
+# Both sides are worked out in the order that they are written,
+# and `a > b` asks `b < a` only then.
+compared_by_label =
+    (.env = env, .e = e, .of = of, .miss = miss) -> [
+        later = one_further(env)
+        after = one_further(later)
+        both = Env(
+            .names = env.names
+                .put(.key = "left side", .value = env.next)
+                .put(
+                    .key   = "right side"
+                    .value = later.next
+                )
+
+            ...after
+        )
+        a = Expr(.it = syntax.Variable("left side"), ...e)
+        b = Expr(.it = syntax.Variable("right side"), ...e)
+        below = asks_label(
+            .e     = e
+            .label = "<"
+            .first = a
+            .sent  = b
+        )
+        above = asks_label(
+            .e     = e
+            .label = "<"
+            .first = b
+            .sent  = a
+        )
+        asked = of.sign |> {
+            syntax.Above -> above
+
+            syntax.At_most ->
+                Expr(.it = syntax.Not(above), ...e)
+
+            syntax.At_least ->
+                Expr(.it = syntax.Not(below), ...e)
+
+            ... -> below
+        }
+        pieces.All((
+            0 = value(
+                .env  = env
+                .e    = of.left
+                .miss = miss
+            )
+
+            1 = Keep(env.next)
+
+            2 = value(
+                .env  = later
+                .e    = of.right
+                .miss = miss
+            )
+
+            3 = Keep(later.next)
+            4 = test(.env = both, .e = asked, .miss = miss)
+            5 = pieces.get(env.next)
+        ))
+    ]
+
 # The left side is what a test gives.
 compared = (.env = env, .of = of, .miss = miss) -> [
     later = Env(.next = env.next + 1, ...env)
@@ -666,16 +826,32 @@ looked_at = (
 
 # Goes on if this succeeds, with nothing on the stack.
 test = (.env = env, .e = e, .miss = miss) -> e.it |> {
-    syntax.Compare(of) -> pieces.three(
-        .a = value(.env = env, .e = of.left, .miss = miss)
-        .b = value(.env = env, .e = of.right, .miss = miss)
-
-        .c = ordered(
-            .env  = env
-            .sign = of.sign
-            .miss = miss
+    syntax.Compare(of) -> if is_own(.env = env, .e = e)
+        then pieces.two(
+            .a = value(.env = env, .e = e, .miss = miss)
+            .b = pieces.drop
         )
-    )
+        else pieces.three(
+            .a =
+                value(
+                    .env  = env
+                    .e    = of.left
+                    .miss = miss
+                )
+
+            .b =
+                value(
+                    .env  = env
+                    .e    = of.right
+                    .miss = miss
+                )
+
+            .c = ordered(
+                .env  = env
+                .sign = of.sign
+                .miss = miss
+            )
+        )
 
     syntax.And(of) -> pieces.two(
         .a = test(.env = env, .e = of.left, .miss = miss)
@@ -3629,6 +3805,34 @@ bind = (
                 .miss = miss
             )
 
+        syntax.Is_a(of) -> [
+            asked = is_number(
+                .env    = env
+                .number = plain_number(of.type)
+                .slot   = slot
+                .miss   = miss
+            )
+            of.holds |> {
+                None -> Bound(.code = asked, .env = env)
+
+                Some(inside_one) -> and_then(
+                    .code = asked
+
+                    .bound = bind_part(
+                        .env = env
+
+                        .code = pieces.two(
+                            .a = pieces.get(slot)
+                            .b = helper("core")
+                        )
+
+                        .pattern = inside_one
+                        .miss    = miss
+                    )
+                )
+            }
+        ]
+
         syntax.Choice_is(of) ->
             bind_choice(
                 .env     = env
@@ -3700,6 +3904,13 @@ is_number = (
         .c = number
         .d = pieces.wasm("i32.ne")
     ))
+
+# What `which` says about a value of a type of the language.
+plain_number = type -> type |> {
+    { syntax.Whole, syntax.Exact } -> pieces.wasm("i32 -2")
+    syntax.Octets                  -> pieces.wasm("i32 -3")
+    ...                            -> pieces.wasm("i32 -1")
+}
 
 bind_choice = (
     .env     = env
