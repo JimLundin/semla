@@ -4,7 +4,7 @@ In the self-hosted compiler, write `expression |> { arms }` to handle the expres
 
 ## Agreed syntax direction
 
-The self-hosted compiler supports the following syntax. It also accepts older calls, inline arms without a pipe and braced sequences while the compiler sources still need to build from the [recovery seed](bootstrap.md).
+The language design gives [each function one input](core.md#one-input-per-function). The self-hosted compiler supports the example below. It also accepts positional arguments, inline arms without a pipe and braced sequences while the compiler sources still need to build from the [recovery seed](bootstrap.md).
 
 ```text
 Ticket!: () -> Int
@@ -24,12 +24,37 @@ example = () -> "green tea" |> register! |> {
 ```
 
 - A receiver selects its method with a dot. Keep `text.split(" ").join("-")`. The form `text |> .split(" ")` would duplicate that operation.
-- A pipe applies an independent function or a group of arms. Write `text |> normalize` and `item |> { … }`. The target grammar retires `normalize(text)` and `item { … }`. In the [emitter](emit.fri), `under(inner(outer(all, file, 0)))` becomes `(all, file, 0) |> outer |> inner |> under`.
-- Parentheses group inputs and describe products. Construction and patterns retain the same outer shape, as in the two uses of `Label` above. A constructor identifies the value being built.
+- A pipe applies a function or a group of arms. The [stored graph](graph.md#applications) can give `text |> normalize` and `normalize(text)` the same identity when the order of evaluation and failure behavior agree.
+- Parentheses enclose a value or describe a product. Construction and patterns retain the same outer shape, as in the two uses of `Label` above. A constructor identifies the value being built.
 - Braces group alternatives. An arrow binds an input to a body. If that body is itself a group of arms, the outer function returns a function. A pipe supplies its input explicitly.
 - Square brackets enclose a sequence in a function or arm. The last step supplies the result. A single expression may wrap across lines without becoming a sequence.
 
 In `example`, the request for a ticket reaches the handler while `register` runs. Its answer resumes the request site. The completed label then selects the value arm, giving `"7 green-tea"`. The [checked graph](graph.md) must preserve the scope of those arms, the order of steps and each binding. The sections below distinguish current behavior from earlier experiments.
+
+## One input in the current compiler
+
+The [syntax example](../test/selfhost/syntax.fri) defines `sum = (first, second) -> first + second` and calls it with `(2 + 3, 4) |> sum`. We can already express the same calculation with one product and one arm.
+
+```text
+sum = { (.first = a, .second = b) -> a + b }
+(.first = 2 + 3, .second = 4) |> sum
+```
+
+Both give `9`. The parser still requires extra parentheses for a product directly in a function head or call, as in `sum = ((.first = a, .second = b)) -> a + b` and `sum((.first = 5, .second = 4))`. It also treats `f()` as a call with zero arguments. For now, use `f(())` to pass the empty product to a binding such as `x -> x`.
+
+The [subunion example](../test/selfhost/subunion.fri) shows a second constraint. Its `label` function takes a response and a lookup. Putting both into `(.response = response, .lookup = names)` works for the map. Substituting the function `describe` for `names` hits the [checker's restriction on storing functions](calls.fri). Removing positional arguments while preserving this example's interface requires products that can carry functions.
+
+The example also works today with explicit factoring. This lets a caller choose a lookup once and reuse it for many responses.
+
+```text
+label = f -> response -> response |> {
+    Response(.code = { Ok, Created }) -> response.code |> f
+    Response(.code = Missing) -> "missing"
+}
+
+by_name = label(names)
+by_function = label(describe)
+```
 
 ## Construction, binding and narrowing
 

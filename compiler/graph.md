@@ -207,7 +207,9 @@ rostfri-terms-v3
 
 ### Applications
 
-Graph format 2 uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. A value application has an ordered list of input operands after the receiver. The list length is the arity, so `f()` and `f(())` remain distinct. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
+The [single-input design](core.md#one-input-per-function) removes arity from functions, value applications, signatures and contracts. In that design `f()` and `f(())` have the same input node. Selecting `clock.now` and applying `clock.now()` remain distinct. The latter also supplies the empty product to the selected value.
+
+The current graph format, version 2, still records arity. It uses one `apply` operation. Operand zero is the receiver. A scalar of `label:size` selects the label `size` from that receiver and has zero input operands. A value application has an ordered list of input operands after the receiver. The list length distinguishes `f()` from `f(())`. For example, `order.size` selects by label and `price(Small)` applies a value selector. The checker resolves the latter as a function call or a map lookup.
 
 The scalar `receiver` evaluates the receiver before the inputs and requires successful operands. The scalar `inputs` evaluates the inputs before the receiver and forwards operand failures, short-circuiting when there is no value to apply. A pipe can use `receiver` when its receiver is a known function, an external effect or an already bound value, and its inputs are provably simple and total. The proof is conservative. It excludes label reads, computed calls and potentially failing arithmetic. The wire order always puts the receiver in slot zero for traversal and occurrence numbering. The scalar determines evaluation order.
 

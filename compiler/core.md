@@ -10,6 +10,30 @@ A row pairs a key with a domain. A domain describes which values are possible. A
 
 These rules explain why `{}` disappears when joined with another type. They also explain why `Blocked: (.value -> {})` is a valid declaration and `Blocked(.value = ())` is a type error. An ordinary declaration can use the name `Never`. The checker represents an empty sum as a union with zero members. It still uses an empty map for the empty product internally.
 
+## One input per function
+
+Every function takes one value. Each value arm has one pattern for that value. A pattern can bind any number of names. The following examples show the agreed design. The [current compiler](arms.md#one-input-in-the-current-compiler) still counts arguments.
+
+```text
+identity = x -> x
+constant = () -> 42
+sum = (.first = a, .second = b) -> a + b
+pair = (.first = 5, .second = 4)
+```
+
+`identity()` returns the empty product. Both `constant()` and `constant(())` supply that same value and return `42`. The pattern `()` requires the empty product. An arm that omits its pattern accepts any value and ignores it.
+
+`sum(pair)` and `sum(.first = 5, .second = 4)` both give `9`. The second form builds the product at the call site. The labels identify its parts. There is no positional form `sum(5, 4)`. Supplying only `.first` leaves a required field missing.
+
+To accept the values at different times, write `add = a -> b -> a + b`. Now `add(5)` returns a function and `add(5)(4)` gives `9`. Factoring the function this way changes its type.
+
+```text
+sum: (.first -> Int, .second -> Int) -> Int
+add: Int -> Int -> Int
+```
+
+The graph needs one input pattern per value arm and one input expression per value application. A checked signature has one input domain. Every required path in a structural contract starts at that input. The Wasm backend can omit the empty product or pass the fields of a larger product separately without changing the authored graph.
+
 ## Recursion needs a reference
 
 ```text
