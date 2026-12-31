@@ -1,13 +1,15 @@
 # Boundary between the definition store and the compiler.
 import archive
-from checked import check
+from checked import check_with
 from compile import build
 import definitions
 import inferred
 from graph import visit
 from identity import render, resolve
 from input import Line!
+import previous
 import program
+from source import Yes
 import restore
 from terminal import Print!
 
@@ -31,9 +33,10 @@ go = () -> Line!()? {
 
     "build" -> {
         all = restore.read!()?
-        checked = check!(all, "", "graph")?
+        plans = previous.read!(all)?
+        checked = check_with!(all, "", "graph", plans)?
         _ = build!(checked, "", "graph")?
-        Print!("rostfri-check-2")
+        Print!("rostfri-check-3")
         owners = inferred.owners(all)
         record = (id, root, here, entry) ->
             call!(id, root, here, owners, entry)
@@ -46,6 +49,7 @@ call = (id, root, here, owners, entry) -> [
     Print!("call")
     Print!(id)
     Print!(root)
+    Print!(if entry.reused == Yes then 1 else 0)
     inferred.send!(here, owners, entry)
 ]
 

@@ -60,6 +60,7 @@ export Here: (
     .reaches -> Place(Reaches)
     .faults  -> Place(Faults)
     .notes   -> Place(Notes)
+    .reads   -> Place(Reads)
     # what it calls, and where
     .calls -> Place(Calls)
     # the call that is being worked out
@@ -112,6 +113,31 @@ export Called: (.key -> String, .span -> Span)
 
 export Calls: (Int -> Called ?)
 
+export Read: (
+    .kind    -> String
+    .span    -> Span
+    .subject -> Type
+    .answer  -> Type
+)
+
+export Reads: (Int -> Read ?)
+
+export observe = (here, kind, span, subject, answer) -> {
+    (here.of.file == "graph") {
+        ? -> ()
+        -> {
+            before = Load!(here.reads)
+            one = Read(
+                .kind    = kind
+                .span    = span
+                .subject = subject
+                .answer  = answer
+            )
+            Save!(here.reads, Reads(before.put(before.len, one)))
+        }
+    }
+}
+
 export here = (all, of) -> Here(
     .all         = all
     .of          = of
@@ -119,6 +145,7 @@ export here = (all, of) -> Here(
     .reaches     = New!(types.no_reaches)
     .faults      = New!(Faults(()))
     .notes       = New!(Notes(()))
+    .reads       = New!(Reads(()))
     .calls       = New!(Calls(()))
     .call        = New!(Call(.at = of.value, .sent = ()))
     .deep        = 0

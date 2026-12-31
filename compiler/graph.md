@@ -25,14 +25,14 @@ host/codebase "$db" build demo.fib "$work/old.wasm" 1
 
 Both revisions print `6765`. Revision 1 still has the name `demo.fib`. The rename in revision 2 changes only the namespace binding. `list`, `show`, `calls` and `build` accept a final revision number, defaulting to the latest. Each build needs a fresh output path. Set `ROSTFRI_CODEBASE` to use a tool built outside `_build/bootstrap/codebase.wasm`.
 
-`import` selects `main` by default. A final definition name selects a different root, even in a module without a main. The store captures that root and the definitions it references, including recursive references and imported helpers. Unrelated definitions, tests, comments and local names stay outside that snapshot. Import checks names and refuses unsupported terms before publishing a revision. A selected definition can be inspected without being executable. Building requires a zero-input root and checks its reachable calls anew. A type error in a stored graph points to the term's position. The [integration test](../host/codebase-test.sh) exercises this after deleting the source.
+`import` selects `main` by default. A final definition name selects a different root, even in a module without a main. The store captures that root and the definitions it references, including recursive references and imported helpers. Unrelated definitions, tests, comments and local names stay outside that snapshot. Import checks names and refuses unsupported terms before publishing a revision. A selected definition can be inspected without being executable. Building requires a zero-input root. It validates earlier answers for reachable calls and checks the rest. Append `--clean` to a build to check every call again. A type error in a stored graph points to the term's position. The [integration test](../host/codebase-test.sh) exercises this after deleting the source.
 
 ### What is persisted
 
 - `expression` stores an operation and its scalar value. `operand` stores the ordered child expression IDs. The expression ID hashes the format tag, operation, value and ordered child IDs. Each reference is a placeholder in the expression and takes its target from a separate row. A definition's body is its root expression. Independent graphs can share bodies and their subexpressions.
 - `definition` identifies a body with its resolved references. To calculate the ID of any member, the store starts at that member and numbers its reachable targets in order of first mention. It hashes the format tag and the resulting list of body IDs and ordered reference targets. Each member gets a number before the traversal follows its references, so self and mutual recursion work without unrolling. The ID also records whether two references reach the same member or distinct members with equal bodies. Changing a callee can change the caller's definition ID while leaving its body ID intact. Renumbering members in the enclosing graph preserves the definition ID.
 - `graph` identifies the rooted graph in the compiler's wire format. `member` records each local slot, definition ID and starting preorder position. The selected root is slot zero. `reference` maps each member's reference placeholders in preorder to target slots in that graph. The [host](../host/codebase.mjs) reconstructs the [exporter's](archive.fri) preorder stream and checks the graph, expression and definition IDs when loading it. All three IDs hash UTF-8 JSON with SHA-256.
-- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. Schema version 3 requires a fresh database. Keep earlier databases and reimport the sources you need. Reimporting a source creates a new history.
+- `revision` and `binding` give a linear history of complete namespaces. Each import or rename commits in a transaction. Reimporting a changed dependency through one root leaves other bindings on the original graph. Rebuilding a historical revision uses the current compiler and standard library. Schema version 4 requires a fresh database. Keep earlier databases and reimport the sources you need. Reimporting a source creates a new history.
 - `checked_call` points to a callee and a signature in the same expression store. A `call_edge` links one checked call to another. Its site is a `checked_occurrence`, which locates an expression within one member of a graph. Two uses can share an expression and still have different sites.
 - `checked_target` resolves a local target in a callee or domain to a checked occurrence. Its key depends on the resolved definition, the position within that definition and the ordinal among members with that same definition ID. This keeps two nominal declarations with identical bodies distinct in one graph. Moving unrelated members leaves the target unchanged. The ordinal has meaning only among those copies.
 
@@ -42,7 +42,7 @@ A new graph still stores all its member slots and reference targets. The store t
 
 ## Follow a type edit in SQLite
 
-The [row model](core.md) gives a product and a sum the same kind of child. In [schema version 3](../host/codebase.sql) each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands.
+The [row model](core.md) gives a product and a sum the same kind of child. In [schema version 4](../host/codebase.sql) each row of a declared type is an `expression` with kind `field`. Its value is the label or tag. One `operand` points to the row's domain. The parent expression has kind `product` or `sum`. Both can have zero operands.
 
 Use [this example](../test/selfhost/rows.fri) with the self-hosted tools. The commands create a new database and edit a disposable copy of the example.
 
@@ -126,7 +126,7 @@ ORDER BY c.root DESC, row.slot;
 
 Follow the nonempty `inputs` node through its first operand. The child is a `target` that resolves through `checked_target` to the declaration in slot 3. A recursive type can refer back to its declaration without copying its body. An input that is itself a closure retains both the target and its captures. For example, `make = fee -> n -> fee + n` called with `5` and `6` produces two distinct closures over one function body. Where the checker knows the individual values of a finite map, the input keeps each key and its value domain even when the view summarizes them as `{ 200, 201 } -> String`.
 
-The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's call and occurrence records in a transaction. Deleting those records also removes the target links and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. Every build checks its calls anew.
+The compiler can change how it reaches an answer. Its work keys and intermediate rounds stay inside the check. A successful build replaces the graph's observations in a transaction. Deleting its call and occurrence records also removes the target links, queries, reads and call edges. Shared expressions remain available to definitions and other checks. The store does not yet collect unreachable expressions. The [incremental checker](#reusing-a-checked-call) can reuse answers on later builds.
 
 ## The data model
 
@@ -213,7 +213,7 @@ A separate, more general signature could express the requirement on `.twice` and
 
 The [subunion example](../test/selfhost/subunion.fri) has one application, `response.code |> f`, inside an arm that accepts `{ Ok, Created }`. The graph has two checked calls of `label`. With the function argument it follows an edge to `describe: { Ok, Created } -> String`. With the map argument the [checker](calls.fri) looks up the two keys and joins the types of just those rows. The stored input preserves the keys and their individual domains. Tracking which rows the lookup actually read is still work for incremental checking. The definition can keep a single application in both cases.
 
-For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. If its checked contract and the other facts used by `double` are unchanged, a future compiler could reuse the caller's type check. An optimizer that inlines the arithmetic would also depend on the body. Today each invocation checks from scratch.
+For incremental compilation, record the facts a check relied on, including stored field types, resolved computed labels and the set of alternatives covered. Adding `Count` to the declared union of `Item.value` invalidates the coverage result for `measure` even though no code calls a new method. Changing the arithmetic of `Price.twice` requires generating new code for it. The store can already reuse the caller of a direct function whose outcome stays the same. Computed labels still need the full check. An optimizer that inlines the arithmetic would also depend on the body.
 
 ### Where a missing case belongs
 
@@ -250,10 +250,40 @@ A later pass can specialize a checked graph for given inputs and fold expression
 
 For example, a finite function may have a known domain. Listing those keys can be possible before the result of any arm is known. Precomputing all the answers requires additional evidence about evaluation, termination, failures and effects. The original definition, its identity and the history of edits remain available regardless of which optimization a particular backend chooses. No folding pass runs in the store today.
 
-## Before reusing a check
+## Reusing a checked call
 
-A work key includes module names and parser-assigned expression numbers. Inserting another definition can change the key. Editing a body can also leave the key unchanged. Reusing an answer under that key could silently accept a type error.
+Consider `price: Size -> Int` in the [example above](#follow-a-type-edit-in-sqlite). Changing `20` to `21` changes the body of `price` and the resolved identity of its caller. The caller still passes a `Size` and receives an `Int`. The compiler checks the new body of `price`, validates the caller's previous answer and generates Wasm that prints `21`.
 
-A reusable concrete call result needs resolved definition identity, captured and argument types, language and library versions, and a record of the facts the checker read. Those facts include type declarations, effects and label lookup. The checker would need to record these dependencies separately from the call edges. Reusing results that involve mutable places also requires tracking reads and writes in `known.All`. Compare proposed reuse with a clean check on the same inputs, including failures, effects and diagnostics.
+Four relations explain that decision.
 
-An inferred contract would describe the structural requirements a body imposes on its callers. For example, a function with arms for `Small` and `Large` can accept exactly those alternatives. Adding `Medium` to `Size` would invalidate a coverage result for a call whose input is the full `Size` union. That call can now reach an uncovered alternative. A call with an input already narrowed to `{ Small, Large }` could reuse its result if its other dependencies still agree. The inferred contract could also stay valid if its requirements and resolved references still agree. Reusing it would require recording which facts establish the contract and which facts establish the coverage of each concrete call. The store keeps the declared rows. It still needs these dependency records.
+- `checked_query` identifies a candidate by context and input domains. The context covers the body, the role of each reference, the codebase tool and the installed library. A direct function reference contributes its arity. A type reference contributes its resolved target. The checker's temporary work keys stay inside one build.
+- `call_edge` records each request in evaluation order. Following the edge to the child's signature gives the argument domains and the outcome the caller saw. The [store](../host/incremental.mjs) locates the site relative to the caller's body and resolves the reference in the current graph. That allows slots to move between revisions.
+- `checked_read` records the subject and answer at a graph occurrence. A label read connects the receiver to the selected domain. A coverage check connects the domain examined by a value arm group to `()` on success. The group itself holds the patterns. A failed check reports a diagnostic and publishes no new answers.
+- `query_type` links each reusable call to the declarations reachable through its references, inputs, outcomes, reads and direct call signatures. The store checks these links, including distinct occurrences of otherwise identical nominal declarations. Unrelated declarations can change independently.
+
+The `proof` column is a checksum of the context, signature, reads, ordered dependencies and resolved declaration links. A missing edge or changed observation prevents reuse. The [adapter](previous.fri) restores eligible requests using current graph positions. The [solver](whole.fri) starts at the entry point. For a matching request it asks each dependency for its current answer. A different result, failure domain or effect set makes the solver check the caller again. An unchanged answer lets it stop propagating that edit. Name checking, reporting, linking and Wasm generation still run. The `reused` flag describes the last successful build of that graph.
+
+Use this query on the database above to follow the subject of the coverage check back to its label read.
+
+```sql
+SELECT c.number, c.reused, r.kind, r.site,
+       substr(r.subject, 1, 8) AS subject,
+       substr(r.answer, 1, 8) AS answer
+FROM binding AS b
+JOIN checked_call AS c ON c.graph = b.graph
+JOIN checked_read AS r ON r.graph = c.graph AND r.caller = c.number
+WHERE b.revision = 1 AND b.name = 'demo.price'
+ORDER BY r.site;
+```
+
+The answer at node 5 and the subject at node 13 share the same ID. Both refer to `Size`. Adding `Medium` changes that declaration. The previous coverage check no longer applies. The diagnostic points to node 13.
+
+The [comparison tests](../host/incremental-test.mjs) build each edit with reuse and with `--clean`. They compare signatures, graph positions, edges, observations, queries, declaration dependencies and diagnostic locations. No test requires identical Wasm bytes.
+
+## What this establishes for language design
+
+The graph distinguishes the value selected by a label, the domain consumed by an arm group and the outcome of a call. A syntax change that preserves those operations can keep their representation. Adding a new kind of operation requires identifying what it reads and which edits can invalidate it.
+
+Reuse currently covers acyclic direct calls to top-level functions with scalar, literal, empty or named domains that the adapter can restore exactly. Recursive groups, callers that reach them, captured functions and richer domains still use the existing solver. A graph using memory operations gets a full check because one call can change what another call reads. Source builds and lint still run the full checker.
+
+The checker still infers answers for concrete calls. For `size_of = box -> box.size`, changing an unrelated declaration leaves the answer reusable. Adding a field to `Box` changes the concrete input and requires a new check. Inferring `size_of: (.size -> T) -> T` would let a single contract describe both inputs. That requires a representation for the relationship between a required row and the result. The current observations provide examples of that relationship, without proving it for every possible input.

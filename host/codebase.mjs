@@ -1,9 +1,10 @@
 // Persistence for the compiler's resolved graph. The compiler supplies
 // the nodes, their order and the targets of references.
 import { createHash } from "node:crypto";
-import { accessSync, readFileSync, writeFileSync } from "node:fs";
+import { accessSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { inference } from "./incremental.mjs";
 import { renderSignature } from "./signatures.mjs";
 import { run } from "./run.mjs";
 
@@ -157,17 +158,20 @@ function load(db, id) {
   members.forEach(({ body, position, targets, definition }, member) => {
     if (position !== occurrences.length) throw Error("invalid member position");
     let ordinal = 0;
-    function visit(id) {
+    function visit(id, parent, slot) {
       if (!expressions.has(id)) expressions.set(id, readExpression(id));
       const { kind, value, operands } = expressions.get(id);
-      occurrences.push({ member, expression: id });
+      const at = occurrences.length;
+      const occurrence = { member, expression: id, kind, value, parent, slot };
+      occurrences.push(occurrence);
       let scalar = value;
       if (kind === "ref") {
         if (ordinal >= targets.length) throw Error("missing reference");
-        scalar = String(targets[ordinal++]);
+        occurrence.target = targets[ordinal++];
+        scalar = String(occurrence.target);
       }
       data.push(kind, scalar, String(operands.length));
-      operands.forEach(visit);
+      operands.forEach((child, slot) => visit(child, at, slot));
     }
     visit(body);
     if (ordinal !== targets.length) throw Error("unused reference");
@@ -205,7 +209,7 @@ function checkSchema(db, importing = false) {
   if (app === 0 && version === 0 && importing && !db.prepare("SELECT 1 FROM sqlite_schema").get()) {
     db.exec(schema);
   } else if (app !== 0x524F5354) throw Error("not a Rostfri codebase");
-  else if (version !== 3) throw Error("unsupported codebase version, reimport into a fresh database");
+  else if (version !== 4) throw Error("unsupported codebase version, reimport into a fresh database");
 }
 
 function publish(db, name, data, previous) {
@@ -234,7 +238,7 @@ function targetKeys(members) {
   return (member, at) => keys[member](at);
 }
 
-function recordCheck(db, id, { occurrences, members }, values) {
+function recordCheck(db, id, { occurrences, members }, values, checks) {
   const input = stream(values, new Set(["union", "effects"]));
   const key = targetKeys(members);
   const targets = new Map(), calls = new Map(), edges = [];
@@ -261,14 +265,21 @@ function recordCheck(db, id, { occurrences, members }, values) {
   while (!input.done()) {
     const tag = input.next();
     if (tag === "call") {
-      const index = number(input.next()), root = number(input.next());
+      const index = number(input.next()), root = number(input.next()), reused = number(input.next());
       const callee = input.read(resolve), signature = input.read(resolve);
       const closure = input.expressions.get(callee);
       if (calls.has(index) || closure.kind !== "closure" || input.expressions.get(signature).kind !== "signature") {
         throw Error("invalid checked call");
       }
-      const local = input.expressions.get(closure.operands[0]).kind === "target";
-      calls.set(index, { root, callee, signature, local });
+      const owner = input.expressions.get(closure.operands[0]);
+      const position = targets.get(owner.value);
+      const reads = [], count = number(input.next());
+      for (let i = 0; i < count; ++i) {
+        const kind = input.next(), site = number(input.next());
+        recordPosition(site);
+        reads.push([site, kind, input.read(resolve), input.read(resolve)]);
+      }
+      calls.set(index, { root, callee, signature, position, reads, reused, dependencies: [] });
     } else if (tag === "edge") {
       edges.push([number(input.next()), number(input.next()), number(input.next())]);
     } else throw Error("invalid check record");
@@ -278,14 +289,24 @@ function recordCheck(db, id, { occurrences, members }, values) {
   for (const [value, position] of targets) {
     target.run(id, expressionId({ kind: "target", value, operands: [] }), position);
   }
-  const call = db.prepare("INSERT INTO checked_call VALUES (?, ?, ?, ?, ?)");
-  for (const [index, { root, callee, signature }] of calls) call.run(id, index, root, callee, signature);
-  const edge = db.prepare("INSERT INTO call_edge VALUES (?, ?, ?, ?)");
-  for (const [caller, callee, site] of edges) {
-    const local = calls.get(caller)?.local;
-    if (local) recordPosition(site);
-    edge.run(id, caller, callee, local ? site : null);
+  const call = db.prepare("INSERT INTO checked_call VALUES (?, ?, ?, ?, ?, ?)");
+  const read = db.prepare("INSERT INTO checked_read VALUES (?, ?, ?, ?, ?, ?, ?)");
+  let reused = 0;
+  for (const [index, entry] of calls) {
+    call.run(id, index, entry.root, entry.callee, entry.signature, entry.reused);
+    entry.reads.forEach((fact, ordinal) => read.run(id, index, ordinal, ...fact));
+    reused += entry.reused;
   }
+  const edge = db.prepare("INSERT INTO call_edge VALUES (?, ?, ?, ?, ?)");
+  for (const [caller, callee, site] of edges) {
+    const entry = calls.get(caller);
+    const local = entry.position !== undefined;
+    if (local) recordPosition(site);
+    edge.run(id, caller, callee, local ? site : null, entry.dependencies.length);
+    entry.dependencies.push([site, callee]);
+  }
+  checks.save(id, calls);
+  return { reused, checked: calls.size - reused };
 }
 
 function signatures(db, id, name) {
@@ -308,19 +329,28 @@ function signatures(db, id, name) {
   }
 }
 
-async function invoke(tool, input) {
+function compiler(tool) {
+  const bytes = readFileSync(tool);
+  const directory = new URL("../compiler/library/", import.meta.url);
+  const library = new Map();
+  for (const name of readdirSync(directory).sort()) {
+    if (name.endsWith(".fri")) library.set("library/" + name, readFileSync(new URL(name, directory), "utf8"));
+  }
+  const version = identity([createHash("sha256").update(bytes).digest("hex"), [...library]]);
+  return { bytes, library, version };
+}
+
+async function invoke({ bytes, library }, input) {
   let cursor = 0, wasm;
   const values = [];
-  await run(readFileSync(tool), {
+  await run(bytes, {
     line() {
       if (cursor >= input.length) throw Error("truncated graph");
       return input[cursor++];
     },
     print: value => values.push(value),
     read(name) {
-      if (name.startsWith("library/")) {
-        return readFileSync(new URL("../compiler/" + name, import.meta.url), "utf8");
-      }
+      if (library.has(name)) return library.get(name);
       if (input[0] !== "import") throw Error("unexpected source read");
       return readFileSync(name, "utf8");
     },
@@ -339,7 +369,7 @@ async function invoke(tool, input) {
     }
     return values[0];
   }
-  if (!wasm || values[0] !== "rostfri-check-2" || cursor !== input.length) {
+  if (!wasm || values[0] !== "rostfri-check-3" || cursor !== input.length) {
     throw Error(values.join("\n") || "build failed");
   }
   return { wasm, values };
@@ -350,9 +380,11 @@ const usage = `usage: codebase DB import NAME SOURCE.fri [DEFINITION]
        codebase DB list [REVISION]
        codebase DB show NAME [REVISION]
        codebase DB calls NAME [REVISION]
-       codebase DB build NAME OUTPUT.wasm [REVISION]`;
+       codebase DB build NAME OUTPUT.wasm [REVISION] [--clean]`;
 
 async function main([file, command, ...args]) {
+  const clean = command === "build" && args.at(-1) === "--clean";
+  if (clean) args.pop();
   const arities = new Map([
     ["import", [2, 3]], ["rename", [2]], ["list", [0, 1]],
     ["build", [2, 3]], ["calls", [1, 2]], ["show", [1, 2]],
@@ -361,7 +393,7 @@ async function main([file, command, ...args]) {
   const [name, path, arg] = args;
   const tool = process.env.ROSTFRI_CODEBASE ?? new URL("../_build/bootstrap/codebase.wasm", import.meta.url);
   const data = command === "import"
-    ? await invoke(tool, ["import", resolve(path).replace(/\.fri$/, ""), arg ?? "main"])
+    ? await invoke(compiler(tool), ["import", resolve(path).replace(/\.fri$/, ""), arg ?? "main"])
     : null;
   const readOnly = ["calls", "list", "show"].includes(command);
   if (!data && !readOnly) accessSync(file);
@@ -386,7 +418,7 @@ async function main([file, command, ...args]) {
       case "show": {
         const id = lookup(db, path ? number(path) : latest(db), name);
         const { data } = load(db, id);
-        console.log(await invoke(tool, ["show", ...data]));
+        console.log(await invoke(compiler(tool), ["show", ...data]));
         break;
       }
       case "calls":
@@ -395,10 +427,14 @@ async function main([file, command, ...args]) {
       case "build": {
         const id = lookup(db, arg ? number(arg) : latest(db), name);
         const graph = load(db, id);
-        const { wasm: bytes, values } = await invoke(tool, ["build", ...graph.data]);
-        transaction(db, () => recordCheck(db, id, graph, values));
+        const current = compiler(tool);
+        const checks = inference(db, graph, current.version, expressionReader(db), targetKeys(graph.members), identity);
+        const plans = clean ? ["0"] : checks.previous(id);
+        const { wasm: bytes, values } = await invoke(current, ["build", ...graph.data, ...plans]);
+        const stats = transaction(db, () => recordCheck(db, id, graph, values, checks));
         writeFileSync(path, bytes, { flag: "wx" });
         console.log(`${path}: ${bytes.length} bytes`);
+        console.log(`Checked ${stats.checked} calls, reused ${stats.reused}`);
       }
     }
   } finally {

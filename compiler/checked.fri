@@ -22,7 +22,10 @@ export Checked: (
 )
 
 # Fails with all that is wrong, ready to be shown.
-export check = (all, folder, name) -> {
+export check = (all, folder, name) ->
+    check_with!(all, folder, name, whole.Plans(()))?
+
+export check_with = (all, folder, name, plans) -> {
     check_names(all, folder)?
     checked = known.start!(all)
     starts = whole.starts_of!(checked, name)
@@ -33,7 +36,7 @@ export check = (all, folder, name) -> {
     )
     if wrong.len > 0
         then fail(shown(all, folder, wrong))?
-    entries = whole.check!(checked, starts)
+    entries = whole.check!(checked, starts, plans)
     found = report.report!(checked, starts, entries)
     if found.problems.len > 0
         then fail(shown(all, folder, found.problems))?

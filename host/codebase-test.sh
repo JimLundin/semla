@@ -19,15 +19,15 @@ echo 'export add = x -> x + 1' >maths.fri
 "${NODE:-node}" --input-type=module <<'JS'
 import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync("unrelated.db");
-db.exec("PRAGMA user_version = 2");
+db.exec("PRAGMA user_version = 3");
 db.close();
-const old = new DatabaseSync("version-2.db");
-old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 2");
+const old = new DatabaseSync("version-3.db");
+old.exec("PRAGMA application_id = 0x524F5354; PRAGMA user_version = 3");
 old.close();
 JS
 if "$root/host/codebase" unrelated.db import maths maths.fri add >message 2>&1; then exit 1; fi
 grep -Fq 'not a Rostfri codebase' message
-if "$root/host/codebase" version-2.db import maths maths.fri add >message 2>&1; then exit 1; fi
+if "$root/host/codebase" version-3.db import maths maths.fri add >message 2>&1; then exit 1; fi
 grep -Fq 'unsupported codebase version' message
 
 cat >first.fri <<'SOURCE'
@@ -500,3 +500,4 @@ if codebase build fib stale.wasm >message 2>&1; then exit 1; fi
 test ! -e stale.wasm
 grep -Fq 'expression identity mismatch' message
 echo "Stored definitions, revisions and checked calls passed"
+"${NODE:-node}" "$root/host/incremental-test.mjs"

@@ -3,6 +3,7 @@ import calls
 import fit
 import program
 from source import None, Some, Yes
+from terminal import Print!
 import syntax
 import types
 
@@ -22,6 +23,13 @@ export send = (here, owners, entry) -> [
     context = (.here = here, .owners = owners)
     closure!(context, entry.work.of)
     signature!(context, entry.work.takes, entry.outcome)
+    Print!(entry.reads.len)
+    entry.reads.each!((_, read) -> [
+        Print!(read.kind)
+        Print!(read.span.start)
+        domain!(context, read.subject)
+        domain!(context, read.answer)
+    ])
 ]
 
 capture_path = (parts, at) -> [

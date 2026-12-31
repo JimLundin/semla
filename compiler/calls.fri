@@ -501,8 +501,11 @@ export is_function_value = value -> value.it {
 }
 
 # What stands at the top of a file with this name.
-export top_value = (here, file, name) -> {
-    found = here.all.program.files(file)?
+export top_value = (here, file, name) ->
+    value_in(here.all.program, file, name)?
+
+export value_in = (all, file, name) -> {
+    found = all.files(file)?
     Callee(
         .file   = file
         .home   = name
@@ -1601,6 +1604,7 @@ export label = (here, e, value, type, name) -> {
     })
     known.calling!(here, call.at, call.sent)
     made = together!(here, found)
+    known.observe!(here, "label", e.span, type, made.gives)
     no_arms!(here, e.span, "`{name.name}`", made.fails, "")
     Outcome(.fails = without_arms(made.fails), ...made)
 }

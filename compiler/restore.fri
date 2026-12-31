@@ -34,9 +34,9 @@ header = reader -> {
 
 name = (span, word) -> syntax.Name(.name = word, .span = span)
 
-top = at -> if at == 0 then "main" else "definition{at}"
+export top = at -> if at == 0 then "main" else "definition{at}"
 
-type_name = at -> "@{at}"
+export type_name = at -> "@{at}"
 
 choice_name = (owner, tag) -> "{owner}.{tag}"
 
@@ -64,7 +64,7 @@ export root = all -> [
         else top(0)
 ]
 
-indices = count -> if count <= 0
+export indices = count -> if count <= 0
     then ()
     else indices(count - 1).put(count - 1, ())
 

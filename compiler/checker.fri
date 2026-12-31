@@ -1794,6 +1794,14 @@ arms = (here, env, takes, of) -> {
         looked_at!(here, column(lines, at), type, look)
     ))
     covered!(here, of, all, lines, seen)
+    if of.kind == For_input or of.kind == For_answers
+        then seen.each!((_, type) -> known.observe!(
+            here
+            "coverage"
+            of.span
+            type
+            types.empty_product
+        ))
     found = of.all.fold!(Founds(()), (so_far, _, arm) ->
         in_arm!(here, env, takes, of, arm, all) {
             one -> Founds(so_far.put(so_far.len, one))
