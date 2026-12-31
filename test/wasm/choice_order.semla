@@ -1,0 +1,18 @@
+# The order in which choices are declared means nothing. A map
+# with choices as keys goes by their names.
+from terminal import Print!
+
+Size: { Small, Medium(Int), Large }
+Color: { Red, Blue }
+
+export main = () -> [
+    sizes = ()
+        .put(.key = Small, .value = "S")
+        .put(.key = Medium(2), .value = "2")
+        .put(.key = Large, .value = "L")
+        .put(.key = Medium(1), .value = "1")
+    sizes.join("") |> Print!
+    sizes(Medium(2)) or "missing" |> Print!
+    both = (Small = "S", Red = "R", Large = "L", Blue = "B")
+    both.join("") |> Print!
+]
