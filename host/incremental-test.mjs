@@ -77,6 +77,21 @@ price = size -> size |> { Small -> ${amount}, Large -> 27 }
 export main = () -> Box(.size = Small).size |> price |> Print!`);
 }
 
+function refined(choices) {
+  edit(`Size: { ${choices} }
+Box: (.size -> Size)
+remove_small = { Small -> ?, ...other -> other }
+forward = x -> x
+pack = x -> (.outer = (.kept = x))
+export main = () -> [
+    Box(.size = Medium).size |> remove_small |> forward |> pack |> {
+        ? -> "removed"
+        result -> result.outer.kept |> { Medium -> "medium", Large -> "large" }
+    } |> Print!
+    Small |> remove_small |> { ? -> "removed" } |> Print!
+]`);
+}
+
 try {
   chain("x + 1");
   compare(0);
@@ -128,6 +143,15 @@ export main = () -> Pair(.left = 3, .right = "4") |> both |> Print!`);
   compare(1);
   price("Small, Medium, Large", 21);
   reject(/no arm takes `Medium`\n  --> graph node 15/);
+
+  refined("Small, Medium, Large");
+  compare(0);
+  const refinedCalls = run(["calls", "demo"]);
+  assert.match(refinedCalls, / -> @\d+\.\{ Medium, Large \} \?$/m);
+  assert.match(refinedCalls, / -> \{\} \?$/m);
+  assert.match(refinedCalls, /\.outer -> \(\.kept -> @\d+\.\{ Medium, Large \}\)/);
+  refined("Small, Medium, Large, ExtraLarge");
+  reject(/no arm takes `ExtraLarge`/);
 
   for (const [type, value, reused] of [["Int", "1", 0], ["String", '"one"', 1]]) {
     edit(`Box: (.size -> Int)

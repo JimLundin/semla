@@ -12,7 +12,7 @@ These rules explain why `{}` disappears when joined with another type. They also
 
 ## One input per function
 
-Every function takes one value. Each value arm has one pattern for that value. A pattern can bind any number of names. The following examples show the agreed design. The [current compiler](arms.md#one-input-in-the-current-compiler) still counts arguments.
+Every function takes one value. Each value arm has one pattern for that value. A pattern can bind any number of names. These examples run in the [self-hosted compiler](arms.md#one-input-in-the-current-compiler). It still accepts older positional functions alongside them.
 
 ```text
 identity = x -> x
@@ -23,7 +23,7 @@ pair = (.first = 5, .second = 4)
 
 `identity()` returns the empty product. Both `constant()` and `constant(())` supply that same value and return `42`. The pattern `()` requires the empty product. An arm that omits its pattern accepts any value and ignores it.
 
-`sum(pair)` and `sum(.first = 5, .second = 4)` both give `9`. The second form builds the product at the call site. The labels identify its parts. There is no positional form `sum(5, 4)`. Supplying only `.first` leaves a required field missing.
+`sum(pair)` and `sum(.first = 5, .second = 4)` both give `9`. The second form builds the product at the call site. The labels identify its parts. The positional call `sum(5, 4)` cannot supply that product. Supplying only `.first` leaves a required field missing.
 
 To accept the values at different times, write `add = a -> b -> a + b`. Now `add(5)` returns a function and `add(5)(4)` gives `9`. Factoring the function this way changes its type.
 
@@ -33,6 +33,45 @@ add: Int -> Int -> Int
 ```
 
 The graph needs one input pattern per value arm and one input expression per value application. A checked signature has one input domain. Every required path in a structural contract starts at that input. The Wasm backend can omit the empty product or pass the fields of a larger product separately without changing the authored graph.
+
+## What remains in a row
+
+The input decides what a pattern can collect. These two functions work in the source compiler.
+
+```text
+Size: { Small, Medium, Large }
+
+remove_x = (.x = x, ...rest) -> rest
+remove_small = {
+    Small -> ?
+    ...other -> other
+}
+```
+
+For `remove_x(.x = 3)`, the remaining product has no fields. The call succeeds with `()`. For `remove_small(Small)`, the explicit arm fails. If `Small` is the only possible input, the remaining sum has no alternatives. The checker reports `{}` as the success domain and `()` as the failure domain.
+
+An open product requirement such as `(.x -> T, ...)` permits more fields. A closed pattern such as `(.x = x)` accounts for the whole product. The current contract display prints `(.x -> T) -> T` for both `p -> p.x` and `(.x = x) -> x`. Only the first accepts `(.x = 3, .y = 4)`. The second needs `...` in the pattern to accept that input.
+
+For an input with domain `Size`, the success domain of `remove_small` is the
+`{ Medium, Large }` subset of `Size`. A caller can handle that result with
+just those two value arms and a failure arm. The checked call records the
+subset and its owner, including when a returned product carries the
+refined value. A payload pattern excludes a choice only if it covers all
+the payloads of that choice.
+
+### Proposal for open sums
+
+In a type, `{ Small, ...R }` would allow a row of other alternatives named `R`. Each value still chooses one alternative. The name `other` in the pattern binds that one value. The name `R` in the signature tracks which alternatives it can have.
+
+```text
+remove_x: (.x -> T, ...R) -> (...R)
+remove_small: { Small, ...R } -> { ...R } ?
+```
+
+These signatures would describe the relationship for any input row. The
+checker currently records the refined domains for concrete calls. A
+spread of an existing sum in a declaration, such as
+`{ ...Size, ExtraLarge }`, already lists a known set of choices.
 
 ## Recursion needs a reference
 
