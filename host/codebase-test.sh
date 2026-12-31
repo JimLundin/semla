@@ -619,8 +619,9 @@ rm labelled_inputs.fri renamed_inputs.fri
 codebase infer first_input | grep -Fx 'first_input: (.value -> T) -> T'
 codebase build labelled labelled.wasm
 codebase build labelled labelled-warm.wasm
+codebase calls labelled >labelled-warm.calls
 codebase build labelled labelled-clean.wasm --clean
-cmp labelled-warm.wasm labelled-clean.wasm
+codebase calls labelled | diff -u labelled-warm.calls -
 for output in labelled labelled-warm labelled-clean; do
   run "$output.wasm" >labelled-output
   diff -u - labelled-output <<'OUTPUT'

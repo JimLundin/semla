@@ -123,7 +123,7 @@ Response: (.code -> Code)
 names = (Ok = "ok", Created = "created")
 describe = { Ok -> "ok", Created -> "created" }
 
-label = (response, f) -> response |> {
+label = (.response = response, .lookup = f) -> response |> {
     Response(.code = { Ok, Created }) -> response.code |> f
     Response(.code = Missing) -> "missing"
 }
@@ -135,7 +135,14 @@ The rule also works with literals such as `.code = { 200, 201 }` or with records
 
 Construction supplies one actual code, as in `Response(.code = Created)`. Destruction can accept several possibilities. To construct a response again in the first arm, write `Response(.code = response.code)`. The choice between the two alternatives has already been made by the input.
 
-Both `(Response(.code = Created), names) |> label` and `(Response(.code = Created), describe) |> label` give `"created"`. The single application `response.code |> f` needs an answer for every possible code in that arm. Removing `Created` from either implementation breaks that guarantee. Neither needs an entry for `Missing`.
+For `response = Response(.code = Created)`, both calls give `"created"`.
+
+```text
+label(.response = response, .lookup = names)
+label(.response = response, .lookup = describe)
+```
+
+The single application `response.code |> f` needs an answer for every possible code in that arm. Removing `Created` from either implementation breaks that guarantee. Neither needs an entry for `Missing`.
 
 For application, the two signatures are `names: { Ok, Created } -> String` and `describe: { Ok, Created } -> String`.
 
