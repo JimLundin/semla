@@ -671,8 +671,6 @@ named_type = (around, type, of) ->
                             of.inputs.len
                             one
                         )
-
-                    ... -> ()
                 }
             }
         }
@@ -838,8 +836,6 @@ choice_pattern = (around, pattern, of) -> {
                     )
                     else ()
             }
-
-            ... -> ()
         }
     }
 }
@@ -1122,8 +1118,6 @@ make = (around, e, of) -> {
                         )
                         else ()
                 )
-
-            ... -> ()
         }
     }
 }

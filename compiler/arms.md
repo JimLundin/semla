@@ -340,7 +340,7 @@ order = text -> text.cut(" ") {
 }
 ```
 
-With `"tea"`, the cut fails. An ordinary call like `describe_cut(text.cut(" "))` has no result to pass to `describe_cut`. The checker reported an unhandled `? String`. Similarly, in [the effects example](../test/wasm/effects.fri), `work!(n)` needs answers to `Ask!` and `Tell!` before it can produce a sum. A function receiving the sum arrives too late. Passing the work itself as a zero-input function is an option for a reusable handler.
+With `"tea"`, the cut fails. An ordinary call like `describe_cut(text.cut(" "))` has no result to pass to `describe_cut`. The checker reported an unhandled `? String`. Similarly, in [the effects example](../test/wasm/effects.fri), `work!(n)` needs answers to `Ask!` and `Tell!` before it can produce a sum. A function receiving the sum arrives too late. A reusable handler could take the work as a function of `()`.
 
 There is also a change in the opposite direction. A failure raised *inside* an arm can cross a different function boundary.
 
