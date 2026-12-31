@@ -1,5 +1,6 @@
 // Persistence for the compiler's resolved graph. The compiler supplies
 // the nodes, their order and the targets of references.
+import { installedLibrary } from "./library.mjs";
 import { createHash } from "node:crypto";
 import { accessSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -512,10 +513,10 @@ function signatures(db, id, name, print = console.log) {
 
 function compiler(tool, manifest) {
   const bytes = readFileSync(tool);
-  const directory = new URL("../compiler/library/", import.meta.url);
+  const directory = manifest ? null : installedLibrary();
   const library = new Map();
   for (const name of manifest ? [] : readdirSync(directory).sort()) {
-    if (name.endsWith(".semla")) library.set("library/" + name, readFileSync(new URL(name, directory), "utf8"));
+    if (name.endsWith(".semla")) library.set("library/" + name, readFileSync(resolve(directory, name), "utf8"));
   }
   const version = identity([createHash("sha256").update(bytes).digest("hex"), manifest ?? [...library]]);
   return { bytes, library, version };

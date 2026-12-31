@@ -9,8 +9,9 @@ root=$PWD
 out=$(realpath "${1:-_build/bootstrap}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp compiler/*.semla "$work"
-cp -RL compiler/library "$work/library"
+. "$root/host/inputs.sh"
+cp "$docs"/compiler/*.semla "$work"
+cp -RL "$docs/compiler/library" "$work/library"
 cd "$work"
 for tool in places check codebase; do
   echo "$tool" |

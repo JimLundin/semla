@@ -3,7 +3,7 @@
 set -eu
 umask 077
 if [ "$#" -eq 0 ]; then
-  echo "usage: host/project COMMAND [ARGUMENTS...] | view NEW_DIRECTORY [SAVE]" >&2
+  echo "usage: host/project COMMAND [ARGUMENTS...] | view NEW_DIRECTORY [SAVE] | checkpoint SAVE NEW_DIRECTORY" >&2
   exit 2
 fi
 command=$1

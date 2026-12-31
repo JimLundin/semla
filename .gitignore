@@ -1,3 +1,10 @@
 /_build
 /_opam
 node_modules
+
+# Editor databases, journals and disposable presentations stay local.
+*.semla
+*.semla-wal
+*.semla-shm
+*.semla-journal
+.semla-view

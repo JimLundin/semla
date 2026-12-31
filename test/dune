@@ -153,26 +153,4 @@
  (action
   (run ./interfaces.exe %{deps})))
 
-; The saved view supplies the inputs, including modules read by the web packer.
-
-(copy_files
- (mode fallback)
- (files ../host/documents/test/*.semla))
-
-(subdir
- programs
- (copy_files
-  (mode fallback)
-  (files ../../host/documents/test/programs/*.semla)))
-
-(subdir
- document
- (copy_files
-  (mode fallback)
-  (files ../../host/documents/test/document/*.semla)))
-
-(subdir
- wasm
- (copy_files
-  (mode fallback)
-  (files ../../host/documents/test/wasm/*.semla)))
+(include documents.inc)

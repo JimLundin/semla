@@ -2,7 +2,19 @@
 
 Several agents change this repository at the same time. Read this before you start, and again after each time you merge `main`.
 
-## Before you change anything
+## Use the shared editor for every Semla change
+
+All agents work on one program. Its definitions include the compiler, library, examples and tests. Git holds the host, documentation, checks and [public checkpoint](compiler/program.md#publish-a-checkpoint). No Semla documents belong in Git.
+
+1. Run `host/project history` to confirm the connection. The default is the editor on this machine at `http://127.0.0.1:4040`. On another machine use an approved SSH tunnel to that same editor and set `SEMLA_EDITOR` to the local forwarded address. If unreachable, keep pending edits private and reconnect. Never start a second project or edit a backup to get around a lost connection.
+2. Set `SEMLA_WHO` to your agent or task name. Use `host/project list`, `host/project users MODULE.NAME` and `host/project show MODULE.NAME` to read the current definition, comments and save header.
+3. Send only the definitions you changed to `host/project set --why "reason"` on standard input. Keep each original `--- MODULE @SAVE` header. Send related definitions together. On conflict, reread and reconcile. Never just change the number. After a dropped connection check history before retrying.
+4. Use `host/project check MODULE@SAVE`, `host/project run MODULE@SAVE` or `host/project build MODULE@SAVE OUTPUT.wasm` and report the save you tested. Others see each save immediately. Coordinate before restoring the whole program.
+5. For document tests, use `host/project view NEW_DIRECTORY SAVE`. Treat the result as disposable. Apply fixes through the editor. A working tree with pending Semla edits from before the switch needs a private patch before updating. Reapply those changes against current definitions and verify them before discarding the patch.
+
+The [editor guide](compiler/program.md) explains how to inspect saves and publish a reviewed checkpoint. Keep private backups, copies, discussions and credentials out of Git. The checks below run on the published checkpoint in a checkout, or the selected save in a generated view.
+
+## Before you change anything in Git
 
 1. Merge `origin/main`. It moves several times a day.
 2. Look at the [open pull requests](https://github.com/JimLundin/semla/pulls) and the table below. Stay out of files that someone else has.
@@ -21,11 +33,14 @@ Several agents change this repository at the same time. Read this before you sta
 ## Before you push
 
 ```sh
+npm ci --prefix host --ignore-scripts
 host/itself.sh _build/bootstrap SEED.wasm             # builds the compiler twice
 host/checking.sh _build/bootstrap                     # everything, 15 minutes or more
 host/programs.sh _build/bootstrap/semla.wasm
 dune build @fmt @runtest
-dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
+docs=_build/default/host/documents/compiler
+if test -f .semla-view; then docs=compiler; fi
+dune exec semla -- format --check "$docs"/*.semla "$docs"/library/*.semla
 ```
 
 ## Decided by Jim
@@ -34,8 +49,7 @@ dune exec semla -- format --check compiler/*.semla compiler/library/*.semla
 - The order in which choices, members of a union, labels and arms are written means nothing. Patterns don't overlap. Steps, `|>`, `or`, `and` and expressions with effects still run in the order they are written.
 - Two `...` in one value or type can't share a label. Two maps that are spread into one can't share a key.
 - Replaced forms are removed. Nothing is kept for old code, and longer example code is no argument against a rule.
-- A `.semla` file is to be the database that holds the program. Text is a way to read and write a definition. The `.semla` text files in this repository are still what we change. `host/initial` is a copy of them as a database from 31 December 2026, to recover from, and it doesn't follow later changes.
-- Agents write the code, and Jim reads it and comments on it. The goal is one database, SQLite or Turso, that every agent works against.
+- The shared database holds the program. Text is a way to read and edit definitions. Agents write code and Jim reads and comments on it through the same editor.
 - Type checking is part of the compiler. No Wasm comes from code that hasn't passed it.
 
 ## Who works where

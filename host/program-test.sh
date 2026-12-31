@@ -8,6 +8,7 @@
 set -eu
 SEMLA_TOOLS=$(realpath "$1")
 export SEMLA_TOOLS
+project=$(realpath "$(dirname "$0")/project")
 semla=$(realpath "$(dirname "$0")/semla")
 work=$(mktemp -d)
 unset SEMLA_WHO SEMLA_TOKEN
@@ -228,13 +229,22 @@ says 'prices.twice was removed in save'
 "$semla" history "$db" >expected
 "$semla" history safe.semla | diff expected -
 
+# The project command can only reach an editor, even on a disconnected client.
+export SEMLA_EDITOR=$address
+"$project" history | diff expected -
+"$project" show prices.double | grep -F -- '--- prices @'
+refuses "$project" new
+refuses "$project" serve
+refuses env SEMLA_EDITOR=shop.semla "$project" list
+refuses env SEMLA_EDITOR=http://127.0.0.1:1 "$project" list
+
 # Many writers at once: all new definitions get in, and only one version of the same one.
 top=$(top prices)
 writers=
 for i in 1 2 3 4 5 6; do
-  printf '%s\n' '--- prices' "extra_$i = $i" "both_$i = extra_$i + $i" | "$semla" set "$db" --who "new $i" >"new.$i" 2>&1 &
+  printf '%s\n' '--- prices' "extra_$i = $i" "both_$i = extra_$i + $i" | "$project" set --who "new $i" >"new.$i" 2>&1 &
   writers="$writers $!"
-  printf '%s\n' "$top" "double = n -> n * 2 + $i" | "$semla" set "$db" --who "same $i" >"same.$i" 2>&1 &
+  printf '%s\n' "$top" "double = n -> n * 2 + $i" | "$project" set --who "same $i" >"same.$i" 2>&1 &
   writers="$writers $!"
 done
 wait $writers || true # five of them are refused

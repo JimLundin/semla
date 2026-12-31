@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+. "$root/host/inputs.sh"
 cd "$work"
 
 codebase() {
@@ -138,7 +139,7 @@ grep -Fq '? String' calls
 grep -Fq ': ({ 200, 201 } -> String) -> String' calls
 
 # Cycles are member references. No unrolling is needed.
-cp "$root/test/wasm/fib.semla" fib.semla
+cp "$docs/test/wasm/fib.semla" fib.semla
 codebase import fib fib.semla
 rm fib.semla
 codebase build fib fib.wasm
@@ -450,7 +451,7 @@ rm color.semla size.semla tags.semla
 codebase build tags tags.wasm
 test "$(run tags.wasm)" = "$(printf '1\n2')"
 
-cp "$root/test/selfhost/choice_payloads.semla" menu.semla
+cp "$docs/test/selfhost/choice_payloads.semla" menu.semla
 codebase import menu menu.semla >direct
 sed -i 's/Special{ Tea, Coffee }/Special({ Tea, Coffee })/' menu.semla
 codebase import grouped_menu menu.semla >grouped
@@ -467,7 +468,7 @@ for example in menu menu-reordered grouped; do
   test "$(run "$example.wasm")" = "$(printf '1\n2\n2\n3\n4\n0')"
 done
 
-cp "$root/test/selfhost/rows.semla" price.semla
+cp "$docs/test/selfhost/rows.semla" price.semla
 codebase import price price.semla >original
 previous=$(cut -d' ' -f1 original)
 sed -i 's/Small, Large/Small, Medium, Large/' price.semla
@@ -710,7 +711,7 @@ for output in labelled labelled-warm labelled-clean; do
 OUTPUT
 done
 # User effect requests refer to graph members, including in checked signatures.
-cp "$root/test/wasm/effects.semla" effects.semla
+cp "$docs/test/wasm/effects.semla" effects.semla
 codebase import effects effects.semla
 rm effects.semla
 codebase build effects effects.wasm

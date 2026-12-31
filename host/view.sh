@@ -17,3 +17,9 @@ cd "$root"
 git ls-files -z -- ':!*.semla' >"$work/files"
 tar -cf "$work/host.tar" --null -T "$work/files"
 tar -xf "$work/host.tar" -C "$out" --keep-old-files
+# Dune in this view must only see the selected save. In particular, a
+# removed module must never reappear from the bundled checkpoint.
+: >"$out/lib/documents.inc"
+: >"$out/test/documents.inc"
+: >"$out/host/dune"
+: >"$out/.semla-view"

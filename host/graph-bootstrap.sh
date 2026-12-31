@@ -20,12 +20,14 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d "$out/.graph.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+. "$root/host/inputs.sh"
 mkdir "$work/host" "$work/source"
 cp host/codebase host/*.mjs host/*.sql "$work/host/"
-cp compiler/*.semla "$work/source/"
-cp -RL compiler/library "$work/source/library"
-cp test/wasm/fib.semla "$work/source/"
+cp "$docs"/compiler/*.semla "$work/source/"
+cp -RL "$docs/compiler/library" "$work/source/library"
+cp "$docs/test/wasm/fib.semla" "$work/source/"
 cd "$work"
+unset SEMLA_DOCUMENTS
 export SEMLA_CODEBASE="$seed"
 
 # Keep the seed outside the source tree. Each command opens the
@@ -55,8 +57,8 @@ run() {
 }
 test "$(run stored.wasm </dev/null)" = 6765
 # Exercise the document frontend of the resulting compiler separately.
-ln -s "$root/compiler/library" library
-echo "$root/test/wasm/fib" | run semla.wasm
+ln -s "$docs/compiler/library" library
+echo "$docs/test/wasm/fib" | run semla.wasm
 test "$(run fib.wasm </dev/null)" = 6765
 echo 'export main = () -> "tea" + 1' >wrong.semla
 echo wrong | run semla.wasm >message

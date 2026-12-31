@@ -1,5 +1,6 @@
 // A program in a database. A .semla file holds definitions that point to each other, and every version they have had.
 // The compiler says where the definitions and the names stand (compiler/places.semla), and this file keeps them.
+import { installedLibrary } from "./library.mjs";
 import { spawn } from "node:child_process";
 import { hash } from "node:crypto";
 import { once } from "node:events";
@@ -11,7 +12,6 @@ import { Refused, refuse } from "./refused.mjs";
 
 const path = (name) => new URL(name, import.meta.url).pathname;
 const built = process.env.SEMLA_TOOLS ?? path("../_build/bootstrap");
-const libraryFolder = path("../compiler/library");
 
 export const latest = (db) => db.prepare("SELECT coalesce(max(id), 0) AS id FROM save").get().id;
 
@@ -133,7 +133,7 @@ export async function invoke(tool, modules, input, file = resolve(built, `${tool
     child.stdout.on("data", (part) => said.push(part));
     child.stderr.on("data", (part) => wrong.push(part));
     child.stdin.on("error", () => {}); // it ended early, and says why below
-    child.stdin.end(JSON.stringify({ file, library: libraryFolder, modules, input }));
+    child.stdin.end(JSON.stringify({ file, modules, input }));
     const [code, signal] = await once(child, "close");
     if (signal === "SIGTERM") refuse(`the compiler didn't finish in ${minutes} minutes`);
     if (code !== 0) throw Error(`the compiler broke down: ${Buffer.concat(wrong)}`);
@@ -148,7 +148,7 @@ export async function invoke(tool, modules, input, file = resolve(built, `${tool
 export function readModule(program, file) {
   const name = file.replace(/\.semla$/, "");
   if (program.has(name)) return program.source(name);
-  if (/^library\/\w+$/.test(name)) return readFileSync(`${libraryFolder}/${name.slice("library/".length)}.semla`, "utf8");
+  if (/^library\/\w+$/.test(name)) return readFileSync(`${installedLibrary()}/${name.slice("library/".length)}.semla`, "utf8");
   throw Error("no such module");
 }
 
