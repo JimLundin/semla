@@ -507,9 +507,10 @@ if [ "$#" -eq 2 ]; then exit 0; fi
 
 # Make the tools from source with the self-hosted compiler.
 for tool in check graph lint identity codebase; do
-  run "$out/rostfri.wasm" "$root/compiler/$tool"
-  test -s "$tool.wasm"
+  run "$out/rostfri.wasm" "$root/compiler/$tool" &
 done
+wait
+for tool in check graph lint identity codebase; do test -s "$tool.wasm"; done
 cat >calls.fri <<'EOF'
 from terminal import Print!
 keep = x -> x
@@ -613,16 +614,22 @@ test_other = () -> [
 EOF_NEEDED
 
 lint() {
-  run lint.wasm "$1" >message
-  cat message
-  grep -Fxq "${1##*/}: lint passed" message
+  run lint.wasm "$1" >"${1##*/}.linted"
+}
+passed() {
+  cat "$1.linted"
+  grep -Fxq "$1: lint passed" "$1.linted"
 }
 lint needed
-lint "$root/test/selfhost/subunion"
-lint "$root/test/wasm/remainder"
-for tool in compile check graph identity lint tokens tree codebase; do
-  lint "$root/compiler/$tool"
+passed needed
+for name in test/selfhost/subunion test/wasm/remainder; do
+  lint "$root/$name"
+  passed "${name##*/}"
 done
+tools="compile check graph identity lint tokens tree codebase"
+for tool in $tools; do lint "$root/compiler/$tool" & done
+wait
+for tool in $tools; do passed "$tool"; done
 "$root/host/identity.sh" "$work/identity.wasm"
 ROSTFRI_CODEBASE="$work/codebase.wasm" "$root/host/codebase-test.sh"
 mv check.wasm graph.wasm lint.wasm identity.wasm codebase.wasm "$out/"

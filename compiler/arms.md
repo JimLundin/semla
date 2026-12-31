@@ -4,7 +4,7 @@ In the self-hosted compiler, write `expression |> { arms }` to handle the expres
 
 ## Agreed syntax direction
 
-The language design gives [each function one input](core.md#one-input-per-function). The self-hosted compiler supports the example below. It also accepts positional arguments, inline arms without a pipe and braced sequences while the compiler sources still need to build from the [recovery seed](bootstrap.md).
+[Each function has one input](core.md#one-input-per-function), a pipe stands before arms, and square brackets hold a sequence. Both compilers support the example below and refuse the forms that these replaced: several values in order, arms without a pipe and sequences in braces.
 
 ```text
 Ticket!: () -> Int
@@ -32,7 +32,7 @@ example = () -> "green tea" |> register! |> {
 
 In `example`, the request for a ticket reaches the handler while `register` runs. Its answer resumes the request site. The completed label then selects the value arm, giving `"7 green-tea"`. The [checked graph](graph.md) must preserve the scope of those arms, the order of steps and each binding. The sections below distinguish current behavior from earlier experiments.
 
-## One input in the current compiler
+## One input in a head and a call
 
 A labelled product can be written directly in a function head or call.
 
@@ -43,7 +43,7 @@ sum(.first = 5, .second = 4)
 
 The [subunion example](../test/selfhost/subunion.fri) passes either a map or a function in the same labelled field. A labelled field can also hold a closure with captured bindings.
 
-Positional function heads and calls still work. Empty parentheses supply the empty product in calls, and the pattern `()` requires that product. Removing positional heads and calls is a remaining step toward [one input per function](core.md#one-input-per-function).
+Empty parentheses supply the empty product in calls, and the pattern `()` requires that product. A name takes the input as it is, so `sum = pair -> pair.first + pair.second` takes the same calls. Extra parentheses around labels say nothing, and the formatter removes them. Inputs of types, as in `Pair(Int, String)`, still stand in order.
 
 ## Construction, binding and narrowing
 
@@ -53,9 +53,9 @@ Note: (.text -> String)
 Item: (.value -> { Price, Note }, .fee = 1)
 
 make = v -> Item(.value = v)
-take = item -> item { Item(.value = v) -> v }
+take = item -> item |> { Item(.value = v) -> v }
 
-measure = item -> item {
+measure = item -> item |> {
     Item(.value -> Price) -> item.value.twice + item.fee
     Item(.value -> Note)  -> item.value.text.len + item.fee
 }
@@ -160,7 +160,7 @@ Counting inputs can be independent of running the bodies. Enumerating entries al
 When a single field determines the answer, the field itself can be the subject.
 
 ```text
-measure = item -> item.value {
+measure = item -> item.value |> {
     Price -> item.value.twice + item.fee
     Note  -> item.value.text.len + item.fee
 }
@@ -168,7 +168,7 @@ measure = item -> item.value {
 
 This avoids repeating `Item(.value -> …)`. Both forms preserve the methods on the original value. In `Price(data)`, the new binding `data` contains the underlying record. It can read `.amount` and the original price can still read `.twice`. A computed label can run code on each access. To test that result and use it again, bind it once and apply the arms to the binding.
 
-There are two current limits. The field test accepts declared types and their choices. Primitive names such as `Int` and `String` are still unavailable as patterns. Also, when the subject is the whole item, the checker does not infer the complement of an individual field test in `...other`. To bind just the remaining note, use `item.value { Price -> item.value.twice, ...note -> note.text.len }`. This is precise even if more fields are added to `Item`.
+There are two current limits. The field test accepts declared types and their choices. Primitive names such as `Int` and `String` are still unavailable as patterns. Also, when the subject is the whole item, the checker does not infer the complement of an individual field test in `...other`. To bind just the remaining note, use `item.value |> { Price -> item.value.twice, ...note -> note.text.len }`. This is precise even if more fields are added to `Item`.
 
 For several fields, nested alternatives avoid repeating entire arms. A single body must work for every combination. Here four combinations give `"fast"`. The product form keeps the two conditions visible together.
 
@@ -176,7 +176,7 @@ For several fields, nested alternatives avoid repeating entire arms. A single bo
 Size: { Small, Medium, Large }
 Order: (.size -> Size, .rush -> Size)
 
-priority = order -> order {
+priority = order -> order |> {
     Order(.size -> { Small, Medium }, .rush -> { Medium, Large }) -> "fast"
     Order(.size -> Large, ...) -> "bulk"
     ... -> "ordinary"
@@ -189,36 +189,36 @@ The two parsers currently expand a product of alternatives into rows, with a lim
 
 ## Experiments with standalone functions
 
-The [token printer](tokens.fri) already has a function that takes either `Yes` or `No`. It names its input only to hand it to the arms.
+Arms can stand alone as a function. The self-hosted compiler and the OCaml tools both read them. This section keeps what the experiments showed. The function below takes either `Yes` or `No`. The first version names its input only to hand it to the arms.
 
 ```text
-# Today
-answer = yes -> yes {
+# With a name for the input
+answer = yes -> yes |> {
     Yes -> "first"
     No  -> "-"
 }
 
-# Experiment
+# The arms alone
 answer = {
     Yes -> "first"
     No  -> "-"
 }
 ```
 
-In the experiment both versions could be named, passed to another function and called as `answer(Yes)`. The gain is that the arms alone can express the function. For example, a caller can write `apply({ Yes -> "first", No -> "-" }, Yes)` and get `"first"`.
+Both versions can be named, passed to another function and called as `answer(Yes)`. The gain is that the arms alone can express the function. For example, a caller can write `apply(.f = { Yes -> "first", No -> "-" }, .to = Yes)` and get `"first"`.
 
 There is a useful distinction between **one function with several arms** and **a value that could be one of several functions**. Today we can already write the latter.
 
 ```text
 Size: { Small, Large }
-small = (Small) -> 20
-large = (Large) -> 27
+small = { Small -> 20 }
+large = { Large -> 27 }
 choose = b -> if b == 0 then small else large
 ```
 
 In `choose(1)(Small)`, the first call has already selected `large` before `Small` arrives. The checker rejected this call because the selected function has no arm for `Small`. When the choice is unknown, the checker must consider every possible callee. A single function with both arms uses the argument itself to choose the arm. The [checker](checker.fri) already checks pattern coverage and overlap, even for a function with a single arm.
 
-In the standalone function experiment the same rule for `->` worked recursively.
+The same rule for `->` works recursively.
 
 ```text
 price = { Small -> 20, Large -> 27 }
@@ -246,23 +246,21 @@ Before restoring named remainders, I counted parsed expressions in the 37 compil
 | At least one failure arm, no effect arms | 449 | Need to intercept a failure while evaluating the input. |
 | At least one effect arm | 8 | Need to answer a request while the computation is running. |
 
-That gives 49 definitions shaped like `x -> x { … }`. Including `size` and `maps_take` from [the runtime](library/runtime.fri) brings the count to 51. The 42 simple rewrites above refer to the compiler and tools alone.
+That gives 49 definitions shaped like `x -> x |> { … }`. Including `size` and `maps_take` from [the runtime](library/runtime.fri) brings the count to 51. The 42 simple rewrites above refer to the compiler and tools alone.
 
 There are other opportunities if we change the patterns. Of the 700 matches with only value arms, 426 inspect a field or another dotted access. The [coverage checker](cover.fri) illustrates the tradeoff.
 
 ```text
-# Today
-export takes_all = pattern -> pattern.takes {
-    syntax.Any      -> ()
-    syntax.Named_as -> ()
-    ...             -> ?
+# The arms after the field
+export takes_all = pattern -> pattern.takes |> {
+    { syntax.Any, syntax.Named_as } -> ()
+    ... -> ?
 }
 
 # A function that inspects the whole record
 export takes_all = {
-    (.takes -> syntax.Any, ...)      -> ()
-    (.takes -> syntax.Named_as, ...) -> ()
-    ...                              -> ?
+    (.takes -> { syntax.Any, syntax.Named_as }, ...) -> ()
+    ... -> ?
 }
 ```
 
@@ -274,14 +272,14 @@ In [the order example](../test/document/func.fri), the count already has a name.
 
 ```text
 # Reuse the outer name
-state = (name, count) -> count {
+state = (.name = name, .count = count) -> count |> {
     0   -> "no {name}"
     1   -> "one {name} left"
     ... -> "{count} {name} left"
 }
 
 # Bind the remainder locally
-state = (name, count) -> count {
+state = (.name = name, .count = count) -> count |> {
     0    -> "no {name}"
     1    -> "one {name} left"
     ...n -> "{n} {name} left"
@@ -291,14 +289,14 @@ state = (name, count) -> count {
 Here the second spelling adds a name for a value we can already reach. It earns its place when the input is computed.
 
 ```text
-# Before
-clean = text -> {
+# With a name first
+clean = text -> [
     c = read!(text)
-    c { "<" -> "&lt;", ">" -> "&gt;", ... -> c }
-}
+    c |> { "<" -> "&lt;", ">" -> "&gt;", ... -> c }
+]
 
-# Today
-clean = text -> read!(text) {
+# With a remainder
+clean = text -> read!(text) |> {
     "<"  -> "&lt;"
     ">"  -> "&gt;"
     ...c -> c
@@ -309,24 +307,22 @@ Both call `read!` once. Now only the arm that needs the original character intro
 
 ## Reverse application
 
-The third experiment made `value |> f` mean `f(value)`. This gives the two arrows in the following examples their usual meaning. The pipe applies the inner function immediately.
+`value |> f` means `f(value)`. This gives the two arrows in the following examples their usual meaning. The pipe applies the inner function immediately.
 
 ```text
-# Experimental
 escape = { "<" -> "&lt;", ">" -> "&gt;", ...c -> c }
 listed = size -> size |> { Small -> 20, Large -> 27 }
 later = fee -> { Small -> 20 + fee, Large -> 27 + fee }
 
-bill = ((.size = size, .fee = fee)) -> size |> {
+bill = (.size = size, .fee = fee) -> size |> {
     Small -> 20 + fee
     Large -> 27 + fee
 }
 ```
 
-`listed(Large)` gave `27`. The repeated `size` buys little here. In `bill`, the first pattern binds two names. The pipe selects the size for dispatch while the arms can still use the fee. Both `bill((.size = Large, .fee = 3))` and `later(3)(Large)` gave `30`. In the latter, the caller supplies the second input separately.
+`listed(Large)` gave `27`. The repeated `size` buys little here. In `bill`, the first pattern binds two names. The pipe selects the size for dispatch while the arms can still use the fee. Both `bill(.size = Large, .fee = 3)` and `later(3)(Large)` gave `30`. In the latter, the caller supplies the second input separately.
 
-In the isolated build, `escape("x")` returned `"x"`. Piping a split line into the [map transformation](../test/wasm/remainder.fri) kept the other words and returned the whole map when the first word differed. The standard spelling applies the arms directly to the expression.
-
+`escape("x")` returned `"x"`. Piping a split line into the [map transformation](../test/wasm/remainder.fri) kept the other words and returned the whole map when the first word differed. 
 Two results matter for the design. `n + 2 |> inc |> double` produced the same tree and definition graph as `double(inc(n + 2))`. But ordinary calls evaluate the callee first. In `source!() |> choose!()`, the program printed `choose` before `source`. The [current implementation](../test/selfhost/syntax.fri) evaluates the inputs from left to right before the target. Inline arms can handle failures from earlier steps in the pipe.
 
 ## A call changes where failures go
@@ -334,7 +330,7 @@ Two results matter for the design. `n + 2 |> inc |> double` produced the same tr
 An ordinary call evaluates its arguments before entering the function. Consider `order` in the same example.
 
 ```text
-order = text -> text.cut(" ") {
+order = text -> text.cut(" ") |> {
     (.before = n, .after = drink) -> "{n} of {drink}"
     ?                             -> "can't read it"
 }
@@ -346,7 +342,7 @@ There is also a change in the opposite direction. A failure raised *inside* an a
 
 ```text
 # The failure leaves fee
-fee = size -> size { Small -> "none"?, Large -> 27 }
+fee = size -> size |> { Small -> "none"?, Large -> 27 }
 
 # The new inner function fails. The outer function must pass it on.
 fee = size -> { Small -> "none"?, Large -> 27 }(size)?
@@ -362,7 +358,7 @@ A call can give control back in three ways. A result ends the call with a value.
 Ask!: () -> Int
 work = () -> Ask!() + 1
 
-run = () -> work!() {
+run = () -> work!() |> {
     n    -> n * 2
     Ask! -> 10
 }
@@ -403,28 +399,28 @@ The effect arm spelling works today. In a pattern, parentheses describe the inpu
 [The compiler entry point](compile.fri) handles the result and the reason for failure directly.
 
 ```text
-export main = () -> compiled!() {
+export main = () -> compiled!() |> {
     done -> Print!(done)
     why? -> Print!(why)
 }
 ```
 
-This saves the old keyword and keeps the computation beside its handler. The cost is that a reader only discovers the arms at the opening brace. The repeated name in `sum -> sum { 0 -> "nothing", ... -> "sum {sum}" }` is still necessary when a body needs the original value.
+This saves the old keyword and keeps the computation beside its handler. The cost is that a reader only discovers the arms at the opening brace. The repeated name in `sum -> sum |> { 0 -> "nothing", ... -> "sum {sum}" }` is still necessary when a body needs the original value.
 
 ## Indentation considered for sequences
 
-The experiments kept braced blocks. The parser looked for a top-level arrow before a binding or separator in the first item to recognize an arm collection after `->`. This worked on the examples. It needs a rule for malformed input and for nested functions before it could be standardized.
+The experiments kept blocks in braces. The parser looked for a top-level arrow before a binding or separator in the first item to recognize an arm collection after `->`. This worked on the examples. It needs a rule for malformed input and for nested functions before it could be standardized.
 
 At the time of the experiment the compiler had 992 blocks with two or more steps, 585 in functions and 407 in arms. The following change to [the graph tool](graph.fri) illustrates the indentation option we considered before choosing square brackets.
 
 ```text
-# Today
-quoted = text -> {
+# Square brackets
+quoted = text -> [
     a = text.split("\\").join("\\\\")
     b = a.split("\"").join("\\\"")
     c = b.split("\n").join("\\n")
     "\"{c}\""
-}
+]
 
 # Possible layout
 quoted = text ->
