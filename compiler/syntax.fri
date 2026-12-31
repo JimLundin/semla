@@ -1,6 +1,6 @@
 # The tree of a program. It holds what a program means, not how
 # it is laid out.
-from source import Answer, Maybe, Span
+from source import Answer, Maybe, No, Span
 
 export Name: (.name -> String, .span -> Span)
 
@@ -96,6 +96,7 @@ export Expr_is: {
         .reaches -> Answer
         .piped   -> Answer
         .args    -> Int -> Expr ?
+        .empty   -> Answer = No
     )
     Negate(Expr)
     Calculate(

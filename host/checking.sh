@@ -98,6 +98,9 @@ EOF
 1
 2
 EOF
+  refuse '`assert` takes one test' wrong.fri:1:21 <<'EOF'
+export main = () -> assert()
+EOF
   cp "$root/test/selfhost/unit_calls.fri" .
   run "$compiler" unit_calls
   test -s unit_calls.wasm

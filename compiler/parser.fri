@@ -1644,6 +1644,7 @@ more_calls = (p, start, value) -> has_ended!(p) {
                 .reaches = reaches
                 .piped   = No
                 .args    = call_inputs!(p, input_start, value, args)
+                .empty   = if args.len == 0 then Yes else No
             )
             more_calls!(p, start, make!(p, start, call))?
         }
@@ -2046,6 +2047,7 @@ send = (p, start, args) -> {
         .reaches = reaches
         .piped   = Yes
         .args    = call_inputs!(p, start, f, args)
+        .empty   = if args.len == 0 then Yes else No
     ))
     asked!(p, call)?
 }

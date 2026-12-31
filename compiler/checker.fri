@@ -983,7 +983,7 @@ call = (here, env, e, of) ->
     is_assert(here, env, of.f) {
         -> {
             of.args(0) {
-                one -> if of.args.len == 1
+                one -> if of.args.len == 1 and of.empty == No
                     then only_tested!(here, env, one)
                     else one_test!(here, e)
 
