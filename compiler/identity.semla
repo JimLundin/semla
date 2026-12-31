@@ -62,7 +62,9 @@ domain = type -> type |> {
     ]
 
     definitions.Union(all) ->
-        alternatives(all.change((.value = one, ...) -> domain(one)))
+        alternatives(all.change((.value = one, ...) ->
+            domain(one)
+        ))
 
     definitions.Sum(rows) ->
         alternatives(rows.change((.value = row, ...) ->
