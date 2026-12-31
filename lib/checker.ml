@@ -1210,9 +1210,7 @@ and no_overlap c (spreads : (expr * Types.t) list) =
         List.map label labels @ List.map key keys
   in
   let both (a : expr) (b : expr) =
-    match (a.it, b.it) with
-    | Name a, Name b -> Printf.sprintf "both `%s` and `%s`" a b
-    | _ -> "two values after `...`"
+    match (a.it, b.it) with Name a, Name b -> Printf.sprintf "both `%s` and `%s`" a b | _ -> "two values after `...`"
   in
   let rec look before = function
     | [] -> ()
